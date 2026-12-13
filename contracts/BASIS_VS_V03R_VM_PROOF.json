@@ -1,0 +1,45 @@
+{
+  "vm": "ergo-6.0.8 (/script/executeWithContext, treeVersion=1, offline)",
+  "upstream_basis_es_bytes": 764,
+  "valun_v03r_es_bytes": 863,
+  "size_delta_bytes": 99,
+  "comparisons": {
+    "upstream_basis_omitted_key_after_2160_blocks": {
+      "http_status": 400,
+      "creditor_trapped": true,
+      "vm_detail": "Cannot invoke \"String.isEmpty()\" because \"detail\" is null"
+    },
+    "upstream_basis_vanished_tracker_after_2160_blocks": {
+      "http_status": 400,
+      "creditor_trapped": true,
+      "vm_detail": "Index 0 out of bounds for length 0"
+    },
+    "valun_v03r_k16_direct_exit_zero_tracker_boxes": {
+      "http_status": 200,
+      "creditor_redeemed_freely": true,
+      "cost": 712,
+      "reduced_sigma": {
+        "op": -51,
+        "h": "02182a932845662467bb96bb40666b8aa26e02585040d2b328795195a2beaa322f"
+      }
+    },
+    "valun_v03r_atomic_cooperative_clear_zero_erg_moved": {
+      "http_status": 200,
+      "clearing_supported_onchain": true,
+      "cost": 327,
+      "reduced_sigma": {
+        "op": -106,
+        "args": [
+          {
+            "op": -51,
+            "h": "03cd9283dfe70c1c0c2b90e5ff2e2cccb8d0761b0d40bdd1a198d2aceb9fe507c2"
+          },
+          {
+            "op": -51,
+            "h": "02182a932845662467bb96bb40666b8aa26e02585040d2b328795195a2beaa322f"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -29,6 +29,7 @@ from valun_core.ergo_tx import (
 from valun_core.schnorr import KeyPair
 
 BENCHMARKS_PATH = pathlib.Path(__file__).resolve().parent.parent / "contracts" / "VM_EXECUTION_BENCHMARKS.json"
+BASIS_CMP_PATH = pathlib.Path(__file__).resolve().parent.parent / "contracts" / "BASIS_VS_V03R_VM_PROOF.json"
 
 
 def test_sigma_constant_and_ergo_tx_builders() -> None:
@@ -99,3 +100,20 @@ def test_ergo6_vm_execution_benchmarks_all_10_passed() -> None:
     assert by_name["v03r_k16_anti_omission_direct_claim_no_tracker"]["cost"] <= 30_000
     assert by_name["v03r_atomic_cooperative_clear_zero_erg_moved"]["cost"] <= 25_000
     assert by_name["v03c_valid_voucher_claim"]["cost"] <= 25_000
+
+
+def test_basis_vs_v03r_side_by_side_vm_proof() -> None:
+    assert BASIS_CMP_PATH.exists(), "contracts/BASIS_VS_V03R_VM_PROOF.json missing"
+    data = json.loads(BASIS_CMP_PATH.read_text(encoding="utf-8"))
+    assert data["upstream_basis_es_bytes"] == 764
+    assert data["valun_v03r_es_bytes"] == 863
+    assert data["size_delta_bytes"] == 99
+    cmp = data["comparisons"]
+    assert cmp["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
+    assert cmp["upstream_basis_vanished_tracker_after_2160_blocks"]["creditor_trapped"] is True
+    assert "Index 0 out of bounds" in cmp["upstream_basis_vanished_tracker_after_2160_blocks"]["vm_detail"]
+    assert cmp["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
+    assert cmp["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["cost"] == 712
+    assert cmp["valun_v03r_atomic_cooperative_clear_zero_erg_moved"]["clearing_supported_onchain"] is True
+    assert cmp["valun_v03r_atomic_cooperative_clear_zero_erg_moved"]["cost"] == 327
+
