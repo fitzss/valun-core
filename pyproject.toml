@@ -4,13 +4,28 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "valun-core"
-version = "0.1.0"
+version = "0.1.1"
 description = "State-Independent Digital Free Banking & Anti-Omission Ergo Covenants for AI Agents and Borderless Humans"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.12"
 authors = [{ name = "Fitz Doud", email = "108477283+fitzss@users.noreply.github.com" }]
+keywords = ["ergo", "ergoscript", "free-banking", "mcp", "ai-agents", "clearing", "micropayments", "schnorr"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security :: Cryptography",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/fitzss/valun-core"
+Repository = "https://github.com/fitzss/valun-core"
+Issues = "https://github.com/fitzss/valun-core/issues"
 
 [project.optional-dependencies]
 sim = ["networkx>=3.0", "numpy>=1.26"]

@@ -1,6 +1,7 @@
 # Valun Core (`valun-core`)
 
 [![CI](https://github.com/fitzss/valun-core/actions/workflows/ci.yml/badge.svg)](https://github.com/fitzss/valun-core/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/valun-core.svg)](https://pypi.org/project/valun-core/)
 
 **Founder-offline digital free banking, anti-omission Ergo reserve covenants, and prompt-injection-proof agent bank accounts.**
 
@@ -29,11 +30,17 @@
 ## 10-Second Quickstart (Zero External Dependencies)
 
 ```bash
-pip install https://github.com/fitzss/valun-core/releases/download/v0.1.0/valun_core-0.1.0-py3-none-any.whl
+pip install valun-core
 valun demo
 ```
 
-*(From a local clone: `pip install . && valun demo`. On locked-down Windows WDAC hosts, run `python -m valun_core demo`.)*
+Or zero-install via `uvx`:
+
+```bash
+uvx --from valun-core valun demo
+```
+
+*(On locked-down Windows WDAC hosts, run `python -m valun_core demo`.)*
 
 `valun demo` boots **6 live HTTP/CBOR P2P nodes** on `127.0.0.1` (`0` founder servers contacted), runs a real isolated `EXEC.X86.V1` counterfactual bugfix (`base FAIL -> patched PASS`), rejects an unbacked Wildcat at `0 bps` while quoting backed issuers at `10,000 bps` par, clears a 3-node ring (`300 -> 60` residual, `80.0%` compression) with **byte-identical 33-byte Scorex AVL+ digests** across all 3 nodes, finances `$0`-capital `Node D` via `FIFO-INTERVAL-1` Acceptance House `H` (`+9,905` earned), and audits SQLite `WAL` double-entry integrity on all 6 nodes.
 

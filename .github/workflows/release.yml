@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify tag matches package version
+        run: |
+          v_toml=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          v_init=$(python -c "import valun_core; print(valun_core.__version__)")
+          test "v$v_toml" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$v_toml"; exit 1; }
+          test "$v_toml" = "$v_init" || { echo "pyproject $v_toml != __init__ $v_init"; exit 1; }
+
+      - name: Run core test suite
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pytest -q tests/
+
+      - name: Build wheel and sdist and verify zero-dep cold install
+        run: |
+          pip install --upgrade build
+          python -m build --outdir dist .
+          python -m venv /tmp/cold-venv
+          /tmp/cold-venv/bin/pip install --no-deps dist/valun_core-*.whl
+          /tmp/cold-venv/bin/valun --version
+          /tmp/cold-venv/bin/valun manifest
+          /tmp/cold-venv/bin/valun contracts --json
+          /tmp/cold-venv/bin/valun demo --json
+          printf '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n' | /tmp/cold-venv/bin/valun mcp | python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d["result"]["tools"])==6'
+
+      - name: Upload distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  pypi:
+    needs: verify-and-build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/valun-core/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+
+      - name: Publish to PyPI via OIDC Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+
+  github-release:
+    needs: [verify-and-build, pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+
+      - name: Create GitHub Release with wheel and sdist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "valun-core $GITHUB_REF_NAME" \
+            --generate-notes
