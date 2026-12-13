@@ -1,0 +1,1651 @@
+{
+  "actors": {
+    "attacker_pubkey_hex": "02003e2dc1f2a6c62e001f6f174c31d702822776fcc46e880a07ee51d8efcbcd17",
+    "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+    "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd"
+  },
+  "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+  "basis_defaults": {
+    "credit_limit": 10000,
+    "session_epoch": 1
+  },
+  "channel_defaults": {
+    "capacity": 5000,
+    "expiry_height": 2000,
+    "opening_height": 1000,
+    "session_epoch": 1
+  },
+  "channel_ref33_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+  "eip4_colliding_raw_id_hex": "c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+  "network_id": "ergo-mainnet",
+  "schedule": {
+    "price_den": 3,
+    "price_num": 7
+  },
+  "schema": "valun-celaut-265-711-golden-vectors/1",
+  "tracker_ref33_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+  "v03c_compiled_contract": {
+    "compiler": "ergo-6.0.8 (sigmastate offline /script/p2sAddress)",
+    "ergo_tree_blake2b256": "cb1b0f31c5f417a114c656a1baddac772733bf8b933df188a029f39cd163bb2f",
+    "ergo_tree_bytes": 310,
+    "file": "v03c_prepaid_channel.es",
+    "p2s_address": "2URdxdJSTH4TsMtMX9ToGwXCGjc4Myc3fFzx1vd1HL78fpbcAuJZnXnQtwqh3LEXCquXAXYVYQqGfYYaJckARLjiCmTmrDWHMxqQKNfjaeiYSJBKqGXTukHX3mvSQKVAKjjSmbmDS6wpxkXw3WkYs8fYKdk2mmMtAunPZrRm17NfrxDEHmNJF86t7MrHRAfWLbbMMQS4UD2TMApXibh3GcxsxMrmn8e1K7XGLpxYzdJvtXK4aSo5q5hBAVLMLd8q5ihsEH39gZRC7aidRZVnuHt6A5x97cvR7Z6t25y1f3hc7tkHUuvPiiFp18GoWdMWzuenzyw9UJN3SiBr9Fxpz8rDzxaPPipEMzvCWAZM8MKLTQ5jQZQun74NmymV7L1GbC6Uo6LtR6PUkBCgh4zzV8nyJAehfyBHrsQGWAdUtFT2md",
+    "source_sha256": "931d257cf3def3dd6cf4de79f1fc990a3e4e182d6f6da305070c9d9347b7c332"
+  },
+  "vector_count": 20,
+  "vectors": [
+    {
+      "adapter_kind": "basis_credit_v1",
+      "expected_outcome": "ACCEPT",
+      "final_state": {
+        "cumulative_debt": 702,
+        "cumulative_mu": 301
+      },
+      "id": "F01",
+      "issue": "#265",
+      "steps": [
+        {
+          "action": "basis_accept",
+          "expect_delta": 700,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02671ee0c81c31096241f6bca545e5c8eb9321e0dcfcc50eba7ffc65fb586b2b61696e1158fc3faff36f741b6688fb204993e564b8120d3078768e19e88ca730cb",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "4d17f8b2a164281a6cc8b5179fb51d1280bbe5a2a04d69ab40e1ce2930fcb37b",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000002bc0000000000002710c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "03a6e7f601622aeaf63bdc2c5e96c0eb1f41bf15d998ed6e1aa4d09917635422d9484b8364041c14f7865586f61e7c36926aa4e573b05bba72eab0b41e6e21d786"
+          }
+        },
+        {
+          "action": "basis_accept",
+          "expect_delta": 2,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012d081902be091929040af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 702,
+            "cumulative_mu": 301,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "022f50d25c35a9b786d4db572fabc92585240298d75da283365002b8483dfe43fa054bf61db984dff5ccd91490f0c60079e5f4cbbac47bc20cf17e1d37345f7133",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "0d8420db3fef99e5c1380597d60f38c6eaea199ee2757ee461ab5f7951011417",
+            "timestamp_ms": 10500,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000002be0000000000002904c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "0206881c12ce7ed742b9b52e10a11cd0e01b126e065bf3decbe12459aeff0e439b294436599135c951849bf8050a99d150671826c8cf31fb050f481a307442c8f8"
+          }
+        }
+      ],
+      "title": "Basis rational MU metering and upstream 80-byte signature"
+    },
+    {
+      "adapter_kind": "basis_credit_v1",
+      "expected_outcome": "ACCEPT",
+      "final_state": {
+        "cumulative_debt": 1400,
+        "cumulative_mu": 600
+      },
+      "id": "F02",
+      "issue": "#265",
+      "steps": [
+        {
+          "action": "basis_accept",
+          "expect_delta": 1400,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719025808190578091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 1400,
+            "cumulative_mu": 600,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02f0373d08e3c977ea3581c1e19a8bda3234279bc48aa8fe73a45fd5e255ff3d864c221bf2a7dd4e9a9032c4b9ea0ac9a2927cdf33e7de03d44958f0a194e6ea8e",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "6877fd5b2e4c3276b6daa949c21d381fd5d23825f8d8d5f0e6fd14122f7dcb09",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000005780000000000002710c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "03ad8e5a42d1a6b4ada1d92a8cad9ea83204abf986b554c54dcd23369c4ec36c9631f4e858e44260e751cc5dbca9da3dc1baf61ed33afba1f9f2f34876b1819dcd"
+          }
+        },
+        {
+          "action": "basis_accept",
+          "expect_delta": 0,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719025808190578091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 1400,
+            "cumulative_mu": 600,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02f0373d08e3c977ea3581c1e19a8bda3234279bc48aa8fe73a45fd5e255ff3d864c221bf2a7dd4e9a9032c4b9ea0ac9a2927cdf33e7de03d44958f0a194e6ea8e",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "6877fd5b2e4c3276b6daa949c21d381fd5d23825f8d8d5f0e6fd14122f7dcb09",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000005780000000000002710c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "03ad8e5a42d1a6b4ada1d92a8cad9ea83204abf986b554c54dcd23369c4ec36c9631f4e858e44260e751cc5dbca9da3dc1baf61ed33afba1f9f2f34876b1819dcd"
+          }
+        }
+      ],
+      "title": "Basis idempotent duplicate meter reading yields zero delta"
+    },
+    {
+      "adapter_kind": "basis_credit_v1",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "cumulative_debt": 1400,
+        "cumulative_mu": 600
+      },
+      "id": "F03",
+      "issue": "#265",
+      "steps": [
+        {
+          "action": "basis_accept",
+          "expect_delta": 1400,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719025808190578091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 1400,
+            "cumulative_mu": 600,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02f0373d08e3c977ea3581c1e19a8bda3234279bc48aa8fe73a45fd5e255ff3d864c221bf2a7dd4e9a9032c4b9ea0ac9a2927cdf33e7de03d44958f0a194e6ea8e",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "6877fd5b2e4c3276b6daa949c21d381fd5d23825f8d8d5f0e6fd14122f7dcb09",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000005780000000000002710c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "03ad8e5a42d1a6b4ada1d92a8cad9ea83204abf986b554c54dcd23369c4ec36c9631f4e858e44260e751cc5dbca9da3dc1baf61ed33afba1f9f2f34876b1819dcd"
+          }
+        },
+        {
+          "action": "basis_accept",
+          "expect_error": "decreasing cumulative_mu",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719025708190575091927740af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 1397,
+            "cumulative_mu": 599,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02f0de21545d0450528d9d285fbb896df7216a45446f2cf1a41786cbc847338fd606539b1fa7a763eadc1ec3f2c85fc05e354776b875704c4a615654210951f766",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "aa86ccd632149f3bcd47bf32d7d7b507f8daa3b3c17d45ce82ee989d0502dfe1",
+            "timestamp_ms": 10100,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000005750000000000002774c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "0318c1e0a25282c606e6d543f29d89583140420ac2488e91bed47b0d35d89dbdd55b70e343050a7be2c1387cfeb24e1ec127abf873147082c513616e6761c02d83"
+          }
+        }
+      ],
+      "title": "Basis rejects decreasing cumulative MU"
+    },
+    {
+      "adapter_kind": "basis_credit_v1",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "cumulative_debt": 0,
+        "cumulative_mu": 0
+      },
+      "id": "F04",
+      "issue": "#265",
+      "steps": [
+        {
+          "action": "basis_accept",
+          "expect_error": "metering mismatch",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bb091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 699,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "031c51599d3b5fb178ea3828d246c5fa73e339d466a0078de7f40259c23864ffe51b266797d0b13970e684c45e9113d7a9c141d889caad52a0a65b1fdc305a6502",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "8e22695e0bf113d0e878a5d4a4f806c71605ec1a0fe5e56c49f8a4f92e6e82fe",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000002bb0000000000002710c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": null,
+            "upstream_basis_signature_hex": null
+          }
+        }
+      ],
+      "title": "Basis rejects cumulative_debt != floor(M * p / q)"
+    },
+    {
+      "adapter_kind": "basis_credit_v1",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "cumulative_debt": 700,
+        "cumulative_mu": 300,
+        "session_epoch": 2
+      },
+      "id": "F05",
+      "issue": "#265",
+      "steps": [
+        {
+          "action": "basis_accept",
+          "expect_delta": 700,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006020719012c081902bc091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02b0a896264fef9cec920214226c8b50fd7a3cfe135f91eed68e4ccc3f8a6ccb0a6a41297dd528475b13841418ff056c3e06e6026d3aecb931419d3df1a9aa3f98",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 2,
+            "signing_digest_hex": "0b648df29bd584ee4158335e13a7d7dce137db92a0bd6f500f4f8db97785c04c",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000002bc0000000000002710c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "03a6e7f601622aeaf63bdc2c5e96c0eb1f41bf15d998ed6e1aa4d09917635422d9484b8364041c14f7865586f61e7c36926aa4e573b05bba72eab0b41e6e21d786"
+          }
+        },
+        {
+          "action": "basis_accept",
+          "expect_error": "stale session_epoch",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f05582000000000000000000000000000000000000000000000000000000000000000000601071902580819057809192af80af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 1400,
+            "cumulative_mu": 600,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02ab615de5fa63350c9b77bf2b245f04b6cc668ab006016c95d3061e71cf81e35b5c7a608bf6ebb24f443686ada742408bb66ed75a5cc6501be68e05d6ce82fd73",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "595943e60329dd3849a9a21a6affe1d14ead9b37d7fc1f6d808e5c000a7f0c86",
+            "timestamp_ms": 11000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000005780000000000002af8c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "0296beff645096fa1e4e7723aa578ef4f4e6822387b266252d48eb8e1d243a97d5225bdc2297a97ecfb430816b40853533acadd6a2cdbfa470c60a8d1ff3a7e1c7"
+          }
+        }
+      ],
+      "title": "Basis rejects stale session_epoch rollback"
+    },
+    {
+      "adapter_kind": "basis_credit_v1",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "cumulative_debt": 0,
+        "cumulative_mu": 0
+      },
+      "id": "F06",
+      "issue": "#265",
+      "steps": [
+        {
+          "action": "basis_accept",
+          "expect_error": "credit limit exceeded",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719119408192904091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 10500,
+            "cumulative_mu": 4500,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "0315c7b5eec94619932335a8d8d379ea4d403c4f10bfa93ca5ec7f1abb0e10fc0d0e8b862d4acef562564741af67a176db05d3e0814daafec2b6c71d597e5990a4",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "0d3bb79a241a86ae8a02f01f82ea55b32d3a50aa2994659b9d6522a6480168f5",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000029040000000000002710c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "03019f70b8567ea1097771c775f723e517199cf7b254f48f44f9152fb8429eb55035b794488bf20f05fb2d2f79861f53ea0284f9bff9d39d14747c194d1fbecdb6"
+          }
+        }
+      ],
+      "title": "Basis enforces peer credit_limit ceiling"
+    },
+    {
+      "adapter_kind": "basis_credit_v1",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "cumulative_debt": 0,
+        "cumulative_mu": 0
+      },
+      "id": "F07",
+      "issue": "#265",
+      "steps": [
+        {
+          "action": "basis_accept",
+          "expect_error": "tracker_ref mismatch",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102523628bfc3c759f6f5e5c878f136c051373685c4905e638ed47585ca66537e3803582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "0381940171ed8454f94f764192defdfd1320f0db5d2a78fb26c135230070229619227726ca5b779cd43ca662ce1289df9ce6dddd306c63d3c0cc4f3b6a6dc481af",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "84121a6894a963b80f5e00afd3c7a71e7dea6d7ae8beea6ea68459c4461ae44e",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02523628bfc3c759f6f5e5c878f136c051373685c4905e638ed47585ca66537e38",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000002bc0000000000002710523628bfc3c759f6f5e5c878f136c051373685c4905e638ed47585ca66537e38",
+            "upstream_basis_signature_check": null,
+            "upstream_basis_signature_hex": null
+          }
+        }
+      ],
+      "title": "Basis rejects mismatched tracker_ref"
+    },
+    {
+      "adapter_kind": "basis_credit_v1",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "cumulative_debt": 0,
+        "cumulative_mu": 0
+      },
+      "id": "F08",
+      "issue": "#265",
+      "steps": [
+        {
+          "action": "basis_accept",
+          "expect_error": "invalid issuer Schnorr signature",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": false,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02b9a9340dff51af0a40f8f8caae20a3689075873fe1f132256ad3526f33b984d56f65fc9bf3e011d8b314ee9fbf33761a08a3bb5ce622a09cf36b0ba5e0fe1fb1",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "4d17f8b2a164281a6cc8b5179fb51d1280bbe5a2a04d69ab40e1ce2930fcb37b",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000002bc0000000000002710c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": null,
+            "upstream_basis_signature_hex": null
+          }
+        }
+      ],
+      "title": "Basis rejects forged issuer Schnorr signature"
+    },
+    {
+      "adapter_kind": "basis_credit_v1",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "cumulative_debt": 0,
+        "cumulative_mu": 0
+      },
+      "id": "F09",
+      "issue": "#265",
+      "steps": [
+        {
+          "action": "basis_accept",
+          "expect_error": "network_id mismatch",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d746573746e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02af732c78a9db0ec46f1fa26e8120d1f6256ad421d4b2bf7e7dc4b434eb8bc867547c6a1db9b62ef44f672f2fdbf6cd6ee3119485df6b606146f7899bf3e78f6b",
+            "network_id": "ergo-testnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "373e400d923314b959fccdf192221b7ce96b82f48405aeca145aafdc66eb115c",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000002bc0000000000002710c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": null,
+            "upstream_basis_signature_hex": null
+          }
+        }
+      ],
+      "title": "Basis rejects cross-network replay (ergo-testnet -> ergo-mainnet)"
+    },
+    {
+      "adapter_kind": "basis_credit_v1",
+      "expected_outcome": "ACCEPT",
+      "final_state": {
+        "cumulative_debt": 2800,
+        "cumulative_mu": 1200
+      },
+      "id": "F10",
+      "issue": "#265",
+      "steps": [
+        {
+          "action": "basis_accept",
+          "expect_delta": 2100,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719038408190834091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 2100,
+            "cumulative_mu": 900,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "0282c5d17746b4b5d678a983ed241e231162e3519b221cfa16619a77b4dc8a9bf1556196272fe552d6969e28c9899b1c3f0558a244eb95b219cb81064d435ba5b9",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "fa515d38aff317691b87493fe87f531f9c1d4e00e4cf8b3f98506fa13d56062c",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000008340000000000002710c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "028a19ead33fd99af8fd7544ed167dcd54adbc050ca8d9fed47e78026fb7ef29903d63630ef9de352f38d31a9c19b7e76bca461d4e79cd56cf862e3f70cd51a699"
+          }
+        },
+        {
+          "action": "basis_restart_from_snapshot",
+          "expect_outcome": "ACCEPT",
+          "snapshot": {
+            "cumulative_charge": 2100,
+            "cumulative_mu": 900,
+            "session_epoch": 1
+          }
+        },
+        {
+          "action": "basis_accept",
+          "expect_error": "decreasing cumulative_mu",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f05582000000000000000000000000000000000000000000000000000000000000000000601071902580819057809192af80af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 1400,
+            "cumulative_mu": 600,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02ab615de5fa63350c9b77bf2b245f04b6cc668ab006016c95d3061e71cf81e35b5c7a608bf6ebb24f443686ada742408bb66ed75a5cc6501be68e05d6ce82fd73",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "595943e60329dd3849a9a21a6affe1d14ead9b37d7fc1f6d808e5c000a7f0c86",
+            "timestamp_ms": 11000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000005780000000000002af8c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "0296beff645096fa1e4e7723aa578ef4f4e6822387b266252d48eb8e1d243a97d5225bdc2297a97ecfb430816b40853533acadd6a2cdbfa470c60a8d1ff3a7e1c7"
+          }
+        },
+        {
+          "action": "basis_accept",
+          "expect_delta": 700,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f05582000000000000000000000000000000000000000000000000000000000000000000601071904b008190af009192ee00af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 2800,
+            "cumulative_mu": 1200,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "028adacc90dc9af3030099366211f5e804382680b79592000147d6f693c6b67ee50339755dd10b13e793b7fbaf9e9a31c29b5b552788a656004b33889ad90a7d3a",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "bb27ba9f6b22fccade996b26143d2e5b312206864706527a8129979c2814e710",
+            "timestamp_ms": 12000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a0000000000000af00000000000002ee0c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "020f511a01320adaee3d163e2681362066e6941a2e6476aeb5736d635b561938220051082b995619df6f7114b54afaeba36e4602fa87fd1e88abd4d93e6516a1e5"
+          }
+        }
+      ],
+      "title": "Basis durable MeterSnapshot restart recovery blocks stale MU and advances"
+    },
+    {
+      "adapter_kind": "ergo_prepaid_v1",
+      "expected_outcome": "ACCEPT",
+      "final_state": {
+        "close_mode": "PAYEE_REDEEMED",
+        "closed": true,
+        "refunded_payer_amount": 3600,
+        "settled_payee_amount": 1400
+      },
+      "id": "F11",
+      "issue": "#711",
+      "steps": [
+        {
+          "action": "channel_accept",
+          "current_height": 1100,
+          "expect_delta": 700,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+            "session_epoch": 1,
+            "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+          }
+        },
+        {
+          "action": "channel_accept",
+          "current_height": 1200,
+          "expect_delta": 700,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719025808190578091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 1400,
+            "cumulative_mu": 600,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "02e4a1cd7ab52929c8fbbdc392900b484171496b512ec87e4f0dc661888a0fd7884e6032c33976a09a3e56ed4d21130c1a8db823d954c6c6a45f79bc7c426fb26f",
+            "session_epoch": 1,
+            "signing_digest_hex": "ac9e562b08ebb5c1e40b5077dd33dd20bdc15a5edcfeae378802d6eb7b63c97e"
+          }
+        },
+        {
+          "action": "channel_redeem",
+          "claim": {
+            "claim_height": 1500,
+            "domain_tag": "valun/celaut/ergo-prepaid-redeem/v1",
+            "instrument_type": "ChannelRedemptionClaim",
+            "payee_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payee_signature_hex": "0254a05ec96786e8b4ffd990c3f03772180af18da989b4646166fa998ac6cfb89852d9f0c646a07b6a3d903e7162cf423d583e93fe22c36ccf48cde5734cd0fd1e",
+            "redemption_cbor_hex": "825820ac9e562b08ebb5c1e40b5077dd33dd20bdc15a5edcfeae378802d6eb7b63c97e1905dc",
+            "redemption_digest_hex": "a2566952d3710914718dce74222bd6daf0de97ee04c537849545c647c036eeca",
+            "voucher": {
+              "adapter_kind": "ergo_prepaid_v1",
+              "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+              "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719025808190578091907d0",
+              "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+              "cumulative_amount": 1400,
+              "cumulative_mu": 600,
+              "domain_tag": "valun/celaut/ergo-prepaid/v1",
+              "expiry_height": 2000,
+              "instrument_type": "PrepaidChannelVoucher",
+              "network_id": "ergo-mainnet",
+              "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+              "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+              "payer_signature_check": {
+                "e_positive": true,
+                "valid": true,
+                "z_positive": true
+              },
+              "payer_signature_hex": "02e4a1cd7ab52929c8fbbdc392900b484171496b512ec87e4f0dc661888a0fd7884e6032c33976a09a3e56ed4d21130c1a8db823d954c6c6a45f79bc7c426fb26f",
+              "session_epoch": 1,
+              "signing_digest_hex": "ac9e562b08ebb5c1e40b5077dd33dd20bdc15a5edcfeae378802d6eb7b63c97e"
+            }
+          },
+          "current_height": 1500,
+          "expect_change": 3600,
+          "expect_outcome": "ACCEPT",
+          "expect_payout": 1400
+        }
+      ],
+      "title": "Prepaid channel rational MU vouchers and terminal payee-signed redemption"
+    },
+    {
+      "adapter_kind": "ergo_prepaid_v1",
+      "expected_outcome": "ACCEPT",
+      "final_state": {
+        "cumulative_amount": 700,
+        "cumulative_mu": 300
+      },
+      "id": "F12",
+      "issue": "#711",
+      "steps": [
+        {
+          "action": "channel_accept",
+          "current_height": 1100,
+          "expect_delta": 700,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+            "session_epoch": 1,
+            "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+          }
+        },
+        {
+          "action": "channel_accept",
+          "current_height": 1105,
+          "expect_delta": 0,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+            "session_epoch": 1,
+            "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+          }
+        }
+      ],
+      "title": "Prepaid channel idempotent duplicate voucher yields zero delta"
+    },
+    {
+      "adapter_kind": "ergo_prepaid_v1",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "cumulative_amount": 0,
+        "cumulative_mu": 0
+      },
+      "id": "F13",
+      "issue": "#711",
+      "steps": [
+        {
+          "action": "channel_accept",
+          "current_height": 1100,
+          "expect_error": "capacity exceeded",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f0558200000000000000000000000000000000000000000000000000000000000000000060107190bb808191b58091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 7000,
+            "cumulative_mu": 3000,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "03737ef8d83c5087920edf8a9c09a196fe117bbdaba72626aa603c81c1f4a0126a4c533e1ac3c88f1af7671655a889a416c5e4212ac1804f7c872cce098da7eb53",
+            "session_epoch": 1,
+            "signing_digest_hex": "2b2c0461360a690d63b6568e9387bf3c48b1a9b599efb458bcaf488c6150c8b0"
+          }
+        }
+      ],
+      "title": "Prepaid channel enforces collateral capacity ceiling"
+    },
+    {
+      "adapter_kind": "ergo_prepaid_v1",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "cumulative_amount": 1400,
+        "cumulative_mu": 600,
+        "session_epoch": 2
+      },
+      "id": "F14",
+      "issue": "#711",
+      "steps": [
+        {
+          "action": "channel_accept",
+          "current_height": 1100,
+          "expect_delta": 1400,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006020719025808190578091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 1400,
+            "cumulative_mu": 600,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "0384faf92f8c1fcb7312565c6212c276db576400511175b0c4bdddb8e2e8970f4044d8e0a51d4270daf3b852309ff17addfabe509a406f02e7f35da02817a3661a",
+            "session_epoch": 2,
+            "signing_digest_hex": "b30a86534624b0b5500734ad85b516d4e674f4ab2a5ccbf3faceae6a71b770c8"
+          }
+        },
+        {
+          "action": "channel_accept",
+          "current_height": 1110,
+          "expect_error": "decreasing cumulative_mu",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006020719012c081902bc091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "0326de55b1b1d3db9859f4ab007b6fc92b67b231567bea47f57f4106fc0d8b836e281afa8388a577f386af560c02b03d5053841e55cc097f191a6ed34ab5a5a4f7",
+            "session_epoch": 2,
+            "signing_digest_hex": "c5e4d7be96b149990f42635c300d41d48a91d8db7430098d7bd6fab61925e34d"
+          }
+        },
+        {
+          "action": "channel_accept",
+          "current_height": 1110,
+          "expect_error": "stale session_epoch",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719038408190834091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 2100,
+            "cumulative_mu": 900,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "039d83775f793b848e8837dce9153158f20665b58fe7c13d9d068bc802458f925110563b8e1adad6b14823293d27d4086f3d36e58bd72ab137d1f852e3bd55e348",
+            "session_epoch": 1,
+            "signing_digest_hex": "6c8007757d08409a3bce0fec3041501e46f8b564a844f03e8b580d76a64004b4"
+          }
+        }
+      ],
+      "title": "Prepaid channel rejects decreasing MU and stale session_epoch"
+    },
+    {
+      "adapter_kind": "ergo_prepaid_v1",
+      "expected_outcome": "ACCEPT",
+      "final_state": {
+        "close_mode": "PAYER_REFUNDED",
+        "closed": true,
+        "refunded_payer_amount": 5000
+      },
+      "id": "F15",
+      "issue": "#711",
+      "steps": [
+        {
+          "action": "channel_accept",
+          "current_height": 1100,
+          "expect_delta": 700,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+            "session_epoch": 1,
+            "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+          }
+        },
+        {
+          "action": "channel_redeem",
+          "claim": {
+            "claim_height": 2000,
+            "domain_tag": "valun/celaut/ergo-prepaid-redeem/v1",
+            "instrument_type": "ChannelRedemptionClaim",
+            "payee_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payee_signature_hex": "02aee60805858dee590d2dbd6408234384b41cabd33f307453c83976e76393af4f188a72b154a08435ba96fe3b9230b89e5369dc1967f5cecb411e346fc02ce4c5",
+            "redemption_cbor_hex": "82582076ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb5571907d0",
+            "redemption_digest_hex": "1a47ef4f7262ca2837c6ed8884372f0b9fded09390b1502f3655fd09772bc528",
+            "voucher": {
+              "adapter_kind": "ergo_prepaid_v1",
+              "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+              "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+              "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+              "cumulative_amount": 700,
+              "cumulative_mu": 300,
+              "domain_tag": "valun/celaut/ergo-prepaid/v1",
+              "expiry_height": 2000,
+              "instrument_type": "PrepaidChannelVoucher",
+              "network_id": "ergo-mainnet",
+              "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+              "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+              "payer_signature_check": {
+                "e_positive": true,
+                "valid": true,
+                "z_positive": true
+              },
+              "payer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+              "session_epoch": 1,
+              "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+            }
+          },
+          "current_height": 2000,
+          "expect_error": "expiry_height",
+          "expect_outcome": "REJECT"
+        },
+        {
+          "action": "channel_refund",
+          "current_height": 1999,
+          "expect_error": "before expiry_height",
+          "expect_outcome": "REJECT",
+          "payer_refund_signature_check": {
+            "e_positive": true,
+            "valid": true,
+            "z_positive": true
+          },
+          "payer_refund_signature_hex": "02623a4eac70b21099b966a56a920b19327eb4b264cf5d9a2a4711e988a76b325504a2da2e52def79b239e155bfffc5aabff050b6e2f730e4f88aa07c1b4abf075",
+          "refund_digest_hex": "42497650e158aef64339d05f538f539490f42d2086e5c6147bdddd3538911a6e"
+        },
+        {
+          "action": "channel_refund",
+          "current_height": 2000,
+          "expect_outcome": "ACCEPT",
+          "expect_refund": 5000,
+          "payer_refund_signature_check": {
+            "e_positive": true,
+            "valid": true,
+            "z_positive": true
+          },
+          "payer_refund_signature_hex": "0212b854d8c47d54a89c4702f0d9b277a00b2eec2a586f2b51a989a1d0232b1cc0674644a4c9e30472b6c9b7c86bf9477e25cb0a54bb7e5a35d6a9536e05bb61c6",
+          "refund_digest_hex": "7d27458d25c17b53f3bb8fed15eededc00918911fb5412ba8d319697ea4e79cf"
+        }
+      ],
+      "title": "Prepaid channel strict expiry height boundary for redeem vs post-expiry payer refund"
+    },
+    {
+      "adapter_kind": "ergo_prepaid_v1",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "closed": false,
+        "cumulative_amount": 2100,
+        "cumulative_mu": 900
+      },
+      "id": "F16",
+      "issue": "#711",
+      "steps": [
+        {
+          "action": "channel_accept",
+          "current_height": 1100,
+          "expect_delta": 700,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+            "session_epoch": 1,
+            "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+          }
+        },
+        {
+          "action": "channel_accept",
+          "current_height": 1200,
+          "expect_delta": 1400,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719038408190834091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 2100,
+            "cumulative_mu": 900,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "039d83775f793b848e8837dce9153158f20665b58fe7c13d9d068bc802458f925110563b8e1adad6b14823293d27d4086f3d36e58bd72ab137d1f852e3bd55e348",
+            "session_epoch": 1,
+            "signing_digest_hex": "6c8007757d08409a3bce0fec3041501e46f8b564a844f03e8b580d76a64004b4"
+          }
+        },
+        {
+          "action": "channel_redeem",
+          "claim": {
+            "claim_height": 1300,
+            "domain_tag": "valun/celaut/ergo-prepaid-redeem/v1",
+            "instrument_type": "ChannelRedemptionClaim",
+            "payee_signature_check": {
+              "e_positive": false,
+              "valid": false,
+              "z_positive": false
+            },
+            "payee_signature_hex": "",
+            "redemption_cbor_hex": "8258206c8007757d08409a3bce0fec3041501e46f8b564a844f03e8b580d76a64004b4190514",
+            "redemption_digest_hex": "140ce785663f627f870a4ddb9c11001c4abc401bfe2140ab3b6c9e557f5ae885",
+            "voucher": {
+              "adapter_kind": "ergo_prepaid_v1",
+              "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+              "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719038408190834091907d0",
+              "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+              "cumulative_amount": 2100,
+              "cumulative_mu": 900,
+              "domain_tag": "valun/celaut/ergo-prepaid/v1",
+              "expiry_height": 2000,
+              "instrument_type": "PrepaidChannelVoucher",
+              "network_id": "ergo-mainnet",
+              "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+              "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+              "payer_signature_check": {
+                "e_positive": true,
+                "valid": true,
+                "z_positive": true
+              },
+              "payer_signature_hex": "039d83775f793b848e8837dce9153158f20665b58fe7c13d9d068bc802458f925110563b8e1adad6b14823293d27d4086f3d36e58bd72ab137d1f852e3bd55e348",
+              "session_epoch": 1,
+              "signing_digest_hex": "6c8007757d08409a3bce0fec3041501e46f8b564a844f03e8b580d76a64004b4"
+            }
+          },
+          "current_height": 1300,
+          "expect_error": "payee signature",
+          "expect_outcome": "REJECT"
+        },
+        {
+          "action": "channel_redeem",
+          "claim": {
+            "claim_height": 1300,
+            "domain_tag": "valun/celaut/ergo-prepaid-redeem/v1",
+            "instrument_type": "ChannelRedemptionClaim",
+            "payee_signature_check": {
+              "e_positive": false,
+              "valid": false,
+              "z_positive": true
+            },
+            "payee_signature_hex": "033a382ed13843cb4c7dcf0cb11d86f170caffb31e15ec6c942c75801f1d95339c2fdb43e2356acdc72ac50afacb39a8e8a5e95fc67816157f6c55fabc00b23e06",
+            "redemption_cbor_hex": "8258206c8007757d08409a3bce0fec3041501e46f8b564a844f03e8b580d76a64004b4190514",
+            "redemption_digest_hex": "140ce785663f627f870a4ddb9c11001c4abc401bfe2140ab3b6c9e557f5ae885",
+            "voucher": {
+              "adapter_kind": "ergo_prepaid_v1",
+              "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+              "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719038408190834091907d0",
+              "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+              "cumulative_amount": 2100,
+              "cumulative_mu": 900,
+              "domain_tag": "valun/celaut/ergo-prepaid/v1",
+              "expiry_height": 2000,
+              "instrument_type": "PrepaidChannelVoucher",
+              "network_id": "ergo-mainnet",
+              "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+              "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+              "payer_signature_check": {
+                "e_positive": true,
+                "valid": true,
+                "z_positive": true
+              },
+              "payer_signature_hex": "039d83775f793b848e8837dce9153158f20665b58fe7c13d9d068bc802458f925110563b8e1adad6b14823293d27d4086f3d36e58bd72ab137d1f852e3bd55e348",
+              "session_epoch": 1,
+              "signing_digest_hex": "6c8007757d08409a3bce0fec3041501e46f8b564a844f03e8b580d76a64004b4"
+            }
+          },
+          "current_height": 1300,
+          "expect_error": "payee signature",
+          "expect_outcome": "REJECT"
+        },
+        {
+          "action": "channel_redeem",
+          "claim": {
+            "claim_height": 1300,
+            "domain_tag": "valun/celaut/ergo-prepaid-redeem/v1",
+            "instrument_type": "ChannelRedemptionClaim",
+            "payee_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payee_signature_hex": "025406ddda1d643d19f10aa6f073fcba65da8757fc5abfa98b8b86e1169bdd0a6b7000d691bf072c23d87edb21536060cc81df0a8c48f139848273e4a6222a5682",
+            "redemption_cbor_hex": "82582076ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557190514",
+            "redemption_digest_hex": "5a862c8d69c0b47be7f206fa41b5d8fec08fabbfff69f67075a5aa72ccc5827a",
+            "voucher": {
+              "adapter_kind": "ergo_prepaid_v1",
+              "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+              "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+              "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+              "cumulative_amount": 700,
+              "cumulative_mu": 300,
+              "domain_tag": "valun/celaut/ergo-prepaid/v1",
+              "expiry_height": 2000,
+              "instrument_type": "PrepaidChannelVoucher",
+              "network_id": "ergo-mainnet",
+              "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+              "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+              "payer_signature_check": {
+                "e_positive": true,
+                "valid": true,
+                "z_positive": true
+              },
+              "payer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+              "session_epoch": 1,
+              "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+            }
+          },
+          "current_height": 1300,
+          "expect_error": "decreasing cumulative_mu",
+          "expect_outcome": "REJECT"
+        }
+      ],
+      "title": "V03C blocks third-party/payer stale-voucher griefing via mandatory payee Schnorr signature"
+    },
+    {
+      "adapter_kind": "ergo_prepaid_v1",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "close_mode": "PAYEE_REDEEMED",
+        "closed": true,
+        "settled_payee_amount": 700
+      },
+      "id": "F17",
+      "issue": "#711",
+      "steps": [
+        {
+          "action": "channel_accept",
+          "current_height": 1100,
+          "expect_delta": 700,
+          "expect_outcome": "ACCEPT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+            "session_epoch": 1,
+            "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+          }
+        },
+        {
+          "action": "channel_redeem",
+          "claim": {
+            "claim_height": 1200,
+            "domain_tag": "valun/celaut/ergo-prepaid-redeem/v1",
+            "instrument_type": "ChannelRedemptionClaim",
+            "payee_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payee_signature_hex": "02ef24cb73f421bc2e1684f72593b8a36e8eb0add4bd841fca12ca1c2a2fd3941749ca370fb960b4c49e50b4450c2c2c2b47975118b4511d117cb1b53de5b06a56",
+            "redemption_cbor_hex": "82582076ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb5571904b0",
+            "redemption_digest_hex": "1152abe7a36616539165a3244b52c498d9d9b402169e97fffce884542f4b0b1b",
+            "voucher": {
+              "adapter_kind": "ergo_prepaid_v1",
+              "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+              "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+              "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+              "cumulative_amount": 700,
+              "cumulative_mu": 300,
+              "domain_tag": "valun/celaut/ergo-prepaid/v1",
+              "expiry_height": 2000,
+              "instrument_type": "PrepaidChannelVoucher",
+              "network_id": "ergo-mainnet",
+              "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+              "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+              "payer_signature_check": {
+                "e_positive": true,
+                "valid": true,
+                "z_positive": true
+              },
+              "payer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+              "session_epoch": 1,
+              "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+            }
+          },
+          "current_height": 1200,
+          "expect_change": 4300,
+          "expect_outcome": "ACCEPT",
+          "expect_payout": 700
+        },
+        {
+          "action": "channel_redeem",
+          "claim": {
+            "claim_height": 1200,
+            "domain_tag": "valun/celaut/ergo-prepaid-redeem/v1",
+            "instrument_type": "ChannelRedemptionClaim",
+            "payee_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payee_signature_hex": "02ef24cb73f421bc2e1684f72593b8a36e8eb0add4bd841fca12ca1c2a2fd3941749ca370fb960b4c49e50b4450c2c2c2b47975118b4511d117cb1b53de5b06a56",
+            "redemption_cbor_hex": "82582076ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb5571904b0",
+            "redemption_digest_hex": "1152abe7a36616539165a3244b52c498d9d9b402169e97fffce884542f4b0b1b",
+            "voucher": {
+              "adapter_kind": "ergo_prepaid_v1",
+              "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+              "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+              "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+              "cumulative_amount": 700,
+              "cumulative_mu": 300,
+              "domain_tag": "valun/celaut/ergo-prepaid/v1",
+              "expiry_height": 2000,
+              "instrument_type": "PrepaidChannelVoucher",
+              "network_id": "ergo-mainnet",
+              "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+              "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+              "payer_signature_check": {
+                "e_positive": true,
+                "valid": true,
+                "z_positive": true
+              },
+              "payer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+              "session_epoch": 1,
+              "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+            }
+          },
+          "current_height": 1201,
+          "expect_error": "already closed",
+          "expect_outcome": "REJECT"
+        },
+        {
+          "action": "channel_refund",
+          "current_height": 2005,
+          "expect_error": "already closed",
+          "expect_outcome": "REJECT",
+          "payer_refund_signature_check": {
+            "e_positive": true,
+            "valid": true,
+            "z_positive": true
+          },
+          "payer_refund_signature_hex": "021daf296f534d48ab2a5e44ae93b928190c19ffe7911f251a562461f4b490c2372b215caf782c52ab654b7c276e3a7d204a9abd1cfc1649903e1fd3e49b950be0",
+          "refund_digest_hex": "6652631e09b8837e5f58cbaf4d098774dfe044464a0096d721f5218f3df504ff"
+        }
+      ],
+      "title": "Prepaid channel terminal single-spend blocks double-redeem and post-close refund"
+    },
+    {
+      "adapter_kind": "cross_adapter",
+      "eip4_colliding_raw_id_hex": "c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "channel_ref_prefix": "04",
+        "raw_ids_identical": true,
+        "tracker_ref_prefix": "02"
+      },
+      "id": "F18",
+      "issue": "#265/#711",
+      "steps": [
+        {
+          "action": "basis_accept_foreign_voucher",
+          "expect_error": "cross-adapter rejection",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "payer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+            "session_epoch": 1,
+            "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+          }
+        }
+      ],
+      "title": "PrepaidChannelVoucher rejected by BasisCreditAdapter even when tracker_nft_id == channel_box_id"
+    },
+    {
+      "adapter_kind": "cross_adapter",
+      "eip4_colliding_raw_id_hex": "c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "channel_ref_prefix": "04",
+        "raw_ids_identical": true,
+        "tracker_ref_prefix": "02"
+      },
+      "id": "F19",
+      "issue": "#265/#711",
+      "steps": [
+        {
+          "action": "channel_accept_foreign_note",
+          "current_height": 1100,
+          "expect_error": "cross-adapter rejection",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091927100af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02671ee0c81c31096241f6bca545e5c8eb9321e0dcfcc50eba7ffc65fb586b2b61696e1158fc3faff36f741b6688fb204993e564b8120d3078768e19e88ca730cb",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "4d17f8b2a164281a6cc8b5179fb51d1280bbe5a2a04d69ab40e1ce2930fcb37b",
+            "timestamp_ms": 10000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000002bc0000000000002710c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": {
+              "e_positive": true,
+              "valid": true,
+              "z_positive": true
+            },
+            "upstream_basis_signature_hex": "03a6e7f601622aeaf63bdc2c5e96c0eb1f41bf15d998ed6e1aa4d09917635422d9484b8364041c14f7865586f61e7c36926aa4e573b05bba72eab0b41e6e21d786"
+          }
+        }
+      ],
+      "title": "BasisCreditNote rejected by ErgoPrepaidChannelAdapter even when tracker_nft_id == channel_box_id"
+    },
+    {
+      "adapter_kind": "cross_adapter",
+      "basis_signing_digest_hex": "8283e99c0d9b78830acb864d91a795bd11d952e77af184c6821930547412b626",
+      "channel_signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557",
+      "eip4_colliding_raw_id_hex": "c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+      "expected_outcome": "REJECT",
+      "final_state": {
+        "digests_disjoint": true,
+        "raw_ids_identical": true
+      },
+      "id": "F20",
+      "issue": "#265/#711",
+      "steps": [
+        {
+          "action": "channel_accept",
+          "current_height": 1100,
+          "expect_error": "invalid payer Schnorr signature",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "ergo_prepaid_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "aa006f6572676f5f707265706169645f7631016c6572676f2d6d61696e6e657402582104c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d0",
+            "channel_ref_hex": "04c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "cumulative_amount": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/ergo-prepaid/v1",
+            "expiry_height": 2000,
+            "instrument_type": "PrepaidChannelVoucher",
+            "network_id": "ergo-mainnet",
+            "payee_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "payer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "payer_signature_check": {
+              "e_positive": true,
+              "valid": false,
+              "z_positive": true
+            },
+            "payer_signature_hex": "0254fd5fdfd5ce4c74f524fda605739b3f29798afbb796c4ef90bb7a29a2e4e7b252a355f2e6e6f95a3dd6eeba7715f5d45b51440f434bc0342fa107e5636df610",
+            "session_epoch": 1,
+            "signing_digest_hex": "76ad4729efa2c9ab743a7c0a4ba7e8f157531df0764229f40f337beb480cb557"
+          }
+        },
+        {
+          "action": "basis_accept",
+          "expect_error": "invalid issuer Schnorr signature",
+          "expect_outcome": "REJECT",
+          "instrument": {
+            "adapter_kind": "basis_credit_v1",
+            "asset_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cbor_hex": "ab006f62617369735f6372656469745f7631016c6572676f2d6d61696e6e657402582102c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d03582103cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd0458210266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f055820000000000000000000000000000000000000000000000000000000000000000006010719012c081902bc091907d00af6",
+            "creditor_pubkey_hex": "0266f878bc60077c251d938f868545d12d26ef8e97d28946514697b83ecac2494f",
+            "cumulative_debt": 700,
+            "cumulative_mu": 300,
+            "domain_tag": "valun/celaut/basis-credit/v1",
+            "instrument_type": "BasisCreditNote",
+            "issuer_pubkey_hex": "03cc925f672b72e7c69c9134c06fbc2ed85c7b23141186010bc7b58d3607ffa8cd",
+            "issuer_signature_check": {
+              "e_positive": false,
+              "valid": false,
+              "z_positive": true
+            },
+            "issuer_signature_hex": "02b6a811927aaa57ee89b994d9f8abbc5e1d723e887d63871b89eff9c231f4bb0854fffba89273eb9de840e1714482103f7312db3d394e97176e3b99e721e85c3b",
+            "network_id": "ergo-mainnet",
+            "session_epoch": 1,
+            "signing_digest_hex": "8283e99c0d9b78830acb864d91a795bd11d952e77af184c6821930547412b626",
+            "timestamp_ms": 2000,
+            "token_id_hex": null,
+            "tracker_ref_hex": "02c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_message_hex": "4a6ef3d6acb5d44c31971d2927f0cc7ce110e6925ce16fbf37a637aba400980a00000000000002bc00000000000007d0c5beda167aced226805325543b07071a9eaf0560c7b7f94df658bc3e925cb88d",
+            "upstream_basis_signature_check": null,
+            "upstream_basis_signature_hex": null
+          }
+        }
+      ],
+      "title": "Cross-adapter raw Schnorr signature replay fails in both directions despite identical raw 32B ID"
+    }
+  ]
+}
