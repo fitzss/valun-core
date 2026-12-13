@@ -1,0 +1,38 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.fitzss/valun-core",
+  "title": "Valun Core",
+  "description": "Prompt-injection-proof 6-tool agent bank, P2P clearing & Ergo 6.0.8 covenants (zero deps)",
+  "version": "0.2.0",
+  "websiteUrl": "https://fitzss.github.io/valun-core/",
+  "repository": {
+    "url": "https://github.com/fitzss/valun-core",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "valun-core",
+      "version": "0.2.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "VALUN_DB",
+          "description": "Optional path to local SQLite WAL ledger database file",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

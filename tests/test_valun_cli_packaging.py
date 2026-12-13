@@ -51,3 +51,72 @@ def test_valun_live_demo_end_to_end_and_cli_json() -> None:
     )
     parsed = json.loads(out.stdout)
     assert parsed["ok"] is True and parsed["vm_proofs_passed"] == "14/14"
+
+
+def test_valun_connect_live_remote_peer_and_health_json(tmp_path: pathlib.Path) -> None:
+    import urllib.request
+    from valun_core.acceptance_house import AcceptanceCircuit, CircuitPolicy, PROOF_ACCEPTANCE
+    from valun_core.cbor import blake2b256
+    from valun_core.ledger import ERG_ASSET_ID
+    from valun_core.node import ValunNode
+    from valun_core.schnorr import KeyPair
+    from valun_core.valun_cli import _make_signed_mandate, run_live_connect
+
+    owner_kp = KeyPair.from_seed(b"test-connect-owner")
+    bank_kp = KeyPair.from_seed(b"test-connect-bank")
+    circuit = AcceptanceCircuit(
+        house_id=blake2b256(bank_kp.pubkey),
+        circuit_id=blake2b256(b"test-connect-circuit"),
+        asset_id=bytes.fromhex(ERG_ASSET_ID),
+        initial_capital=500_000,
+        policy=CircuitPolicy(
+            capital_floor=100_000,
+            idle_floor=20_000,
+            aggregate_limit=300_000,
+            individual_limit=50_000,
+            issuer_limit=50_000,
+        ),
+    )
+    server = ValunNode(
+        peer_id="test-public-house",
+        db_path=tmp_path / "house.db",
+        owner_pubkey=owner_kp.pubkey,
+        bank_keypair=bank_kp,
+        host="127.0.0.1",
+        port=0,
+        acceptance_circuit=circuit,
+        house_profile=PROOF_ACCEPTANCE,
+        auto_start=True,
+    )
+    try:
+        server.install_mandate(_make_signed_mandate(owner_kp, bank_kp, house_endorse_authorized=True))
+        server.fund_reserve(ERG_ASSET_ID, 500_000)
+
+        # Verify GET /health and GET /valun/p2p/card.json return CORS JSON
+        with urllib.request.urlopen(f"{server.endpoint_url}/health", timeout=5) as resp:
+            assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+            health = json.loads(resp.read().decode("utf-8"))
+        assert health["ok"] is True
+        assert health["acceptance_house_active"] is True
+        assert health["use_enabled"] is False
+
+        with urllib.request.urlopen(f"{server.endpoint_url}/valun/p2p/card.json", timeout=5) as resp:
+            card_j = json.loads(resp.read().decode("utf-8"))
+        assert card_j["signature_valid"] is True
+        assert card_j["bank_pubkey"] == bank_kp.pubkey.hex()
+
+        # Run full live `valun connect` P2P handshake + Par-vs-Wildcat + real-bill Acceptance House quote
+        res = run_live_connect(server.endpoint_url)
+        assert res["ok"] is True
+        assert res["remote_peer"]["peer_card_signature_valid"] is True
+        assert res["live_quotes"]["wildcat_zero_reserve_bid_bps"] == 0
+        assert res["live_quotes"]["backed_full_reserve_bid_bps"] == 10_000
+        assert res["acceptance_house_endorsement"]["house_signature_valid"] is True
+        assert res["acceptance_house_endorsement"]["zero_reserve_endorsed_bid_bps"] == 10_000
+
+        # Confirm telemetry incremented on remote node
+        health_after = server.get_public_status()
+        assert health_after["unique_external_senders"] >= 1
+        assert health_after["inbound_envelopes"] >= 5
+    finally:
+        server.stop()

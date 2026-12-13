@@ -454,6 +454,26 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
     seed_bytes = bytes.fromhex(args.seed) if args.seed else blake2b256(f"valun-node-{args.name}".encode())
     owner_kp = KeyPair.from_seed(seed_bytes, domain="valun/owner/1")
     bank_kp = KeyPair.from_seed(seed_bytes, domain="valun/bank/1")
+    erg_bytes = bytes.fromhex(ERG_ASSET_ID)
+    is_house = bool(getattr(args, "acceptance_house", False))
+    init_reserve = 500_000 if is_house else 0
+    circuit = (
+        AcceptanceCircuit(
+            house_id=blake2b256(bank_kp.pubkey),
+            circuit_id=blake2b256(f"valun-house-circuit-{args.name}".encode()),
+            asset_id=erg_bytes,
+            initial_capital=init_reserve,
+            policy=CircuitPolicy(
+                capital_floor=100_000,
+                idle_floor=20_000,
+                aggregate_limit=300_000,
+                individual_limit=50_000,
+                issuer_limit=50_000,
+            ),
+        )
+        if is_house
+        else None
+    )
     node = ValunNode(
         peer_id=args.name,
         db_path=pathlib.Path(args.db),
@@ -461,8 +481,23 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
         bank_keypair=bank_kp,
         host=args.host,
         port=args.port,
+        public_url=getattr(args, "public_url", None),
+        acceptance_circuit=circuit,
+        house_profile=PROOF_ACCEPTANCE if is_house else None,
         auto_start=True,
     )
+    mandate = _make_signed_mandate(
+        owner_kp,
+        bank_kp,
+        max_single=50_000,
+        max_outstanding=300_000,
+        max_24h=300_000,
+        unsecured_incoming_max=0,
+        house_endorse_authorized=is_house,
+    )
+    node.install_mandate(mandate)
+    if init_reserve > 0:
+        node.fund_reserve(ERG_ASSET_ID, init_reserve)
     card = node.get_peer_card()
     info = {
         "status": "RUNNING",
@@ -470,6 +505,8 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
         "endpoint_url": node.endpoint_url,
         "bank_pubkey": node.bank_pubkey33.hex(),
         "owner_pubkey": owner_kp.pubkey.hex(),
+        "capabilities": list(card.capabilities),
+        "acceptance_house_active": is_house,
         "peer_card_cbor_hex": card.to_cbor().hex(),
         "db_path": str(pathlib.Path(args.db).resolve()),
         "use_enabled": False,
@@ -504,7 +541,7 @@ def _cmd_node_card(args: argparse.Namespace) -> int:
             {
                 "ok": True,
                 "peer_id": card.peer_id,
-                "bank_pubkey": card.bank_pubkey.hex(),
+                "bank_pubkey": card.bank_pubkey33.hex(),
                 "endpoint_url": card.endpoint_url,
                 "capabilities": list(card.capabilities),
                 "created_at": card.created_at,
@@ -513,6 +550,167 @@ def _cmd_node_card(args: argparse.Namespace) -> int:
             indent=2,
         )
     )
+    return 0
+
+
+def run_live_connect(peer_url: str) -> dict[str, Any]:
+    """Execute a live cryptographic P2P handshake, Par-vs-Wildcat quote, and Acceptance House check against any remote ValunNode."""
+    t0 = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="valun-connect-") as tmp:
+        tmp_path = pathlib.Path(tmp)
+        client_owner = KeyPair.generate()
+        client_bank = KeyPair.generate()
+        buyer_kp = KeyPair.generate()
+        node = ValunNode(
+            peer_id=f"client-{client_bank.pubkey.hex()[:10]}",
+            db_path=tmp_path / "client.db",
+            owner_pubkey=client_owner.pubkey,
+            bank_keypair=client_bank,
+            host="127.0.0.1",
+            port=0,
+            auto_start=True,
+        )
+        try:
+            node.install_mandate(_make_signed_mandate(client_owner, client_bank))
+            # 1. Fetch & Schnorr-verify remote PeerCard directly from user-supplied URL
+            remote_card = node.discover_and_register_peer(peer_url)
+            # 2. Signed HELLO exchange over live HTTP/HTTPS CBOR
+            hello_card = node.exchange_hello(remote_card.bank_pubkey33)
+            # 3. Live Par vs Wildcat V08 discount quotes from the remote peer
+            face = 10_000
+            wildcat_q = node.request_discount_quote(
+                remote_card.bank_pubkey33,
+                blake2b256(b"connect-wildcat-" + client_bank.pubkey).hex(),
+                reserve_amount=0,
+                guarantee_amount=0,
+                blocks_to_clear=720,
+                issuer_pubkey=client_bank.pubkey,
+                asset_id=ERG_ASSET_ID,
+                face=face,
+            )
+            backed_q = node.request_discount_quote(
+                remote_card.bank_pubkey33,
+                blake2b256(b"connect-backed-" + client_bank.pubkey).hex(),
+                reserve_amount=face,
+                guarantee_amount=0,
+                blocks_to_clear=720,
+                issuer_pubkey=buyer_kp.pubkey,
+                asset_id=ERG_ASSET_ID,
+                face=face,
+            )
+
+            # 4. If remote peer is an Acceptance House, prove a real local EXEC.X86.V1 bugfix and request a live signed endorsement!
+            house_result: dict[str, Any] | None = None
+            if "ACCEPTANCE_HOUSE" in remote_card.capabilities:
+                w1, w2, w3 = KeyPair.generate(), KeyPair.generate(), KeyPair.generate()
+                oracle = ExecX86Oracle(command=[sys.executable, "-m", "unittest", "discover", "-q"])
+                base_files = {
+                    "calc.py": "def clamp(x: int) -> int:\n    return x\n",
+                    "test_calc.py": (
+                        "import unittest\nfrom calc import clamp\n"
+                        "class T(unittest.TestCase):\n"
+                        "    def test_cap(self): self.assertEqual(clamp(15000), 10000)\n"
+                    ),
+                }
+                patch_files = {
+                    "calc.py": "def clamp(x: int) -> int:\n    return max(0, min(10000, x))\n",
+                    "test_calc.py": base_files["test_calc.py"],
+                }
+                fid = blake2b256(b"connect-facility-" + client_bank.pubkey)
+                work_res = oracle.verify_and_emit(
+                    mode=ExecMode.EXEC_PASS,
+                    facility_id=fid,
+                    tranche=0,
+                    base_files=base_files,
+                    patch_files=patch_files,
+                    witness_keypairs=(w1, w2, w3),
+                    contract_nonce=1,
+                )
+                assert work_res.passed and work_res.envelope is not None
+                rid = work_res.envelope.receipt.receipt_id()
+                node.send_delivery_receipt(remote_card.bank_pubkey33, work_res.envelope)
+                bill_id = blake2b256(b"connect-real-bill-" + client_bank.pubkey)
+                endorse = node.request_house_endorsement(
+                    remote_card.bank_pubkey33,
+                    bill_id=bill_id,
+                    asset_id=ERG_ASSET_ID,
+                    face=face,
+                    issuer_pubkey=buyer_kp.pubkey,
+                    initial_payee_pubkey=client_bank.pubkey,
+                    delivery_receipt_id=rid,
+                    delivery_domain="SOFTWARE_DELIVERY",
+                    current_height=1_000,
+                    maturity_height=2_440,
+                    group_mask=1,
+                )
+                assert endorse["accepted"] is True
+                endorsed_q = node.request_discount_quote(
+                    remote_card.bank_pubkey33,
+                    bill_id.hex(),
+                    reserve_amount=0,
+                    guarantee_amount=endorse["cap"],
+                    blocks_to_clear=720,
+                    issuer_pubkey=buyer_kp.pubkey,
+                    asset_id=ERG_ASSET_ID,
+                    face=face,
+                )
+                house_result = {
+                    "house_name": endorse["quote"].house_name,
+                    "delivery_receipt_id": rid.hex(),
+                    "spread_bps": endorse["spread_bps"],
+                    "guarantee_cap": endorse["cap"],
+                    "premium_atoms": endorse["quote"].premium_atoms,
+                    "house_signature_valid": endorse["quote"].verify_signature(),
+                    "zero_reserve_endorsed_bid_bps": endorsed_q["bid_bps"],
+                }
+
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            return {
+                "ok": True,
+                "version": __version__,
+                "elapsed_ms": elapsed_ms,
+                "remote_peer": {
+                    "peer_id": hello_card.peer_id,
+                    "bank_pubkey": hello_card.bank_pubkey33.hex(),
+                    "endpoint_url": hello_card.endpoint_url,
+                    "capabilities": list(hello_card.capabilities),
+                    "peer_card_signature_valid": True,
+                },
+                "local_ephemeral_pubkey": client_bank.pubkey.hex(),
+                "live_quotes": {
+                    "wildcat_zero_reserve_bid_bps": wildcat_q["bid_bps"],
+                    "wildcat_status": wildcat_q["status"],
+                    "backed_full_reserve_bid_bps": backed_q["bid_bps"],
+                    "backed_status": backed_q["status"],
+                },
+                "acceptance_house_endorsement": house_result,
+            }
+        finally:
+            node.stop()
+
+
+def _cmd_connect(args: argparse.Namespace) -> int:
+    res = run_live_connect(args.url)
+    if args.json:
+        print(json.dumps(res, indent=2))
+        return 0
+    rp = res["remote_peer"]
+    lq = res["live_quotes"]
+    he = res["acceptance_house_endorsement"]
+    print(f"valun-core v{res['version']} — Live P2P Session Verified ({res['elapsed_ms']} ms)")
+    print(f"  Remote Peer        : {rp['peer_id']} @ {rp['endpoint_url']}")
+    print(f"  Verified Pubkey    : {rp['bank_pubkey']} (Schnorr PeerCard + HELLO ACK valid)")
+    print(f"  Capabilities       : {', '.join(rp['capabilities'])}")
+    print(
+        f"  Par vs Wildcat     : 0-reserve -> {lq['wildcat_zero_reserve_bid_bps']} bps ({lq['wildcat_status']}) | "
+        f"backed -> {lq['backed_full_reserve_bid_bps']} bps ({lq['backed_status']})"
+    )
+    if he is not None:
+        print(
+            f"  Acceptance House   : {he['house_name']} endorsed real-bill {he['delivery_receipt_id'][:12]}... "
+            f"at {he['spread_bps']} bps (cap={he['guarantee_cap']}, sig_valid={he['house_signature_valid']}) "
+            f"-> $0-reserve bill quoted at {he['zero_reserve_endorsed_bid_bps']} bps PAR"
+        )
     return 0
 
 
@@ -538,6 +736,8 @@ def main(argv: list[str] | None = None) -> int:
     p_start.add_argument("--name", default="operator", help="Local operator label")
     p_start.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1)")
     p_start.add_argument("--port", type=int, default=0, help="Bind port (0 = ephemeral)")
+    p_start.add_argument("--public-url", default=None, help="Advertised external URL for PeerCard (e.g. https://...)")
+    p_start.add_argument("--acceptance-house", action="store_true", help="Enable competing FIFO-INTERVAL-1 Acceptance House role")
     p_start.add_argument("--db", default="valun_node.db", help="SQLite WAL ledger file path")
     p_start.add_argument("--seed", default=None, help="Optional 64-hex deterministic seed (dev/test only)")
     p_start.add_argument("--duration-sec", type=float, default=None, help="Optional auto-stop duration in seconds")
@@ -546,6 +746,11 @@ def main(argv: list[str] | None = None) -> int:
     p_card = node_sub.add_parser("card", help="Fetch & verify a peer's signed PeerCard over HTTP")
     p_card.add_argument("--url", required=True, help="Peer base URL (e.g. http://127.0.0.1:9100)")
     p_card.set_defaults(func=_cmd_node_card)
+
+    p_connect = sub.add_parser("connect", help="Connect to a live remote ValunNode for P2P handshake, quotes, and house endorsement")
+    p_connect.add_argument("url", help="Remote peer base URL (http:// or https://)")
+    p_connect.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_connect.set_defaults(func=_cmd_connect)
 
     p_mcp = sub.add_parser("mcp", help="Run canonical 6-tool valun-bank/1 local stdio MCP server")
     p_mcp.add_argument("mcp_args", nargs=argparse.REMAINDER)

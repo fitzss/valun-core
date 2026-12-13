@@ -1109,11 +1109,13 @@ class DirectPeerTransport:
         port: int = 0,
         get_peer_card: Callable[[], PeerCard],
         on_envelope_bytes: Callable[[bytes], tuple[int, bytes]],
+        get_status: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self.host = host
         self._requested_port = int(port)
         self._get_peer_card = get_peer_card
         self._on_envelope_bytes = on_envelope_bytes
+        self._get_status = get_status
         self._server: _ValunThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._actual_port: int | None = None
@@ -1142,24 +1144,47 @@ class DirectPeerTransport:
 
             get_card = self._get_peer_card
             handle_env = self._on_envelope_bytes
+            get_status = self._get_status
 
             class _Handler(BaseHTTPRequestHandler):
                 protocol_version = "HTTP/1.1"
 
                 def setup(self) -> None:
                     super().setup()
-                    self.connection.settimeout(10.0)
+                    self.connection.settimeout(15.0)
 
                 def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
                     # Keep test & CLI stderr clean
                     return
 
+                def _send_cors_headers(self) -> None:
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                    self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
+
                 def _send_cbor(self, status: int, body: bytes) -> None:
                     self.send_response(status)
+                    self._send_cors_headers()
                     self.send_header("Content-Type", CBOR_CONTENT_TYPE)
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)
+
+                def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+                    body = json.dumps(payload, sort_keys=True).encode("utf-8")
+                    self.send_response(status)
+                    self._send_cors_headers()
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def do_OPTIONS(self) -> None:
+                    self.send_response(204)
+                    self._send_cors_headers()
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
 
                 def do_GET(self) -> None:
                     path = urllib.parse.urlsplit(self.path).path
@@ -1169,6 +1194,44 @@ class DirectPeerTransport:
                             self._send_cbor(200, card.to_cbor())
                         except Exception as exc:
                             self._send_cbor(500, cbor_encode({"error": "E_CARD_UNAVAILABLE", "message": str(exc)}))
+                        return
+                    if path == "/valun/p2p/card.json":
+                        try:
+                            card = get_card()
+                            self._send_json(
+                                200,
+                                {
+                                    "peer_id": card.peer_id,
+                                    "bank_pubkey": card.bank_pubkey33.hex(),
+                                    "endpoint_url": card.endpoint_url,
+                                    "capabilities": list(card.capabilities),
+                                    "created_at": card.created_at,
+                                    "signature_hex": card.signature65.hex(),
+                                    "card_cbor_hex": card.to_cbor().hex(),
+                                    "signature_valid": card.verify(),
+                                },
+                            )
+                        except Exception as exc:
+                            self._send_json(500, {"error": "E_CARD_UNAVAILABLE", "message": str(exc)})
+                        return
+                    if path in ("/", "/health"):
+                        try:
+                            if get_status is not None:
+                                self._send_json(200, get_status())
+                            else:
+                                card = get_card()
+                                self._send_json(
+                                    200,
+                                    {
+                                        "ok": True,
+                                        "peer_id": card.peer_id,
+                                        "bank_pubkey": card.bank_pubkey33.hex(),
+                                        "endpoint_url": card.endpoint_url,
+                                        "card_url": "/valun/p2p/card",
+                                    },
+                                )
+                        except Exception as exc:
+                            self._send_json(500, {"ok": False, "error": str(exc)})
                         return
                     self._send_cbor(404, cbor_encode({"error": "E_NOT_FOUND", "path": path}))
 
@@ -1254,7 +1317,7 @@ class DirectPeerTransport:
         self.stop()
 
     @staticmethod
-    def fetch_peer_card(peer_url: str, *, timeout: float = 10.0) -> PeerCard:
+    def fetch_peer_card(peer_url: str, *, timeout: float = 15.0) -> PeerCard:
         """Fetch and Schnorr-verify a peer's static PeerCard via `GET /valun/p2p/card`."""
         base = _validate_endpoint_url(peer_url)
         req = urllib.request.Request(
@@ -1277,7 +1340,7 @@ class DirectPeerTransport:
         peer_url: str,
         env: SignedEnvelope,
         *,
-        timeout: float = 10.0,
+        timeout: float = 15.0,
     ) -> SignedEnvelope:
         """Send a canonical CBOR `SignedEnvelope` to `POST /valun/p2p/envelope` and verify returned signed `ACK`."""
         base = _validate_endpoint_url(peer_url)

@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
+from . import __version__
 from .acceptance_house import (
     AcceptanceCircuit,
     EndorsementQuote,
@@ -66,6 +67,7 @@ from .p2p import (
     SequenceViolationError,
     SignedEnvelope,
     _normalize_pubkey33,
+    _validate_endpoint_url,
 )
 from .real_bill import (
     DeliveryClass,
@@ -272,6 +274,7 @@ class ValunNode:
         bank_keypair: KeyPair,
         host: str = "127.0.0.1",
         port: int = 0,
+        public_url: str | None = None,
         capabilities: tuple[str, ...] | None = None,
         acceptance_circuit: AcceptanceCircuit | None = None,
         house_profile: SpecialistHouseProfile | None = None,
@@ -285,6 +288,8 @@ class ValunNode:
         self._db_path_str = str(db_path)
         self.host = host
         self._requested_port = int(port)
+        self._public_url = _validate_endpoint_url(public_url) if public_url else None
+        self._started_at = time.time()
         self.min_accept_bid_bps = int(min_accept_bid_bps)
 
         # Optional Acceptance House role
@@ -324,6 +329,7 @@ class ValunNode:
             port=self._requested_port,
             get_peer_card=self.get_peer_card,
             on_envelope_bytes=self._on_http_envelope_bytes,
+            get_status=self.get_public_status,
         )
         if auto_start:
             self.start()
@@ -381,7 +387,7 @@ class ValunNode:
 
     @property
     def endpoint_url(self) -> str:
-        return self.transport.endpoint_url
+        return self._public_url or self.transport.endpoint_url
 
     @property
     def avl_digest33(self) -> bytes:
@@ -391,12 +397,44 @@ class ValunNode:
     def avl_digest_hex(self) -> str:
         return self.avl_tree.digest_hex()
 
+    def get_public_status(self) -> dict[str, Any]:
+        """Public zero-secret node status & live P2P telemetry served at `GET /` and `GET /health`."""
+        with self.ledger._lock:
+            in_row = self.ledger._conn.execute(
+                "SELECT COUNT(*) AS total, COUNT(DISTINCT sender_pubkey) AS uniq FROM p2p_inbound_log"
+            ).fetchone()
+            peer_row = self.ledger._conn.execute("SELECT COUNT(*) AS c FROM p2p_peers").fetchone()
+        return {
+            "ok": True,
+            "protocol": "valun-p2p/1",
+            "version": __version__,
+            "peer_id": self.peer_id,
+            "bank_pubkey": self.bank_pubkey33.hex(),
+            "endpoint_url": self.endpoint_url,
+            "capabilities": list(self._capabilities),
+            "acceptance_house_active": self.acceptance_circuit is not None,
+            "house_profile": self.house_profile.name if self.house_profile is not None else None,
+            "avl_digest_hex": self.avl_digest_hex,
+            "use_enabled": False,
+            "registered_peers": int(peer_row["c"]) if peer_row else 0,
+            "inbound_envelopes": int(in_row["total"]) if in_row else 0,
+            "unique_external_senders": int(in_row["uniq"]) if in_row else 0,
+            "uptime_sec": int(max(0.0, time.time() - self._started_at)),
+            "endpoints": {
+                "health": "/health",
+                "peer_card_cbor": "/valun/p2p/card",
+                "peer_card_json": "/valun/p2p/card.json",
+                "p2p_envelope": "/valun/p2p/envelope",
+            },
+        }
+
     def start(self) -> PeerCard:
         url = self.transport.start()
+        advertised_url = self._public_url or url
         card = PeerCard(
             peer_id=self.peer_id,
             bank_pubkey33=self.bank_pubkey33,
-            endpoint_url=url,
+            endpoint_url=advertised_url,
             capabilities=self._capabilities,
             created_at=_now_sec(),
         ).sign_with(self._transport_sign)

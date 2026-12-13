@@ -29,18 +29,35 @@
 
 ## 10-Second Quickstart (Zero External Dependencies)
 
-```bash
-pip install valun-core
-valun demo
-```
-
-Or zero-install via `uvx`:
+Connect directly to a live public P2P Acceptance House over HTTPS (signed CBOR `PeerCard` + `HELLO` + Par-vs-Wildcat quote + live real-bill endorsement — zero API keys, zero accounts):
 
 ```bash
-uvx --from valun-core valun demo
+uvx valun-core connect https://valun-peer.fly.dev
 ```
 
-*(On locked-down Windows WDAC hosts, run `python -m valun_core demo`.)*
+Or run the full 6-node local free-banking & multilateral clearing proof offline:
+
+```bash
+uvx valun-core demo
+# or: pip install valun-core && valun demo
+```
+
+Interactive browser verifier & live peer inspector: **[https://fitzss.github.io/valun-core/](https://fitzss.github.io/valun-core/)**
+
+### Claude Code / Cursor / Hermes MCP (`valun-bank/1`, 6 Atomic Tools)
+
+```json
+{
+  "mcpServers": {
+    "valun-core": {
+      "command": "uvx",
+      "args": ["valun-core", "mcp"]
+    }
+  }
+}
+```
+
+*(On locked-down Windows WDAC hosts, run `python -m valun_core demo` or `python -m valun_core connect https://valun-peer.fly.dev`.)*
 
 `valun demo` boots **6 live HTTP/CBOR P2P nodes** on `127.0.0.1` (`0` founder servers contacted), runs a real isolated `EXEC.X86.V1` counterfactual bugfix (`base FAIL -> patched PASS`), rejects an unbacked Wildcat at `0 bps` while quoting backed issuers at `10,000 bps` par, clears a 3-node ring (`300 -> 60` residual, `80.0%` compression) with **byte-identical 33-byte Scorex AVL+ digests** across all 3 nodes, finances `$0`-capital `Node D` via `FIFO-INTERVAL-1` Acceptance House `H` (`+9,905` earned), and audits SQLite `WAL` double-entry integrity on all 6 nodes.
 
@@ -91,3 +108,6 @@ pytest -q                                     # Full 100+ test suite incl. 12-sh
 ```
 
 See [proof-pack/README.md](proof-pack/README.md) for the code-only reviewer entry point and [docs/ADR-001-CANONICAL-BASELINE.md](docs/ADR-001-CANONICAL-BASELINE.md) for the frozen `N01–N15` neutrality invariants & `USE` activation gate.
+
+<!-- Official MCP Registry ownership verification -->
+mcp-name: io.github.fitzss/valun-core

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "valun-core"
-version = "0.1.2"
+version = "0.2.0"
 description = "State-Independent Digital Free Banking & Anti-Omission Ergo Covenants for AI Agents and Borderless Humans"
 readme = "README.md"
 license = { text = "MIT" }
@@ -33,6 +33,7 @@ dev = ["pytest>=8.0", "networkx>=3.0", "numpy>=1.26"]
 
 [project.scripts]
 valun = "valun_core.valun_cli:main"
+valun-core = "valun_core.valun_cli:main"
 valun-bank-mcp = "valun_core.mcp_server:main"
 valun-audit = "valun_core.cli:main"
 
