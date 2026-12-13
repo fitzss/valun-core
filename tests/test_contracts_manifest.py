@@ -95,3 +95,15 @@ def test_ergo6_full_chain_consensus_proofs_receipt() -> None:
     # Ensure package_data copy matches contracts/ERGO6_CHAIN_PROOFS.json byte-for-byte
     pkg_copy = CONTRACTS_DIR.parent / "valun_core" / "package_data" / "ERGO6_CHAIN_PROOFS.json"
     assert pkg_copy.read_bytes() == chain_path.read_bytes()
+
+
+def test_celaut_711_r5_sigmaprop_benchmark_receipt() -> None:
+    bench_path = CONTRACTS_DIR.parent / "integrations" / "celaut" / "CELAUT_711_R5_SIGMAPROP_BENCHMARK.json"
+    assert bench_path.exists()
+    b = json.loads(bench_path.read_text(encoding="utf-8"))
+    assert b["p2pk_1of1"]["coop_cost"] == 32 and b["p2pk_1of1"]["claim_cost"] == 361
+    assert b["multisig_2of2_CAND"]["coop_cost"] == 32 and b["multisig_2of2_CAND"]["claim_cost"] == 362
+    assert b["threshold_2of3_CTHRESHOLD"]["coop_cost"] == 32 and b["threshold_2of3_CTHRESHOLD"]["claim_cost"] == 363
+    assert b["context_reading_script_in_R5"]["rejected_at_deserialization"] is True
+    assert b["unread_32b_deposit_token_register"]["cost_delta"] == 0
+    assert b["unread_32b_deposit_token_register"]["min_box_value_delta_at_360_nanoerg_per_byte"] == 12240

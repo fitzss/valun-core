@@ -1,0 +1,43 @@
+{
+  "vm": "ergo-6.0.8 (/script/executeWithContext, treeVersion=1, offline)",
+  "compiled_sigmaprop_channel_bytes": 182,
+  "p2pk_1of1": {
+    "r5_constant_bytes": 35,
+    "coop_status": 200,
+    "coop_cost": 32,
+    "coop_op": -106,
+    "claim_status": 200,
+    "claim_cost": 361,
+    "claim_op": -51
+  },
+  "multisig_2of2_CAND": {
+    "r5_constant_bytes": 71,
+    "coop_status": 200,
+    "coop_cost": 32,
+    "coop_op": -106,
+    "claim_status": 200,
+    "claim_cost": 362,
+    "claim_op": -106
+  },
+  "threshold_2of3_CTHRESHOLD": {
+    "r5_constant_bytes": 106,
+    "coop_status": 200,
+    "coop_cost": 32,
+    "coop_op": -106,
+    "claim_status": 200,
+    "claim_cost": 363,
+    "claim_op": -104
+  },
+  "context_reading_script_in_R5": {
+    "rejected_at_deserialization": true,
+    "status": 400,
+    "detail": "The request content was malformed:\nDecodingFailure at .context.boxesToSpend[0].additionalRegisters.R5: scala.MatchError: 25 (of class java.lang.Byte)"
+  },
+  "unread_32b_deposit_token_register": {
+    "without_unread_reg_cost": 469,
+    "with_unread_32b_reg_cost": 469,
+    "cost_delta": 0,
+    "register_serialized_bytes": 34,
+    "min_box_value_delta_at_360_nanoerg_per_byte": 12240
+  }
+}

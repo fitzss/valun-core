@@ -1,6 +1,6 @@
 # Draft Issue / Technical Proposal for `BetterMoneyLabs/basis-tracker`
 
-> **STATUS:** Staged locally for Fitz's manual review & posting. Zero external posts sent automatically.
+> **STATUS:** LIVE on GitHub at `https://github.com/BetterMoneyLabs/basis-tracker/issues/29` (2026-12-13).
 
 **Title:** `contract/basis.es`: 2,160-block emergency exit still traps omitted keys (reproducible Ergo 6.0.8 VM proof) + `869 B` `V03R` reserve covenant adding tracker-free exit & atomic `clear(i, x)`
 

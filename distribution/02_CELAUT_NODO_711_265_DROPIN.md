@@ -1,6 +1,6 @@
 # Draft Technical Contribution for `celaut-project/nodo#711` & `#265`
 
-> **STATUS:** Staged locally for Fitz's manual review & posting. Zero external posts sent automatically.
+> **STATUS:** LIVE on GitHub at `https://github.com/celaut-project/nodo/issues/711#issuecomment-7665498889` (2026-12-13, backed by `integrations/celaut/verify_r5_sigmaprop_ergo6.py`).
 
 **Target:** Follow-up technical drop-in on `https://github.com/celaut-project/nodo/issues/711` (and `#265` Basis metering)
 
