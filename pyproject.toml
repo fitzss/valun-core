@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "valun-core"
+version = "0.1.0"
+description = "State-Independent Digital Free Banking & Real-Bill Monetary Kernel for AI Agents and Borderless Humans"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+authors = [{ name = "Fitz Doud", email = "108477283+fitzss@users.noreply.github.com" }]
+dependencies = []
+
+[project.optional-dependencies]
+sim = ["networkx>=3.0", "numpy>=1.26"]
+dev = ["pytest>=8.0", "networkx>=3.0", "numpy>=1.26"]
+
+[project.scripts]
+valun-bank-mcp = "valun_core.mcp_server:main"
+valun-audit = "valun_core.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["valun_core*", "sim*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "sim/tests"]
+pythonpath = ["."]

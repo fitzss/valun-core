@@ -1,0 +1,249 @@
+"""Pure-Python secp256k1 Strong Fiat-Shamir Schnorr signatures byte-for-byte compatible with Basis & ErgoScript.
+
+Matches `contract/basis.es`, `contract/basis-token.es`, and `basis_core::impls::SchnorrVerifier`:
+- Compressed 33-byte secp256k1 public keys (0x02 or 0x03 prefix).
+- 65-byte signature: A33 || z32.
+- Challenge: e = BLAKE2b256(A33 || message || pubkey33).
+- Verification: g^z == A * X^e on secp256k1.
+- ErgoScript signed-BigInt safety invariant: BOTH z[0] < 0x80 AND e[0] < 0x80
+  (because ErgoScript's `byteArrayToBigInt` is signed two's-complement, and `.exp(negative)` throws).
+  `schnorr_sign` deterministically retries nonces (RFC 6979-style BLAKE2b counter) until both hold;
+  `schnorr_verify` strictly rejects any signature where z[0] >= 0x80 or e[0] >= 0x80.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from dataclasses import dataclass
+
+from .cbor import blake2b256
+
+# secp256k1 domain parameters
+P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
+N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798
+GY = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8
+G: tuple[int, int] = (GX, GY)
+
+Point = tuple[int, int] | None
+
+
+class CryptoError(ValueError):
+    """Raised on invalid secp256k1 keys or Schnorr signatures."""
+
+
+def _modinv(a: int, m: int) -> int:
+    return pow(a % m, m - 2, m)
+
+
+def _point_add(p1: Point, p2: Point) -> Point:
+    if p1 is None:
+        return p2
+    if p2 is None:
+        return p1
+    x1, y1 = p1
+    x2, y2 = p2
+    if x1 == x2:
+        if (y1 + y2) % P == 0:
+            return None
+        lam = (3 * x1 * x1 * _modinv(2 * y1, P)) % P
+    else:
+        lam = ((y2 - y1) * _modinv(x2 - x1, P)) % P
+    x3 = (lam * lam - x1 - x2) % P
+    y3 = (lam * (x1 - x3) - y1) % P
+    return (x3, y3)
+
+
+def _point_mul(k: int, p: Point = G) -> Point:
+    k = k % N
+    if k == 0 or p is None:
+        return None
+    result: Point = None
+    addend: Point = p
+    while k:
+        if k & 1:
+            result = _point_add(result, addend)
+        addend = _point_add(addend, addend)
+        k >>= 1
+    return result
+
+
+def encode_point(p: Point) -> bytes:
+    """Serialize affine secp256k1 point to 33-byte compressed SEC1 format."""
+    if p is None:
+        raise CryptoError("point at infinity cannot be serialized")
+    x, y = p
+    prefix = 0x03 if (y & 1) else 0x02
+    return bytes([prefix]) + x.to_bytes(32, "big")
+
+
+def decode_point(data: bytes) -> tuple[int, int]:
+    """Parse and strictly validate a 33-byte compressed secp256k1 point."""
+    if not isinstance(data, (bytes, bytearray)) or len(data) != 33:
+        raise CryptoError("compressed secp256k1 point must be 33 bytes")
+    prefix = data[0]
+    if prefix not in (0x02, 0x03):
+        raise CryptoError(f"invalid compressed point prefix 0x{prefix:02x}")
+    x = int.from_bytes(data[1:], "big")
+    if x >= P:
+        raise CryptoError("point x coordinate >= field prime P")
+    y_sq = (pow(x, 3, P) + 7) % P
+    y = pow(y_sq, (P + 1) // 4, P)
+    if (y * y) % P != y_sq:
+        raise CryptoError("point is not on secp256k1 curve")
+    if (y & 1) != (prefix & 1):
+        y = P - y
+    return (x, y)
+
+
+def validate_pubkey(pubkey: bytes) -> None:
+    """Validate 33-byte compressed secp256k1 public key."""
+    decode_point(pubkey)
+
+
+def is_ergoscript_positive_be32(b: bytes) -> bool:
+    """True iff byteArrayToBigInt(b) in ErgoScript is strictly non-negative (top bit clear)."""
+    return len(b) == 32 and (b[0] & 0x80) == 0
+
+
+def compute_challenge(a_bytes: bytes, message: bytes, pubkey: bytes) -> bytes:
+    """Strong Fiat-Shamir challenge e = BLAKE2b256(a_bytes || message || pubkey)."""
+    return blake2b256(a_bytes + message + pubkey)
+
+
+@dataclass(frozen=True, slots=True)
+class KeyPair:
+    """Isolated secp256k1 keypair. Never expose `secret_bytes` to agent/LLM context."""
+
+    secret_bytes: bytes
+    pubkey: bytes
+
+    @classmethod
+    def generate(cls) -> KeyPair:
+        while True:
+            raw = os.urandom(32)
+            s = int.from_bytes(raw, "big")
+            if 1 <= s < N:
+                return cls.from_secret(raw)
+
+    @classmethod
+    def from_seed(cls, seed: bytes, domain: str = "valun/key/1") -> KeyPair:
+        """Deterministic key derivation for reproducible tests & offline fixtures."""
+        ctr = 0
+        while True:
+            raw = blake2b256(domain.encode("utf-8") + b"\x00" + seed + ctr.to_bytes(4, "big"))
+            s = int.from_bytes(raw, "big")
+            if 1 <= s < N:
+                return cls.from_secret(raw)
+            ctr += 1
+
+    @classmethod
+    def from_secret(cls, secret_bytes: bytes) -> KeyPair:
+        if len(secret_bytes) != 32:
+            raise CryptoError("secret key must be 32 bytes")
+        s = int.from_bytes(secret_bytes, "big")
+        if not (1 <= s < N):
+            raise CryptoError("secret scalar out of range [1, N-1]")
+        pub = encode_point(_point_mul(s, G))
+        return cls(secret_bytes=bytes(secret_bytes), pubkey=pub)
+
+    def sign(self, message: bytes) -> bytes:
+        return schnorr_sign(message, self.secret_bytes, self.pubkey)
+
+
+def schnorr_sign(message: bytes, secret_key: bytes, pubkey: bytes | None = None) -> bytes:
+    """Sign `message` producing 65-byte A33 || z32 guaranteed ErgoScript-compatible (z[0]<0x80 & e[0]<0x80)."""
+    if len(secret_key) != 32:
+        raise CryptoError("secret_key must be 32 bytes")
+    s = int.from_bytes(secret_key, "big")
+    if not (1 <= s < N):
+        raise CryptoError("secret scalar out of range")
+    derived_pub = encode_point(_point_mul(s, G))
+    if pubkey is not None and pubkey != derived_pub:
+        raise CryptoError("pubkey does not match secret_key")
+    pub = derived_pub
+
+    # Deterministic nonce derivation with counter retry until both e and z have top bit 0
+    # (expected ~4 iterations since P(e[0]<0x80 and z[0]<0x80) = 1/4)
+    for counter in range(1, 10_000):
+        k_bytes = hashlib.blake2b(
+            b"valun/schnorr-nonce/v1\x00" + secret_key + pub + message + counter.to_bytes(4, "big"),
+            digest_size=32,
+        ).digest()
+        k = int.from_bytes(k_bytes, "big")
+        if not (1 <= k < N):
+            continue
+        a_point = _point_mul(k, G)
+        a_bytes = encode_point(a_point)
+        e_bytes = compute_challenge(a_bytes, message, pub)
+        if not is_ergoscript_positive_be32(e_bytes):
+            continue
+        e = int.from_bytes(e_bytes, "big")
+        if e == 0 or e >= N:
+            continue
+        z = (k + e * s) % N
+        if z == 0:
+            continue
+        z_bytes = z.to_bytes(32, "big")
+        if not is_ergoscript_positive_be32(z_bytes):
+            continue
+        return a_bytes + z_bytes
+    raise CryptoError("failed to derive ErgoScript-compatible Schnorr nonce")
+
+
+def schnorr_verify(signature: bytes, message: bytes, pubkey: bytes) -> bool:
+    """Verify 65-byte ErgoScript-compatible Schnorr signature (returns False on any format/math violation)."""
+    if not isinstance(signature, (bytes, bytearray)) or len(signature) != 65:
+        return False
+    a_bytes = bytes(signature[0:33])
+    z_bytes = bytes(signature[33:65])
+    if not is_ergoscript_positive_be32(z_bytes):
+        return False
+    z = int.from_bytes(z_bytes, "big")
+    if not (1 <= z < N):
+        return False
+    try:
+        x_point = decode_point(pubkey)
+        a_point = decode_point(a_bytes)
+    except CryptoError:
+        return False
+    e_bytes = compute_challenge(a_bytes, message, bytes(pubkey))
+    if not is_ergoscript_positive_be32(e_bytes):
+        return False
+    e = int.from_bytes(e_bytes, "big")
+    if e == 0 or e >= N:
+        return False
+    lhs = _point_mul(z, G)
+    rhs = _point_add(a_point, _point_mul(e, x_point))
+    return lhs is not None and lhs == rhs
+
+
+def basis_debt_key(owner_pubkey: bytes, receiver_pubkey: bytes, token_id: bytes | None = None) -> bytes:
+    """Upstream Basis debtKey: BLAKE2b256(owner33 || receiver33 [|| tokenId32])."""
+    validate_pubkey(owner_pubkey)
+    validate_pubkey(receiver_pubkey)
+    if token_id is None:
+        return blake2b256(owner_pubkey + receiver_pubkey)
+    if len(token_id) != 32:
+        raise ValueError("token_id must be 32 bytes")
+    return blake2b256(owner_pubkey + receiver_pubkey + token_id)
+
+
+def basis_signing_message(
+    owner_pubkey: bytes,
+    receiver_pubkey: bytes,
+    total_debt: int,
+    timestamp_ms: int,
+    tracker_nft_id: bytes,
+    token_id: bytes | None = None,
+) -> bytes:
+    """Upstream Basis 80-byte signing message: debtKey(32) || totalDebt(8B BE) || timestamp(8B BE) || trackerNftId(32)."""
+    if len(tracker_nft_id) != 32:
+        raise ValueError("tracker_nft_id must be 32 bytes")
+    if total_debt < 0 or total_debt >= (1 << 63):
+        raise ValueError("total_debt out of Ergo Long range")
+    if timestamp_ms < 0 or timestamp_ms >= (1 << 63):
+        raise ValueError("timestamp_ms out of Ergo Long range")
+    dkey = basis_debt_key(owner_pubkey, receiver_pubkey, token_id=token_id)
+    return dkey + total_debt.to_bytes(8, "big") + timestamp_ms.to_bytes(8, "big") + tracker_nft_id

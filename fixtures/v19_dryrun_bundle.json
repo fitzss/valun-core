@@ -1,0 +1,146 @@
+{
+  "all_verified": true,
+  "demo1_par_vs_wildcat": {
+    "backed_I_bid_nanoerg": 800000000,
+    "backed_I_discount_bps": 0,
+    "knn_output_digest": "d10b5af5a6e05cd8d0c46270efdd0252ceea56adf7716970f8f967ec92596d39",
+    "knn_shape": [
+      512,
+      512,
+      128
+    ],
+    "policy_hash": "0734ce15f359ee879ee8d87d61505b68faf43e735d47df514f5a2f14ec3beabc",
+    "verified": true,
+    "wildcat_X_bid_nanoerg": 0,
+    "wildcat_X_discount_bps": 10000
+  },
+  "demo2_adverse_clearing_avl": {
+    "anchor_box_value_nanoerg": 1000000,
+    "avl_digest33": "3c70c5d0722688160511e060875fffc184f86b4fc98dbf71e299253db1e043c303",
+    "compression_pct": "96.428571%",
+    "erg_residual_nanoerg": 50000000,
+    "extinguished_nanoerg": 2700000000,
+    "gross_nanoerg": 2800000000,
+    "ln_payment_hash": "1e01104fe1832f1eedae64e48c1c6b2bab09a0d479babb54bfb64c150c471008",
+    "ln_residual_sats": 2500,
+    "lookup_proofs_verified": 6,
+    "residual_nanoerg": 100000000,
+    "verified": true
+  },
+  "demo3_zero_capital_atomic": {
+    "borrower_D_earned_nanoerg": 700000000,
+    "borrower_D_input_nanoerg": 0,
+    "borrower_D_margin_pct": 43.75,
+    "default_house_max_loss_nanoerg": 800000000,
+    "default_waterfall_verified": true,
+    "gitbills_nullifiers": [
+      "e2623233735cf4de3cbf2e8d9540f7d5d8d2e95997238fa650effd97ec3ee296",
+      "4b9ba2990f84e1a29f840a6adc03f71251433c36e669d73cc78aa53ca854531c"
+    ],
+    "house_H_returned_nanoerg": 900000000,
+    "inputs_total_nanoerg": 2401000000,
+    "miner_fee_nanoerg": 1000000,
+    "outputs_plus_fee_nanoerg": 2401000000,
+    "supplier_M_paid_nanoerg": 800000000,
+    "tx_id": "67317fb2ad02d1b82e06e0fc70afe20fe67e32a46e9da409a820ef898eb03f05",
+    "verified": true
+  },
+  "erg_broadcast_nanoerg": 0,
+  "mainnet_broadcast": false,
+  "mode": "OFFLINE_DETERMINISTIC_DRYRUN",
+  "negative_tests": {
+    "all_rejected_as_expected": true,
+    "cases": [
+      {
+        "actual_code": "ERR_DUPLICATE_RESERVE",
+        "detail": "[ERR_DUPLICATE_RESERVE] duplicate reserve box b8719c87dcb6b7ff pledged across issuers",
+        "expected_code": "ERR_DUPLICATE_RESERVE",
+        "rejected_as_expected": true,
+        "test_id": "NT01_duplicate_reserve"
+      },
+      {
+        "actual_code": "ERR_ERGOTREE_MISMATCH",
+        "detail": "[ERR_ERGOTREE_MISMATCH] reserve box ErgoTree swapped: f0e3476e5475 != V03R",
+        "expected_code": "ERR_ERGOTREE_MISMATCH",
+        "rejected_as_expected": true,
+        "test_id": "NT02_ergotree_swap"
+      },
+      {
+        "actual_code": "ERR_POLICY_HASH_MISMATCH",
+        "detail": "[ERR_POLICY_HASH_MISMATCH] quote policy was edited after precommitment hash",
+        "expected_code": "ERR_POLICY_HASH_MISMATCH",
+        "rejected_as_expected": true,
+        "test_id": "NT03_edited_quote_policy"
+      },
+      {
+        "actual_code": "ERR_WORKLOAD_OUTPUT_MISMATCH",
+        "detail": "[ERR_WORKLOAD_OUTPUT_MISMATCH] independent int8 exact nearest-neighbor recomputation mismatched",
+        "expected_code": "ERR_WORKLOAD_OUTPUT_MISMATCH",
+        "rejected_as_expected": true,
+        "test_id": "NT04_workload_output_1byte_flip"
+      },
+      {
+        "actual_code": "ERR_REPLAYED_INVOICE",
+        "detail": "[ERR_REPLAYED_INVOICE] invoice 888bdd6d5d14e47e already discharged",
+        "expected_code": "ERR_REPLAYED_INVOICE",
+        "rejected_as_expected": true,
+        "test_id": "NT05_replayed_discharged_invoice"
+      },
+      {
+        "actual_code": "ERR_NET_CONSERVATION_VIOLATION",
+        "detail": "[ERR_NET_CONSERVATION_VIOLATION] net position tamper detected: before=-100000000 != after=-100000001",
+        "expected_code": "ERR_NET_CONSERVATION_VIOLATION",
+        "rejected_as_expected": true,
+        "test_id": "NT06_net_position_1nanoerg_tamper"
+      },
+      {
+        "actual_code": "ERR_MISSING_CLEARING_SIG",
+        "detail": "[ERR_MISSING_CLEARING_SIG] missing or invalid Schnorr clearing signature for participant 02348dcae853",
+        "expected_code": "ERR_MISSING_CLEARING_SIG",
+        "rejected_as_expected": true,
+        "test_id": "NT07_missing_clearing_sig"
+      },
+      {
+        "actual_code": "ERR_AVL_DIGEST_MISMATCH",
+        "detail": "[ERR_AVL_DIGEST_MISMATCH] reordered/invalid AVL ops digest 961d25013b89787c != R4 3c70c5d072268816",
+        "expected_code": "ERR_AVL_DIGEST_MISMATCH",
+        "rejected_as_expected": true,
+        "test_id": "NT08_reordered_avl_ops"
+      },
+      {
+        "actual_code": "ERR_FORGED_LN_PREIMAGE",
+        "detail": "[ERR_FORGED_LN_PREIMAGE] SHA256(ln_preimage) != ln_payment_hash",
+        "expected_code": "ERR_FORGED_LN_PREIMAGE",
+        "rejected_as_expected": true,
+        "test_id": "NT09_forged_ln_preimage"
+      },
+      {
+        "actual_code": "ERR_BORROWER_FUNDED_INPUT",
+        "detail": "[ERR_BORROWER_FUNDED_INPUT] borrower D supplied 1000000 nanoERG in inputs (must be strictly 0)",
+        "expected_code": "ERR_BORROWER_FUNDED_INPUT",
+        "rejected_as_expected": true,
+        "test_id": "NT10_borrower_funded_input_demo3"
+      },
+      {
+        "actual_code": "ERR_REDIRECTED_HOUSE_RESERVE",
+        "detail": "[ERR_REDIRECTED_HOUSE_RESERVE] House H return output 800000000 < required 9q (900000000)",
+        "expected_code": "ERR_REDIRECTED_HOUSE_RESERVE",
+        "rejected_as_expected": true,
+        "test_id": "NT11_redirected_house_reserve"
+      },
+      {
+        "actual_code": "ERR_FUNDING_TX_REORG",
+        "detail": "[ERR_FUNDING_TX_REORG] box b8719c87dcb6b7ff block e7ad63dc2cf1 orphaned at height 1400010",
+        "expected_code": "ERR_FUNDING_TX_REORG",
+        "rejected_as_expected": true,
+        "test_id": "NT12_funding_tx_reorg"
+      }
+    ],
+    "negative_tests_passed": 12,
+    "negative_tests_total": 12
+  },
+  "q_unit_nanoerg": 100000000,
+  "sats_broadcast": 0,
+  "schema": "valun-v19-mainnet-proofs-dryrun/1",
+  "tx_fee_nanoerg": 1000000
+}

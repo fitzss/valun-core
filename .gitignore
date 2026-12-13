@@ -1,0 +1,14 @@
+/target/
+**/*.rs.bk
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+**/.pytest_cache/
+.pytest_cache/
+*.db
+*.db-wal
+*.db-shm
+.env
+*.key
+*.secret
+out/

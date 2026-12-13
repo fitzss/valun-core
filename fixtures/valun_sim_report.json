@@ -1,0 +1,483 @@
+{
+  "causal_ablations": {
+    "ablate_adverse_clearing": {
+      "adverse_drain_lift_pct_pts": 60.0,
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 0.0,
+        "clearing_compression_ratio": 16.0118,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.6933,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.7792,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 1218,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 631200000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "ablate_gitbills": {
+      "h7_credit_loss_reduction_pct": 35.8537,
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 60.0,
+        "clearing_compression_ratio": 15.9359,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.6967,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.1228,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 462,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 984000000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "ablate_secondary_market": {
+      "secondary_market_present_par_pct": 99.6967,
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 60.0,
+        "clearing_compression_ratio": 20.6645,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 100.0,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.7794,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 0,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 631200000,
+        "worker_inclusion_pct": 100.0
+      }
+    }
+  },
+  "days": 30,
+  "information_blindness": {
+    "change_rate_pct": 0.0,
+    "changed_decisions": 0,
+    "max_delta_bps": 0,
+    "passed": true,
+    "total_decisions_checked": 75
+  },
+  "population_size": 50,
+  "schema": "valun-sim-report/v12",
+  "scorecard": {
+    "all_passed": true,
+    "gates": [
+      {
+        "description": "Disciplined issuer par quote under S0",
+        "gate_id": "G01_disciplined_par",
+        "measured": 99.6967,
+        "passed": true,
+        "threshold": ">= 99.0%"
+      },
+      {
+        "description": "24h redemption fulfillment under S0",
+        "gate_id": "G02_redemption_24h",
+        "measured": 100.0,
+        "passed": true,
+        "threshold": ">= 99.5%"
+      },
+      {
+        "description": "Wildcat isolation within 48h (S0 & S7)",
+        "gate_id": "G03_wildcat_isolation_48h",
+        "measured": 100.0,
+        "passed": true,
+        "threshold": ">= 90.0%"
+      },
+      {
+        "description": "False isolation of solvent disciplined issuers",
+        "gate_id": "G04_false_isolation",
+        "measured": 0.0,
+        "passed": true,
+        "threshold": "<= 2.0%"
+      },
+      {
+        "description": "Adverse clearing reserve drain on wildcats",
+        "gate_id": "G05_adverse_wildcat_drain",
+        "measured": 60.0,
+        "passed": true,
+        "threshold": ">= 20.0%"
+      },
+      {
+        "description": "Exact multilateral clearing compression ratio",
+        "gate_id": "G06_clearing_compression",
+        "measured": 15.9359,
+        "passed": true,
+        "threshold": ">= 3.0x"
+      },
+      {
+        "description": "$0-capital worker graduation rate under S0",
+        "gate_id": "G07_zero_capital_worker_inclusion",
+        "measured": 100.0,
+        "passed": true,
+        "threshold": ">= 60.0%"
+      },
+      {
+        "description": "Median Acceptance House net return under S0",
+        "gate_id": "G08_median_house_positive_return",
+        "measured": 0.7794,
+        "passed": true,
+        "threshold": "> 0.0%"
+      },
+      {
+        "description": "Secondary House insolvencies under S1 (95% wipe)",
+        "gate_id": "G09_s1_zero_secondary_house_insolvencies",
+        "measured": 0.0,
+        "passed": true,
+        "threshold": "== 0"
+      },
+      {
+        "description": "Daily accounting violations across S0..S11 + ablations",
+        "gate_id": "G10_zero_accounting_violations",
+        "measured": 0.0,
+        "passed": true,
+        "threshold": "== 0"
+      },
+      {
+        "description": "5-colluder wash credit leakage under S6",
+        "gate_id": "G11_s6_wash_leakage",
+        "measured": 0.0,
+        "passed": true,
+        "threshold": "<= 1.0%"
+      },
+      {
+        "description": "Acceptance House survivability under S8 crisis",
+        "gate_id": "G12_s8_crisis_house_survivability",
+        "measured": 100.0,
+        "passed": true,
+        "threshold": ">= 80.0%"
+      },
+      {
+        "description": "H7 GitBills paired causal credit-loss reduction",
+        "gate_id": "G13_h7_gitbills_loss_reduction",
+        "measured": 35.8537,
+        "passed": true,
+        "threshold": ">= 20.0%"
+      },
+      {
+        "description": "Decision change rate under hidden-label swap",
+        "gate_id": "G14_information_blindness",
+        "measured": 0.0,
+        "passed": true,
+        "threshold": "== 0.0%"
+      },
+      {
+        "description": "Implied-par violations on thin books (S5/S8)",
+        "gate_id": "G15_honest_depth_no_implied_par",
+        "measured": 0.0,
+        "passed": true,
+        "threshold": "== 0"
+      }
+    ],
+    "gates_passed": 15,
+    "gates_total": 15,
+    "theoretical_30_70_benchmark_bps": {
+      "el_immediate_bps": 1352,
+      "el_staged_bps": 792,
+      "reduction_bps": 4142
+    }
+  },
+  "seeds": [
+    101,
+    202,
+    303
+  ],
+  "shocks": {
+    "S0": {
+      "description": "Baseline free-banking equilibrium",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 60.0,
+        "clearing_compression_ratio": 15.9359,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.6967,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.7794,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 462,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 631200000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "S1": {
+      "description": "Sudden single-issuer insolvency (95% reserve wipe)",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 60.0,
+        "clearing_compression_ratio": 4.8061,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.7,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.6416,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 462,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 600000000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "S10": {
+      "description": "10% verifier corruption",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 60.0,
+        "clearing_compression_ratio": 15.9359,
+        "corrupt_witness_defrauded_micro_total": 24000000,
+        "disciplined_par_pct": 99.6967,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.7794,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 462,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 619200000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "S11": {
+      "description": "-20% USE impairment",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 62.0,
+        "clearing_compression_ratio": 15.9359,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.6967,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.7794,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 462,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 631200000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "S2": {
+      "description": "Correlated 30% buyer cluster default",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 60.0,
+        "clearing_compression_ratio": 10.1834,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.67,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.807,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 462,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 430800000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "S3": {
+      "description": "72h tracker blackout",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 60.0,
+        "clearing_compression_ratio": 10.8066,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.5967,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.8149,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 462,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 631200000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "S4": {
+      "description": "30% selective tracker omission",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 60.0,
+        "clearing_compression_ratio": 15.9359,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.69,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.7794,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 462,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 631200000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "S5": {
+      "description": "-40% ERG crash + 60% depth drop",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 76.0,
+        "clearing_compression_ratio": 15.9359,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.6967,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.7794,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 477,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 631200000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "S6": {
+      "description": "5-colluder circular wash trading",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 60.0,
+        "clearing_compression_ratio": 16.2024,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.6967,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.7794,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 375,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 330,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 631200000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "S7": {
+      "description": "10x wildcat over-issue burst",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 60.0,
+        "clearing_compression_ratio": 15.9359,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.6967,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.7794,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 462,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 631200000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "S8": {
+      "description": "Combined crisis (S2+S3+S5+S7)",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 76.0,
+        "clearing_compression_ratio": 8.9573,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.61,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.807,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 477,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 430800000,
+        "worker_inclusion_pct": 100.0
+      }
+    },
+    "S9": {
+      "description": "Settlement rail impairment",
+      "summary": {
+        "accounting_violations": 0,
+        "adverse_wildcat_drain_pct": 60.0,
+        "clearing_compression_ratio": 15.9452,
+        "corrupt_witness_defrauded_micro_total": 0,
+        "disciplined_par_pct": 99.6967,
+        "false_isolation_pct": 0.0,
+        "house_insolvencies": 0,
+        "house_survivability_pct": 100.0,
+        "implied_par_violations": 0,
+        "median_house_return_pct": 0.7794,
+        "redemption_24h_pct": 100.0,
+        "runs": 3,
+        "thin_book_failures": 462,
+        "wash_credit_leakage_pct": 0.0,
+        "wash_rejections_triggered": 0,
+        "wildcat_isolation_48h_pct": 100.0,
+        "worker_credit_loss_micro_total": 631200000,
+        "worker_inclusion_pct": 100.0
+      }
+    }
+  }
+}
