@@ -176,3 +176,67 @@ def test_transport_without_status_callback_still_serves_html_or_json() -> None:
         assert "minimal-peer" in body_h.decode("utf-8")
     finally:
         transport.stop()
+
+
+def test_public_acceptance_house_survives_15_consecutive_connect_clients(tmp_path: pathlib.Path) -> None:
+    """Regression guard: previously Visitor #3 hit group_limits[0]=25_000 and Visitor #9 hit max_active_bills=8."""
+    import os
+    from valun_core.acceptance_house import AcceptanceCircuit, CircuitPolicy, PROOF_ACCEPTANCE
+    from valun_core.cbor import blake2b256
+    from valun_core.valun_cli import ERG_ASSET_ID, _make_signed_mandate, run_live_connect
+
+    seed = os.urandom(32)
+    owner_kp = KeyPair.from_seed(seed, domain="valun/owner/1")
+    bank_kp = KeyPair.from_seed(seed, domain="valun/bank/1")
+    house_agg = 90_000_000_000
+    house_per_bill = 1_000_000
+    circuit = AcceptanceCircuit(
+        house_id=blake2b256(bank_kp.pubkey),
+        circuit_id=blake2b256(b"valun-house-circuit-burst-test"),
+        asset_id=bytes.fromhex(ERG_ASSET_ID),
+        initial_capital=100_000_000_000,
+        policy=CircuitPolicy(
+            capital_floor=100_000,
+            idle_floor=1_000_000,
+            aggregate_limit=house_agg,
+            individual_limit=house_per_bill,
+            issuer_limit=house_per_bill,
+            group_limits=(house_agg,) * 16,
+            max_active_bills=1_000_000,
+        ),
+    )
+    node = ValunNode(
+        peer_id="burst-public-house",
+        db_path=tmp_path / "burst.sqlite3",
+        owner_pubkey=owner_kp.pubkey,
+        bank_keypair=bank_kp,
+        host="127.0.0.1",
+        port=0,
+        acceptance_circuit=circuit,
+        house_profile=PROOF_ACCEPTANCE,
+        auto_start=True,
+    )
+    try:
+        node.install_mandate(
+            _make_signed_mandate(
+                owner_kp,
+                bank_kp,
+                max_single=house_per_bill,
+                max_outstanding=house_agg,
+                max_24h=house_agg,
+                unsecured_incoming_max=0,
+                house_endorse_authorized=True,
+            )
+        )
+        node.fund_reserve(ERG_ASSET_ID, 100_000_000_000)
+        for i in range(15):
+            res = run_live_connect(node.endpoint_url)
+            assert res["ok"] is True, f"client {i+1} failed"
+            assert res["acceptance_house_endorsement"]["spread_bps"] == 95
+            assert res["acceptance_house_endorsement"]["zero_reserve_endorsed_bid_bps"] == 10_000
+        status = node.get_public_status()
+        assert status["unique_external_senders"] == 15
+        assert status["inbound_envelopes"] >= 15 * 5
+    finally:
+        node.stop()
+

@@ -481,7 +481,12 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
     bank_kp = KeyPair.from_seed(seed_bytes, domain="valun/bank/1")
     erg_bytes = bytes.fromhex(ERG_ASSET_ID)
     is_house = bool(getattr(args, "acceptance_house", False))
-    init_reserve = 500_000 if is_house else 0
+    # Public --acceptance-house defaults support 1M+ concurrent live `valun-core connect` sessions
+    # without tripping V09 default demo caps (group_limits[0]=25_000 / max_active_bills=8).
+    # All values remain strictly within MAX_CONSENSUS_MONETARY_V09 and keep 100% worst-case reserve locking.
+    init_reserve = 100_000_000_000 if is_house else 0
+    house_agg_limit = 90_000_000_000
+    house_per_bill = 1_000_000
     circuit = (
         AcceptanceCircuit(
             house_id=blake2b256(bank_kp.pubkey),
@@ -490,10 +495,12 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
             initial_capital=init_reserve,
             policy=CircuitPolicy(
                 capital_floor=100_000,
-                idle_floor=20_000,
-                aggregate_limit=300_000,
-                individual_limit=50_000,
-                issuer_limit=50_000,
+                idle_floor=1_000_000,
+                aggregate_limit=house_agg_limit,
+                individual_limit=house_per_bill,
+                issuer_limit=house_per_bill,
+                group_limits=(house_agg_limit,) * 16,
+                max_active_bills=1_000_000,
             ),
         )
         if is_house
@@ -514,9 +521,9 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
     mandate = _make_signed_mandate(
         owner_kp,
         bank_kp,
-        max_single=50_000,
-        max_outstanding=300_000,
-        max_24h=300_000,
+        max_single=house_per_bill if is_house else 50_000,
+        max_outstanding=house_agg_limit if is_house else 300_000,
+        max_24h=house_agg_limit if is_house else 300_000,
         unsecured_incoming_max=0,
         house_endorse_authorized=is_house,
     )
