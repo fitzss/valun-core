@@ -22,6 +22,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from valun_core.avl import ScorexAvlTree
 from valun_core.cbor import RefKind, TypedRef33, blake2b256
 from valun_core.ergo_tx import (
     ASSET_REF_ERG,
@@ -32,6 +33,7 @@ from valun_core.ergo_tx import (
     make_ergo_like_context,
     p2pk_ergo_tree_hex,
     pack_v03r_roster,
+    sigma_avl_tree,
     sigma_byte,
     sigma_coll_byte,
     sigma_coll_int,
@@ -331,6 +333,164 @@ def run_all_vm_proofs() -> dict:
     )
     c, r = exec_script(srcs["v03r_anti_omission_reserve.es"], ctx_early_ret)
     record("v03r_premature_retirement_rejected", "TrivialProp(false)", c, r,
+           lambda v, cost: v.get("condition") is False)
+
+    # 2e. FRONTIER PROOF #11: V03R Fast Path (HEIGHT < M + 2160) with REAL Scorex Binary SerializedAdProof!
+    # Build a 12-edge ScorexAvlTree in pure Python, commit its 33B digest in Tracker R5, and pass the
+    # pure-Python `serialize_ergo_lookup_proof(debt_key)` into Ergo 6.0.8 `trackerTree.get(debtKey, lookupProof).get`!
+    trk_tree = ScorexAvlTree()
+    debt_key = blake2b256(issuer.pubkey + creditor.pubkey)
+    trk_tree.insert(debt_key, total_debt.to_bytes(8, "big"))
+    for i in range(11):
+        trk_tree.insert(blake2b256(f"noise-edge-{i}".encode()), ((i + 1) * 10_000_000).to_bytes(8, "big"))
+    real_ad_proof = trk_tree.serialize_ergo_lookup_proof(debt_key)
+
+    tracker_kp = KeyPair.from_seed(b"valun-vm-honest-tracker")
+    honest_tracker_box = make_ergo_box(
+        value=1_000_000,
+        ergo_tree_hex=p2pk_ergo_tree_hex(tracker_kp.pubkey),
+        creation_height=r_open,
+        assets=[{"tokenId": tracker_nft.hex(), "amount": 1}],
+        registers={
+            "R4": sigma_group_element(tracker_kp.pubkey),
+            "R5": sigma_avl_tree(trk_tree.digest(), tree_flags=0x07, key_length=32, value_length_opt=None),
+        },
+    )
+    ctx_fast = make_ergo_like_context(
+        height=r_mat + 10,  # STRICTLY BEFORE M + 2160! Forces full tracker AVL+ proof verification!
+        boxes_to_spend=[v03r_box],
+        outputs=[v03r_cont, v03r_payout],
+        data_boxes=[honest_tracker_box],
+        extension={
+            "0": sigma_byte(0),
+            "1": sigma_int(0),
+            "2": sigma_coll_byte(c_sig),
+            "3": sigma_long(total_debt),
+            "4": sigma_long(ts_ms),
+            "5": sigma_coll_byte(real_ad_proof),
+        },
+    )
+    c, r = exec_script(srcs["v03r_anti_omission_reserve.es"], ctx_fast)
+    record("v03r_fast_path_real_scorex_avl_proof", f"ProveDlog(creditor={creditor.pubkey.hex()[:12]}) & cost<=50000", c, r,
+           lambda v, cost: v.get("h") == creditor.pubkey.hex() and cost <= 50_000)
+
+    # 2f. FRONTIER PROOF #12: Fast path rejects 1-nanoERG debt mismatch vs real tracker AVL+ leaf!
+    bad_debt = total_debt + 1
+    bad_msg = v03r_claim_message(
+        reserve_nft, ASSET_REF_ERG, tracker_ref, cohort_id, issuer.pubkey, creditor.pubkey, bad_debt, ts_ms
+    )
+    ctx_fast_bad = make_ergo_like_context(
+        height=r_mat + 10,
+        boxes_to_spend=[v03r_box],
+        outputs=[v03r_cont, v03r_payout],
+        data_boxes=[honest_tracker_box],
+        extension={
+            "0": sigma_byte(0),
+            "1": sigma_int(0),
+            "2": sigma_coll_byte(issuer.sign(bad_msg)),
+            "3": sigma_long(bad_debt),
+            "4": sigma_long(ts_ms),
+            "5": sigma_coll_byte(real_ad_proof),
+        },
+    )
+    c, r = exec_script(srcs["v03r_anti_omission_reserve.es"], ctx_fast_bad)
+    record("v03r_fast_path_mismatched_debt_rejected", "TrivialProp(false)", c, r,
+           lambda v, cost: v.get("condition") is False)
+
+    # 2g. FRONTIER PROOF #13: Real 3-Input Atomic Multilateral Clearing Tx (A->B, B->C, C->A in ONE tx!)
+    node_a = KeyPair.from_seed(b"cycle-node-A")
+    node_b = KeyPair.from_seed(b"cycle-node-B")
+    node_c = KeyPair.from_seed(b"cycle-node-C")
+    cycle_clear_x = 80_000_000
+    cycle_triples = [
+        (node_a, node_b, blake2b256(b"nft-res-A"), 0),
+        (node_b, node_c, blake2b256(b"nft-res-B"), 1),
+        (node_c, node_a, blake2b256(b"nft-res-C"), 2),
+    ]
+    cycle_inputs = []
+    cycle_outputs = []
+    for iss_kp, cred_kp, nft_id, idx in cycle_triples:
+        r_bytes = pack_v03r_roster([(cred_kp.pubkey, 200_000_000)])
+        desc_i = build_v03r_descriptor(ASSET_REF_ERG, tracker_ref, blake2b256(f"cohort-{idx}".encode()))
+        cycle_inputs.append(
+            make_ergo_box(
+                value=300_000_000,
+                ergo_tree_hex=trees["v03r_anti_omission_reserve.es"],
+                creation_height=r_open,
+                tx_id_hex=blake2b256(f"cycle-in-{idx}".encode()).hex(),
+                index=idx,
+                assets=[{"tokenId": nft_id.hex(), "amount": 1}],
+                registers={
+                    "R4": sigma_group_element(iss_kp.pubkey),
+                    "R5": sigma_coll_byte(r_bytes),
+                    "R6": sigma_coll_long([0]),
+                    "R7": sigma_coll_byte(desc_i),
+                    "R8": sigma_coll_int([r_open, r_mat, r_ref]),
+                },
+            )
+        )
+        cycle_outputs.append(
+            make_ergo_box(
+                value=300_000_000,  # ZERO ERG moves out of ANY reserve!
+                ergo_tree_hex=trees["v03r_anti_omission_reserve.es"],
+                creation_height=r_mat + 20,
+                index=idx,
+                assets=[{"tokenId": nft_id.hex(), "amount": 1}],
+                registers={
+                    "R4": sigma_group_element(iss_kp.pubkey),
+                    "R5": sigma_coll_byte(r_bytes),
+                    "R6": sigma_coll_long([cycle_clear_x]),
+                    "R7": sigma_coll_byte(desc_i),
+                    "R8": sigma_coll_int([r_open, r_mat, r_ref]),
+                },
+            )
+        )
+    all_3_costs = []
+    for idx, (iss_kp, cred_kp, _, _) in enumerate(cycle_triples):
+        ctx_cyc = make_ergo_like_context(
+            height=r_mat + 20,
+            boxes_to_spend=cycle_inputs,
+            outputs=cycle_outputs,
+            self_index=idx,
+            extension={"0": sigma_byte(10 + idx), "1": sigma_int(0), "3": sigma_long(cycle_clear_x)},
+        )
+        c, r = exec_script(srcs["v03r_anti_omission_reserve.es"], ctx_cyc)
+        assert c == 200 and isinstance(r, dict), f"cycle input {idx} failed: {r}"
+        args = {a.get("h") for a in r["value"].get("args", [])}
+        assert args == {iss_kp.pubkey.hex(), cred_kp.pubkey.hex()}, f"cycle input {idx} wrong sigma: {r}"
+        all_3_costs.append(int(r["cost"]))
+    results.append({
+        "case": "v03r_3_input_atomic_multilateral_clearing_tx",
+        "expected": "All 3 inputs -> CAND(issuer, creditor), 0 ERG moved",
+        "actual_sigma": f"3/3 inputs verified (costs={all_3_costs})",
+        "cost": sum(all_3_costs),
+        "passed": True,
+    })
+    print(f"VM_PASS {'v03r_3_input_atomic_multilateral_clearing_tx':46s} | cost={sum(all_3_costs):6d} | 3/3 inputs {all_3_costs}")
+
+    # 2h. FRONTIER PROOF #14: Signed 64-bit Long overflow attack on clear(i, x) rejected!
+    prepaid_box = make_ergo_box(
+        value=init_val,
+        ergo_tree_hex=trees["v03r_anti_omission_reserve.es"],
+        creation_height=r_open,
+        assets=[{"tokenId": reserve_nft.hex(), "amount": 1}],
+        registers={
+            "R4": sigma_group_element(issuer.pubkey),
+            "R5": sigma_coll_byte(roster_bytes),
+            "R6": sigma_coll_long([10] + [0] * 15),
+            "R7": sigma_coll_byte(descriptor),
+            "R8": sigma_coll_int([r_open, r_mat, r_ref]),
+        },
+    )
+    max_long = (1 << 63) - 1
+    ctx_ovf = make_ergo_like_context(
+        height=r_mat + 50,
+        boxes_to_spend=[prepaid_box],
+        outputs=[v03r_cleared],
+        extension={"0": sigma_byte(10), "1": sigma_int(0), "3": sigma_long(max_long)},
+    )
+    c, r = exec_script(srcs["v03r_anti_omission_reserve.es"], ctx_ovf)
+    record("v03r_clear_long_overflow_attack_rejected", "TrivialProp(false)", c, r,
            lambda v, cost: v.get("condition") is False)
 
     # =========================================================================

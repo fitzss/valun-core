@@ -1,8 +1,8 @@
 {
   "vm": "ergo-6.0.8 (/script/executeWithContext, treeVersion=1, offline)",
   "upstream_basis_es_bytes": 764,
-  "valun_v03r_es_bytes": 863,
-  "size_delta_bytes": 99,
+  "valun_v03r_es_bytes": 869,
+  "size_delta_bytes": 105,
   "comparisons": {
     "upstream_basis_omitted_key_after_2160_blocks": {
       "http_status": 400,
@@ -26,7 +26,7 @@
     "valun_v03r_atomic_cooperative_clear_zero_erg_moved": {
       "http_status": 200,
       "clearing_supported_onchain": true,
-      "cost": 327,
+      "cost": 332,
       "reduced_sigma": {
         "op": -106,
         "args": [

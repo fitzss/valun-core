@@ -157,10 +157,12 @@
       } else {
         // Action == 1: Atomic Cooperative Multilateral Clearing counter advancement clear(i, x)
         // Extinguish cleared debt headroom x on-chain WITHOUT moving any reserve ERG!
+        // Signed-Long overflow guard: check `clearDelta <= slotLimit - prevPaid` (never `prevPaid + clearDelta`).
         val clearDelta = getVar[Long](3).get
         val validClear =
           (clearDelta > 0L) &&
-          (prevPaid + clearDelta <= slotLimit) &&
+          (prevPaid <= slotLimit) &&
+          (clearDelta <= slotLimit - prevPaid) &&
           (selfOut.value >= SELF.value)
         val expectedCounters = counters.updated(slotIdx, prevPaid + clearDelta)
         val countersUpdated = sameLen && (outCounters == expectedCounters)

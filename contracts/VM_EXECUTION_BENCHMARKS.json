@@ -1,7 +1,7 @@
 {
   "vm": "ergo-6.0.8 (/script/executeWithContext, treeVersion=1, offline)",
-  "cases_total": 10,
-  "cases_passed": 10,
+  "cases_total": 14,
+  "cases_passed": 14,
   "benchmarks": [
     {
       "case": "v03c_valid_voucher_claim",
@@ -42,7 +42,7 @@
       "case": "v03r_atomic_cooperative_clear_zero_erg_moved",
       "expected": "CAND(ProveDlog(issuer), ProveDlog(creditor))",
       "actual_sigma": "Compound(op=-106; {\"op\": -51, \"h\": \"0293a317ba624aa13aa858c116ef82ea76a710bbcd0fb36baf558fba7db9fe36cb\"},{\"op\": -51, \"h\": \"027b9d3d41f10090758adb61ef3aa120b17eca9ce71caa30eba30896a4f13364a9\"})",
-      "cost": 327,
+      "cost": 332,
       "passed": true
     },
     {
@@ -50,6 +50,34 @@
       "expected": "TrivialProp(false)",
       "actual_sigma": "TrivialProp(False)",
       "cost": 103,
+      "passed": true
+    },
+    {
+      "case": "v03r_fast_path_real_scorex_avl_proof",
+      "expected": "ProveDlog(creditor=027b9d3d41f1) & cost<=50000",
+      "actual_sigma": "{\"op\": -51, \"h\": \"027b9d3d41f10090758adb61ef3aa120b17eca9ce71caa30eba30896a4f13364a9\"}",
+      "cost": 774,
+      "passed": true
+    },
+    {
+      "case": "v03r_fast_path_mismatched_debt_rejected",
+      "expected": "TrivialProp(false)",
+      "actual_sigma": "TrivialProp(False)",
+      "cost": 750,
+      "passed": true
+    },
+    {
+      "case": "v03r_3_input_atomic_multilateral_clearing_tx",
+      "expected": "All 3 inputs -> CAND(issuer, creditor), 0 ERG moved",
+      "actual_sigma": "3/3 inputs verified (costs=[364, 364, 364])",
+      "cost": 1092,
+      "passed": true
+    },
+    {
+      "case": "v03r_clear_long_overflow_attack_rejected",
+      "expected": "TrivialProp(false)",
+      "actual_sigma": "TrivialProp(False)",
+      "cost": 316,
       "passed": true
     },
     {

@@ -88,16 +88,19 @@ def test_sigma_constant_and_ergo_tx_builders() -> None:
     assert sum(o["value"] for o in outs) == 24 * q + 1_000_000
 
 
-def test_ergo6_vm_execution_benchmarks_all_10_passed() -> None:
+def test_ergo6_vm_execution_benchmarks_all_14_passed() -> None:
     assert BENCHMARKS_PATH.exists(), "contracts/VM_EXECUTION_BENCHMARKS.json missing"
     data = json.loads(BENCHMARKS_PATH.read_text(encoding="utf-8"))
     assert "6.0.8" in data["vm"]
-    assert data["cases_total"] == 10
-    assert data["cases_passed"] == 10
+    assert data["cases_total"] == 14
+    assert data["cases_passed"] == 14
     by_name = {b["case"]: b for b in data["benchmarks"]}
     assert all(b["passed"] is True for b in data["benchmarks"])
-    # Verify V03R K=16 anti-omission tracker-free claim stayed well under 30,000 cost ceiling
+    # Verify V03R K=16 anti-omission tracker-free claim, real Scorex AVL fast path, and 3-input clearing costs
     assert by_name["v03r_k16_anti_omission_direct_claim_no_tracker"]["cost"] <= 30_000
+    assert by_name["v03r_fast_path_real_scorex_avl_proof"]["cost"] <= 50_000
+    assert by_name["v03r_3_input_atomic_multilateral_clearing_tx"]["cost"] <= 50_000
+    assert by_name["v03r_clear_long_overflow_attack_rejected"]["passed"] is True
     assert by_name["v03r_atomic_cooperative_clear_zero_erg_moved"]["cost"] <= 25_000
     assert by_name["v03c_valid_voucher_claim"]["cost"] <= 25_000
 
@@ -106,8 +109,8 @@ def test_basis_vs_v03r_side_by_side_vm_proof() -> None:
     assert BASIS_CMP_PATH.exists(), "contracts/BASIS_VS_V03R_VM_PROOF.json missing"
     data = json.loads(BASIS_CMP_PATH.read_text(encoding="utf-8"))
     assert data["upstream_basis_es_bytes"] == 764
-    assert data["valun_v03r_es_bytes"] == 863
-    assert data["size_delta_bytes"] == 99
+    assert data["valun_v03r_es_bytes"] == 869
+    assert data["size_delta_bytes"] == 105
     cmp = data["comparisons"]
     assert cmp["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["upstream_basis_vanished_tracker_after_2160_blocks"]["creditor_trapped"] is True
@@ -115,5 +118,5 @@ def test_basis_vs_v03r_side_by_side_vm_proof() -> None:
     assert cmp["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
     assert cmp["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["cost"] == 712
     assert cmp["valun_v03r_atomic_cooperative_clear_zero_erg_moved"]["clearing_supported_onchain"] is True
-    assert cmp["valun_v03r_atomic_cooperative_clear_zero_erg_moved"]["cost"] == 327
+    assert cmp["valun_v03r_atomic_cooperative_clear_zero_erg_moved"]["cost"] == 332
 

@@ -159,6 +159,91 @@ class ScorexAvlTree:
             tree_height=self._height,
         )
 
+    def serialize_ergo_lookup_proof(
+        self,
+        key: bytes,
+        *,
+        value_length_opt: int | None = None,
+    ) -> bytes:
+        """Generate real Ergo/Scorex binary `SerializedAdProof` bytes for `AvlTree.get(key, proof)` in ErgoScript.
+
+        Matches `scorex.crypto.authds.avltree.batch.BatchAVLProver.generateProof` bit-for-bit:
+        - Post-order traversal emitting:
+            0x03 || label(32B)                               for unvisited subtrees
+            0x02 || [key(32B) if !prev_leaf] || next_key(32B)
+                 || [u32_be(len(val)) if value_length_opt is None] || val   for visited leaves
+            u8(balance_i8 & 0xFF)                            for visited internal nodes
+        - 0x04 end-of-tree marker
+        - LSB-first direction bitstring (`1` = went left, `0` = went right).
+        """
+        self._validate_key(key)
+        visited_ids: set[int] = set()
+        directions = bytearray()
+        bit_len = 0
+
+        def _push_bit(went_left: bool) -> None:
+            nonlocal bit_len
+            if (bit_len & 7) == 0:
+                directions.append(1 if went_left else 0)
+            elif went_left:
+                directions[bit_len >> 3] |= 1 << (bit_len & 7)
+            bit_len += 1
+
+        # Scorex BatchAVLProver lookup traversal:
+        # When `found` becomes True (key == r.key), step right once (bit 0) then left all the way to the leaf (bit 1).
+        node = self._root
+        found = False
+        while True:
+            visited_ids.add(id(node))
+            if isinstance(node, _Leaf):
+                break
+            if found:
+                _push_bit(True)
+                node = node.left
+            elif key == node.key:
+                found = True
+                _push_bit(False)
+                node = node.right
+            elif key < node.key:
+                _push_bit(True)
+                node = node.left
+            else:
+                _push_bit(False)
+                node = node.right
+
+        packed = bytearray()
+        prev_leaf_avail = False
+
+        def _pack(n: _Node) -> None:
+            nonlocal prev_leaf_avail
+            if id(n) not in visited_ids:
+                packed.append(3)  # LABEL_IN_PACKAGED_PROOF
+                packed.extend(n.label())
+                prev_leaf_avail = False
+                return
+            if isinstance(n, _Leaf):
+                packed.append(2)  # LEAF_IN_PACKAGED_PROOF
+                if not prev_leaf_avail:
+                    packed.extend(n.key)
+                packed.extend(n.next_key)
+                if value_length_opt is None:
+                    packed.extend(len(n.value).to_bytes(4, "big"))
+                elif len(n.value) != value_length_opt:
+                    raise ValueError(
+                        f"leaf value length {len(n.value)} != fixed value_length_opt {value_length_opt}"
+                    )
+                packed.extend(n.value)
+                prev_leaf_avail = True
+            else:
+                _pack(n.left)
+                _pack(n.right)
+                packed.append(n.balance & 0xFF)
+
+        _pack(self._root)
+        packed.append(4)  # END_OF_TREE_IN_PACKAGED_PROOF
+        packed.extend(directions)
+        return bytes(packed)
+
     def insert(self, key: bytes, value: bytes) -> None:
         """Insert a new key -> value; raises KeyError if key already exists."""
         self._validate_key(key)
