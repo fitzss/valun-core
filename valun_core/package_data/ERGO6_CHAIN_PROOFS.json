@@ -1,0 +1,649 @@
+{
+  "schema": "valun-ergo6-chain-proofs/1",
+  "generated_at_utc": "2026-12-13T03:14:48.425572+00:00",
+  "evidence_honesty": {
+    "execution_environment": "Real Ergo 6.0.8 full node (devnet) with mined Autolykos PoW blocks and real Sigma spending proofs",
+    "is_mainnet": false,
+    "mainnet_funds_spent_nanoerg": 0,
+    "single_operator_reproducible": true,
+    "independent_third_party_verification_pending": true
+  },
+  "node": {
+    "app_version": "6.0.8",
+    "network": "devnet",
+    "start_height": 41853,
+    "end_height": 41903,
+    "is_explorer": true
+  },
+  "compiled_contracts": {
+    "v03c_prepaid_channel": {
+      "ergo_tree_bytes": 310,
+      "ergo_tree_sha256": "6fa31008e7c275d58b325b766bf6a0ed85d08f6d5bb576764a06db0281ef478c",
+      "p2s_address": "A5Gm7kx3wWCdfhshv21no8ThCdHnXLwJn7hjwaAPom9FxNSZMZCoA32g3KLBp6jnMdfiNijF9T1CDUTYJzJxQ5EJGVTPLHkGpNVzBvNcKWaUaPcTeQJy12EvgaUUyU6rKpJa3sEemUdw6qoeRaz4w6GQV7MHFKPvtVRq3HtDh4GAP2sP4gMiP7nZK52abA8ot8KnGogtnRj7TcYZkxRBDQPa7jHbMueEpbHScbGTCXjhg3X88tb4vcSJwc1gYdDWNCyPqokXVsHjrWn2pCPdbEuvtV3HAvwGNf8nWENsfZMnviUUGVt6KmNAYZsr6ZandJ8BXuvXvrKcCM5sfCGXhM75tTJKakAvWAdkWxrbw3Lsgwudn9ZuMsiWXq5icMdtYeeKoGPK7CtWfGskp7WWEwPrA1iWKZ99fFB8PbdsUSNRKo"
+    },
+    "v03r_anti_omission_reserve": {
+      "ergo_tree_bytes": 869,
+      "ergo_tree_sha256": "0e32d9467c60745d145f2b57bc8f5c35da3e6cbc22fd0bca506af5eb3c3fccf6",
+      "p2s_address": "obmDuzvrqxw5SB9KfTQXTADq4q6ZH81zw7xFdBKjNKs4EA5WUQEvqDBf3Uh8jrLMKRVssjhnqvbhxMXnJ2NXTxxYjYNQFBwuqM8rkzGgssinnbPuz2iL7RJCwbX43Wak4HYFXh674Q7Spe9mMnQKSQWkxaGsytGVEP7DTxFAvg6ct427cQKaqUrPbxPsb55TaZqe9RVA2rXEh8iRadwj9NG7HuQDo8arPwFtadL9btwf6xCZpYvKKx1rgVCURUcBNYe6uJcVxd3x5LkocmZ2uQLSi1txqzdnNTQfNH7Yzp1WpYprkPBQur2q2iz6ts7hQVhzsWhduoX2sgJVAyizcT6iMXmH1BLmjFemK26U6A5TF9ienj6JWb7dunmz9yZggpyaGZsaeWGpAoZK3qwHobgwz1wvkCyiU7WahX1Box3PNVWTAMnG5Fb717Psm3Zataw6GmLQwL5rrbkSEEwtLFMe5KfHhRyCap47HDKsg843h3bfYzZJfoxFFMUXvNydPpMg6iohKnpdCTwgcLGc5Upp9ekbj95nCszZSfwWhHD31nvsQnJDh9awaHVKStMz4W71DWagm8CATJevkzaeQR6TpuLfvJX4XN9rgDBcPp2cU2CSFYihDoQbSMZ7syfPUq6ZBV6v3NfhZdgRam3Ak2pKUe1Vdgz3zuKzyDvts61u8SHxhAeGz7YCUeuDuLSBftQd5JdyH2uZyh33t7bweFQFTBMEu9Ptpnsvss1cD8JUgAzhNXcdo1cWUZEEfXsQ5Mp1DponbmoyRKGyrd7ujTyPuxEDR3xZy97hoGKb8gDUrf1ddbudT9MrEyrKmFv2os4Zrf6YVMYZTqQqNuBZAvXLxQuvBDC5wAv7m1nLNXZ4XjgbkKq28Vt3NgN2zhcf5bMmiNZ3ts9cBmUHfVkQ8avH2qh7N96qhvZSMs2HX9q1ym1XcPKhoBdxUrdkJoaR99sxD7zVyc95tKvpjdH8SuFK4183Pq92TdfSmVkX1QyjD3TLaapK93KxvDiZPCXg4vjbU8ynXmaHBfnpFjCPqwGYgGFGQgc72foQZE75x3S1Uq4wH4ARJLJdXdRQD2VsKNUkLELrAN3M5nFdTiCHKBN2TgoADmzv7m7fP35HKQKTHg42ECPJeo2i8woGtZpdUNzTYeVfgBXixUMPR4ju9Y3perT6dKJkokqwxvKnx"
+    },
+    "v19_demo3_customer_order": {
+      "ergo_tree_bytes": 48,
+      "ergo_tree_sha256": "ffd00c833d939ccb4af174f5161ca9aa0d3121a3054c3c8ff5ec6c945dc595b8",
+      "p2s_address": "MEax8p5xsJe5a3JQwmMamCnz7Gudo4tFC54f4y1V5mM4fj7tSh3dwZsUmmWGLqKqSzN9qbDS"
+    },
+    "v19_demo3_house_guarantee": {
+      "ergo_tree_bytes": 64,
+      "ergo_tree_sha256": "cdb200708217c25a6e06cbf74472e96f2a2293e0b443c7de1a8c6f3b82e5ffd3",
+      "p2s_address": "C2epcaG2f6AH9xRxv7Ss5HvS2NbPyZnU3AASp86WzDt5cHLf7mYVEyEVhTVkCi5kYeAPVCusvtNviTGDtvg5WZfq9w6s6R"
+    }
+  },
+  "parties_public": {
+    "payer": {
+      "pubkey_hex": "031ba348a6a7a196b49f7642b77cc443410a2bf11b27b40cab5623512738310df1",
+      "address": "3Wxm8F9mobVmNckS8Uc1RWbmCyYQjypNLSVKNtvq4SA5g8NQTjfi"
+    },
+    "payee": {
+      "pubkey_hex": "021971fa5640cc9d20b8aa5a3d32aa21fca76f108c9048b8532934ae4f527dab1d",
+      "address": "3WvoR4Wb9G1dwXmc8Nga7KRxhWu45nGnVzAZu7n3bsXPGGgbpUf5"
+    },
+    "tracker_op": {
+      "pubkey_hex": "0209cb2cc51f156dec0ae34768eccb1c0721cf168a321cd25126879a45954503b6",
+      "address": "3WvgXGCaj2EoZtqZiRUEwh6Btv3Pvtf54RPzLhBEsT4AJrSSTMKj"
+    },
+    "issuer_a": {
+      "pubkey_hex": "02daea360e3692924f15d86b6c208072fc23385e6d379aebd1a34be038169a0b05",
+      "address": "3WxGcz2zq6UyS56ztrsCrbdxbkb972oUoy1m2RbnzZ2QjRHyod2R"
+    },
+    "issuer_b": {
+      "pubkey_hex": "028e3722b784df27a05d4f8d0c2a63293243b2e3778ec5b8f35047e0c92932830e",
+      "address": "3WwgqoEpprv8WTWUUABmKR38uSvfdUKpiXpbn3TX5ZkvP9GZZNYq"
+    },
+    "issuer_c": {
+      "pubkey_hex": "0307fdce9c5e95248f26e318fda1948151a9ca6fa3ee664b033033d858bbbd736a",
+      "address": "3WxcUQPUzK3Hjggsxtdkputx3gjDvFBwmtSRsncfzSCN3uFC2LsW"
+    },
+    "customer_k": {
+      "pubkey_hex": "03e8288a0cd3870034e58638df3e938240c828c591bed37315090e30474ad53cca",
+      "address": "3WzKCStijYVRD3r65KEppJpcvin9azU47LET3KuTqvSMVPLvBeQJ"
+    },
+    "witness_v": {
+      "pubkey_hex": "032872436f7eeb924b525d7634f111e46af55157a19bb7126bfba75b62a615b1f6",
+      "address": "3WxrmRNrkR6iRDtN4H1xCf6T3nQU3FTXEmp12DPPvBYrRRGaEUPg"
+    },
+    "house_h": {
+      "pubkey_hex": "037c5eed5ad42e46405b44be68fd352889fe4ae52622112ed7515a402d64102acf",
+      "address": "3WyVjAB82ck8vTR5CzKYnz4LBMdXKhTP7HtE2dh1cKPTKXeK5xhc"
+    },
+    "supplier_m": {
+      "pubkey_hex": "020586ab2a89e1850378a0711e8a6fc44ee9221d142b2f2e1b9c6a83bc0cb232b5",
+      "address": "3WveeFcLMywDcynhtuheG7M9VZ4sAeFgYcTyxw1N42zf6aQGrAsU"
+    },
+    "borrower_d": {
+      "pubkey_hex": "02e7db7e2f4174e5d64e052473810e1364f66f7aa39ae0bf968fd7889df332dfd3",
+      "address": "3WxNKamvTBFZxbXF7cqHvAwFp78acA4kVFZ8Wr9HjXfMEPDZh1L1"
+    }
+  },
+  "proofs": {
+    "v03c_bilateral_prepaid_channel": {
+      "fund_tx": {
+        "label": "v03c_fund_channels",
+        "tx_id": "f2cd9d2edaaa2daeaf9a0a0dc7da603e52adad810ab8a30da80b4a7ae3456760",
+        "inclusion_height": 41857,
+        "block_id": "9fe5d84b4744a41bda173d286fc24b15d22285ff01f5aae55a9731987d68cbd3",
+        "tx_size_bytes": 1122,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 4,
+        "spending_proofs": [
+          {
+            "box_id": "a94172011776049a4de1c0ddbec6df0bd286db12d9bc4c7063735b971c51238b",
+            "proof_bytes_len": 56,
+            "proof_sha256": "42764ce431b333b8be84abc19f9443959909d1e78fa958db644557434af54018"
+          }
+        ],
+        "output_box_ids": [
+          "7fb52485a73e5193228c956942726ea4c981e04e4579fda26cc38a6505bebb86",
+          "b64afb3ad22e7f9c1a2a93bc4ff4a10a64b397b750e726d7db92c62f7bdfaf1c",
+          "5488b1a681290b968fb3e634e60eca7de79b944f97be0ffa23904c1643d0d2b5",
+          "4a94b1823cb68b7f32cf1ef8e6678260e9138c9c1286a833592ee7ce3f85069d"
+        ],
+        "output_values_nanoerg": [
+          50000000,
+          30000000,
+          19000000,
+          1000000
+        ]
+      },
+      "voucher_claim_tx": {
+        "label": "v03c_payee_voucher_claim",
+        "tx_id": "657ea5b9adb0fd9ec0c0c885dc2a923a53f3b6eca6ac2ad5a8518d8ff95de2fa",
+        "inclusion_height": 41860,
+        "block_id": "b91dd9851e5e930858348c94625e44ea2f87a89b9178e9ca59b58651bcc4c8be",
+        "tx_size_bytes": 509,
+        "input_count": 2,
+        "data_input_count": 0,
+        "output_count": 4,
+        "spending_proofs": [
+          {
+            "box_id": "7fb52485a73e5193228c956942726ea4c981e04e4579fda26cc38a6505bebb86",
+            "proof_bytes_len": 56,
+            "proof_sha256": "f8826d2a49104c397c6b11d7055d975310ddd4682bf825eb17898fc8e9cfeb6e"
+          },
+          {
+            "box_id": "3008587fd891ae5b55c9efbc73037735c32bfe2bdcee5129b28a2894adc3e0cf",
+            "proof_bytes_len": 56,
+            "proof_sha256": "20c2491a52f2acb27ad2d261d59a092307333feb3fcf6976d46c863a57c53c3e"
+          }
+        ],
+        "output_box_ids": [
+          "0953f60bd5f2b5127f013cc9a5a5345a2340cae8f0fb87bec8e9698da11fcd1f",
+          "7332a2d02f5fdb09547846cf4082d5639dcf011f6c08d5f34a2e47ff493a64f7",
+          "b6bb68d5cf4b9b980440fd8853e7bc1226532880514c0c020fe884994bd20819",
+          "2c9ef8a9058bfb527cab398343bafeaa589a1392400d75b983c57f322addc8a5"
+        ],
+        "output_values_nanoerg": [
+          30000000,
+          20000000,
+          19000000,
+          1000000
+        ]
+      },
+      "expiry_refund_tx": {
+        "label": "v03c_post_expiry_payer_refund",
+        "tx_id": "51ceeebd9d03fafd647dcbdd6fbf046466710e5d5dfeb7d07374160ff5a1b0e6",
+        "inclusion_height": 41863,
+        "block_id": "7a93ddc4550c5ed59cbd9a72fa37ed34ae4333c31dcee5aa3d647a6cedb60934",
+        "tx_size_bytes": 255,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 2,
+        "spending_proofs": [
+          {
+            "box_id": "b64afb3ad22e7f9c1a2a93bc4ff4a10a64b397b750e726d7db92c62f7bdfaf1c",
+            "proof_bytes_len": 56,
+            "proof_sha256": "3dec08c2a113ce1b12641e6105276643cdab85238135a1a8de9b00ea9c60cf5a"
+          }
+        ],
+        "output_box_ids": [
+          "04748593ebdcc1c8475e348e02f9c1ef978b61bf16323151ffae8854934e5854",
+          "f2b6eb377b0db234af6a7eac9ae659512edbbad4a970945bf7ac99bbb8900fd5"
+        ],
+        "output_values_nanoerg": [
+          29000000,
+          1000000
+        ]
+      },
+      "claimed_nanoerg": 30000000,
+      "payer_remainder_nanoerg": 20000000
+    },
+    "v03r_anti_omission_shared_reserve": {
+      "tracker_nft_id": "e7d93ceb3c5d93c0ac5b015fbb20ebb9313950505f1be1503388325153cfbd67",
+      "tracker_avl_digest_hex": "31e7871766e8dbcd8bae5c36e8d3b0e69fe09903ca10e1299df08e5801843e6f01",
+      "pure_python_avl_lookup_proof_bytes": 113,
+      "tracker_anchor_tx": {
+        "label": "v03r_tracker_nft_and_avl_anchor",
+        "tx_id": "dff53807d7d45a4c9b7f0516ce6e02392fc01d23fcb6efd22b1454ffe2c2f6a9",
+        "inclusion_height": 41866,
+        "block_id": "72714c614c4b6ff70f3685ac619186cd2f12cf1e27cd91b46d320a7cdd7780c2",
+        "tx_size_bytes": 402,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "e7d93ceb3c5d93c0ac5b015fbb20ebb9313950505f1be1503388325153cfbd67",
+            "proof_bytes_len": 56,
+            "proof_sha256": "5ef6f3dad5cdd610e4f200b64f53fbc0b1ddbf9ad43ec1a070820ac715eae817"
+          }
+        ],
+        "output_box_ids": [
+          "1c38892068293bdbf39d926e93bb75134b7256aec8d9506297929e209df162a3",
+          "7f574810786b98f8fd227fb9576b9ce2f95c04f69acdcc7cb9211eb5e0420495",
+          "bfeb27dc1b5753322bc2243e29be864ec77e355df8b2b0e3029f80a93adebc10"
+        ],
+        "output_values_nanoerg": [
+          10000000,
+          39000000,
+          1000000
+        ]
+      },
+      "reserve_fast_fund_tx": {
+        "label": "v03r_mint_and_fund_fast_reserve",
+        "tx_id": "4cb2832fcf64ec2817fea82a3257ebad4b620f5f56795b19de97ff5facaa0495",
+        "inclusion_height": 41869,
+        "block_id": "e8d302ee17243fbdbb06abfbeeb360c1518d67e44f41f16dfbda4496e3f5133f",
+        "tx_size_bytes": 1398,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "a589010aa9eece46dd2ac7b3cd5e67aea5d51625a51bd5cb8ab9b18d787e878c",
+            "proof_bytes_len": 56,
+            "proof_sha256": "40361560843ff36d54c8b0841f0f0fda24cb987ac764e1c8980d093f50f9fb4c"
+          }
+        ],
+        "output_box_ids": [
+          "f5e8c2f41e20e90008e65676ccedf6abd39a761d0e779cab0a843d9681f092bf",
+          "71858d6a2642cf1202c6ee59d388b0cf884107bb315c3d2073fc5010e4c3b16f",
+          "081538cf1b4185d12a12b946bd7e15ff0501b1d11d556466e5ae4e31f7ebb61d"
+        ],
+        "output_values_nanoerg": [
+          200000000,
+          49000000,
+          1000000
+        ]
+      },
+      "fast_path_avl_claim_tx": {
+        "label": "v03r_fast_path_pure_python_avl_claim",
+        "tx_id": "d65e28a6e119f3c67b44c2ecde2b126adaf34696d22e75143978c9c0986e2cd7",
+        "inclusion_height": 41872,
+        "block_id": "b061322daf220ef558d2ff9e515836e648640534bfe991dff3a14fdcb0b9d542",
+        "tx_size_bytes": 1772,
+        "input_count": 2,
+        "data_input_count": 1,
+        "output_count": 4,
+        "spending_proofs": [
+          {
+            "box_id": "f5e8c2f41e20e90008e65676ccedf6abd39a761d0e779cab0a843d9681f092bf",
+            "proof_bytes_len": 56,
+            "proof_sha256": "b0cedb601904fdde28b8dbc9c675c1f953c797abed88dfec419db983545042a8"
+          },
+          {
+            "box_id": "c0a2c6ec10b8eb1690caba5521038b4c4758e24201625be950704dec2297647f",
+            "proof_bytes_len": 56,
+            "proof_sha256": "0355976584bcd8ed633368ea11156523a1dbe4eec7490c256fdcd431a3639ca7"
+          }
+        ],
+        "output_box_ids": [
+          "66642af667dcb734affc93eaa1d074949256dd40105f812145ec0589ffc2b474",
+          "eb05499e69eb37da211ffbdb7745d2e8b287300a48fb6a5f0b2962598926cfcc",
+          "b7860dd0f051d61740b8491fd84550772b1919a62218570278ecf51b7eb0fefc",
+          "0dac7898916b82eef01d58c5fe0941c44a89ae271f463336adf2e9e9ee9ffbd9"
+        ],
+        "output_values_nanoerg": [
+          175000000,
+          25000000,
+          19000000,
+          1000000
+        ]
+      },
+      "atomic_coop_clear_tx": {
+        "label": "v03r_atomic_coop_clear_zero_erg_moved",
+        "tx_id": "c100235c4feaca38fad8034b5cf01111334cc87a673c06229d4b3b34a8719359",
+        "inclusion_height": 41875,
+        "block_id": "b5681a69692b578c7d167899fe532f51aafb883d38c2375198a311112024ad93",
+        "tx_size_bytes": 1535,
+        "input_count": 2,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "66642af667dcb734affc93eaa1d074949256dd40105f812145ec0589ffc2b474",
+            "proof_bytes_len": 88,
+            "proof_sha256": "76eb2f6492cb837581da79d66fdcde4c87ce7c39c972dc5d5448a6f95ae5346d"
+          },
+          {
+            "box_id": "71858d6a2642cf1202c6ee59d388b0cf884107bb315c3d2073fc5010e4c3b16f",
+            "proof_bytes_len": 56,
+            "proof_sha256": "18ab1cfb95827675bd56ce8439960345877f005c441d878a8e9643873b1d48b1"
+          }
+        ],
+        "output_box_ids": [
+          "3790ad8d77edab941432026a691d506b2d362ffd125201fa7bc136e7f1a7470c",
+          "89029f8646326b7f50c8dab611dce195c51df634670c161a4ebee0724f0ca586",
+          "425a862caa258c751974ef1ba26cc2133daa4ef34fb7891c5548edc3554c7281"
+        ],
+        "output_values_nanoerg": [
+          175000000,
+          48000000,
+          1000000
+        ]
+      },
+      "coop_clear_reserve_erg_delta": 0,
+      "coop_clear_debt_extinguished_nanoerg": 15000000,
+      "omitted_reserve_fund_tx": {
+        "label": "v03r_fund_omitted_tracker_reserve",
+        "tx_id": "64c3a7eeea514bdc0cc8feb798c43759721e0186fa41ed6b87b5f9d8d9e6d0ff",
+        "inclusion_height": 41878,
+        "block_id": "5193dfdd3c63260446afbe3479a181bdc5950913403c09887c80a2c279557f9d",
+        "tx_size_bytes": 1398,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "a585363073e256f27c1fac962638c68a77a6fb8e00fc16758b7f00cf6c396504",
+            "proof_bytes_len": 56,
+            "proof_sha256": "f9e5bc53f9f137d96488aa9b93bd9d2cbd3390645469ddbf32eb5e10a9ba5b91"
+          }
+        ],
+        "output_box_ids": [
+          "56dcc0ca591243768160958cf477c970982598868f46a91127f97b320c593efb",
+          "2eb1e247c4a30049c8ba2bd8aad5c204e82f684e6a08af78e8ac394be254fd26",
+          "52a5b2198beaea8d59838bf58c667144e3afd092d3bf61b26ec8871ee23bd9b0"
+        ],
+        "output_values_nanoerg": [
+          150000000,
+          49000000,
+          1000000
+        ]
+      },
+      "omitted_tracker_direct_exit_tx": {
+        "label": "v03r_omitted_tracker_direct_exit_zero_datainputs",
+        "tx_id": "c1cc89680d5c211e1668cf6acf69f983ca93e23874876ffe964692d6dc7eabfd",
+        "inclusion_height": 41881,
+        "block_id": "452f5c67c0a48a34e66781431483317e067b21a36d5e1da848e88984264d4adc",
+        "tx_size_bytes": 1624,
+        "input_count": 2,
+        "data_input_count": 0,
+        "output_count": 4,
+        "spending_proofs": [
+          {
+            "box_id": "56dcc0ca591243768160958cf477c970982598868f46a91127f97b320c593efb",
+            "proof_bytes_len": 56,
+            "proof_sha256": "a4c1ad1227a857cefc5183dd916c75a97c80dce0b2fd20773e4cc90bac770a15"
+          },
+          {
+            "box_id": "151d4dcf362f50ef23c5ade18d834a87f77507a586e7511e4873a67c64d9929a",
+            "proof_bytes_len": 56,
+            "proof_sha256": "728d137bdb6cfcfacb5541113eca386672a533a4afd5255ed1212bbc64f2ac65"
+          }
+        ],
+        "output_box_ids": [
+          "70425223ffd9bf70518f46a72ef772ead7b8ee9208b678e1be97c641ef1a721d",
+          "6f8250936faef21165753b69339affa02df39d4738822d6fb9358be44241d60c",
+          "95ea497624a299c3e28b082bbdb2f79383bcc72ca0c590d80d00abef66a47e97",
+          "6c400412c365d8d0e7b89a33e60331220070c22853a71b9e84afb517c5827846"
+        ],
+        "output_values_nanoerg": [
+          120000000,
+          30000000,
+          19000000,
+          1000000
+        ]
+      },
+      "omitted_direct_exit_data_inputs": 0,
+      "omitted_direct_exit_claimed_nanoerg": 30000000
+    },
+    "v03r_3reserve_atomic_multilateral_cycle": {
+      "fund_txs": [
+        {
+          "label": "v03r_cycle_fund_issuer_a",
+          "tx_id": "09ae3570cb4773e2e6ce7bd5483a9a7f7e58e5ce86cd51efd9aeaff22edadc4f",
+          "inclusion_height": 41884,
+          "block_id": "129d64df8a5fad2f1179ad6e8009af7f36cd2d213aea80c1db2fa7276250f886",
+          "tx_size_bytes": 1356,
+          "input_count": 1,
+          "data_input_count": 0,
+          "output_count": 3,
+          "spending_proofs": [
+            {
+              "box_id": "b944b7427390d3907065bbc14427c6f794156fcade47832192f786eb32a9bb12",
+              "proof_bytes_len": 56,
+              "proof_sha256": "11712ac3f40dc1e2e5c4d46335ffb9f460768de04cc2df177d7635ac7bbab293"
+            }
+          ],
+          "output_box_ids": [
+            "a364c83f949d0d1cc11e4e779ade09c423ad3dcc5e0d4f101172fa49e44fa6f4",
+            "a6155b49065110edef8bcdfe44758d7236d01b82ee8b073e655f84c38d8f80bb",
+            "781235ab11b8a489f851e66cc5d5e1cb5c14b0af428374f1c7b272fff2992925"
+          ],
+          "output_values_nanoerg": [
+            100000000,
+            49000000,
+            1000000
+          ]
+        },
+        {
+          "label": "v03r_cycle_fund_issuer_b",
+          "tx_id": "c02f29cccb59d94a1dbb7f9d422ad2ffbad170fc847f2ff98964387d94e61afc",
+          "inclusion_height": 41887,
+          "block_id": "50dfc3bb4a2c3012fd12a1eea5f5d97172258ad1d173ae6c8ce3bad71e07d21b",
+          "tx_size_bytes": 1356,
+          "input_count": 1,
+          "data_input_count": 0,
+          "output_count": 3,
+          "spending_proofs": [
+            {
+              "box_id": "cae37cc693169ca3294d853ca7f799bb0da4c6326220be010c7ade3facbd5508",
+              "proof_bytes_len": 56,
+              "proof_sha256": "d472f9bcb96bb603eac4d82eca555cc8baa35ebe3544ca86d3234fc7bff3bbe0"
+            }
+          ],
+          "output_box_ids": [
+            "ec8336b17dc2a64ad4e5c7d87745c8e3756d18cb4415d03dbffcaf7fbaa1fcf1",
+            "ba6102deb49a0d9a7ff46ec6230fd7ef933db651bb95b571a8c6d2b1f075a1b6",
+            "c34466f206f3ef8ad5a92d4ca42aafc0d2a53d989542bc5304f45b5a87f947f8"
+          ],
+          "output_values_nanoerg": [
+            100000000,
+            49000000,
+            1000000
+          ]
+        },
+        {
+          "label": "v03r_cycle_fund_issuer_c",
+          "tx_id": "f4cd58c9160287e7c952c5cddd5ed6c6b033cf1cf110c20756b8a465ecf5a6de",
+          "inclusion_height": 41890,
+          "block_id": "b597d37de1cbe98944aef1db6d13f6ed370211cd274ccb86068eceb1b2aa3a03",
+          "tx_size_bytes": 1356,
+          "input_count": 1,
+          "data_input_count": 0,
+          "output_count": 3,
+          "spending_proofs": [
+            {
+              "box_id": "1e8ebe6528b00c99079e2f246c05b6465942dd0c98f43ef2cfccd93f8f1500a2",
+              "proof_bytes_len": 56,
+              "proof_sha256": "8d1c81529a1d402bdab6e393fb009746e25626d83802a3d2145e6740aa8847fb"
+            }
+          ],
+          "output_box_ids": [
+            "2a6bc47b82329bc005628be0dd569d418e97924dbdf70e2075da7ca5a7ee1937",
+            "871ce17d700e6e694c1d0d35b620bf5535dead861ec73dd3e0bcaae2303b661f",
+            "3514677af31d274e12036ea8c3093af14b105454767cfaff5bdafb0ffd9175d3"
+          ],
+          "output_values_nanoerg": [
+            100000000,
+            49000000,
+            1000000
+          ]
+        }
+      ],
+      "atomic_cycle_clear_tx": {
+        "label": "v03r_3reserve_atomic_multilateral_clear_zero_erg",
+        "tx_id": "b20917a1208b9d4e5772aa3eabf8cc36a928332e215bd665574178603465286e",
+        "inclusion_height": 41893,
+        "block_id": "510c2969481ce6b6f8b599f0b029f99498f5b6fc705c691c7fdf5113c89e44a0",
+        "tx_size_bytes": 3975,
+        "input_count": 4,
+        "data_input_count": 0,
+        "output_count": 5,
+        "spending_proofs": [
+          {
+            "box_id": "a364c83f949d0d1cc11e4e779ade09c423ad3dcc5e0d4f101172fa49e44fa6f4",
+            "proof_bytes_len": 88,
+            "proof_sha256": "cb2aaf949df5b09d11022e2f3100f27053ee0d778ba07ae7819681e6fdb17c18"
+          },
+          {
+            "box_id": "ec8336b17dc2a64ad4e5c7d87745c8e3756d18cb4415d03dbffcaf7fbaa1fcf1",
+            "proof_bytes_len": 88,
+            "proof_sha256": "f0de3f4f202ce7fad054c7ae30096b255537fbaf316e07b8be2b2f4bbe0373a1"
+          },
+          {
+            "box_id": "2a6bc47b82329bc005628be0dd569d418e97924dbdf70e2075da7ca5a7ee1937",
+            "proof_bytes_len": 88,
+            "proof_sha256": "c3c137d33c5187f847b6135aa533611a8725e8d1c279ea16902a7c3c31ffaeef"
+          },
+          {
+            "box_id": "a6155b49065110edef8bcdfe44758d7236d01b82ee8b073e655f84c38d8f80bb",
+            "proof_bytes_len": 56,
+            "proof_sha256": "d011e3a560a8f2d2c55d9d325644971146d2faa54d60d404a21e25e062f1be3c"
+          }
+        ],
+        "output_box_ids": [
+          "29b426e12895c5da338f152815b8e77e5d4483f3665ed111cef393968f512b94",
+          "b3dc7f1b78feda6736ffac222f00448037989729fe2d1364e60a5a9ca19f579d",
+          "c17e969a90130856852f0ae236838f81ed00ebc0226d2bb21f53cd7df5fc9485",
+          "a3e139f68674fa09aba2138462cad5107bd53387598ba15ec0a48e97fa01b903",
+          "bc06a8d6f7f16c25bbc2ab29922c7b515a382953ee7bf4412b178a225a7dd11e"
+        ],
+        "output_values_nanoerg": [
+          100000000,
+          100000000,
+          100000000,
+          48000000,
+          1000000
+        ]
+      },
+      "reserves_cleared": 3,
+      "gross_circular_debt_extinguished_nanoerg": 60000000,
+      "total_reserve_erg_moved_nanoerg": 0
+    },
+    "v19_demo3_zero_capital_4signer": {
+      "q_nanoerg": 10000000,
+      "customer_order_fund_tx": {
+        "label": "v19_demo3_lock_customer_order_16q",
+        "tx_id": "1fe33f2eb0381dff127445d0e02ffff6c234563ce25911aad7704ebe902291a0",
+        "inclusion_height": 41896,
+        "block_id": "41539f25658f6ca5e78c67b2183197a0fae2d821b8ab47a2496e4a0750222c6d",
+        "tx_size_bytes": 415,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "793c3313e97943ce75ba90c7f3f3670ed25093d5323b999ce29096ce5bb22593",
+            "proof_bytes_len": 56,
+            "proof_sha256": "88bb3362c801785d2cbfdc889db05a25b3745d76bee8ac9a6bbaa0e6f3f2b3fa"
+          }
+        ],
+        "output_box_ids": [
+          "f23f2993b0fc38bf21d858a895f508cd1cce513c9d45cc0abc6cb32c157566c9",
+          "3afe8725b1121f193a3244057591f57a3df14ede38bbca3402bad2a6238d6375",
+          "0e35d01c4076a0a0a18024baf2472e46924cf5f26c9a6c830fea77ceb2020df4"
+        ],
+        "output_values_nanoerg": [
+          160000000,
+          39000000,
+          1000000
+        ]
+      },
+      "house_guarantee_fund_tx": {
+        "label": "v19_demo3_lock_house_guarantee_8q",
+        "tx_id": "25f8ddccf93c355750f8ec6f23b1fd84193cdca2c9b86a1812c5da6ff4eefb1c",
+        "inclusion_height": 41899,
+        "block_id": "54cc86ee557a3439d0ab836835358c1f8b506a017250c0c9b8233ef9e4c26013",
+        "tx_size_bytes": 401,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "b2659203c22e3ab1995b6e08888ce20e0147f6c769e027659721504b03e6d8b3",
+            "proof_bytes_len": 56,
+            "proof_sha256": "55ef60936cac973b37e9024c3e279a59500b8c9af1f705f92fb82cb167e4eb2e"
+          }
+        ],
+        "output_box_ids": [
+          "4183af7938f05c471bf87421ac0f77f04d234337a76f897347c317250a3512c2",
+          "f20a546c0625c260b6735e048822ad4203d0d79af2fd14afcf5121fb3d6e4664",
+          "7de9326eeef4c76b0fe2afb0506591b85b20fb5851cf6d97968a8a7a2145214b"
+        ],
+        "output_values_nanoerg": [
+          80000000,
+          39000000,
+          1000000
+        ]
+      },
+      "atomic_4signer_settlement_tx": {
+        "label": "v19_demo3_atomic_4signer_settlement",
+        "tx_id": "b6eb12d3feaaee8023aace1ae2737512aae3c0dcf8a28ca8228c7485d646ec26",
+        "inclusion_height": 41902,
+        "block_id": "de0a147ed376d2dcba1e4cdcd23802cdb2c8fb730295d0c18a12887855ecc2d8",
+        "tx_size_bytes": 665,
+        "input_count": 3,
+        "data_input_count": 0,
+        "output_count": 5,
+        "spending_proofs": [
+          {
+            "box_id": "f23f2993b0fc38bf21d858a895f508cd1cce513c9d45cc0abc6cb32c157566c9",
+            "proof_bytes_len": 88,
+            "proof_sha256": "2e2b49da2703c82b1cba7c7b5dfb95f6eb516dfb06f6cc2728d959ee75f974c8"
+          },
+          {
+            "box_id": "4183af7938f05c471bf87421ac0f77f04d234337a76f897347c317250a3512c2",
+            "proof_bytes_len": 88,
+            "proof_sha256": "e3fde338fdf1a3b833ee409219bfdb6ddfeb0bba62447279615ad37581834e4b"
+          },
+          {
+            "box_id": "3afe8725b1121f193a3244057591f57a3df14ede38bbca3402bad2a6238d6375",
+            "proof_bytes_len": 56,
+            "proof_sha256": "2f6872731bd5f67d48abfaa46a40465a8e864cdfcf5b9e41899f728790948414"
+          }
+        ],
+        "output_box_ids": [
+          "903eb04ad2f7bfe31ec07d95cde6d55f84ec5319f8a21952dcf3abc5ab3e4ac0",
+          "348d802f4cdcd46d999833330b1b55deaf0e601255ccc9c8572e2d43171adc3b",
+          "372cad70a8fd9cf09d753b32b7bf037aa51f4137a0a300ce884ad6708104ad6a",
+          "a7cbe6cecbdee8815c07b5dd09a2e172ece80aea65d8da870c87391414298ef9",
+          "606615c8c887875f05e89ae3f5cea578be697105c153758d85a0f57195fc5612"
+        ],
+        "output_values_nanoerg": [
+          80000000,
+          90000000,
+          70000000,
+          38000000,
+          1000000
+        ]
+      },
+      "borrower_d_opening_nanoerg": 0,
+      "borrower_d_closing_nanoerg": 70000000,
+      "borrower_d_inputs_used": 0,
+      "supplier_paid_nanoerg": 80000000,
+      "house_paid_nanoerg": 90000000
+    }
+  },
+  "negative_consensus_rejections": [
+    {
+      "label": "v03c_stale_voucher_griefing_without_payee_sig",
+      "rejected": true,
+      "stage": "sign",
+      "http_status": 400,
+      "detail": "{'error': 400, 'reason': 'bad.request', 'detail': 'Malformed request: assertion failed: Tree root should be real but was UnprovenSchnorr(ProveDlog(Ecp((1971fa5640cc9d20b8aa5a3d32aa21fca76f108c9048b8532934ae4f527dab1d,872e56f39f4287cf1f69aca69785ef282c9535fda2a"
+    },
+    {
+      "label": "v03c_forged_amount_voucher",
+      "rejected": true,
+      "stage": "sign",
+      "http_status": 400,
+      "detail": "{'error': 400, 'reason': 'bad.request', 'detail': 'Malformed request: Script reduced to false'}"
+    },
+    {
+      "label": "v03r_long_max_clear_overflow",
+      "rejected": true,
+      "stage": "sign",
+      "http_status": 400,
+      "detail": "{'error': 400, 'reason': 'bad.request', 'detail': 'Malformed request: Script reduced to false'}"
+    },
+    {
+      "label": "v03r_forged_issuer_sig_on_direct_exit",
+      "rejected": true,
+      "stage": "sign",
+      "http_status": 400,
+      "detail": "{'error': 400, 'reason': 'bad.request', 'detail': 'Malformed request: Script reduced to false'}"
+    },
+    {
+      "label": "v19_demo3_missing_gitbills_witness_v",
+      "rejected": true,
+      "stage": "sign",
+      "http_status": 400,
+      "detail": "{'error': 400, 'reason': 'bad.request', 'detail': 'Malformed request: assertion failed: Tree root should be real but was CAndUnproven(CAND(ArrayBuffer(ProveDlog(Ecp((e8288a0cd3870034e58638df3e938240c828c591bed37315090e30474ad53cca,7fc277f254bc6fec7d87f61bbb5da"
+    }
+  ],
+  "summary": {
+    "confirmed_protocol_transactions": 16,
+    "negative_attacks_rejected": 5,
+    "all_invariants_passed": true
+  }
+}

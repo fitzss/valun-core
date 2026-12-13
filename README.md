@@ -1,5 +1,7 @@
 # Valun Core (`valun-core`)
 
+[![CI](https://github.com/fitzss/valun-core/actions/workflows/ci.yml/badge.svg)](https://github.com/fitzss/valun-core/actions/workflows/ci.yml)
+
 **Founder-offline digital free banking, anti-omission Ergo reserve covenants, and prompt-injection-proof agent bank accounts.**
 
 **MIT Licensed · Zero Tokens · Zero Founder Custody · Zero External Runtime Dependencies (`Python 3.12+` stdlib)**
@@ -27,11 +29,11 @@
 ## 10-Second Quickstart (Zero External Dependencies)
 
 ```bash
-pip install .
+pip install https://github.com/fitzss/valun-core/releases/download/v0.1.0/valun_core-0.1.0-py3-none-any.whl
 valun demo
 ```
 
-*(On locked-down Windows WDAC hosts, run `python -m valun_core demo`.)*
+*(From a local clone: `pip install . && valun demo`. On locked-down Windows WDAC hosts, run `python -m valun_core demo`.)*
 
 `valun demo` boots **6 live HTTP/CBOR P2P nodes** on `127.0.0.1` (`0` founder servers contacted), runs a real isolated `EXEC.X86.V1` counterfactual bugfix (`base FAIL -> patched PASS`), rejects an unbacked Wildcat at `0 bps` while quoting backed issuers at `10,000 bps` par, clears a 3-node ring (`300 -> 60` residual, `80.0%` compression) with **byte-identical 33-byte Scorex AVL+ digests** across all 3 nodes, finances `$0`-capital `Node D` via `FIFO-INTERVAL-1` Acceptance House `H` (`+9,905` earned), and audits SQLite `WAL` double-entry integrity on all 6 nodes.
 
@@ -56,13 +58,26 @@ valun manifest
 
 ---
 
-## Reproduce Live Ergo `6.0.8` Sigma VM Proofs
+## Live Ergo `6.0.8` Full-Chain Mined Proofs (Real Autolykos PoW + Sigma Proofs)
 
-Requires only Python 3.12+ and an offline `ergo-6.0.8.jar` (zero network, zero funds):
+In addition to **`14/14`** offline Ergo `6.0.8` Sigma VM proofs, all four covenants have been executed and confirmed in **16 mined transactions** (with **5 adversarial attacks rejected**) on a real Ergo `6.0.8` full-node blockchain (`devnet`, heights `41,854–41,902`, real `56 B / 88 B` Sigma `proofBytes`, `$0` mainnet spend; full receipts in [contracts/ERGO6_CHAIN_PROOFS.json](contracts/ERGO6_CHAIN_PROOFS.json)):
+
+| Full-Chain Proof (`Ergo 6.0.8` Mined Block) | Tx ID (prefix) | Size | Key Verified Invariant |
+|---|---|---:|---|
+| **`V03C`** Payee Voucher Claim (`action=1`) | `657ea5b9adb0fd9e...` | `509 B` | `ChannelRef33` Schnorr + `proveDlog(payee)`; stale griefing & forged amount rejected |
+| **`V03C`** Post-Expiry Payer Refund (`action=2`) | `51ceeebd9d03fafd...` | `255 B` | Unilateral payer refund at `HEIGHT >= expiryHeight` |
+| **`V03R`** Fast-Path Pure-Python AVL+ Claim | `d65e28a6e119f3c6...` | `1,772 B` | Pure-Python `ScorexAvlTree.serialize_ergo_lookup_proof()` accepted by on-chain `AvlTree.get` |
+| **`V03R`** Atomic Cooperative `clear(i, x)` | `c100235c4feaca38...` | `1,535 B` | `15,000,000` debt extinguished with **`0` nanoERG reserve drain** (`Long.MaxValue` overflow rejected) |
+| **`V03R`** Omitted-Tracker Direct Exit | `c1cc89680d5c211e...` | `1,624 B` | Real non-zero `trackerRef`, **`dataInputs = 0`**, omitted creditor exited freely |
+| **`V03R`** 3-Reserve Atomic Cycle Clearing | `b20917a1208b9d4e...` | `3,975 B` | 1 atomic tx extinguished `60,000,000` across `A -> B -> C -> A` with **`0` ERG moved** |
+| **`V19`** Demo 3 `$0`-Capital 4-Signer Tx | `b6eb12d3feaaee80...` | `665 B` | 4 signers (`K,V,H,M`; `88B+88B+56B` Sigma proofs), **Borrower `D`: `0 -> 70,000,000`** (`0` borrower inputs) |
+
+## Reproduce Locally
 
 ```bash
-python contracts/verify_ergo6_vm.py          # 14/14 live Ergo 6.0.8 Sigma VM proofs
+python contracts/verify_ergo6_vm.py          # 14/14 offline Ergo 6.0.8 Sigma VM proofs
 python contracts/prove_basis_vs_v03r_ergo6.py # Side-by-side upstream basis.es vs V03R proof
+python scripts/run_ergo6_chain_proofs.py ...  # Re-run all 16 full-chain txs on Ergo 6.0.8 devnet or testnet
 pytest -q                                     # Full 100+ test suite incl. 12-shock valun-sim
 ```
 

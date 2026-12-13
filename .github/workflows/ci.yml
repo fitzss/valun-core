@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-cold-wheel:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dev dependencies and run full test suite
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pytest -q
+
+      - name: Build zero-dependency wheel and verify cold-start isolated venv
+        run: |
+          pip install --upgrade build
+          python -m build --wheel --outdir dist
+          python -m venv /tmp/cold-venv
+          /tmp/cold-venv/bin/pip install --no-deps dist/valun_core-*.whl
+          /tmp/cold-venv/bin/valun --version
+          /tmp/cold-venv/bin/valun manifest
+          /tmp/cold-venv/bin/valun contracts --json
+          /tmp/cold-venv/bin/valun demo --json
+          /tmp/cold-venv/bin/valun node start --name ci-node --db /tmp/cold-node.db --duration-sec 0.2
+          /tmp/cold-venv/bin/valun audit /tmp/cold-node.db
+          printf '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n' | /tmp/cold-venv/bin/valun mcp | python3 -c 'import json,sys; d=json.load(sys.stdin); tools=[t["name"] for t in d["result"]["tools"]]; assert len(tools)==6, tools; print("MCP tools verified:", tools)'
+          /tmp/cold-venv/bin/python -c 'import importlib.metadata as m; pkgs={d.metadata["Name"].lower() for d in m.distributions()}; assert pkgs <= {"valun-core", "pip", "setuptools", "wheel"}, pkgs; print("Zero-dep wheel verified:", sorted(pkgs))'

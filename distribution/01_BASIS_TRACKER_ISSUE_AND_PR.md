@@ -42,6 +42,13 @@ This removes the reserve-side AVL+ witness dependency completely, compiles at un
 | 3-input atomic cycle clearing tx (`A->B, B->C, C->A`) | Missing | **`3/3` inputs verified, total `cost = 1,092`** |
 | Signed `Long.MaxValue` overflow attack on `clear` | N/A | Rejected (`TrivialProp(False)`, **`cost = 316`**) |
 
+### Full-Chain Mined Ergo `6.0.8` Consensus Receipts (`contracts/ERGO6_CHAIN_PROOFS.json`, Devnet PoW)
+In addition to `/script/executeWithContext`, we executed and mined the entire lifecycle on a real Ergo `6.0.8` full node (`heights 41,854–41,902`, real Sigma `proofBytes`):
+- Fast-path claim with pure-Python Scorex `SerializedAdProof` (`dataInputs = 1`): `d65e28a6e119f3c6...` (`1,772 B`)
+- Atomic cooperative `clear(i, x)` (`0` ERG moved, `Long.MaxValue` overflow rejected `HTTP 400`): `c100235c4feaca38...` (`1,535 B`)
+- Omitted-tracker direct exit (`dataInputs = 0`, real non-zero `trackerRef`, `HEIGHT >= M + 2160`): `c1cc89680d5c211e...` (`1,624 B`)
+- 3-reserve atomic multilateral cycle clearing (`A -> B -> C -> A` in 1 tx, `0` ERG moved): `b20917a1208b9d4e...` (`3,975 B`)
+
 ### 2-Command Local Reproduction (MIT, Zero External Deps)
 
 ```bash

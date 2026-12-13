@@ -352,10 +352,11 @@ def run_live_demo() -> dict[str, Any]:
 
 
 def verify_bundled_contracts() -> dict[str, Any]:
-    """Verify bundled Ergo 6.0.8 compiled covenants, 14/14 VM benchmarks, basis.es proof, and Celaut vectors."""
+    """Verify bundled Ergo 6.0.8 compiled covenants, 14/14 VM proofs, 16-tx full-chain proofs, basis.es comparison, and Celaut vectors."""
     manifest = _load_package_json("COMPILED_MANIFEST.json")
     vm = _load_package_json("VM_EXECUTION_BENCHMARKS.json")
     cmp = _load_package_json("BASIS_VS_V03R_VM_PROOF.json")
+    chain = _load_package_json("ERGO6_CHAIN_PROOFS.json")
     celaut = _load_package_json("celaut_265_711_golden_vectors.json")
 
     v03r_src = _load_package_bytes("v03r_anti_omission_reserve.es")
@@ -365,6 +366,9 @@ def verify_bundled_contracts() -> dict[str, Any]:
     assert vm["cases_passed"] == vm["cases_total"] == 14
     assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
+    assert chain["summary"]["all_invariants_passed"] is True
+    assert chain["summary"]["confirmed_protocol_transactions"] == 16
+    assert chain["summary"]["negative_attacks_rejected"] == 5
 
     vectors_list = celaut.get("vectors") if isinstance(celaut, dict) else celaut
     return {
@@ -374,6 +378,9 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v03r_k16_box_bytes": manifest["contracts"]["v03r_anti_omission_reserve.es"]["v03r_worst_case_k16_box_bytes"],
         "v03c_ergotree_bytes": manifest["contracts"]["v03c_prepaid_channel.es"]["ergo_tree_bytes"],
         "vm_proofs_passed": f"{vm['cases_passed']}/{vm['cases_total']}",
+        "chain_proofs_mined_txs": chain["summary"]["confirmed_protocol_transactions"],
+        "chain_proofs_negative_rejected": chain["summary"]["negative_attacks_rejected"],
+        "chain_proofs_network": f"ergo-{chain['node']['app_version']}-{chain['node']['network']}",
         "basis_vs_v03r_delta_bytes": cmp["size_delta_bytes"],
         "v03r_tracker_free_exit_cost": cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["cost"],
         "v03r_atomic_clear_cost": cmp["comparisons"]["valun_v03r_atomic_cooperative_clear_zero_erg_moved"]["cost"],
@@ -429,6 +436,7 @@ def _cmd_contracts(args: argparse.Namespace) -> int:
     print(f"V03R Atomic clear(i, x) : cost = {res['v03r_atomic_clear_cost']} (0 ERG moved)")
     print(f"V03C Prepaid Channel    : {res['v03c_ergotree_bytes']} B (ChannelRef33 + proveDlog(payee))")
     print(f"Live Ergo 6.0.8 VM      : {res['vm_proofs_passed']} proofs verified")
+    print(f"Full-Chain PoW Proofs   : {res['chain_proofs_mined_txs']} mined txs + {res['chain_proofs_negative_rejected']} attacks rejected ({res['chain_proofs_network']})")
     print(f"Celaut #265/#711 Kit    : {res['celaut_golden_vectors']}/20 golden vectors verified")
     return 0
 

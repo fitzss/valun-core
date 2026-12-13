@@ -40,6 +40,8 @@ python integrations/celaut/export_golden_vectors.py
 - `contracts/v03c_prepaid_channel.es` (`310 B` ErgoTree)
 - `contracts/COMPILED_MANIFEST.json`
 - `contracts/VM_EXECUTION_BENCHMARKS.json` (`14/14` live VM proofs)
+- `contracts/ERGO6_CHAIN_PROOFS.json` (`16` mined Ergo `6.0.8` devnet transactions + `5` adversarial rejections with real `56 B / 88 B` Sigma proofs: `V03C` voucher + expiry, `V03R` pure-Python AVL fast path + `0`-ERG `clear(i, x)` + omitted-tracker `dataInputs=[]` direct exit + 3-reserve atomic cycle, and `V19` Demo 3 `$0`-capital 4-signer settlement)
 - `contracts/BASIS_VS_V03R_VM_PROOF.json`
+- `scripts/run_ergo6_chain_proofs.py` (reproducible Ergo `6.0.8` devnet/testnet full-chain runner, zero external Python deps)
 - `valun_core/avl.py` (pure-stdlib Scorex `SerializedAdProof` binary generator verified by Ergo `6.0.8`)
 - `integrations/celaut/celaut_265_711_golden_vectors.json` (`20/20` golden vectors)

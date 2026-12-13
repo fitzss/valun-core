@@ -56,3 +56,42 @@ def test_compiled_ergo6_manifest_matches_all_sources_and_size_bounds() -> None:
     v03c_src = (CONTRACTS_DIR / "v03c_prepaid_channel.es").read_text(encoding="utf-8")
     assert "Coll(4.toByte) ++ SELF.id" in v03c_src
     assert "&& proveDlog(payee)" in v03c_src
+
+
+def test_ergo6_full_chain_consensus_proofs_receipt() -> None:
+    chain_path = CONTRACTS_DIR / "ERGO6_CHAIN_PROOFS.json"
+    assert chain_path.exists(), "contracts/ERGO6_CHAIN_PROOFS.json missing"
+    data = json.loads(chain_path.read_text(encoding="utf-8"))
+    assert data["schema"] == "valun-ergo6-chain-proofs/1"
+    assert data["evidence_honesty"]["is_mainnet"] is False
+    assert data["evidence_honesty"]["mainnet_funds_spent_nanoerg"] == 0
+    assert data["summary"]["all_invariants_passed"] is True
+    assert data["summary"]["confirmed_protocol_transactions"] == 16
+    assert data["summary"]["negative_attacks_rejected"] == 5
+
+    # Verify compiled contracts in chain proof match COMPILED_MANIFEST.json byte sizes
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    assert data["compiled_contracts"]["v03c_prepaid_channel"]["ergo_tree_bytes"] == 310
+    assert data["compiled_contracts"]["v03r_anti_omission_reserve"]["ergo_tree_bytes"] == 869
+    assert (
+        data["compiled_contracts"]["v03r_anti_omission_reserve"]["ergo_tree_bytes"]
+        == manifest["contracts"]["v03r_anti_omission_reserve.es"]["ergo_tree_bytes"]
+    )
+
+    # Verify key on-chain economic invariants & real Sigma spending proofs (>= 56B)
+    p = data["proofs"]
+    assert p["v03r_anti_omission_shared_reserve"]["coop_clear_reserve_erg_delta"] == 0
+    assert p["v03r_anti_omission_shared_reserve"]["omitted_direct_exit_data_inputs"] == 0
+    assert p["v03r_3reserve_atomic_multilateral_cycle"]["reserves_cleared"] == 3
+    assert p["v03r_3reserve_atomic_multilateral_cycle"]["total_reserve_erg_moved_nanoerg"] == 0
+    assert p["v19_demo3_zero_capital_4signer"]["borrower_d_opening_nanoerg"] == 0
+    assert p["v19_demo3_zero_capital_4signer"]["borrower_d_closing_nanoerg"] == 70_000_000
+    assert p["v19_demo3_zero_capital_4signer"]["borrower_d_inputs_used"] == 0
+
+    demo3_proofs = p["v19_demo3_zero_capital_4signer"]["atomic_4signer_settlement_tx"]["spending_proofs"]
+    assert [sp["proof_bytes_len"] for sp in demo3_proofs] == [88, 88, 56]
+    assert all(neg["rejected"] is True for neg in data["negative_consensus_rejections"])
+
+    # Ensure package_data copy matches contracts/ERGO6_CHAIN_PROOFS.json byte-for-byte
+    pkg_copy = CONTRACTS_DIR.parent / "valun_core" / "package_data" / "ERGO6_CHAIN_PROOFS.json"
+    assert pkg_copy.read_bytes() == chain_path.read_bytes()

@@ -18,6 +18,8 @@ def test_valun_contracts_bundled_verification() -> None:
     assert res["v03r_ergotree_bytes"] == 869
     assert res["v03c_ergotree_bytes"] == 310
     assert res["vm_proofs_passed"] == "14/14"
+    assert res["chain_proofs_mined_txs"] == 16
+    assert res["chain_proofs_negative_rejected"] == 5
     assert res["v03r_tracker_free_exit_cost"] == 712
     assert res["v03r_atomic_clear_cost"] == 332
     assert res["celaut_golden_vectors"] == 20
