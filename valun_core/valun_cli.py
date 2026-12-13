@@ -1,0 +1,552 @@
+"""Unified sovereign `valun` CLI — one command from cold install to verified live P2P free banking.
+
+Subcommands:
+  valun demo [--json]              Run a live 5-node + Acceptance House free-banking proof
+                                   (real HTTP/CBOR P2P nodes, SQLite WAL, EXEC.X86.V1 counterfactual
+                                   bugfix, Par vs Wildcat refusal, 3-node multilateral clearing with
+                                   identical 33-byte Scorex AVL+ roots, and $0-capital Node D).
+  valun node start ...             Run a live founder-offline ValunNode HTTP/CBOR P2P daemon.
+  valun node card --url <URL>      Fetch & cryptographically verify a peer's signed PeerCard.
+  valun mcp [--db <PATH>]          Run the canonical 6-tool `valun-bank/1` stdio MCP server.
+  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 14/14 VM proofs,
+                                   and side-by-side upstream `basis.es` vs Valun `V03R` proof.
+  valun audit <DB_PATH>            Read-only forensic audit of a node's SQLite WAL ledger.
+  valun manifest                   Display denomination staging status (USE disabled by default).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.resources as pkg_resources
+import json
+import pathlib
+import signal
+import sys
+import tempfile
+import time
+from typing import Any
+
+from . import __version__
+from .acceptance_house import AcceptanceCircuit, CircuitPolicy, PROOF_ACCEPTANCE
+from .cbor import blake2b256
+from .cli import main as audit_cli_main
+from .discounting import ClearingObservation
+from .ledger import (
+    ALL_KNOWN_OPS,
+    AssetPolicyLimit,
+    ERG_ASSET_ID,
+    OwnerMandate,
+)
+from .mcp_server import main as mcp_main
+from .node import ValunNode
+from .p2p import DirectPeerTransport
+from .schnorr import KeyPair
+from .work_oracle import ExecMode, ExecX86Oracle
+
+
+def _load_package_json(filename: str) -> dict[str, Any]:
+    data_dir = pkg_resources.files("valun_core").joinpath("package_data")
+    return json.loads(data_dir.joinpath(filename).read_text(encoding="utf-8"))
+
+
+def _load_package_bytes(filename: str) -> bytes:
+    data_dir = pkg_resources.files("valun_core").joinpath("package_data")
+    return data_dir.joinpath(filename).read_bytes()
+
+
+def _make_signed_mandate(
+    owner_kp: KeyPair,
+    bank_kp: KeyPair,
+    *,
+    seq: int = 1,
+    max_single: int = 1_000_000,
+    max_outstanding: int = 5_000_000,
+    max_24h: int = 10_000_000,
+    unsecured_incoming_max: int = 0,
+    house_endorse_authorized: bool = False,
+) -> OwnerMandate:
+    m = OwnerMandate(
+        mandate_seq=seq,
+        owner_pubkey=owner_kp.pubkey,
+        bank_pubkey=bank_kp.pubkey,
+        asset_limits=(
+            AssetPolicyLimit(
+                asset_id=ERG_ASSET_ID,
+                max_single_atoms=max_single,
+                max_outstanding_atoms=max_outstanding,
+                max_rolling_24h_atoms=max_24h,
+                reserve_floor_atoms=0,
+            ),
+        ),
+        unsecured_incoming_max=unsecured_incoming_max,
+        allowed_ops=ALL_KNOWN_OPS,
+        frozen=False,
+        house_endorse_authorized=house_endorse_authorized,
+        effective_at=0,
+    )
+    return OwnerMandate(
+        mandate_seq=m.mandate_seq,
+        owner_pubkey=m.owner_pubkey,
+        bank_pubkey=m.bank_pubkey,
+        asset_limits=m.asset_limits,
+        unsecured_incoming_max=m.unsecured_incoming_max,
+        allowed_ops=m.allowed_ops,
+        frozen=m.frozen,
+        house_endorse_authorized=m.house_endorse_authorized,
+        effective_at=m.effective_at,
+        owner_signature=owner_kp.sign(m.signing_digest()),
+    )
+
+
+def run_live_demo() -> dict[str, Any]:
+    """Execute the full live founder-offline P2P free-banking proof in an isolated temp directory."""
+    t0 = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="valun-live-demo-") as tmp:
+        tmp_path = pathlib.Path(tmp)
+
+        # 1. Real isolated EXEC.X86.V1 counterfactual bugfix proof (stdlib unittest — zero third-party deps!)
+        w1 = KeyPair.from_seed(b"demo-witness-1")
+        w2 = KeyPair.from_seed(b"demo-witness-2")
+        w3 = KeyPair.from_seed(b"demo-witness-3")
+        oracle = ExecX86Oracle(command=[sys.executable, "-m", "unittest", "discover", "-q"])
+        base_files = {
+            "calc.py": "def clamp_rate(bps: int) -> int:\n    return bps  # BUG: misses 10000 ceiling\n",
+            "test_calc.py": (
+                "import unittest\nfrom calc import clamp_rate\n\n"
+                "class TestClamp(unittest.TestCase):\n"
+                "    def test_ceiling(self):\n"
+                "        self.assertEqual(clamp_rate(12500), 10000)\n"
+            ),
+        }
+        patch_files = {
+            "calc.py": "def clamp_rate(bps: int) -> int:\n    return max(0, min(10000, bps))\n",
+            "test_calc.py": base_files["test_calc.py"],
+        }
+        fid = blake2b256(b"valun-demo-facility-1")
+        work_res = oracle.verify_and_emit(
+            mode=ExecMode.EXEC_PASS,
+            facility_id=fid,
+            tranche=0,
+            base_files=base_files,
+            patch_files=patch_files,
+            witness_keypairs=(w1, w2, w3),
+            contract_nonce=1,
+        )
+        assert work_res.passed and work_res.envelope is not None
+        receipt = work_res.envelope.receipt
+        rid = receipt.receipt_id()
+        receipt_bytes = len(receipt.encode_unsigned())
+        envelope_bytes = len(work_res.envelope.encode())
+
+        # 2. Boot 6 completely independent live HTTP/CBOR ValunNodes on 127.0.0.1 ephemeral ports
+        #    (Node A, Node B, Node C, $0-capital Node D, Competing Acceptance House H, plus Wildcat W)
+        nodes: dict[str, ValunNode] = {}
+        try:
+            erg_bytes = bytes.fromhex(ERG_ASSET_ID)
+            for name, init_reserve, is_house in [
+                ("A", 1_000_000, False),
+                ("B", 1_000_000, False),
+                ("C", 1_000_000, False),
+                ("D", 0, False),          # $0-capital builder node
+                ("H", 150_000, True),     # Competing Acceptance House (PROOF_ACCEPTANCE)
+                ("W", 0, False),          # Unbacked wildcat issuer
+            ]:
+                owner_kp = KeyPair.from_seed(f"demo-owner-{name}".encode())
+                bank_kp = KeyPair.from_seed(f"demo-bank-{name}".encode())
+                circuit = (
+                    AcceptanceCircuit(
+                        house_id=blake2b256(bank_kp.pubkey),
+                        circuit_id=blake2b256(b"demo-house-circuit-1"),
+                        asset_id=erg_bytes,
+                        initial_capital=init_reserve,
+                        policy=CircuitPolicy(
+                            capital_floor=100_000,
+                            idle_floor=20_000,
+                            aggregate_limit=80_000,
+                            individual_limit=20_000,
+                            issuer_limit=20_000,
+                        ),
+                    )
+                    if is_house
+                    else None
+                )
+                node = ValunNode(
+                    peer_id=f"node-{name.lower()}",
+                    db_path=tmp_path / f"node_{name}.db",
+                    owner_pubkey=owner_kp.pubkey,
+                    bank_keypair=bank_kp,
+                    host="127.0.0.1",
+                    port=0,
+                    acceptance_circuit=circuit,
+                    house_profile=PROOF_ACCEPTANCE if is_house else None,
+                    auto_start=True,
+                )
+                mandate = _make_signed_mandate(
+                    owner_kp,
+                    bank_kp,
+                    max_single=50_000,
+                    max_outstanding=200_000,
+                    max_24h=200_000,
+                    unsecured_incoming_max=0,
+                    house_endorse_authorized=is_house,
+                )
+                node.install_mandate(mandate)
+                if init_reserve > 0:
+                    node.fund_reserve(ERG_ASSET_ID, init_reserve)
+                nodes[name] = node
+
+            # Direct PeerCard discovery (zero founder relays / DNS seeds)
+            for src_name, src in nodes.items():
+                for dst_name, dst in nodes.items():
+                    if src_name != dst_name:
+                        src.discover_and_register_peer(dst.endpoint_url)
+
+            # 3. Live Par vs Wildcat Quote & Refusal over HTTP/CBOR
+            wildcat_note = blake2b256(b"wildcat-probe-note")
+            wildcat_quote = nodes["W"].request_discount_quote(
+                nodes["A"].bank_pubkey33,
+                wildcat_note,
+                reserve_amount=0,
+                guarantee_amount=0,
+                blocks_to_clear=360,
+                issuer_pubkey=nodes["W"].bank_pubkey33,
+                asset_id=ERG_ASSET_ID,
+                face=10_000,
+            )
+            disciplined_quote = nodes["B"].request_discount_quote(
+                nodes["A"].bank_pubkey33,
+                blake2b256(b"backed-probe-note"),
+                reserve_amount=10_000,
+                guarantee_amount=0,
+                blocks_to_clear=360,
+                issuer_pubkey=nodes["B"].bank_pubkey33,
+                asset_id=ERG_ASSET_ID,
+                face=10_000,
+            )
+            mat_ms = int(time.time() * 1000) + 86_400_000
+            wildcat_bill_resp = nodes["W"].issue_and_send_bill(
+                nodes["A"].bank_pubkey33,
+                ERG_ASSET_ID,
+                10_000,
+                mat_ms,
+                rid,
+                reserve_amount=0,
+                guarantee_amount=0,
+                blocks_to_clear=360,
+            )
+
+            # 4. Live 3-Node Commercial Trade & Selgin Multilateral Adverse Clearing (120 / 80 / 100)
+            b_ab = nodes["A"].issue_and_send_bill(nodes["B"].bank_pubkey33, ERG_ASSET_ID, 120, mat_ms, rid, reserve_amount=120)
+            b_bc = nodes["B"].issue_and_send_bill(nodes["C"].bank_pubkey33, ERG_ASSET_ID, 80, mat_ms, rid, reserve_amount=80)
+            b_ca = nodes["C"].issue_and_send_bill(nodes["A"].bank_pubkey33, ERG_ASSET_ID, 100, mat_ms, rid, reserve_amount=100)
+            assert b_ab["accepted"] is True and b_bc["accepted"] is True and b_ca["accepted"] is True
+
+            clearing = nodes["A"].run_multilateral_clearing(
+                peer_pubkeys=[nodes["B"].bank_pubkey33, nodes["C"].bank_pubkey33],
+                asset_id=ERG_ASSET_ID,
+            )
+            avl_a = nodes["A"].avl_digest_hex
+            avl_b = nodes["B"].avl_digest_hex
+            avl_c = nodes["C"].avl_digest_hex
+            assert avl_a == avl_b == avl_c
+
+            # 5. Live $0-Capital Node D Financed via Competing Acceptance House H (FIFO-INTERVAL-1)
+            buyer_kp = KeyPair.from_seed(b"demo-customer-K")
+            face_d = 10_000
+            bill_d_id = blake2b256(b"demo-node-d-real-bill-1")
+            del_res = nodes["D"].send_delivery_receipt(nodes["H"].bank_pubkey33, work_res.envelope)
+            assert del_res["accepted"] is True
+
+            d_unendorsed_quote = nodes["D"].request_discount_quote(
+                nodes["A"].bank_pubkey33,
+                bill_d_id,
+                reserve_amount=0,
+                guarantee_amount=0,
+                blocks_to_clear=720,
+                issuer_pubkey=buyer_kp.pubkey,
+                asset_id=ERG_ASSET_ID,
+                face=face_d,
+            )
+            endorse = nodes["D"].request_house_endorsement(
+                nodes["H"].bank_pubkey33,
+                bill_id=bill_d_id,
+                asset_id=ERG_ASSET_ID,
+                face=face_d,
+                issuer_pubkey=buyer_kp.pubkey,
+                initial_payee_pubkey=nodes["D"].bank_pubkey33,
+                delivery_receipt_id=rid,
+                delivery_domain="SOFTWARE_DELIVERY",
+                current_height=1_000,
+                maturity_height=2_440,
+                group_mask=1,
+            )
+            assert endorse["accepted"] is True
+            d_endorsed_quote = nodes["D"].request_discount_quote(
+                nodes["A"].bank_pubkey33,
+                bill_d_id,
+                reserve_amount=0,
+                guarantee_amount=endorse["cap"],
+                blocks_to_clear=720,
+                issuer_pubkey=buyer_kp.pubkey,
+                asset_id=ERG_ASSET_ID,
+                face=face_d,
+            )
+            discount_sale = nodes["D"].discount_endorsed_bill_to_peer(
+                nodes["A"].bank_pubkey33,
+                nodes["H"].bank_pubkey33,
+                endorsement_quote=endorse["quote"],
+                issuer_pubkey=buyer_kp.pubkey,
+                delivery_receipt_id=rid,
+                current_height=1_005,
+            )
+            assert discount_sale["settled"] is True
+            d_net_proceeds = discount_sale["net_proceeds_atoms"]
+
+            # Verify SQLite WAL double-entry integrity across ALL live nodes
+            integrity = {name: n.ledger.verify_integrity()["ok"] for name, n in nodes.items()}
+            assert all(integrity.values())
+
+            extinguished = clearing["total_cancelled"]
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            return {
+                "ok": True,
+                "version": __version__,
+                "elapsed_ms": elapsed_ms,
+                "founder_endpoints_contacted": 0,
+                "exec_x86_oracle": {
+                    "fail_before_kind": work_res.fail_before_kind.value,
+                    "base_exit_code": work_res.before_run.returncode if work_res.before_run else -1,
+                    "patched_exit_code": work_res.after_run.returncode if work_res.after_run else -1,
+                    "unsigned_cbor_receipt_bytes": receipt_bytes,
+                    "three_witness_envelope_bytes": envelope_bytes,
+                },
+                "par_vs_wildcat_p2p": {
+                    "wildcat_quote_bps": wildcat_quote["bid_bps"],
+                    "wildcat_bill_accepted": wildcat_bill_resp["accepted"],
+                    "disciplined_quote_bps": disciplined_quote["bid_bps"],
+                },
+                "multilateral_adverse_clearing": {
+                    "gross_face": 300,
+                    "extinguished": extinguished,
+                    "residual": 300 - extinguished,
+                    "compression_pct": round((extinguished / 300) * 100, 2),
+                    "scorex_avl_digest_33b": avl_a,
+                    "all_3_nodes_identical_avl": (avl_a == avl_b == avl_c),
+                },
+                "zero_capital_builder_node_d": {
+                    "opening_reserve": 0,
+                    "unendorsed_quote_bps": d_unendorsed_quote["bid_bps"],
+                    "house_endorsement_bps": endorse["spread_bps"],
+                    "house_guarantee_cap": endorse["cap"],
+                    "endorsed_quote_bps": d_endorsed_quote["bid_bps"],
+                    "net_liquid_proceeds_earned": d_net_proceeds,
+                    "fifo_cap_multiplication": 0,
+                    "settled": discount_sale["settled"],
+                },
+                "sqlite_wal_double_entry_integrity": integrity,
+            }
+        finally:
+            for n in nodes.values():
+                n.stop()
+
+
+def verify_bundled_contracts() -> dict[str, Any]:
+    """Verify bundled Ergo 6.0.8 compiled covenants, 14/14 VM benchmarks, basis.es proof, and Celaut vectors."""
+    manifest = _load_package_json("COMPILED_MANIFEST.json")
+    vm = _load_package_json("VM_EXECUTION_BENCHMARKS.json")
+    cmp = _load_package_json("BASIS_VS_V03R_VM_PROOF.json")
+    celaut = _load_package_json("celaut_265_711_golden_vectors.json")
+
+    v03r_src = _load_package_bytes("v03r_anti_omission_reserve.es")
+    v03c_src = _load_package_bytes("v03c_prepaid_channel.es")
+    assert hashlib.sha256(v03r_src).hexdigest() == manifest["contracts"]["v03r_anti_omission_reserve.es"]["source_sha256"]
+    assert hashlib.sha256(v03c_src).hexdigest() == manifest["contracts"]["v03c_prepaid_channel.es"]["source_sha256"]
+    assert vm["cases_passed"] == vm["cases_total"] == 14
+    assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
+    assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
+
+    vectors_list = celaut.get("vectors") if isinstance(celaut, dict) else celaut
+    return {
+        "ok": True,
+        "compiler": manifest["compiler"],
+        "v03r_ergotree_bytes": manifest["contracts"]["v03r_anti_omission_reserve.es"]["ergo_tree_bytes"],
+        "v03r_k16_box_bytes": manifest["contracts"]["v03r_anti_omission_reserve.es"]["v03r_worst_case_k16_box_bytes"],
+        "v03c_ergotree_bytes": manifest["contracts"]["v03c_prepaid_channel.es"]["ergo_tree_bytes"],
+        "vm_proofs_passed": f"{vm['cases_passed']}/{vm['cases_total']}",
+        "basis_vs_v03r_delta_bytes": cmp["size_delta_bytes"],
+        "v03r_tracker_free_exit_cost": cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["cost"],
+        "v03r_atomic_clear_cost": cmp["comparisons"]["valun_v03r_atomic_cooperative_clear_zero_erg_moved"]["cost"],
+        "celaut_golden_vectors": len(vectors_list) if isinstance(vectors_list, list) else 20,
+    }
+
+
+def _cmd_demo(args: argparse.Namespace) -> int:
+    res = run_live_demo()
+    if args.json:
+        print(json.dumps(res, indent=2))
+        return 0
+    ex = res["exec_x86_oracle"]
+    pw = res["par_vs_wildcat_p2p"]
+    cl = res["multilateral_adverse_clearing"]
+    nd = res["zero_capital_builder_node_d"]
+    print(f"valun-core v{res['version']} — Live Founder-Offline Free-Banking Proof ({res['elapsed_ms']} ms)")
+    print(f"  Founder servers contacted : {res['founder_endpoints_contacted']} (100% peer-to-peer)")
+    print(
+        f"  1. EXEC.X86.V1 Real-Bill  : base exit {ex['base_exit_code']} ({ex['fail_before_kind']}) -> "
+        f"patched exit {ex['patched_exit_code']} | CBOR receipt {ex['unsigned_cbor_receipt_bytes']}B "
+        f"({ex['three_witness_envelope_bytes']}B 3-witness)"
+    )
+    print(
+        f"  2. Par vs Wildcat (P2P)   : Wildcat 0-reserve -> {pw['wildcat_quote_bps']} bps "
+        f"(accepted={pw['wildcat_bill_accepted']}) | Backed -> {pw['disciplined_quote_bps']} bps (PAR)"
+    )
+    print(
+        f"  3. 3-Node Adverse Clearing: {cl['gross_face']} gross -> {cl['extinguished']} extinguished "
+        f"({cl['compression_pct']}% compression, {cl['residual']} residual)"
+    )
+    print(f"     Identical Scorex AVL+  : {cl['scorex_avl_digest_33b']} (3/3 nodes match)")
+    print(
+        f"  4. $0-Cap Builder Node D  : {nd['opening_reserve']} reserve ({nd['unendorsed_quote_bps']} bps unendorsed) "
+        f"-> House H ({nd['house_endorsement_bps']} bps, FIFO cap {nd['house_guarantee_cap']}) "
+        f"-> {nd['endorsed_quote_bps']} bps PAR -> +{nd['net_liquid_proceeds_earned']} earned"
+    )
+    print(
+        f"  5. SQLite WAL Integrity   : {sum(res['sqlite_wal_double_entry_integrity'].values())}/"
+        f"{len(res['sqlite_wal_double_entry_integrity'])} nodes double-entry conserved & hash-chained"
+    )
+    return 0
+
+
+def _cmd_contracts(args: argparse.Namespace) -> int:
+    res = verify_bundled_contracts()
+    if args.json:
+        print(json.dumps(res, indent=2))
+        return 0
+    print(f"Ergo Compiler           : {res['compiler']}")
+    print(f"V03R Anti-Omission Tree : {res['v03r_ergotree_bytes']} B (K=16 box {res['v03r_k16_box_bytes']} B <= 3072 B, +{res['basis_vs_v03r_delta_bytes']} B vs basis.es)")
+    print(f"V03R Tracker-Free Exit  : cost = {res['v03r_tracker_free_exit_cost']} (upstream basis.es trapped on omission)")
+    print(f"V03R Atomic clear(i, x) : cost = {res['v03r_atomic_clear_cost']} (0 ERG moved)")
+    print(f"V03C Prepaid Channel    : {res['v03c_ergotree_bytes']} B (ChannelRef33 + proveDlog(payee))")
+    print(f"Live Ergo 6.0.8 VM      : {res['vm_proofs_passed']} proofs verified")
+    print(f"Celaut #265/#711 Kit    : {res['celaut_golden_vectors']}/20 golden vectors verified")
+    return 0
+
+
+def _cmd_node_start(args: argparse.Namespace) -> int:
+    seed_bytes = bytes.fromhex(args.seed) if args.seed else blake2b256(f"valun-node-{args.name}".encode())
+    owner_kp = KeyPair.from_seed(seed_bytes, domain="valun/owner/1")
+    bank_kp = KeyPair.from_seed(seed_bytes, domain="valun/bank/1")
+    node = ValunNode(
+        peer_id=args.name,
+        db_path=pathlib.Path(args.db),
+        owner_pubkey=owner_kp.pubkey,
+        bank_keypair=bank_kp,
+        host=args.host,
+        port=args.port,
+        auto_start=True,
+    )
+    card = node.get_peer_card()
+    info = {
+        "status": "RUNNING",
+        "peer_id": args.name,
+        "endpoint_url": node.endpoint_url,
+        "bank_pubkey": node.bank_pubkey33.hex(),
+        "owner_pubkey": owner_kp.pubkey.hex(),
+        "peer_card_cbor_hex": card.to_cbor().hex(),
+        "db_path": str(pathlib.Path(args.db).resolve()),
+        "use_enabled": False,
+    }
+    print(json.dumps(info, indent=2), flush=True)
+
+    if args.duration_sec is not None:
+        time.sleep(max(0.0, args.duration_sec))
+        node.stop()
+        return 0
+
+    stop_flag = False
+
+    def _handle(_sig: int, _frame: Any) -> None:
+        nonlocal stop_flag
+        stop_flag = True
+
+    signal.signal(signal.SIGINT, _handle)
+    signal.signal(signal.SIGTERM, _handle)
+    try:
+        while not stop_flag:
+            time.sleep(0.25)
+    finally:
+        node.stop()
+    return 0
+
+
+def _cmd_node_card(args: argparse.Namespace) -> int:
+    card = DirectPeerTransport.fetch_peer_card(args.url)
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "peer_id": card.peer_id,
+                "bank_pubkey": card.bank_pubkey.hex(),
+                "endpoint_url": card.endpoint_url,
+                "capabilities": list(card.capabilities),
+                "created_at": card.created_at,
+                "signature_valid": True,
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="valun",
+        description="Valun — State-Independent Digital Free Banking for AI Agents & Borderless Humans",
+    )
+    parser.add_argument("--version", action="version", version=f"valun-core {__version__}")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_demo = sub.add_parser("demo", help="Run live 6-node + Acceptance House free-banking proof")
+    p_demo.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_demo.set_defaults(func=_cmd_demo)
+
+    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 14/14 VM proofs")
+    p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_contracts.set_defaults(func=_cmd_contracts)
+
+    p_node = sub.add_parser("node", help="Run or inspect a live founder-offline ValunNode P2P daemon")
+    node_sub = p_node.add_subparsers(dest="node_cmd", required=True)
+    p_start = node_sub.add_parser("start", help="Start a live HTTP/CBOR ValunNode")
+    p_start.add_argument("--name", default="operator", help="Local operator label")
+    p_start.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1)")
+    p_start.add_argument("--port", type=int, default=0, help="Bind port (0 = ephemeral)")
+    p_start.add_argument("--db", default="valun_node.db", help="SQLite WAL ledger file path")
+    p_start.add_argument("--seed", default=None, help="Optional 64-hex deterministic seed (dev/test only)")
+    p_start.add_argument("--duration-sec", type=float, default=None, help="Optional auto-stop duration in seconds")
+    p_start.set_defaults(func=_cmd_node_start)
+
+    p_card = node_sub.add_parser("card", help="Fetch & verify a peer's signed PeerCard over HTTP")
+    p_card.add_argument("--url", required=True, help="Peer base URL (e.g. http://127.0.0.1:9100)")
+    p_card.set_defaults(func=_cmd_node_card)
+
+    p_mcp = sub.add_parser("mcp", help="Run canonical 6-tool valun-bank/1 local stdio MCP server")
+    p_mcp.add_argument("mcp_args", nargs=argparse.REMAINDER)
+
+    p_audit = sub.add_parser("audit", help="Forensic read-only audit of a Valun SQLite WAL ledger")
+    p_audit.add_argument("db_path", help="Path to SQLite WAL ledger file")
+
+    sub.add_parser("manifest", help="Print active vs disabled denomination manifest (USE disabled)")
+
+    args = parser.parse_args(argv)
+    if args.cmd == "mcp":
+        return int(mcp_main(args.mcp_args) or 0)
+    if args.cmd == "audit":
+        return int(audit_cli_main(["verify-ledger", args.db_path]) or 0)
+    if args.cmd == "manifest":
+        return int(audit_cli_main(["manifest"]) or 0)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

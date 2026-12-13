@@ -1,4 +1,6 @@
 /target/
+/dist/
+/build/
 **/*.rs.bk
 **/__pycache__/
 *.py[cod]

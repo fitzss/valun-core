@@ -1,0 +1,105 @@
+{
+  "vm": "ergo-6.0.8 (/script/executeWithContext, treeVersion=1, offline)",
+  "cases_total": 14,
+  "cases_passed": 14,
+  "benchmarks": [
+    {
+      "case": "v03c_valid_voucher_claim",
+      "expected": "ProveDlog(creditor=027b9d3d41f1)",
+      "actual_sigma": "{\"op\": -51, \"h\": \"027b9d3d41f10090758adb61ef3aa120b17eca9ce71caa30eba30896a4f13364a9\"}",
+      "cost": 469,
+      "passed": true
+    },
+    {
+      "case": "v03c_tampered_voucher_rejected",
+      "expected": "TrivialProp(false)",
+      "actual_sigma": "TrivialProp(False)",
+      "cost": 432,
+      "passed": true
+    },
+    {
+      "case": "v03c_post_expiry_refund",
+      "expected": "ProveDlog(payer=0293a317ba62)",
+      "actual_sigma": "{\"op\": -51, \"h\": \"0293a317ba624aa13aa858c116ef82ea76a710bbcd0fb36baf558fba7db9fe36cb\"}",
+      "cost": 45,
+      "passed": true
+    },
+    {
+      "case": "v03r_k16_anti_omission_direct_claim_no_tracker",
+      "expected": "ProveDlog(creditor=027b9d3d41f1) & cost<=30000",
+      "actual_sigma": "{\"op\": -51, \"h\": \"027b9d3d41f10090758adb61ef3aa120b17eca9ce71caa30eba30896a4f13364a9\"}",
+      "cost": 712,
+      "passed": true
+    },
+    {
+      "case": "v03r_overclaim_attack_rejected",
+      "expected": "TrivialProp(false)",
+      "actual_sigma": "TrivialProp(False)",
+      "cost": 382,
+      "passed": true
+    },
+    {
+      "case": "v03r_atomic_cooperative_clear_zero_erg_moved",
+      "expected": "CAND(ProveDlog(issuer), ProveDlog(creditor))",
+      "actual_sigma": "Compound(op=-106; {\"op\": -51, \"h\": \"0293a317ba624aa13aa858c116ef82ea76a710bbcd0fb36baf558fba7db9fe36cb\"},{\"op\": -51, \"h\": \"027b9d3d41f10090758adb61ef3aa120b17eca9ce71caa30eba30896a4f13364a9\"})",
+      "cost": 332,
+      "passed": true
+    },
+    {
+      "case": "v03r_premature_retirement_rejected",
+      "expected": "TrivialProp(false)",
+      "actual_sigma": "TrivialProp(False)",
+      "cost": 103,
+      "passed": true
+    },
+    {
+      "case": "v03r_fast_path_real_scorex_avl_proof",
+      "expected": "ProveDlog(creditor=027b9d3d41f1) & cost<=50000",
+      "actual_sigma": "{\"op\": -51, \"h\": \"027b9d3d41f10090758adb61ef3aa120b17eca9ce71caa30eba30896a4f13364a9\"}",
+      "cost": 774,
+      "passed": true
+    },
+    {
+      "case": "v03r_fast_path_mismatched_debt_rejected",
+      "expected": "TrivialProp(false)",
+      "actual_sigma": "TrivialProp(False)",
+      "cost": 750,
+      "passed": true
+    },
+    {
+      "case": "v03r_3_input_atomic_multilateral_clearing_tx",
+      "expected": "All 3 inputs -> CAND(issuer, creditor), 0 ERG moved",
+      "actual_sigma": "3/3 inputs verified (costs=[364, 364, 364])",
+      "cost": 1092,
+      "passed": true
+    },
+    {
+      "case": "v03r_clear_long_overflow_attack_rejected",
+      "expected": "TrivialProp(false)",
+      "actual_sigma": "TrivialProp(False)",
+      "cost": 316,
+      "passed": true
+    },
+    {
+      "case": "v09_permissionless_post_grace_payout",
+      "expected": "TrivialProp(true)",
+      "actual_sigma": "TrivialProp(True)",
+      "cost": 66,
+      "passed": true
+    },
+    {
+      "case": "v19_demo3_customer_order_witness_gated",
+      "expected": "CAND(ProveDlog(K), ProveDlog(V))",
+      "actual_sigma": "Compound(op=-106; {\"op\": -51, \"h\": \"028dac4c5a4fa5cca7e20673f05aeb8c416ab9b91b8699b90604643ed00b1e4fa2\"},{\"op\": -51, \"h\": \"034528ede84093491ab25722150461bc8b45d14a88597755ec2df11b6f309f8960\"})",
+      "cost": 45,
+      "passed": true
+    },
+    {
+      "case": "v19_demo3_house_guarantee_atomic_happy",
+      "expected": "CAND(ProveDlog(H), ProveDlog(M))",
+      "actual_sigma": "Compound(op=-106; {\"op\": -51, \"h\": \"035e76804908027615b8d06ac80d44bd092ae8b59b4897b6dfaf393f802b5ffb94\"},{\"op\": -51, \"h\": \"02564b967cd636472077b4494fa0ab94c5318bb8d76580262c74d5b835a36eb700\"})",
+      "cost": 57,
+      "passed": true
+    }
+  ]
+}
