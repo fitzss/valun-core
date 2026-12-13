@@ -139,3 +139,29 @@ def test_node_seed_persists_random_and_respects_env(tmp_path: pathlib.Path, monk
     env_hex = "ab" * 32
     monkeypatch.setenv("VALUN_NODE_SEED", env_hex)
     assert _load_or_create_node_seed(args_a) == bytes.fromhex(env_hex)
+
+
+def test_valun_setup_and_mcp_persistent_identity(tmp_path: pathlib.Path, monkeypatch) -> None:
+    from valun_core.mcp_server import _default_mcp_db_path, _load_or_create_seed_file
+    from valun_core.valun_cli import run_setup_client
+
+    # 1. `valun setup claude` merges non-destructively into .mcp.json
+    existing = tmp_path / ".mcp.json"
+    existing.write_text(json.dumps({"mcpServers": {"other": {"command": "echo"}}}), encoding="utf-8")
+    res_c = run_setup_client("claude", project_dir=tmp_path, home_dir=tmp_path)
+    assert res_c["ok"] is True and res_c["written"] is True
+    saved = json.loads(existing.read_text(encoding="utf-8"))
+    assert "other" in saved["mcpServers"]
+    assert saved["mcpServers"]["valun-core"] == {"command": "uvx", "args": ["valun-core", "mcp"]}
+
+    # 2. `valun setup cursor` writes .cursor/mcp.json
+    res_cur = run_setup_client("cursor", project_dir=tmp_path, home_dir=tmp_path)
+    assert res_cur["ok"] is True and (tmp_path / ".cursor" / "mcp.json").exists()
+
+    # 3. `VALUN_DB` env var respected by MCP server & bank seed persists across restarts
+    db_file = tmp_path / "custom" / "bank.sqlite3"
+    monkeypatch.setenv("VALUN_DB", str(db_file))
+    assert _default_mcp_db_path() == db_file
+    s1 = _load_or_create_seed_file(tmp_path / "bank.seed")
+    s2 = _load_or_create_seed_file(tmp_path / "bank.seed")
+    assert len(s1) == 32 and s1 == s2

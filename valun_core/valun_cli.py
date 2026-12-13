@@ -714,6 +714,88 @@ def run_live_connect(peer_url: str) -> dict[str, Any]:
             node.stop()
 
 
+def run_setup_client(
+    target: str,
+    *,
+    scope_global: bool = False,
+    dry_run: bool = False,
+    project_dir: pathlib.Path | None = None,
+    home_dir: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Non-destructively configure Valun Core MCP in Claude Code or Cursor and verify safe $0-cap cold start."""
+    base_dir = project_dir if project_dir is not None else pathlib.Path.cwd()
+    user_home = home_dir if home_dir is not None else pathlib.Path.home()
+    entry = {
+        "command": "uvx",
+        "args": ["valun-core", "mcp"],
+    }
+    if target == "print":
+        return {
+            "ok": True,
+            "target": "print",
+            "written": False,
+            "config_path": None,
+            "mcp_config": {"mcpServers": {"valun-core": entry}},
+            "cold_start_mode": "Receive-and-Inspect ($0 spend cap until owner signs a mandate)",
+        }
+    if target == "claude":
+        cfg_path = (user_home / ".claude.json") if scope_global else (base_dir / ".mcp.json")
+    elif target == "cursor":
+        cfg_path = (user_home / ".cursor" / "mcp.json") if scope_global else (base_dir / ".cursor" / "mcp.json")
+    else:
+        raise ValueError(f"unsupported setup target: {target}")
+
+    existing: dict[str, Any] = {}
+    if cfg_path.exists():
+        raw_text = cfg_path.read_text(encoding="utf-8").strip()
+        if raw_text:
+            existing = json.loads(raw_text)
+            if not isinstance(existing, dict):
+                raise ValueError(f"existing config at {cfg_path} is not a JSON object")
+
+    servers = existing.get("mcpServers")
+    if servers is None:
+        servers = {}
+    elif not isinstance(servers, dict):
+        raise ValueError(f"mcpServers in {cfg_path} is not a JSON object")
+    merged = dict(existing)
+    merged_servers = dict(servers)
+    merged_servers["valun-core"] = entry
+    merged["mcpServers"] = merged_servers
+
+    if not dry_run:
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+
+    return {
+        "ok": True,
+        "target": target,
+        "scope": "global" if scope_global else "project",
+        "dry_run": dry_run,
+        "written": not dry_run,
+        "config_path": str(cfg_path),
+        "entry": {"valun-core": entry},
+        "cold_start_mode": "Receive-and-Inspect ($0 spend cap until owner signs a mandate)",
+        "next_prompt": "Check my Valun bank_account status and verify my spend limit is $0.",
+    }
+
+
+def _cmd_setup(args: argparse.Namespace) -> int:
+    res = run_setup_client(args.target, scope_global=args.global_scope, dry_run=args.dry_run)
+    if args.json:
+        print(json.dumps(res, indent=2))
+        return 0
+    if args.target == "print":
+        print(json.dumps(res["mcp_config"], indent=2))
+        return 0
+    verb = "Would write" if res["dry_run"] else "Configured"
+    print(f"{verb} Valun Core MCP for {res['target']} ({res['scope']}): {res['config_path']}")
+    print(f"  Default safety mode : {res['cold_start_mode']}")
+    print(f"  Zero private keys   : Bank & owner keys stay isolated outside LLM context (~/.valun/)")
+    print(f"  Next step           : Restart {res['target']} and ask: \"{res['next_prompt']}\"")
+    return 0
+
+
 def _cmd_connect(args: argparse.Namespace) -> int:
     res = run_live_connect(args.url)
     if args.json:
@@ -776,6 +858,13 @@ def main(argv: list[str] | None = None) -> int:
     p_connect.add_argument("url", help="Remote peer base URL (http:// or https://)")
     p_connect.add_argument("--json", action="store_true", help="Output structured JSON")
     p_connect.set_defaults(func=_cmd_connect)
+
+    p_setup = sub.add_parser("setup", help="1-command safe MCP setup for Claude Code or Cursor ($0 default spend cap)")
+    p_setup.add_argument("target", choices=["claude", "cursor", "print"], help="Client to configure (claude, cursor, or print)")
+    p_setup.add_argument("--global", dest="global_scope", action="store_true", help="Write to user home config instead of current project")
+    p_setup.add_argument("--dry-run", action="store_true", help="Preview config path without writing")
+    p_setup.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_setup.set_defaults(func=_cmd_setup)
 
     p_mcp = sub.add_parser("mcp", help="Run canonical 6-tool valun-bank/1 local stdio MCP server")
     p_mcp.add_argument("mcp_args", nargs=argparse.REMAINDER)

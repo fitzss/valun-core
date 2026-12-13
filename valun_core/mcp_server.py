@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import threading
@@ -31,6 +32,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .cbor import check_atomic_u64, domain_hash_cbor, domain_hash_jcs_sha256, jcs_encode
 from .ledger import (
     ALL_KNOWN_OPS,
@@ -53,7 +55,7 @@ from .schnorr import KeyPair
 MAX_REQUEST_BYTES = 65_536  # 64 KiB hard ceiling
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "valun-bank/1"
-SERVER_VERSION = "0.1.0"
+SERVER_VERSION = __version__
 
 MAX_ENDORSE_COVERAGE_BPS = 8_000  # <= 80% face
 MAX_ENDORSE_PREMIUM_BPS = 200  # <= 200 bps premium
@@ -547,7 +549,7 @@ class ValunBankMcpServer:
                 },
             }
 
-        if method == "notifications/initialized":
+        if method in ("notifications/initialized", "notifications/cancelled"):
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
         if method == "ping":
@@ -1433,16 +1435,42 @@ def serve_stdio(server: ValunBankMcpServer, *, stdin: Any = None, stdout: Any = 
         out_stream.flush()
 
 
+def _load_or_create_seed_file(path: Path) -> bytes:
+    if path.exists():
+        raw = bytes.fromhex(path.read_text(encoding="utf-8").strip())
+        if len(raw) == 32:
+            return raw
+    raw = os.urandom(32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(raw.hex() + "\n", encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return raw
+
+
+def _default_mcp_db_path() -> Path:
+    env_db = os.environ.get("VALUN_DB", "").strip()
+    if env_db:
+        return Path(env_db).expanduser()
+    return Path.home() / ".valun" / "bank.sqlite3"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="valun-bank-mcp",
         description="Canonical 6-tool valun-bank/1 local stdio MCP server (Receive-and-Inspect cold-start).",
     )
-    parser.add_argument("--db", default="valun-bank.sqlite3", help="Path to SQLite WAL ledger file")
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite WAL ledger file (defaults to $VALUN_DB or ~/.valun/bank.sqlite3)",
+    )
     parser.add_argument(
         "--owner-pubkey",
         default=None,
-        help="66-char compressed secp256k1 owner pubkey hex (defaults to deterministic local cold-start key)",
+        help="66-char compressed secp256k1 owner pubkey hex (defaults to persisted local cold-start owner key)",
     )
     parser.add_argument(
         "--bank-seed",
@@ -1451,18 +1479,28 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    ledger = ValunLedger(Path(args.db))
+    db_path = Path(args.db).expanduser() if args.db else _default_mcp_db_path()
+    if str(db_path) != ":memory:":
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+
+    ledger = ValunLedger(db_path)
     try:
-        bank_kp = (
-            KeyPair.from_seed(bytes.fromhex(args.bank_seed), domain="valun/bank-key/1")
-            if args.bank_seed
-            else KeyPair.generate()
-        )
-        owner_pub = (
-            _validate_pubkey_hex(args.owner_pubkey, "owner_pubkey")
-            if args.owner_pubkey
-            else KeyPair.from_seed(b"valun-cold-start-owner", domain="valun/owner-key/1").pubkey
-        )
+        if args.bank_seed:
+            bank_kp = KeyPair.from_seed(bytes.fromhex(args.bank_seed), domain="valun/bank-key/1")
+        elif str(db_path) == ":memory:":
+            bank_kp = KeyPair.generate()
+        else:
+            bank_seed = _load_or_create_seed_file(db_path.parent / f"{db_path.name}.bank.seed")
+            bank_kp = KeyPair.from_seed(bank_seed, domain="valun/bank-key/1")
+
+        if args.owner_pubkey:
+            owner_pub = _validate_pubkey_hex(args.owner_pubkey, "owner_pubkey")
+        elif str(db_path) == ":memory:":
+            owner_pub = KeyPair.generate().pubkey
+        else:
+            owner_seed = _load_or_create_seed_file(db_path.parent / f"{db_path.name}.owner.seed")
+            owner_pub = KeyPair.from_seed(owner_seed, domain="valun/owner-key/1").pubkey
+
         guard = MandateGuard(ledger, owner_pubkey=owner_pub, bank_keypair=bank_kp)
         server = ValunBankMcpServer(ledger, guard)
         return serve_stdio(server)
