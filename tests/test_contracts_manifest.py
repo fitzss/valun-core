@@ -107,3 +107,25 @@ def test_celaut_711_r5_sigmaprop_benchmark_receipt() -> None:
     assert b["context_reading_script_in_R5"]["rejected_at_deserialization"] is True
     assert b["unread_32b_deposit_token_register"]["cost_delta"] == 0
     assert b["unread_32b_deposit_token_register"]["min_box_value_delta_at_360_nanoerg_per_byte"] == 12240
+
+
+def test_public_ergo_testnet_live_proofs_receipt() -> None:
+    tn_path = CONTRACTS_DIR / "ERGO_TESTNET_LIVE_PROOFS.json"
+    assert tn_path.exists(), "contracts/ERGO_TESTNET_LIVE_PROOFS.json missing"
+    data = json.loads(tn_path.read_text(encoding="utf-8"))
+    assert data["evidence_honesty"]["is_mainnet"] is False
+    assert data["evidence_honesty"]["is_public_testnet"] is True
+    assert data["evidence_honesty"]["mainnet_funds_spent_nanoerg"] == 0
+    assert data["independent_public_peer_verification"]["all_match"] is True
+    assert data["independent_public_peer_verification"]["transactions_independently_confirmed"] == 16
+    assert data["summary"]["confirmed_protocol_transactions"] == 16
+    assert data["summary"]["negative_attacks_rejected"] == 5
+    p = data["proofs"]
+    assert p["v03r_anti_omission_shared_reserve"]["coop_clear_reserve_erg_delta"] == 0
+    assert p["v03r_anti_omission_shared_reserve"]["omitted_direct_exit_data_inputs"] == 0
+    assert p["v03r_3reserve_atomic_multilateral_cycle"]["total_reserve_erg_moved_nanoerg"] == 0
+    assert p["v19_demo3_zero_capital_4signer"]["borrower_d_opening_nanoerg"] == 0
+    assert p["v19_demo3_zero_capital_4signer"]["borrower_d_closing_nanoerg"] == 70_000_000
+    assert p["v19_demo3_zero_capital_4signer"]["borrower_d_inputs_used"] == 0
+    pkg_copy = CONTRACTS_DIR.parent / "valun_core" / "package_data" / "ERGO_TESTNET_LIVE_PROOFS.json"
+    assert pkg_copy.read_bytes() == tn_path.read_bytes()

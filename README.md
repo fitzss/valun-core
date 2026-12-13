@@ -65,19 +65,21 @@ valun manifest
 
 ---
 
-## Live Ergo `6.0.8` Full-Chain Mined Proofs (Real Autolykos PoW + Sigma Proofs)
+## Live Public Ergo Testnet Proofs (16 Mined Txs · Independently Verified on Public Ergo `6.1.3` Peer)
 
-In addition to **`14/14`** offline Ergo `6.0.8` Sigma VM proofs, all four covenants have been executed and confirmed in **16 mined transactions** (with **5 adversarial attacks rejected**) on a real Ergo `6.0.8` full-node blockchain (`devnet`, heights `41,854–41,902`, real `56 B / 88 B` Sigma `proofBytes`, `$0` mainnet spend; full receipts in [contracts/ERGO6_CHAIN_PROOFS.json](contracts/ERGO6_CHAIN_PROOFS.json)):
+Every covenant below has been executed and confirmed on **live public Ergo Testnet** (`heights 695,084–695,087`, real `56 B / 88 B` Sigma `proofBytes`, `$0` real money) and **independently cross-verified `16/16`** on public Ergo `6.1.3` node `http://176.9.15.237:9052` (full receipts in [contracts/ERGO_TESTNET_LIVE_PROOFS.json](contracts/ERGO_TESTNET_LIVE_PROOFS.json)):
 
-| Full-Chain Proof (`Ergo 6.0.8` Mined Block) | Tx ID (prefix) | Size | Key Verified Invariant |
+| Public Ergo Testnet Proof (`height`) | Confirmed `txId` (verify via public node or Explorer) | Size | Key Verified Invariant |
 |---|---|---:|---|
-| **`V03C`** Payee Voucher Claim (`action=1`) | `657ea5b9adb0fd9e...` | `509 B` | `ChannelRef33` Schnorr + `proveDlog(payee)`; stale griefing & forged amount rejected |
-| **`V03C`** Post-Expiry Payer Refund (`action=2`) | `51ceeebd9d03fafd...` | `255 B` | Unilateral payer refund at `HEIGHT >= expiryHeight` |
-| **`V03R`** Fast-Path Pure-Python AVL+ Claim | `d65e28a6e119f3c6...` | `1,772 B` | Pure-Python `ScorexAvlTree.serialize_ergo_lookup_proof()` accepted by on-chain `AvlTree.get` |
-| **`V03R`** Atomic Cooperative `clear(i, x)` | `c100235c4feaca38...` | `1,535 B` | `15,000,000` debt extinguished with **`0` nanoERG reserve drain** (`Long.MaxValue` overflow rejected) |
-| **`V03R`** Omitted-Tracker Direct Exit | `c1cc89680d5c211e...` | `1,624 B` | Real non-zero `trackerRef`, **`dataInputs = 0`**, omitted creditor exited freely |
-| **`V03R`** 3-Reserve Atomic Cycle Clearing | `b20917a1208b9d4e...` | `3,975 B` | 1 atomic tx extinguished `60,000,000` across `A -> B -> C -> A` with **`0` ERG moved** |
-| **`V19`** Demo 3 `$0`-Capital 4-Signer Tx | `b6eb12d3feaaee80...` | `665 B` | 4 signers (`K,V,H,M`; `88B+88B+56B` Sigma proofs), **Borrower `D`: `0 -> 70,000,000`** (`0` borrower inputs) |
+| **`V03C`** Payee Voucher Claim (`695,086`) | [`4f37617fe24b5b5e...`](https://testnet.ergoplatform.com/en/transactions/4f37617fe24b5b5e712ecfdf6f579385053cb63e47ae430458c1be6e712b8c7c) | `509 B` | `ChannelRef33` Schnorr + `proveDlog(payee)`; stale griefing & forged amount rejected |
+| **`V03C`** Post-Expiry Payer Refund (`695,087`) | [`d8b74188dc946a3d...`](https://testnet.ergoplatform.com/en/transactions/d8b74188dc946a3d41ee6ec15d85d22ccfa56e291f3eb9eb592d789ce9ef3005) | `255 B` | Unilateral payer refund at `HEIGHT >= expiryHeight` |
+| **`V03R`** Fast-Path Pure-Python AVL+ Claim (`695,086`) | [`0622103fee54057b...`](https://testnet.ergoplatform.com/en/transactions/0622103fee54057b3ef24355e19e9d8ea23035a98fc672d5ebb0b882af796f37) | `1,772 B` | Pure-Python `ScorexAvlTree.serialize_ergo_lookup_proof()` accepted by on-chain `AvlTree.get` |
+| **`V03R`** Atomic Cooperative `clear(i, x)` (`695,087`) | [`dbc966180bfac0ba...`](https://testnet.ergoplatform.com/en/transactions/dbc966180bfac0ba57ab7975b91cf9eae2f4755d9d4166b0c5aeca992612534a) | `1,535 B` | `15,000,000` debt extinguished with **`0` nanoERG reserve drain** (`Long.MaxValue` overflow rejected) |
+| **`V03R`** Omitted-Tracker Direct Exit (`695,086`) | [`ae5402ca5182e529...`](https://testnet.ergoplatform.com/en/transactions/ae5402ca5182e5298ec778dccb6c65f4adbba4f9b466b1e36ccc5b1cfe1ab601) | `1,624 B` | Real non-zero `trackerRef`, **`dataInputs = 0`**, omitted creditor exited freely |
+| **`V03R`** 3-Reserve Atomic Cycle Clearing (`695,086`) | [`fb5690113dc2279e...`](https://testnet.ergoplatform.com/en/transactions/fb5690113dc2279e5f1f26a54b37cbde80ec1da214811b4ce007890078de95bd) | `3,975 B` | 1 atomic tx extinguished `60,000,000` across `A -> B -> C -> A` with **`0` ERG moved** |
+| **`V19`** Demo 3 `$0`-Capital 4-Signer Tx (`695,086`) | [`862e97c905912aa1...`](https://testnet.ergoplatform.com/en/transactions/862e97c905912aa1122aeacb8d91a6704519dc346822caac87dde96dee83e36c) | `665 B` | 4 signers (`K,V,H,M`; `88B+88B+56B` Sigma proofs), **Borrower `D`: `0 -> 70,000,000`** (`0` borrower inputs) |
+
+*(Verify any `txId` directly against the public Ergo Testnet `6.1.3` full node: `curl -s http://176.9.15.237:9052/blockchain/transaction/byId/<txId>`.)*
 
 ## Reproduce Locally
 

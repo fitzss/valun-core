@@ -1,0 +1,692 @@
+{
+  "schema": "valun-ergo6-chain-proofs/1",
+  "generated_at_utc": "2026-12-13T05:11:13.285966+00:00",
+  "evidence_honesty": {
+    "execution_environment": "Real Ergo 6.0.4 full node (testnet) with mined Autolykos PoW blocks and real Sigma spending proofs",
+    "is_mainnet": false,
+    "is_public_testnet": true,
+    "mainnet_funds_spent_nanoerg": 0,
+    "single_operator_reproducible": true,
+    "independent_third_party_node_verified": true,
+    "independent_external_operator_adoption_pending": true
+  },
+  "node": {
+    "app_version": "6.0.4",
+    "network": "testnet",
+    "start_height": 695081,
+    "end_height": 695087,
+    "is_explorer": true
+  },
+  "independent_public_peer_verification": {
+    "peer_url": "http://176.9.15.237:9052",
+    "peer_app_version": "6.1.3-0-2301e6ca-20260626-1734-SNAPSHOT",
+    "peer_peers_count": 14,
+    "transactions_independently_confirmed": 16,
+    "transactions_total": 16,
+    "borrower_d_confirmed_nanoerg_on_peer": 70000000,
+    "all_match": true
+  },
+  "compiled_contracts": {
+    "v03c_prepaid_channel": {
+      "ergo_tree_bytes": 310,
+      "ergo_tree_sha256": "6fa31008e7c275d58b325b766bf6a0ed85d08f6d5bb576764a06db0281ef478c",
+      "p2s_address": "A5Gm7kx3wWCdfhshv21no8ThCdHnXLwJn7hjwaAPom9FxNSZMZCoA32g3KLBp6jnMdfiNijF9T1CDUTYJzJxQ5EJGVTPLHkGpNVzBvNcKWaUaPcTeQJy12EvgaUUyU6rKpJa3sEemUdw6qoeRaz4w6GQV7MHFKPvtVRq3HtDh4GAP2sP4gMiP7nZK52abA8ot8KnGogtnRj7TcYZkxRBDQPa7jHbMueEpbHScbGTCXjhg3X88tb4vcSJwc1gYdDWNCyPqokXVsHjrWn2pCPdbEuvtV3HAvwGNf8nWENsfZMnviUUGVt6KmNAYZsr6ZandJ8BXuvXvrKcCM5sfCGXhM75tTJKakAvWAdkWxrbw3Lsgwudn9ZuMsiWXq5icMdtYeeKoGPK7CtWfGskp7WWEwPrA1iWKZ99fFB8PbdsUSNRKo"
+    },
+    "v03r_anti_omission_reserve": {
+      "ergo_tree_bytes": 869,
+      "ergo_tree_sha256": "0e32d9467c60745d145f2b57bc8f5c35da3e6cbc22fd0bca506af5eb3c3fccf6",
+      "p2s_address": "obmDuzvrqxw5SB9KfTQXTADq4q6ZH81zw7xFdBKjNKs4EA5WUQEvqDBf3Uh8jrLMKRVssjhnqvbhxMXnJ2NXTxxYjYNQFBwuqM8rkzGgssinnbPuz2iL7RJCwbX43Wak4HYFXh674Q7Spe9mMnQKSQWkxaGsytGVEP7DTxFAvg6ct427cQKaqUrPbxPsb55TaZqe9RVA2rXEh8iRadwj9NG7HuQDo8arPwFtadL9btwf6xCZpYvKKx1rgVCURUcBNYe6uJcVxd3x5LkocmZ2uQLSi1txqzdnNTQfNH7Yzp1WpYprkPBQur2q2iz6ts7hQVhzsWhduoX2sgJVAyizcT6iMXmH1BLmjFemK26U6A5TF9ienj6JWb7dunmz9yZggpyaGZsaeWGpAoZK3qwHobgwz1wvkCyiU7WahX1Box3PNVWTAMnG5Fb717Psm3Zataw6GmLQwL5rrbkSEEwtLFMe5KfHhRyCap47HDKsg843h3bfYzZJfoxFFMUXvNydPpMg6iohKnpdCTwgcLGc5Upp9ekbj95nCszZSfwWhHD31nvsQnJDh9awaHVKStMz4W71DWagm8CATJevkzaeQR6TpuLfvJX4XN9rgDBcPp2cU2CSFYihDoQbSMZ7syfPUq6ZBV6v3NfhZdgRam3Ak2pKUe1Vdgz3zuKzyDvts61u8SHxhAeGz7YCUeuDuLSBftQd5JdyH2uZyh33t7bweFQFTBMEu9Ptpnsvss1cD8JUgAzhNXcdo1cWUZEEfXsQ5Mp1DponbmoyRKGyrd7ujTyPuxEDR3xZy97hoGKb8gDUrf1ddbudT9MrEyrKmFv2os4Zrf6YVMYZTqQqNuBZAvXLxQuvBDC5wAv7m1nLNXZ4XjgbkKq28Vt3NgN2zhcf5bMmiNZ3ts9cBmUHfVkQ8avH2qh7N96qhvZSMs2HX9q1ym1XcPKhoBdxUrdkJoaR99sxD7zVyc95tKvpjdH8SuFK4183Pq92TdfSmVkX1QyjD3TLaapK93KxvDiZPCXg4vjbU8ynXmaHBfnpFjCPqwGYgGFGQgc72foQZE75x3S1Uq4wH4ARJLJdXdRQD2VsKNUkLELrAN3M5nFdTiCHKBN2TgoADmzv7m7fP35HKQKTHg42ECPJeo2i8woGtZpdUNzTYeVfgBXixUMPR4ju9Y3perT6dKJkokqwxvKnx"
+    },
+    "v19_demo3_customer_order": {
+      "ergo_tree_bytes": 48,
+      "ergo_tree_sha256": "ffd00c833d939ccb4af174f5161ca9aa0d3121a3054c3c8ff5ec6c945dc595b8",
+      "p2s_address": "MEax8p5xsJe5a3JQwmMamCnz7Gudo4tFC54f4y1V5mM4fj7tSh3dwZsUmmWGLqKqSzN9qbDS"
+    },
+    "v19_demo3_house_guarantee": {
+      "ergo_tree_bytes": 64,
+      "ergo_tree_sha256": "cdb200708217c25a6e06cbf74472e96f2a2293e0b443c7de1a8c6f3b82e5ffd3",
+      "p2s_address": "C2epcaG2f6AH9xRxv7Ss5HvS2NbPyZnU3AASp86WzDt5cHLf7mYVEyEVhTVkCi5kYeAPVCusvtNviTGDtvg5WZfq9w6s6R"
+    }
+  },
+  "parties_public": {
+    "payer": {
+      "pubkey_hex": "02c394133fd5b25698d442bf94a5029da3582983a8861d709351e867886514eca1",
+      "address": "3Wx6LtJji5geh2ENFm87kXSKKLWpWCXaGxbEgX2zg7sSHCfaSsEN"
+    },
+    "payee": {
+      "pubkey_hex": "028512ca2117c4b2f6df2cdddd2e7fbd532248b984fa2abc9ae8b92d5d439f8cb1",
+      "address": "3WwcpH795B9nELZgLhdQ6HmMAVvsHhTB4yneFaSzedj2CnHYjQpj"
+    },
+    "tracker_op": {
+      "pubkey_hex": "02434810da883c136886c13ccdc88d8c358326a5cad62528708e289ab461a4cfd7",
+      "address": "3Ww7qiJjroHVVTNdScnhzZM4kWraj1J1nM3hpF85zpNFSry1vRp2"
+    },
+    "issuer_a": {
+      "pubkey_hex": "023a4b2179ef55913c3838e248a498c7bf29b3bf7a6fd4febd0a927f708f908371",
+      "address": "3Ww3t8FjCscLMEXhuG6ZtDGFWA7Ppy1QL4EBZd1r5RopSBNS6pVW"
+    },
+    "issuer_b": {
+      "pubkey_hex": "03e7d39cf9d254e721364da6a9cf81c0828e4a4db9c19bebca64063d09d1c89a8a",
+      "address": "3WzK3yQU2YP7xJaZHV5UN3B4SE8GJZc5VoPCPHAq2dxBi1W1HwFV"
+    },
+    "issuer_c": {
+      "pubkey_hex": "03ec813eea6a08d9a9426a635789f8e69d9d84c3594d5e07c83e11c641ef9a2c7b",
+      "address": "3WzM7UPNcYE9ADRyHT9wLHKqzz2Gw1bPiBNNvpkjCaG1f6GgUKDQ"
+    },
+    "customer_k": {
+      "pubkey_hex": "0228ae8a569caf07a7645e135a4de087f1c3e5c63328b430eba80c7e1fc027557c",
+      "address": "3Wvv8FyxEYQAYn7BM2CanAABXm2eHFczNEbpq2NCPubfEaaYHi5q"
+    },
+    "witness_v": {
+      "pubkey_hex": "0391e14fca2fa35c5cd1e82cd6dc23167c1190bc1e6a89eb9ffb24660a92edf10e",
+      "address": "3WyfCav71uJ7cBhYpyd1f2iy8u8ViTxUtZ7JYwBHvXfFiB16dGHb"
+    },
+    "house_h": {
+      "pubkey_hex": "03d861024630671913719aafc45135288bc8ff1f9cff235aad78e1a8a778de5c84",
+      "address": "3WzCFPBTF6o4cteX7JxvBeuStfS92SJFZGLbvGyoZj1WsyTbeSqj"
+    },
+    "supplier_m": {
+      "pubkey_hex": "02411f3eca4a5b2cbbb533982a8998715a977c0f2a4513e1d923063615e49169fa",
+      "address": "3Ww6tZ1CJ68LJ2gBzDhPVLQMFCYzvBunkbehqZWSiXFuPahRvR2e"
+    },
+    "borrower_d": {
+      "pubkey_hex": "03eb60a9de5ea90807a26f2d1713055c290595c9c84cef5b0dfd62e7ca9221babb",
+      "address": "3WzLcgHyTUZADDqiiquMEEtMTFgweNW41J63HLCxo1Pr6my2FuXp"
+    }
+  },
+  "proofs": {
+    "v03c_bilateral_prepaid_channel": {
+      "fund_tx": {
+        "label": "v03c_fund_channels",
+        "tx_id": "c77ce3d00d9fcfaa3fb5e2f4de9c5441adfd0afe8c4ffb30b67cf6bc91a87f42",
+        "inclusion_height": 695084,
+        "block_id": "1adc13f448bfe3cc1ec80e63495e45b946d4e7868046fbf2b6eaa48a36b448c9",
+        "tx_size_bytes": 1122,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 4,
+        "spending_proofs": [
+          {
+            "box_id": "e11bfda6cc853dd5f6453236dc191c041aa861dcb4a7622bf4d195374f29e4d6",
+            "proof_bytes_len": 56,
+            "proof_sha256": "246c5d9337cdbf0b74f2aea01bcd63895725408b6a37dd79760cc46d4db9323b"
+          }
+        ],
+        "output_box_ids": [
+          "c0b28bfcdd9a62fd57a19b9139b86a8da8714507d2e941936e8ff0fd15ccd097",
+          "36c8091f614338c15de2b0778ee52d7daba4b690a534147564bf50d017cc9642",
+          "e6a304fb20f617d29d393482a19f066544282aeed2478dbae1856649faaed902",
+          "53d40b1c0fd6b2c9b8fe64c94876ae2a549b43113b4147e7e8bdf7d732377c61"
+        ],
+        "output_values_nanoerg": [
+          50000000,
+          30000000,
+          19000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/c77ce3d00d9fcfaa3fb5e2f4de9c5441adfd0afe8c4ffb30b67cf6bc91a87f42",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/c77ce3d00d9fcfaa3fb5e2f4de9c5441adfd0afe8c4ffb30b67cf6bc91a87f42"
+      },
+      "voucher_claim_tx": {
+        "label": "v03c_payee_voucher_claim",
+        "tx_id": "4f37617fe24b5b5e712ecfdf6f579385053cb63e47ae430458c1be6e712b8c7c",
+        "inclusion_height": 695086,
+        "block_id": "60d46376fcfc559782083358f7db7aea45df21c0559e187d806eb53f0b095a5a",
+        "tx_size_bytes": 509,
+        "input_count": 2,
+        "data_input_count": 0,
+        "output_count": 4,
+        "spending_proofs": [
+          {
+            "box_id": "c0b28bfcdd9a62fd57a19b9139b86a8da8714507d2e941936e8ff0fd15ccd097",
+            "proof_bytes_len": 56,
+            "proof_sha256": "dd50430fb4dee5355a3d16a2ad7188015db5136ffb42d967103e28a74ce7387b"
+          },
+          {
+            "box_id": "52ffb879661875c1645eb6f01aaa2cd2d7a0e7524d8a0cd0fcc7423c44e3551b",
+            "proof_bytes_len": 56,
+            "proof_sha256": "e4f9ebc63507ade972e74e7dde768eb2c243b8c7e199f880c5ed56046a373b8d"
+          }
+        ],
+        "output_box_ids": [
+          "ea1b197c2ff6a983b967925f1cca70f6a969c980da311b6c24d3ceeb5f92438d",
+          "66279c86ef2c3bac864a70befae68929824d754ef4c79cebedba242bca96530d",
+          "ff79b4a3de633506ddeb61dab6e6a862d9564c187c424a124204bccbe942bc0d",
+          "f5572c4556411ff8420d1bb3f74b91aa41380e9342332bf1097265ff20fcf53a"
+        ],
+        "output_values_nanoerg": [
+          30000000,
+          20000000,
+          19000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/4f37617fe24b5b5e712ecfdf6f579385053cb63e47ae430458c1be6e712b8c7c",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/4f37617fe24b5b5e712ecfdf6f579385053cb63e47ae430458c1be6e712b8c7c"
+      },
+      "expiry_refund_tx": {
+        "label": "v03c_post_expiry_payer_refund",
+        "tx_id": "d8b74188dc946a3d41ee6ec15d85d22ccfa56e291f3eb9eb592d789ce9ef3005",
+        "inclusion_height": 695087,
+        "block_id": "fa905c933205ceeb29a256fc6975d42154ed9a049a368aa154adcf2416a2783c",
+        "tx_size_bytes": 255,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 2,
+        "spending_proofs": [
+          {
+            "box_id": "36c8091f614338c15de2b0778ee52d7daba4b690a534147564bf50d017cc9642",
+            "proof_bytes_len": 56,
+            "proof_sha256": "24318463e60c424074528f42a50ceaca5ca46a1a125f168d6f4c275109866838"
+          }
+        ],
+        "output_box_ids": [
+          "5977f77617f17cf4c124b0c3701b86352a18eb6a6ad13998b4c8025c54f38bd0",
+          "166a9361b29ecd72a1e19c5f4a64fd5c6503dc268b01c740d61d64f32a31d8a5"
+        ],
+        "output_values_nanoerg": [
+          29000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/d8b74188dc946a3d41ee6ec15d85d22ccfa56e291f3eb9eb592d789ce9ef3005",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/d8b74188dc946a3d41ee6ec15d85d22ccfa56e291f3eb9eb592d789ce9ef3005"
+      },
+      "claimed_nanoerg": 30000000,
+      "payer_remainder_nanoerg": 20000000
+    },
+    "v03r_anti_omission_shared_reserve": {
+      "tracker_nft_id": "6084e0071226db898f1dc4a8e2adc629af1c2de51c719ae6800e1e0add34659b",
+      "tracker_avl_digest_hex": "dfbc402bea7c6538dd719e391e2b09fb91dfffbbb10366daef790e815ab8b85501",
+      "pure_python_avl_lookup_proof_bytes": 113,
+      "tracker_anchor_tx": {
+        "label": "v03r_tracker_nft_and_avl_anchor",
+        "tx_id": "b0b503de52472a00e1276ff0fe6ab90f4ee43de70ec958e31147adaba04b2913",
+        "inclusion_height": 695084,
+        "block_id": "1adc13f448bfe3cc1ec80e63495e45b946d4e7868046fbf2b6eaa48a36b448c9",
+        "tx_size_bytes": 402,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "6084e0071226db898f1dc4a8e2adc629af1c2de51c719ae6800e1e0add34659b",
+            "proof_bytes_len": 56,
+            "proof_sha256": "c1dd8d25ca94e9bd7fbcf38fb74940dc3c0fbcc64e59bbd61674b3d45f93dedb"
+          }
+        ],
+        "output_box_ids": [
+          "edfd991189ed167bad104ffc9b01a719506ebb9ec5cd5ab17ebc51a02f969354",
+          "708a9ab4a3e17c424292efe9e2d4b763cbaaac12dd92ad698052ef0b51dc54d7",
+          "f0655785a5ad0541e9c50333eee54f1ed3a940e1dc8b4c1c168344c1410f8c47"
+        ],
+        "output_values_nanoerg": [
+          10000000,
+          39000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/b0b503de52472a00e1276ff0fe6ab90f4ee43de70ec958e31147adaba04b2913",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/b0b503de52472a00e1276ff0fe6ab90f4ee43de70ec958e31147adaba04b2913"
+      },
+      "reserve_fast_fund_tx": {
+        "label": "v03r_mint_and_fund_fast_reserve",
+        "tx_id": "e108f5ecb434d15f322d3443a584839ccc7ff8640821df4768a628e49d13309c",
+        "inclusion_height": 695084,
+        "block_id": "1adc13f448bfe3cc1ec80e63495e45b946d4e7868046fbf2b6eaa48a36b448c9",
+        "tx_size_bytes": 1398,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "4f6418c6e11c3adffde896c868d91827521b049820c63753eb0d5ab149c12b11",
+            "proof_bytes_len": 56,
+            "proof_sha256": "375e9d69c5c54a1062d3331428fb46cdd48ddba8cf0b95790542a658a5fa8a20"
+          }
+        ],
+        "output_box_ids": [
+          "45e13e84eece4776a8f0a4950b8bb472959c8b09537ef5ffe05ac21d845f8611",
+          "1ba19748b873de8baf93ffd024c5105a2d795699b2d2026b52a6997fe7d6890e",
+          "036e49cc74ef62718ae3ec20a7e3d5ab6b432f766136d254c68d804a34b0a8ec"
+        ],
+        "output_values_nanoerg": [
+          200000000,
+          49000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/e108f5ecb434d15f322d3443a584839ccc7ff8640821df4768a628e49d13309c",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/e108f5ecb434d15f322d3443a584839ccc7ff8640821df4768a628e49d13309c"
+      },
+      "fast_path_avl_claim_tx": {
+        "label": "v03r_fast_path_pure_python_avl_claim",
+        "tx_id": "0622103fee54057b3ef24355e19e9d8ea23035a98fc672d5ebb0b882af796f37",
+        "inclusion_height": 695086,
+        "block_id": "60d46376fcfc559782083358f7db7aea45df21c0559e187d806eb53f0b095a5a",
+        "tx_size_bytes": 1772,
+        "input_count": 2,
+        "data_input_count": 1,
+        "output_count": 4,
+        "spending_proofs": [
+          {
+            "box_id": "45e13e84eece4776a8f0a4950b8bb472959c8b09537ef5ffe05ac21d845f8611",
+            "proof_bytes_len": 56,
+            "proof_sha256": "8433ab09553d7c4f8aec215797154b2ac8e9f0249638cc51032ab8717218a971"
+          },
+          {
+            "box_id": "fc31a41c137080151a414fc77fd3cd16776cf74634629cccdeac2f25a1e880d9",
+            "proof_bytes_len": 56,
+            "proof_sha256": "90d372190e5d246dd87b49d205f6252814130eabeb27aa0390172a6042158645"
+          }
+        ],
+        "output_box_ids": [
+          "d16dccf7c0daede0037d033b9afbc3c1894fa2342051b870176bb8b0eb5c0f54",
+          "ece47e5f15b76cd7e97d4f9592979ab9357727c87cd7c1d0ab424f1ab1a8bffe",
+          "ecf724fdcfcfa48f6b57aa6f8610a34d35bc37f949968d249d994b50c67b4f5a",
+          "285ec9674308a27ed427a24688850cda9e8346c490333fa890e4318e57a73bd9"
+        ],
+        "output_values_nanoerg": [
+          175000000,
+          25000000,
+          48000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/0622103fee54057b3ef24355e19e9d8ea23035a98fc672d5ebb0b882af796f37",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/0622103fee54057b3ef24355e19e9d8ea23035a98fc672d5ebb0b882af796f37"
+      },
+      "atomic_coop_clear_tx": {
+        "label": "v03r_atomic_coop_clear_zero_erg_moved",
+        "tx_id": "dbc966180bfac0ba57ab7975b91cf9eae2f4755d9d4166b0c5aeca992612534a",
+        "inclusion_height": 695087,
+        "block_id": "fa905c933205ceeb29a256fc6975d42154ed9a049a368aa154adcf2416a2783c",
+        "tx_size_bytes": 1535,
+        "input_count": 2,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "d16dccf7c0daede0037d033b9afbc3c1894fa2342051b870176bb8b0eb5c0f54",
+            "proof_bytes_len": 88,
+            "proof_sha256": "7687622a67aafea35dc34d02e034ac373da2f29922c392dfc3d2f233f187c493"
+          },
+          {
+            "box_id": "67aca0390f095953e8d5c689a65d1c29afedfa04fc92d43398ddc2a5d19a58af",
+            "proof_bytes_len": 56,
+            "proof_sha256": "2628b6fd5a105e87cefdfeb0cf4b7d239cb21f584d04e02f2fce900686a66584"
+          }
+        ],
+        "output_box_ids": [
+          "489ffa0030f49ddb4b0baa5d3b920bcaeebbb55c356d0fdfd11b66aed402a4aa",
+          "19f84c84bb2cd01b70b0258b51a5aecd3c32ae06d8284d6e5dc9d7df3d582129",
+          "47974ef8fcca49a651787866bc1b74524f7da6d8f0d57c348d592800c2e26b44"
+        ],
+        "output_values_nanoerg": [
+          175000000,
+          47000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/dbc966180bfac0ba57ab7975b91cf9eae2f4755d9d4166b0c5aeca992612534a",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/dbc966180bfac0ba57ab7975b91cf9eae2f4755d9d4166b0c5aeca992612534a"
+      },
+      "coop_clear_reserve_erg_delta": 0,
+      "coop_clear_debt_extinguished_nanoerg": 15000000,
+      "omitted_reserve_fund_tx": {
+        "label": "v03r_fund_omitted_tracker_reserve",
+        "tx_id": "3586736f7a156c6426a9c37edd6f6bb8a5193322b01eff7cc69ad06bd756e4c8",
+        "inclusion_height": 695084,
+        "block_id": "1adc13f448bfe3cc1ec80e63495e45b946d4e7868046fbf2b6eaa48a36b448c9",
+        "tx_size_bytes": 1398,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "73687b95c972bf7127a75ffd68e480c66de0414400093579fd1c3e8207b93462",
+            "proof_bytes_len": 56,
+            "proof_sha256": "9d6d6a54889b7c1abf69735c52f575d045eeb3dce8683edd81badd9e5093eede"
+          }
+        ],
+        "output_box_ids": [
+          "7e6df9af9196d55988fb49697ec077cd666bc59ca1e1ff242c7d877956264c01",
+          "6f490b6d6a7add509b1f57bfd2a0c427cff7afd09e1b91fcdeccb6785bd9ed94",
+          "55d3d026e74fda3f37f0a7a4aa9c132efde6e6b12b3a554179354abbedcc81e4"
+        ],
+        "output_values_nanoerg": [
+          150000000,
+          49000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/3586736f7a156c6426a9c37edd6f6bb8a5193322b01eff7cc69ad06bd756e4c8",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/3586736f7a156c6426a9c37edd6f6bb8a5193322b01eff7cc69ad06bd756e4c8"
+      },
+      "omitted_tracker_direct_exit_tx": {
+        "label": "v03r_omitted_tracker_direct_exit_zero_datainputs",
+        "tx_id": "ae5402ca5182e5298ec778dccb6c65f4adbba4f9b466b1e36ccc5b1cfe1ab601",
+        "inclusion_height": 695086,
+        "block_id": "60d46376fcfc559782083358f7db7aea45df21c0559e187d806eb53f0b095a5a",
+        "tx_size_bytes": 1624,
+        "input_count": 2,
+        "data_input_count": 0,
+        "output_count": 4,
+        "spending_proofs": [
+          {
+            "box_id": "7e6df9af9196d55988fb49697ec077cd666bc59ca1e1ff242c7d877956264c01",
+            "proof_bytes_len": 56,
+            "proof_sha256": "f9d7bcc14a5ce6a9eaa7a98db068e2721f91dfa36335f65ab874f8afba70a1b3"
+          },
+          {
+            "box_id": "b277b4d3056e0cb0b5d97125ab90a308887f81576f54da7fbdadfc5241ff1bca",
+            "proof_bytes_len": 56,
+            "proof_sha256": "8908991128090ccfdc22b03d5662558fe01679f58f912b6807e2c2f220baa7d0"
+          }
+        ],
+        "output_box_ids": [
+          "ea1d9d08e43969c3208cacd93bfc9f2d7f0e9fff55963696415e60f4df437512",
+          "17a8001f2cfd2eaa95fcf2596477e783533274535f3c208dfaab631baaa0abd1",
+          "b937b88e128066b8f6b6eb97a9f9bd38d3bfec4184334af4c178fd04a614a2b3",
+          "5ae073313d618bfd79726e2f66986245210a6c49ec037e32a07fa5a406472dcf"
+        ],
+        "output_values_nanoerg": [
+          120000000,
+          30000000,
+          48000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/ae5402ca5182e5298ec778dccb6c65f4adbba4f9b466b1e36ccc5b1cfe1ab601",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/ae5402ca5182e5298ec778dccb6c65f4adbba4f9b466b1e36ccc5b1cfe1ab601"
+      },
+      "omitted_direct_exit_data_inputs": 0,
+      "omitted_direct_exit_claimed_nanoerg": 30000000
+    },
+    "v03r_3reserve_atomic_multilateral_cycle": {
+      "fund_txs": [
+        {
+          "label": "v03r_cycle_fund_issuer_a",
+          "tx_id": "38004a86053b749f5a8a621118af78dde451ca98a9a863e11daae94327889530",
+          "inclusion_height": 695084,
+          "block_id": "1adc13f448bfe3cc1ec80e63495e45b946d4e7868046fbf2b6eaa48a36b448c9",
+          "tx_size_bytes": 1356,
+          "input_count": 1,
+          "data_input_count": 0,
+          "output_count": 3,
+          "spending_proofs": [
+            {
+              "box_id": "167b8528d0b4c015d4c7ff21cea0ce677be7b1550db0610422293a056ab0105c",
+              "proof_bytes_len": 56,
+              "proof_sha256": "edd2de8d40b4ad2f367e837cdcc487402b64516e677de0651de0b910f877e833"
+            }
+          ],
+          "output_box_ids": [
+            "af7b1db4f5243deeb7af1da61f3352fe1b909a08469c5c870e9bbc559e6e133b",
+            "18d5708f97774b39dbf09231301d9f2274677344f3ec9f4dc8ccc0c02bf2d9fe",
+            "b9e0db97b5845a58d0bf50110c3b0091deac23ad97b89d22fce685289bc15893"
+          ],
+          "output_values_nanoerg": [
+            100000000,
+            49000000,
+            1000000
+          ],
+          "explorer_url": "https://testnet.ergoplatform.com/en/transactions/38004a86053b749f5a8a621118af78dde451ca98a9a863e11daae94327889530",
+          "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/38004a86053b749f5a8a621118af78dde451ca98a9a863e11daae94327889530"
+        },
+        {
+          "label": "v03r_cycle_fund_issuer_b",
+          "tx_id": "6e77cd41e110a998143da92259a013ceaf05ccdbef7bf656a0c3ffd44a00e5f3",
+          "inclusion_height": 695084,
+          "block_id": "1adc13f448bfe3cc1ec80e63495e45b946d4e7868046fbf2b6eaa48a36b448c9",
+          "tx_size_bytes": 1356,
+          "input_count": 1,
+          "data_input_count": 0,
+          "output_count": 3,
+          "spending_proofs": [
+            {
+              "box_id": "27b1d3e96e8bd5053add27d6100bd767ea16e1cd2404384390a66ae240b8810f",
+              "proof_bytes_len": 56,
+              "proof_sha256": "f93fe608610219a467ecca09a243275a40c908280332f60e79362edc850d2cee"
+            }
+          ],
+          "output_box_ids": [
+            "8f70eac56e3f335afbf77065ec54f384938ee9e66802ebcf2a01a50000ad556f",
+            "fc31a41c137080151a414fc77fd3cd16776cf74634629cccdeac2f25a1e880d9",
+            "22bec2955360146c27c2c7b7d4b37edb27dd00ab01dfecf9212160e1f6c8d530"
+          ],
+          "output_values_nanoerg": [
+            100000000,
+            49000000,
+            1000000
+          ],
+          "explorer_url": "https://testnet.ergoplatform.com/en/transactions/6e77cd41e110a998143da92259a013ceaf05ccdbef7bf656a0c3ffd44a00e5f3",
+          "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/6e77cd41e110a998143da92259a013ceaf05ccdbef7bf656a0c3ffd44a00e5f3"
+        },
+        {
+          "label": "v03r_cycle_fund_issuer_c",
+          "tx_id": "dde66ee3b235a5d94b4504b81a5e64722921e5144798cda8cfa8727d8b325875",
+          "inclusion_height": 695084,
+          "block_id": "1adc13f448bfe3cc1ec80e63495e45b946d4e7868046fbf2b6eaa48a36b448c9",
+          "tx_size_bytes": 1356,
+          "input_count": 1,
+          "data_input_count": 0,
+          "output_count": 3,
+          "spending_proofs": [
+            {
+              "box_id": "968f68c6625053285400530be2b13add0c14c2d90e0db63b661528a689f9230c",
+              "proof_bytes_len": 56,
+              "proof_sha256": "c725611f7613985d19c4cb3de3ba904d606707b4e915614d003e0a592a36285e"
+            }
+          ],
+          "output_box_ids": [
+            "817e7f21d0df2a2402ae8c5b2edc40aea6f5222d664f9df18f617a3471194f97",
+            "b277b4d3056e0cb0b5d97125ab90a308887f81576f54da7fbdadfc5241ff1bca",
+            "4c8f671a131a08b0014b053221ddf6206b05073df23b00a016eb833c1976da09"
+          ],
+          "output_values_nanoerg": [
+            100000000,
+            49000000,
+            1000000
+          ],
+          "explorer_url": "https://testnet.ergoplatform.com/en/transactions/dde66ee3b235a5d94b4504b81a5e64722921e5144798cda8cfa8727d8b325875",
+          "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/dde66ee3b235a5d94b4504b81a5e64722921e5144798cda8cfa8727d8b325875"
+        }
+      ],
+      "atomic_cycle_clear_tx": {
+        "label": "v03r_3reserve_atomic_multilateral_clear_zero_erg",
+        "tx_id": "fb5690113dc2279e5f1f26a54b37cbde80ec1da214811b4ce007890078de95bd",
+        "inclusion_height": 695086,
+        "block_id": "60d46376fcfc559782083358f7db7aea45df21c0559e187d806eb53f0b095a5a",
+        "tx_size_bytes": 3975,
+        "input_count": 4,
+        "data_input_count": 0,
+        "output_count": 5,
+        "spending_proofs": [
+          {
+            "box_id": "af7b1db4f5243deeb7af1da61f3352fe1b909a08469c5c870e9bbc559e6e133b",
+            "proof_bytes_len": 88,
+            "proof_sha256": "b26fe5e21c8babd125fe1c06d34f10f4f7b4a91e1090bddc3f711b72b132d3d1"
+          },
+          {
+            "box_id": "8f70eac56e3f335afbf77065ec54f384938ee9e66802ebcf2a01a50000ad556f",
+            "proof_bytes_len": 88,
+            "proof_sha256": "513875f71f679498f6dfcb0959e51210b9b6f10f65ed38df632ee244fc0d43ae"
+          },
+          {
+            "box_id": "817e7f21d0df2a2402ae8c5b2edc40aea6f5222d664f9df18f617a3471194f97",
+            "proof_bytes_len": 88,
+            "proof_sha256": "f5ad995d2bf0c8ece5396ccb16ad8ea88d80dd30100fae874722568c12facc8d"
+          },
+          {
+            "box_id": "1ba19748b873de8baf93ffd024c5105a2d795699b2d2026b52a6997fe7d6890e",
+            "proof_bytes_len": 56,
+            "proof_sha256": "25ab8e05f64f8a0b9483774580ce5d93253af4de72cabd181f2cf2878885107a"
+          }
+        ],
+        "output_box_ids": [
+          "790505bbbb09ef81fc917e71dced761348c1b25ddc99cd04d4661a204f80e24a",
+          "48ee6e6ccea0af66a52ca52edb72a77c24e4a40c346ff616ff65e57c725e6571",
+          "e06114340f7dffd810aa70a3dc51b2cf2fc40e87581d567a19862aa88ec0a7f8",
+          "67aca0390f095953e8d5c689a65d1c29afedfa04fc92d43398ddc2a5d19a58af",
+          "339623ac756546b5efbd4072f62dd2aeedb8817cc61422e809df4be787c9d4bc"
+        ],
+        "output_values_nanoerg": [
+          100000000,
+          100000000,
+          100000000,
+          48000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/fb5690113dc2279e5f1f26a54b37cbde80ec1da214811b4ce007890078de95bd",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/fb5690113dc2279e5f1f26a54b37cbde80ec1da214811b4ce007890078de95bd"
+      },
+      "reserves_cleared": 3,
+      "gross_circular_debt_extinguished_nanoerg": 60000000,
+      "total_reserve_erg_moved_nanoerg": 0
+    },
+    "v19_demo3_zero_capital_4signer": {
+      "q_nanoerg": 10000000,
+      "customer_order_fund_tx": {
+        "label": "v19_demo3_lock_customer_order_16q",
+        "tx_id": "3c776705ede91362dffcdf475c27dc59e45df942ba7ca727ed74235045829eb3",
+        "inclusion_height": 695084,
+        "block_id": "1adc13f448bfe3cc1ec80e63495e45b946d4e7868046fbf2b6eaa48a36b448c9",
+        "tx_size_bytes": 415,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "dda1e87ba741c638d85ffe4b879fe57c15d9b6efb4fbff5506a05df1db76575b",
+            "proof_bytes_len": 56,
+            "proof_sha256": "2dc4e939c4b989bc221dbdb4d93e4108a92fa48fca9686948499b80e94111036"
+          }
+        ],
+        "output_box_ids": [
+          "cc6af59771d6e07dceb41e0e8702470f82b0de3299e4cf4ddee4ec7e1eabb194",
+          "a58679e906f5cb53a462ba07a28c0c367cf6fb02fd58183dbe098ce9b94190a1",
+          "069a44d37e2e4ad525586f0d0df2ddc193425dda764f43f6194a60dcc3efea55"
+        ],
+        "output_values_nanoerg": [
+          160000000,
+          39000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/3c776705ede91362dffcdf475c27dc59e45df942ba7ca727ed74235045829eb3",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/3c776705ede91362dffcdf475c27dc59e45df942ba7ca727ed74235045829eb3"
+      },
+      "house_guarantee_fund_tx": {
+        "label": "v19_demo3_lock_house_guarantee_8q",
+        "tx_id": "3527273513684e9300b3f1d799738deea235bbe02624d8fd3ff09b018c7a192f",
+        "inclusion_height": 695084,
+        "block_id": "1adc13f448bfe3cc1ec80e63495e45b946d4e7868046fbf2b6eaa48a36b448c9",
+        "tx_size_bytes": 401,
+        "input_count": 1,
+        "data_input_count": 0,
+        "output_count": 3,
+        "spending_proofs": [
+          {
+            "box_id": "78f92de6ddfd5dc6f3182cbe3bf8e0617e006c97f21d2d5438da698512424b95",
+            "proof_bytes_len": 56,
+            "proof_sha256": "d8e8e8729fd1eb03b907097f3ea57833a5b83bb8e0483ba16cba71115bb3d9d7"
+          }
+        ],
+        "output_box_ids": [
+          "e310d8be77aae01431fb325b624efa86899012bb94bbb22320e355c8b0b9b127",
+          "bd72fd1b97f37e0071a34161c46c6e59b850e68cec5d4f69ae9bfa05c1cde178",
+          "3fc7a9ee965a29d7aded1071f41607d83f1b90ce1a8458054c586a805b90dceb"
+        ],
+        "output_values_nanoerg": [
+          80000000,
+          39000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/3527273513684e9300b3f1d799738deea235bbe02624d8fd3ff09b018c7a192f",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/3527273513684e9300b3f1d799738deea235bbe02624d8fd3ff09b018c7a192f"
+      },
+      "atomic_4signer_settlement_tx": {
+        "label": "v19_demo3_atomic_4signer_settlement",
+        "tx_id": "862e97c905912aa1122aeacb8d91a6704519dc346822caac87dde96dee83e36c",
+        "inclusion_height": 695086,
+        "block_id": "60d46376fcfc559782083358f7db7aea45df21c0559e187d806eb53f0b095a5a",
+        "tx_size_bytes": 665,
+        "input_count": 3,
+        "data_input_count": 0,
+        "output_count": 5,
+        "spending_proofs": [
+          {
+            "box_id": "cc6af59771d6e07dceb41e0e8702470f82b0de3299e4cf4ddee4ec7e1eabb194",
+            "proof_bytes_len": 88,
+            "proof_sha256": "483e5bb4ac86fac81a2d50b4df8ace2d0297e7ae448292c791337a4d40ad1f66"
+          },
+          {
+            "box_id": "e310d8be77aae01431fb325b624efa86899012bb94bbb22320e355c8b0b9b127",
+            "proof_bytes_len": 88,
+            "proof_sha256": "f8944a14d75c4a5ff2825c5e0221cbb550e5ce54d4ee05eaeb650c91ba619f30"
+          },
+          {
+            "box_id": "a58679e906f5cb53a462ba07a28c0c367cf6fb02fd58183dbe098ce9b94190a1",
+            "proof_bytes_len": 56,
+            "proof_sha256": "694f9638bc996d33ad616d914505847ae379e547773578fb99c89087ed36c200"
+          }
+        ],
+        "output_box_ids": [
+          "daaf8dbb07f9ac6eb37155b886dfe9030382506b8cebd921b16b3a8d7d7ce748",
+          "b7020e9963908a76bfc3f28ac902342b3ad59be8eb9049f6cc791dffb2e31c38",
+          "6aed7f2bd069ea279798099a82e3642dd9fe68d29eb5d96b7134f786a8f8ee4b",
+          "b23fdaebfeb23e67d9465c042fa2b4f7730a5439e9a22c21cc5adde6887de25d",
+          "503dd7fc79fa1ff0838182beed74b90e6c518527b1da180b219fd020eab6d665"
+        ],
+        "output_values_nanoerg": [
+          80000000,
+          90000000,
+          70000000,
+          38000000,
+          1000000
+        ],
+        "explorer_url": "https://testnet.ergoplatform.com/en/transactions/862e97c905912aa1122aeacb8d91a6704519dc346822caac87dde96dee83e36c",
+        "public_node_tx_url": "http://176.9.15.237:9052/blockchain/transaction/byId/862e97c905912aa1122aeacb8d91a6704519dc346822caac87dde96dee83e36c"
+      },
+      "borrower_d_opening_nanoerg": 0,
+      "borrower_d_closing_nanoerg": 70000000,
+      "borrower_d_inputs_used": 0,
+      "supplier_paid_nanoerg": 80000000,
+      "house_paid_nanoerg": 90000000
+    }
+  },
+  "negative_consensus_rejections": [
+    {
+      "label": "v03c_stale_voucher_griefing_without_payee_sig",
+      "rejected": true,
+      "stage": "sign",
+      "http_status": 400,
+      "detail": "{'error': 400, 'reason': 'bad.request', 'detail': 'Malformed request: assertion failed: Tree root should be real but was UnprovenSchnorr(ProveDlog(Ecp((8512ca2117c4b2f6df2cdddd2e7fbd532248b984fa2abc9ae8b92d5d439f8cb1,c7365eded12c316c7bb3f10c2fa830c886a44628dd0"
+    },
+    {
+      "label": "v03c_forged_amount_voucher",
+      "rejected": true,
+      "stage": "sign",
+      "http_status": 400,
+      "detail": "{'error': 400, 'reason': 'bad.request', 'detail': 'Malformed request: Script reduced to false'}"
+    },
+    {
+      "label": "v03r_forged_issuer_sig_on_direct_exit",
+      "rejected": true,
+      "stage": "sign",
+      "http_status": 400,
+      "detail": "{'error': 400, 'reason': 'bad.request', 'detail': 'Malformed request: Script reduced to false'}"
+    },
+    {
+      "label": "v19_demo3_missing_gitbills_witness_v",
+      "rejected": true,
+      "stage": "sign",
+      "http_status": 400,
+      "detail": "{'error': 400, 'reason': 'bad.request', 'detail': 'Malformed request: assertion failed: Tree root should be real but was CAndUnproven(CAND(ArrayBuffer(ProveDlog(Ecp((28ae8a569caf07a7645e135a4de087f1c3e5c63328b430eba80c7e1fc027557c,afad6beeafc637762a3ec4f3a66c3"
+    },
+    {
+      "label": "v03r_long_max_clear_overflow",
+      "rejected": true,
+      "stage": "sign",
+      "http_status": 400,
+      "detail": "{'error': 400, 'reason': 'bad.request', 'detail': 'Malformed request: Script reduced to false'}"
+    }
+  ],
+  "summary": {
+    "confirmed_protocol_transactions": 16,
+    "negative_attacks_rejected": 5,
+    "all_invariants_passed": true
+  }
+}
