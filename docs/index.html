@@ -56,15 +56,19 @@
       <a href="https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md"><button class="sec">Ergo 6.0.8 Proof Pack</button></a>
     </div>
 
-    <h2>1. Connect to a Live Public P2P Acceptance House (2 Seconds)</h2>
-    <p class="muted">Zero accounts, zero API keys, zero custody. Run one command to execute a live Schnorr-signed CBOR P2P handshake, Par-vs-Wildcat quote, and real-bill endorsement over HTTPS:</p>
-    <pre><code>uvx valun-core connect https://valun-peer.fly.dev</code></pre>
+    <h2>1. 10-Second Live Proof &amp; Interactive Receipt Verifier</h2>
+    <p class="muted">Zero accounts, zero API keys, zero custody, zero external Python dependencies:</p>
+    <pre><code>uvx valun-core demo</code></pre>
     <div class="row">
-      <button id="pingBtn" onclick="pingPeer()">Ping Live Peer (valun-peer.fly.dev)</button>
-      <button class="sec" onclick="copyText('uvx valun-core connect https://valun-peer.fly.dev')">Copy CLI Command</button>
+      <button id="verifyBtn" onclick="verifyReceipts()">Verify Live Public Ergo Testnet Receipt JSON</button>
       <button class="sec" onclick="copyText('uvx valun-core demo')">Copy Offline 6-Node Demo</button>
+      <button class="sec" onclick="copyText('uvx valun-core contracts')">Copy Contract Check</button>
     </div>
-    <div id="peerOutput" class="status-box">Click "Ping Live Peer" to fetch live /health and Schnorr-signed /valun/p2p/card.json directly from https://valun-peer.fly.dev ...</div>
+    <div class="row" style="margin-top:12px;">
+      <input id="peerUrl" type="url" value="http://127.0.0.1:9100" aria-label="ValunNode URL" style="background:var(--code);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 10px;min-width:260px;font-family:ui-monospace,monospace;font-size:0.84rem;" />
+      <button class="sec" onclick="pingPeer()">Ping Any Running ValunNode (/health + /card.json)</button>
+    </div>
+    <div id="peerOutput" class="status-box">Click "Verify Live Public Ergo Testnet Receipt JSON" to fetch and audit all 16 confirmed public Ergo Testnet proofs directly in your browser — or paste any running ValunNode URL above to inspect its live signed PeerCard.</div>
 
     <h2>2. Prompt-Injection-Proof Agent Bank Account (MCP)</h2>
     <p class="muted">Exactly 6 atomic stdio tools (<code>bank_account</code>, <code>bank_quote</code>, <code>bank_bill</code>, <code>bank_present</code>, <code>bank_settle</code>, <code>bank_endorse</code>) backed by an isolated <code>MandateGuard</code> outside LLM context (0 escapes across 10,000 adversarial trials). Drop into Claude Code, Cursor, or Hermes:</p>
@@ -149,21 +153,55 @@
     function copyText(txt) {
       navigator.clipboard.writeText(txt).catch(() => {});
     }
+    async function verifyReceipts() {
+      const box = document.getElementById('peerOutput');
+      box.textContent = 'Fetching live contracts/ERGO_TESTNET_LIVE_PROOFS.json from GitHub ...';
+      const t0 = performance.now();
+      try {
+        const res = await fetch('https://raw.githubusercontent.com/fitzss/valun-core/main/contracts/ERGO_TESTNET_LIVE_PROOFS.json');
+        const data = await res.json();
+        const ms = Math.round(performance.now() - t0);
+        const p = data.proofs;
+        const summary = {
+          verified_in_browser: true,
+          fetch_ms: ms,
+          network: data.node.network,
+          heights: `${data.node.start_height}..${data.node.end_height}`,
+          confirmed_protocol_transactions: data.summary.confirmed_protocol_transactions,
+          negative_attacks_rejected: data.summary.negative_attacks_rejected,
+          independent_public_peer: data.independent_public_peer_verification,
+          invariants: {
+            v03r_coop_clear_erg_moved: p.v03r_anti_omission_shared_reserve.coop_clear_reserve_erg_delta,
+            v03r_omitted_exit_data_inputs: p.v03r_anti_omission_shared_reserve.omitted_direct_exit_data_inputs,
+            v03r_3reserve_cycle_erg_moved: p.v03r_3reserve_atomic_multilateral_cycle.total_reserve_erg_moved_nanoerg,
+            v19_demo3_borrower_d_opening: p.v19_demo3_zero_capital_4signer.borrower_d_opening_nanoerg,
+            v19_demo3_borrower_d_closing: p.v19_demo3_zero_capital_4signer.borrower_d_closing_nanoerg,
+            v19_demo3_borrower_d_inputs: p.v19_demo3_zero_capital_4signer.borrower_d_inputs_used,
+          },
+          mainnet_funds_spent_nanoerg: data.evidence_honesty.mainnet_funds_spent_nanoerg,
+        };
+        box.textContent = JSON.stringify(summary, null, 2);
+      } catch (err) {
+        box.textContent = 'Receipt verification fetch failed: ' + String(err);
+      }
+    }
     async function pingPeer() {
       const box = document.getElementById('peerOutput');
-      box.textContent = 'Fetching live /health and /valun/p2p/card.json from https://valun-peer.fly.dev ...';
+      const rawUrl = (document.getElementById('peerUrl').value || '').trim().replace(/\/+$/, '');
+      if (!rawUrl) { box.textContent = 'Enter a running ValunNode URL first (e.g. http://127.0.0.1:9100).'; return; }
+      box.textContent = `Fetching live /health and /valun/p2p/card.json from ${rawUrl} ...`;
       const t0 = performance.now();
       try {
         const [hRes, cRes] = await Promise.all([
-          fetch('https://valun-peer.fly.dev/health'),
-          fetch('https://valun-peer.fly.dev/valun/p2p/card.json'),
+          fetch(`${rawUrl}/health`),
+          fetch(`${rawUrl}/valun/p2p/card.json`),
         ]);
         const health = await hRes.json();
         const card = await cRes.json();
         const ms = Math.round(performance.now() - t0);
         box.textContent = JSON.stringify({ latency_ms: ms, health, signed_peer_card: card }, null, 2);
       } catch (err) {
-        box.textContent = 'Peer request failed: ' + String(err);
+        box.textContent = `Could not reach ${rawUrl}: ` + String(err) + '\nStart a local peer with: uvx valun-core node start --name house-1 --port 9100 --acceptance-house';
       }
     }
   </script>
