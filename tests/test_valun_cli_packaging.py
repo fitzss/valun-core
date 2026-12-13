@@ -120,3 +120,22 @@ def test_valun_connect_live_remote_peer_and_health_json(tmp_path: pathlib.Path) 
         assert health_after["inbound_envelopes"] >= 5
     finally:
         server.stop()
+
+
+def test_node_seed_persists_random_and_respects_env(tmp_path: pathlib.Path, monkeypatch) -> None:
+    import types
+    from valun_core.valun_cli import _load_or_create_node_seed
+
+    monkeypatch.delenv("VALUN_NODE_SEED", raising=False)
+    args_a = types.SimpleNamespace(seed=None, db=str(tmp_path / "a.db"))
+    args_b = types.SimpleNamespace(seed=None, db=str(tmp_path / "b.db"))
+    seed_a1 = _load_or_create_node_seed(args_a)
+    seed_a2 = _load_or_create_node_seed(args_a)
+    seed_b = _load_or_create_node_seed(args_b)
+    assert len(seed_a1) == 32
+    assert seed_a1 == seed_a2  # persisted across restarts
+    assert seed_a1 != seed_b   # non-guessable random per node
+
+    env_hex = "ab" * 32
+    monkeypatch.setenv("VALUN_NODE_SEED", env_hex)
+    assert _load_or_create_node_seed(args_a) == bytes.fromhex(env_hex)

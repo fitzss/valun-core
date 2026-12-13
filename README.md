@@ -29,24 +29,20 @@
 
 ## 10-Second Quickstart (Zero External Dependencies)
 
-Run the full 6-node founder-offline P2P free-banking, multilateral clearing & Acceptance House proof in one command:
+Connect directly to a live public P2P Acceptance House over HTTPS (`PeerCard` + `HELLO` + Par-vs-Wildcat quotes + live `EXEC.X86.V1` real-bill endorsement — zero API keys, zero accounts, zero custody):
+
+```bash
+uvx valun-core connect https://valun-peer.fly.dev
+```
+
+Or run the full 6-node founder-offline P2P free-banking, multilateral clearing & Acceptance House proof offline:
 
 ```bash
 uvx valun-core demo
 # or: pip install valun-core && valun demo
 ```
 
-Or run a live two-terminal sovereign P2P Acceptance House session (`PeerCard` + `HELLO` + Par-vs-Wildcat quotes + `EXEC.X86.V1` real-bill endorsement over HTTP/CBOR):
-
-```bash
-# Terminal 1: boot your own sovereign Acceptance House peer
-uvx valun-core node start --name house-1 --port 9100 --acceptance-house
-
-# Terminal 2: connect from any counterparty node
-uvx valun-core connect http://127.0.0.1:9100
-```
-
-Interactive browser verifier & live Ergo Testnet receipt portal: **[https://fitzss.github.io/valun-core/](https://fitzss.github.io/valun-core/)**
+Interactive browser verifier & live peer inspector: **[https://fitzss.github.io/valun-core/](https://fitzss.github.io/valun-core/)**
 
 ### Claude Code / Cursor / Hermes MCP (`valun-bank/1`, Official MCP Registry `io.github.fitzss/valun-core`)
 

@@ -56,19 +56,20 @@
       <a href="https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md"><button class="sec">Ergo 6.0.8 Proof Pack</button></a>
     </div>
 
-    <h2>1. 10-Second Live Proof &amp; Interactive Receipt Verifier</h2>
+    <h2>1. Connect to a Live Public P2P Acceptance House (2 Seconds)</h2>
     <p class="muted">Zero accounts, zero API keys, zero custody, zero external Python dependencies:</p>
-    <pre><code>uvx valun-core demo</code></pre>
+    <pre><code>uvx valun-core connect https://valun-peer.fly.dev</code></pre>
     <div class="row">
-      <button id="verifyBtn" onclick="verifyReceipts()">Verify Live Public Ergo Testnet Receipt JSON</button>
+      <button id="pingBtn" onclick="pingPeer()">Ping Live Peer (valun-peer.fly.dev)</button>
+      <button class="sec" id="verifyBtn" onclick="verifyReceipts()">Verify 16 Public Ergo Testnet Proofs</button>
+      <button class="sec" onclick="copyText('uvx valun-core connect https://valun-peer.fly.dev')">Copy Live Connect</button>
       <button class="sec" onclick="copyText('uvx valun-core demo')">Copy Offline 6-Node Demo</button>
-      <button class="sec" onclick="copyText('uvx valun-core contracts')">Copy Contract Check</button>
     </div>
     <div class="row" style="margin-top:12px;">
-      <input id="peerUrl" type="url" value="http://127.0.0.1:9100" aria-label="ValunNode URL" style="background:var(--code);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 10px;min-width:260px;font-family:ui-monospace,monospace;font-size:0.84rem;" />
-      <button class="sec" onclick="pingPeer()">Ping Any Running ValunNode (/health + /card.json)</button>
+      <input id="peerUrl" type="url" value="https://valun-peer.fly.dev" aria-label="ValunNode URL" style="background:var(--code);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 10px;min-width:260px;font-family:ui-monospace,monospace;font-size:0.84rem;" />
+      <span class="muted">Swap in any sovereign ValunNode URL to inspect its live signed PeerCard &amp; telemetry.</span>
     </div>
-    <div id="peerOutput" class="status-box">Click "Verify Live Public Ergo Testnet Receipt JSON" to fetch and audit all 16 confirmed public Ergo Testnet proofs directly in your browser — or paste any running ValunNode URL above to inspect its live signed PeerCard.</div>
+    <div id="peerOutput" class="status-box">Click "Ping Live Peer" to fetch live /health and Schnorr-signed /valun/p2p/card.json directly from https://valun-peer.fly.dev — or click "Verify 16 Public Ergo Testnet Proofs" to audit the on-chain receipts in-browser.</div>
 
     <h2>2. Prompt-Injection-Proof Agent Bank Account (MCP)</h2>
     <p class="muted">Exactly 6 atomic stdio tools (<code>bank_account</code>, <code>bank_quote</code>, <code>bank_bill</code>, <code>bank_present</code>, <code>bank_settle</code>, <code>bank_endorse</code>) backed by an isolated <code>MandateGuard</code> outside LLM context (0 escapes across 10,000 adversarial trials). Drop into Claude Code, Cursor, or Hermes:</p>

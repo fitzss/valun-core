@@ -20,6 +20,7 @@ import argparse
 import hashlib
 import importlib.resources as pkg_resources
 import json
+import os
 import pathlib
 import signal
 import sys
@@ -450,8 +451,32 @@ def _cmd_contracts(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_or_create_node_seed(args: argparse.Namespace) -> bytes:
+    """Resolve 32-byte node seed: --seed > VALUN_NODE_SEED env > persisted 0600 sidecar key file (never guessable)."""
+    explicit = args.seed or os.environ.get("VALUN_NODE_SEED", "").strip()
+    if explicit:
+        raw = bytes.fromhex(explicit)
+        if len(raw) != 32:
+            raise SystemExit("VALUN_NODE_SEED / --seed must be 64 hex chars (32 bytes)")
+        return raw
+    db_path = pathlib.Path(args.db)
+    key_path = db_path.parent / f"{db_path.name}.seed"
+    if key_path.exists():
+        raw = bytes.fromhex(key_path.read_text(encoding="utf-8").strip())
+        if len(raw) == 32:
+            return raw
+    raw = os.urandom(32)
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+    key_path.write_text(raw.hex() + "\n", encoding="utf-8")
+    try:
+        os.chmod(key_path, 0o600)
+    except OSError:
+        pass
+    return raw
+
+
 def _cmd_node_start(args: argparse.Namespace) -> int:
-    seed_bytes = bytes.fromhex(args.seed) if args.seed else blake2b256(f"valun-node-{args.name}".encode())
+    seed_bytes = _load_or_create_node_seed(args)
     owner_kp = KeyPair.from_seed(seed_bytes, domain="valun/owner/1")
     bank_kp = KeyPair.from_seed(seed_bytes, domain="valun/bank/1")
     erg_bytes = bytes.fromhex(ERG_ASSET_ID)
