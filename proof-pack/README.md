@@ -1,6 +1,6 @@
 # Valun Ergo `6.0.8` Minimal Reviewer Proof Pack (`V03R` + `V03C`)
 
-Zero-pitch, code-only entry point for Ergo, Basis (`BetterMoneyLabs/basis-tracker`), and Celaut (`celaut-project/nodo#711` / `#265`) engineers. Every number below was executed directly on an offline local `ergo-6.0.8.jar` Sigma VM (`/script/p2sAddress` + `/script/executeWithContext`).
+Reviewer entry point for Ergo, Basis (`BetterMoneyLabs/basis-tracker`), and Celaut (`celaut-project/nodo#711` / `#265`) engineers. VM costs below were measured locally on offline `ergo-6.0.8.jar` (`/script/p2sAddress` + `/script/executeWithContext`); public Ergo Testnet transactions and independent public-node confirmations are documented separately in `contracts/ERGO_TESTNET_LIVE_PROOFS.json`.
 
 ## 1. Upstream `basis.es` vs. `v03r_anti_omission_reserve.es` (`+105` Bytes)
 
@@ -20,9 +20,9 @@ Zero-pitch, code-only entry point for Ergo, Basis (`BetterMoneyLabs/basis-tracke
 - Fixes third-party stale-voucher griefing via mandatory `proveDlog(payee)` on voucher claim (`cost = 469`, tampered 1-byte Schnorr sig rejected at `cost = 432`, post-expiry payer refund at `cost = 45`).
 - `20 / 20` deterministic cross-adapter & rational MU metering golden vectors live in `integrations/celaut/celaut_265_711_golden_vectors.json`.
 
-## 3. Reproduce Everything Locally in 2 Commands
+## 3. Reproduce the VM Checks and Test Vectors
 
-Requires only Python 3.12+ (zero external runtime dependencies) and `ergo-6.0.8.jar`:
+Requires Python 3.12+ (zero external runtime dependencies). The two local VM scripts also require Java + `ergo-6.0.8.jar` (update `ERGO_JAR` / `UPSTREAM_BASIS_ES` paths for your local checkout):
 
 ```bash
 # 1. Live 14/14 Ergo 6.0.8 Sigma VM proofs (V03C, V03R fast+direct+3-input clearing+overflow, V09, V19)
@@ -31,8 +31,8 @@ python contracts/verify_ergo6_vm.py
 # 2. Live Ergo 6.0.8 side-by-side comparison vs upstream basis.es
 python contracts/prove_basis_vs_v03r_ergo6.py
 
-# 3. Verify all 20/20 Celaut #265/#711 golden vectors
-python integrations/celaut/export_golden_vectors.py
+# 3. Verify all 20/20 Celaut #265/#711 golden vectors (read-only)
+python integrations/celaut/export_golden_vectors.py --verify-only
 ```
 
 ### Exact Artifacts

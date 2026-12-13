@@ -1,93 +1,130 @@
-# Valun Core (`valun-core`)
+<p align="center">
+  <a href="https://fitzss.github.io/valun-core/"><img src="https://raw.githubusercontent.com/fitzss/valun-core/main/docs/assets/hero-banner.png" width="100%" alt="Valun Core — Give your AI agent a bank account it cannot drain"></a>
+</p>
 
-[![CI](https://github.com/fitzss/valun-core/actions/workflows/ci.yml/badge.svg)](https://github.com/fitzss/valun-core/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/valun-core.svg)](https://pypi.org/project/valun-core/)
+<h1 align="center">Give your agent a budget it can’t rewrite.</h1>
 
-**Give your AI agent a bank account it cannot drain.**
+<p align="center">
+  <a href="https://github.com/fitzss/valun-core/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/fitzss/valun-core/ci.yml?branch=main&amp;label=CI&amp;style=flat-square"></a>
+  <a href="https://pypi.org/project/valun-core/0.2.3/"><img alt="PyPI 0.2.3" src="https://img.shields.io/badge/PyPI-0.2.3-2563eb?style=flat-square"></a>
+  <a href="https://github.com/fitzss/valun-core/blob/main/LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-475569?style=flat-square"></a>
+  <a href="https://registry.modelcontextprotocol.io/v0/servers?search=valun-core"><img alt="Official MCP Registry" src="https://img.shields.io/badge/Official-MCP%20Registry-334155?style=flat-square"></a>
+  <a href="https://fitzss.github.io/valun-core/"><img alt="Live Portal" src="https://img.shields.io/badge/Live-Portal-047857?style=flat-square"></a>
+</p>
 
-Hard spending caps enforced **outside** the LLM's context (`0` unauthorized spends across `10,000` prompt-injection & concurrent burst trials), direct peer-to-peer billing & multilateral debt clearing, and anti-omission Ergo `6.0.8` settlement contracts — **MIT Licensed · Zero Tokens · Zero Custodial Servers · Zero External Dependencies (`Python 3.12+` stdlib)**.
+<p align="center">Valun Core lets AI agents bill peers, prove completed work, and clear debts while a local ledger enforces the spending limits you sign.<br><strong>0 / 10,000</strong> spending-limit escapes &nbsp;·&nbsp; <strong>16 / 16</strong> confirmed public Ergo Testnet proofs &nbsp;·&nbsp; Pure Python 3.12+ stdlib &nbsp;·&nbsp; MIT</p>
 
-Live Interactive Verifier & Peer Status: **[https://fitzss.github.io/valun-core/](https://fitzss.github.io/valun-core/)**
+<p align="center">
+  <a href="https://fitzss.github.io/valun-core/"><strong>Interactive Portal &amp; Live Verifier ↗</strong></a> &nbsp;·&nbsp;
+  <a href="https://valun-peer.fly.dev">Public Peer ↗</a> &nbsp;·&nbsp;
+  <a href="https://github.com/fitzss/valun-core/blob/main/contracts/ERGO_TESTNET_LIVE_PROOFS.json">Testnet Receipts</a> &nbsp;·&nbsp;
+  <a href="https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md">Ergo 6.0.8 Proof Pack</a>
+</p>
 
 ---
 
-## Enable in Under 60 Seconds
-
-### 1. Add to Claude Code or Cursor (1 Command, `$0` Safe Default Cap)
-
-```bash
-uvx valun-core setup claude    # writes .mcp.json (or add --global)
-uvx valun-core setup cursor    # writes .cursor/mcp.json
-```
-
-Your agent gets **exactly 6 atomic MCP tools** (`bank_account`, `bank_quote`, `bank_bill`, `bank_present`, `bank_settle`, `bank_endorse`). It boots in safe **Receive-and-Inspect (`$0` spend cap)** mode, persists its own isolated keys in `~/.valun/` outside LLM context, and literally cannot move funds unless you sign an explicit spend limit.
-
-*(Listed in the Official MCP Registry as `io.github.fitzss/valun-core`.)*
-
-### 2. Test a Live Peer-to-Peer Acceptance House Right Now (2 Seconds, Zero Signup)
+## 2-Second Live Proof
 
 ```bash
 uvx valun-core connect https://valun-peer.fly.dev
 ```
 
-Zero accounts, zero API keys, zero custody. One command executes a real HTTPS CBOR session against a live public guarantor (`valun-peer.fly.dev`): verifies its Schnorr-signed `PeerCard`, sees an unbacked `$0`-reserve wildcat bill rejected at **`0%` (`NO_BID`)**, runs a real isolated bugfix proof (`base FAIL -> patched PASS`), gets the work underwritten at **`95 bps`** (`Proof Acceptance`), and watches the `$0`-reserve bill upgrade to **`100% PAR`**.
+**Expected output (abbreviated)** · [Inspect the live peer](https://fitzss.github.io/valun-core/)
 
-### 3. Run the Full 6-Node Local Proof Offline
+```text
+Par vs Wildcat     : 0-reserve -> 0 bps (NO_BID) | backed -> 10000 bps (PAR)
+Acceptance House   : Proof Acceptance endorsed real-bill … at 95 bps
+                     (cap=10000, sig_valid=True) -> $0-reserve bill quoted at 10000 bps PAR
+```
+
+One command verifies the remote peer’s Schnorr identity, runs a deterministic regression proof locally (**fail → pass**), watches an unbacked bill get **no bid (`0%`)**, and sees a `$0`-reserve bill backed by verified work earn a live quote at **100% of face value (`95 bps` fee)**. No signup, no API key, no funds move.
+
+---
+
+## 60-Second Claude Code / Cursor Install
+
+Run **one** command from your project directory (starts at a safe **`$0` default spend cap**):
+
+| Client | Command | Project config |
+|---|---|---|
+| **Claude Code** | `uvx valun-core setup claude` | `.mcp.json` |
+| **Cursor** | `uvx valun-core setup cursor` | `.cursor/mcp.json` |
+
+Restart your client and ask: **“What’s my Valun spending limit?”**
+
+A new ledger starts at **`$0`**; raising it requires your explicit owner signature. Signing keys stay in `~/.valun/` outside the six closed-schema MCP tools. Append `--dry-run` to preview without writing.
+
+---
+
+## How Valun Works
+
+| Pillar | What it does | Verified evidence |
+|---|---|---|
+| **Spending-Limit Isolation** | Exposes six closed-schema MCP tools (`bank_account`, `bank_quote`, `bank_bill`, `bank_present`, `bank_settle`, `bank_endorse`). Signing keys and signed mandates live outside model context. | [`0 / 10,000`](https://github.com/fitzss/valun-core/blob/main/tests/test_ledger_and_mcp.py#L875) spending-limit escapes across prompt-injection, concurrent-burst, and limit-stress trials. |
+| **`$0`-Capital Work Underwriting** | A builder with `$0` reserve proves a bug fix (`base FAIL → patched PASS`). A competing peer signs a capped guarantee and quotes the bill at full face value (`95 bps` fee). | [Local 6-node demo](https://github.com/fitzss/valun-core/blob/main/tests/test_valun_cli_packaging.py#L28) · Builder nets `9,905` on a `10,000` bill after the `95`-unit underwriting fee. |
+| **Direct Multilateral Clearing** | Peers cancel circular obligations (`A → B → C → A`) atomically without draining reserves, and creditors keep a direct exit path if a tracker omits a debt. | [16/16 public Ergo Testnet proofs](https://github.com/fitzss/valun-core/blob/main/contracts/ERGO_TESTNET_LIVE_PROOFS.json) · `60M nanoERG` cleared with **`0` ERG moved from reserves**. |
+
+<details>
+<summary><strong>Protocol &amp; Ergo 6.0.8 Covenant Specs</strong></summary>
+
+- **[MCP Server](https://github.com/fitzss/valun-core/blob/main/valun_core/mcp_server.py)** · `valun-bank/1` enforces a `64 KiB` request frame ceiling, strict atomic integer strings, `request_id` idempotency, and SQLite `WAL` double-entry storage (`~/.valun/bank.sqlite3`).
+- **[Underwriting &amp; Proof Oracle](https://github.com/fitzss/valun-core/blob/main/valun_core/acceptance_house.py)** · `EXEC.X86.V1` counterfactual proof receipts (`278 B` CBOR) paired with `FIFO-INTERVAL-1` cap conservation (`0` cap multiplication across `10,000` split trials).
+- **[V03R Anti-Omission Reserve](https://github.com/fitzss/valun-core/blob/main/contracts/v03r_anti_omission_reserve.es)** · `treeVersion=1`, `869 B` ErgoTree (`+105 B` over `basis.es`), `K=16` max box `1,917 B <= 3,072 B`. Fast AVL+ claim costs `774`; omitted/vanished tracker direct exit (`M + 2160 <= HEIGHT < M + 6480`, `dataBoxes = []`) costs `712`; cooperative `clear(i, x)` costs `332` (`3`-input cycle `1,092`; `Long.MaxValue` overflow rejected at `316`).
+- **[V03C Prepaid Channel](https://github.com/fitzss/valun-core/blob/main/contracts/v03c_prepaid_channel.es)** · `310 B` ErgoTree using `ChannelRef33 = 0x04 || SELF.id` (prevents EIP-4 `boxId == tokenId` aliasing), mandatory `proveDlog(payee)` voucher claim (`cost = 469`), and post-expiry payer refund (`cost = 45`).
+
+[14 VM cases](https://github.com/fitzss/valun-core/blob/main/contracts/VM_EXECUTION_BENCHMARKS.json) · [Basis comparison](https://github.com/fitzss/valun-core/blob/main/contracts/BASIS_VS_V03R_VM_PROOF.json) · [20 Celaut vectors](https://github.com/fitzss/valun-core/tree/main/integrations/celaut)
+
+</details>
+
+---
+
+## Live Public Ergo Testnet Proofs
+
+**16 mined transactions · `$0` real money · heights `695,084–695,087`**
+
+Every transaction below confirmed on public Ergo Testnet and was **independently cross-verified `16/16`** on public Ergo `6.1.3` peer `http://176.9.15.237:9052` (full JSON receipts in [contracts/ERGO_TESTNET_LIVE_PROOFS.json](https://github.com/fitzss/valun-core/blob/main/contracts/ERGO_TESTNET_LIVE_PROOFS.json)).
+
+| Proof | Height | Transaction | Verified outcome |
+|---|---:|---|---|
+| **V03R · Three-peer clearing** | `695,086` | [`fb5690113d…`](https://testnet.ergoplatform.com/en/transactions/fb5690113dc2279e5f1f26a54b37cbde80ec1da214811b4ce007890078de95bd) | `A → B → C → A` cleared `60,000,000 nanoERG` in one atomic tx with **0 ERG moved from reserves**. |
+| **V19 · Four-signer settlement** | `695,086` | [`862e97c905…`](https://testnet.ergoplatform.com/en/transactions/862e97c905912aa1122aeacb8d91a6704519dc346822caac87dde96dee83e36c) | Borrower `D` started with `0` inputs and went **`0 → 70,000,000 nanoERG`** (`665 B`). |
+| **V03R · Direct creditor claim** | `695,086` | [`ae5402ca51…`](https://testnet.ergoplatform.com/en/transactions/ae5402ca5182e5298ec778dccb6c65f4adbba4f9b466b1e36ccc5b1cfe1ab601) | Creditor claimed `30,000,000 nanoERG` with **`dataInputs = 0`** (tracker omitted). |
+| **V03R · Joint cancellation** | `695,087` | [`dbc966180b…`](https://testnet.ergoplatform.com/en/transactions/dbc966180bfac0ba57ab7975b91cf9eae2f4755d9d4166b0c5aeca992612534a) | Issuer and creditor canceled `15,000,000 nanoERG` with **0 reserve outflow**. |
+| **V03R · Pure-Python AVL+ claim** | `695,086` | [`0622103fee…`](https://testnet.ergoplatform.com/en/transactions/0622103fee54057b3ef24355e19e9d8ea23035a98fc672d5ebb0b882af796f37) | Contract verified a `113 B` Scorex AVL+ lookup proof generated in pure Python. |
+| **V03C · Voucher claim** | `695,086` | [`4f37617fe2…`](https://testnet.ergoplatform.com/en/transactions/4f37617fe24b5b5e712ecfdf6f579385053cb63e47ae430458c1be6e712b8c7c) | Payee claimed `30,000,000 nanoERG` with `ChannelRef33` Schnorr + `proveDlog(payee)`. |
+| **V03C · Expiry refund** | `695,087` | [`d8b74188dc…`](https://testnet.ergoplatform.com/en/transactions/d8b74188dc946a3d41ee6ec15d85d22ccfa56e291f3eb9eb592d789ce9ef3005) | Payer unilaterally reclaimed locked funds at expiry (`255 B`). |
+
+*Five additional adversarial attempts (stale voucher without payee signature, forged voucher amount, forged issuer signature, missing settlement signer, `Long.MaxValue` clearing overflow) were rejected at signing. A separate fee input paid the miner fee on clearing transactions. Public Ergo Testnet only (`$0` real money).*
+
+---
+
+## CLI Reference
 
 ```bash
+# Connect Claude Code or Cursor ($0 default spend cap)
+uvx valun-core setup claude
+uvx valun-core setup cursor
+
+# Request live quotes from the public underwriting peer (zero signup)
+uvx valun-core connect https://valun-peer.fly.dev
+
+# Run six peers locally (works offline once cached)
 uvx valun-core demo
-# or: pip install valun-core && valun demo
-```
 
-*(On locked-down Windows WDAC hosts, use `python -m valun_core ...`.)*
+# Verify bundled Ergo 6.0.8 contracts & recorded proofs
+uvx valun-core contracts
 
----
-
-## Three Real Problems This Kills Today
-
-1. **AI agents cannot safely touch money because prompt injection leaks API keys and drains hot wallets.**  
-   `valun-bank/1` locks every key and spend cap inside an isolated `MandateGuard` outside the LLM's tool surface (`0` escapes across `10,000` adversarial trials, strict atomic integer strings, `64 KiB` frame ceiling, `request_id` idempotency, SQLite `WAL` double-entry).
-
-2. **`$0`-capital agents and borderless builders cannot finance real work without a bank or central platform.**  
-   A builder with `$0` opening balance proves delivery (`EXEC.X86.V1` counterfactual `FAIL -> PASS`, `278 B` CBOR), gets endorsed by a competing Acceptance House (`FIFO-INTERVAL-1` cap conservation, `0` cap multiplication across `10,000` split trials), and clears circular debts across peers with identical 33-byte Scorex AVL+ roots — with zero central server.
-
-3. **Existing Ergo credit reserves (`basis.es`) trap creditor funds when a tracker omits a key, and prepaid compute channels (`celaut-project/nodo#711`) suffer aliasing & stale-voucher griefing.**  
-   - **Valun `V03R`** ([v03r_anti_omission_reserve.es](contracts/v03r_anti_omission_reserve.es), **`869 B`**, `+105 B` over `basis.es`, `treeVersion=1`, `K=16` box `1,917 B <= 3,072 B`) short-circuits `CONTEXT.dataInputs(0)` at `HEIGHT >= M + 2160` (`cost = 712`, **`dataBoxes = []`**) and adds atomic `clear(i, x)` (`cost = 332`, **`0` ERG moved**; 3-input cycle `cost = 1,092`; `Long.MaxValue` overflow rejected `cost = 316`).
-   - **Valun `V03C`** ([v03c_prepaid_channel.es](contracts/v03c_prepaid_channel.es), **`310 B`**, `cost = 469`) fixes EIP-4 `boxId == tokenId` aliasing via `ChannelRef33` (`0x04 || SELF.id`), blocks stale-voucher griefing via `proveDlog(payee)`, and ships `20/20` golden vectors ([integrations/celaut/](integrations/celaut/)).
-
----
-
-## Live Public Ergo Testnet Proofs (16 Mined Txs · Independently Verified on Public Ergo `6.1.3` Peer)
-
-Every covenant below was confirmed on **live public Ergo Testnet** (`heights 695,084–695,087`, real `56 B / 88 B` Sigma `proofBytes`, `$0` real money) and **independently cross-verified `16/16`** on public Ergo `6.1.3` node `http://176.9.15.237:9052` (full receipts in [contracts/ERGO_TESTNET_LIVE_PROOFS.json](contracts/ERGO_TESTNET_LIVE_PROOFS.json)):
-
-| Public Ergo Testnet Proof (`height`) | Confirmed `txId` | Size | Key Verified Invariant |
-|---|---|---:|---|
-| **`V03C`** Payee Voucher Claim (`695,086`) | [`4f37617fe24b5b5e...`](https://testnet.ergoplatform.com/en/transactions/4f37617fe24b5b5e712ecfdf6f579385053cb63e47ae430458c1be6e712b8c7c) | `509 B` | `ChannelRef33` Schnorr + `proveDlog(payee)`; stale griefing & forged amount rejected |
-| **`V03C`** Post-Expiry Payer Refund (`695,087`) | [`d8b74188dc946a3d...`](https://testnet.ergoplatform.com/en/transactions/d8b74188dc946a3d41ee6ec15d85d22ccfa56e291f3eb9eb592d789ce9ef3005) | `255 B` | Unilateral payer refund at `HEIGHT >= expiryHeight` |
-| **`V03R`** Fast-Path Pure-Python AVL+ Claim (`695,086`) | [`0622103fee54057b...`](https://testnet.ergoplatform.com/en/transactions/0622103fee54057b3ef24355e19e9d8ea23035a98fc672d5ebb0b882af796f37) | `1,772 B` | Pure-Python `ScorexAvlTree.serialize_ergo_lookup_proof()` accepted by on-chain `AvlTree.get` |
-| **`V03R`** Atomic Cooperative `clear(i, x)` (`695,087`) | [`dbc966180bfac0ba...`](https://testnet.ergoplatform.com/en/transactions/dbc966180bfac0ba57ab7975b91cf9eae2f4755d9d4166b0c5aeca992612534a) | `1,535 B` | `15,000,000` debt extinguished with **`0` nanoERG reserve drain** (`Long.MaxValue` overflow rejected) |
-| **`V03R`** Omitted-Tracker Direct Exit (`695,086`) | [`ae5402ca5182e529...`](https://testnet.ergoplatform.com/en/transactions/ae5402ca5182e5298ec778dccb6c65f4adbba4f9b466b1e36ccc5b1cfe1ab601) | `1,624 B` | Real non-zero `trackerRef`, **`dataInputs = 0`**, omitted creditor exited freely |
-| **`V03R`** 3-Reserve Atomic Cycle Clearing (`695,086`) | [`fb5690113dc2279e...`](https://testnet.ergoplatform.com/en/transactions/fb5690113dc2279e5f1f26a54b37cbde80ec1da214811b4ce007890078de95bd) | `3,975 B` | 1 atomic tx extinguished `60,000,000` across `A -> B -> C -> A` with **`0` ERG moved** |
-| **`V19`** Demo 3 `$0`-Capital 4-Signer Tx (`695,086`) | [`862e97c905912aa1...`](https://testnet.ergoplatform.com/en/transactions/862e97c905912aa1122aeacb8d91a6704519dc346822caac87dde96dee83e36c) | `665 B` | 4 signers (`K,V,H,M`; `88B+88B+56B` Sigma proofs), **Borrower `D`: `0 -> 70,000,000`** (`0` borrower inputs) |
-
-*(Verify any `txId` directly on public Ergo Testnet `6.1.3` full node: `curl -s http://176.9.15.237:9052/blockchain/transaction/byId/<txId>`.)*
-
----
-
-## Everyday Operator & Agent Commands
-
-```bash
-uvx valun-core setup claude              # 1-command safe Claude Code MCP setup ($0 cap)
-uvx valun-core setup cursor              # 1-command safe Cursor MCP setup ($0 cap)
-uvx valun-core connect https://valun-peer.fly.dev  # live HTTPS P2P & Acceptance House test
-uvx valun-core contracts                 # verify Ergo 6.0.8 covenants, 14/14 VM & 16/16 testnet proofs
+# Start your own underwriting peer
 uvx valun-core node start --name my-bank --port 9100 --acceptance-house
+
+# Audit local SQLite WAL ledger & inspect enabled denominations
 uvx valun-core audit ~/.valun/bank.sqlite3
-uvx valun-core manifest                  # active vs disabled denominations (USE stays DISABLED)
+uvx valun-core manifest
 ```
 
-See [proof-pack/README.md](proof-pack/README.md) for the code-only reviewer entry point and [docs/ADR-001-CANONICAL-BASELINE.md](docs/ADR-001-CANONICAL-BASELINE.md) for the frozen `N01–N15` neutrality invariants & `USE` activation gate.
+*(On locked-down Windows WDAC hosts, invoke `python -m valun_core ...`.)*
+
+See [proof-pack/README.md](https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md) for the engineer-only reviewer entry point and [docs/ADR-001-CANONICAL-BASELINE.md](https://github.com/fitzss/valun-core/blob/main/docs/ADR-001-CANONICAL-BASELINE.md) for the frozen `N01–N15` neutrality invariants & `USE` activation gate.
 
 <!-- Official MCP Registry ownership verification -->
 mcp-name: io.github.fitzss/valun-core

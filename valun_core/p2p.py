@@ -44,6 +44,7 @@ from .cbor import (
     domain_hash_cbor,
     jcs_encode,
 )
+from ._observatory import observatory, prefers_html
 from .schnorr import KeyPair, schnorr_verify, validate_pubkey
 
 MAX_ENVELOPE_BYTES = 256 * 1024  # 256 KiB hard wire ceiling
@@ -1216,6 +1217,19 @@ class DirectPeerTransport:
                         return
                     if path in ("/", "/health"):
                         try:
+                            if path == "/" and prefers_html(self.headers):
+                                status = get_status() if get_status is not None else {"ok": True}
+                                body = observatory(status, get_card())
+                                self.send_response(200)
+                                self._send_cors_headers()
+                                self.send_header("Content-Type", "text/html; charset=utf-8")
+                                self.send_header("Cache-Control", "no-store")
+                                self.send_header("Vary", "Accept")
+                                self.send_header("X-Content-Type-Options", "nosniff")
+                                self.send_header("Content-Length", str(len(body)))
+                                self.end_headers()
+                                self.wfile.write(body)
+                                return
                             if get_status is not None:
                                 self._send_json(200, get_status())
                             else:
