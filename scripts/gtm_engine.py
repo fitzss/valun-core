@@ -444,7 +444,7 @@ def select_slot(args):
     raise GuardError("Unknown queue slot or missing thread file")
 
 
-def inspect_copy(text, is_root, history, args):
+def inspect_copy(text, is_root, history, args, *, funded_tx=None):
     if not isinstance(text, str) or not text.strip():
         raise GuardError("Empty post")
     length = x_weighted_length(text)
@@ -456,11 +456,12 @@ def inspect_copy(text, is_root, history, args):
         raise GuardError("No mentions or hashtags in roots")
     if not args.force_dup:
         check_history(text, history)
-    check_evidence_and_voice(text, args.mainnet_funded_tx)
+    tx = funded_tx if funded_tx is not None else args.mainnet_funded_tx
+    check_evidence_and_voice(text, tx)
     return {"weighted_length": length, "length": "override" if length > 280 else "passed",
             "duplicates": "override" if args.force_dup else "passed",
             "root_links": "override" if args.allow_root_link else "passed",
-            "voice": "passed", "funding_tx": args.mainnet_funded_tx, "evidence": "passed"}
+            "voice": "passed", "funding_tx": tx, "evidence": "passed"}
 
 
 def plan(slot, history, args, *, lint=False):
@@ -492,7 +493,7 @@ def plan(slot, history, args, *, lint=False):
                 raise GuardError("A thread can only declare one initial reply target")
             parent = numeric_id(post["in_reply_to"])
         text = post["text"]
-        checks = inspect_copy(text, parent is None, history, args)
+        checks = inspect_copy(text, parent is None, history, args, funded_tx=args.mainnet_funded_tx or slot.get("mainnet_funded_tx"))
         payload = {"text": text}
         if parent is not None:
             payload["reply"] = {"in_reply_to_tweet_id": parent}

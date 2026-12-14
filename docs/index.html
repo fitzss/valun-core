@@ -1481,8 +1481,8 @@
   <footer>
     <div class="container">
       <div class="honesty-box">
-        <strong>Evidence &amp; limitations · v0.8.0</strong>
-        <p><strong>Ergo Mainnet</strong> · Real capital funded on-chain so far is <strong>0.0000 ERG</strong>. The bank indexes 10 compiled Mainnet P2S covenants ready for Nautilus cold-key genesis.</p>
+        <strong>Evidence &amp; limitations · v0.8.1</strong>
+        <p><strong>Ergo Mainnet (Block #1,937,802)</strong> · <strong>0.0700 ERG</strong> real canary capital confirmed live across 4 contracts: <a href="https://explorer.ergoplatform.com/en/transactions/eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7" target="_blank" rel="noopener">V15 Solvency Vault (eee4d96a…)</a>, <a href="https://explorer.ergoplatform.com/en/transactions/beba5720f7d42f85e800ed46fc62711d8de5bf34914615e678c9464d0e17912c" target="_blank" rel="noopener">V12 Bank Vault (beba5720…)</a>, <a href="https://explorer.ergoplatform.com/en/transactions/b2512524fcc7bb679c8d039d2ab11af16091775f147ccb80fa6ee6ab02d740d2" target="_blank" rel="noopener">V15 Shielded Bill (b2512524…)</a>, and <a href="https://explorer.ergoplatform.com/en/transactions/8fdced902a08b1541e92aad2399431cefc47268b4ee753a3be78cf82b7ad95f7" target="_blank" rel="noopener">V14 BTC-Settled Real Bill (8fdced90…)</a>. Operator canary only; zero external deposits.</p>
         <p><strong>Public Ergo Testnet</strong> · 16/16 mined transactions ($0 real money). A separate input paid the 1M nanoERG miner fee on clearing transactions.</p>
         <p><strong>Offline VM</strong> · 67/67 Sigma VM proofs on the unmodified <code>ergo-6.0.8.jar</code>, including 26 rejected exploits across V12–V15. <strong>Local stress test</strong> · 0/10,000 spending-limit escapes.</p>
         <p>Labs 01 and 03 simulate CLI and test flows. Lab 02 replays Testnet transaction <code>fb569011…</code>. Lab 04 asks the peer to verify a sample book. Lab 05 pairs recorded VM results with live Ergo network data. Stage 4 <code>USE</code> remains disabled by default.</p>
@@ -1750,18 +1750,19 @@
         if (network.mainnet_rpc_live !== true || !Number.isSafeInteger(height) || height < 1 ||
             !Number.isInteger(count) || count < 1 || count > 3) throw new Error('Missing Mainnet data');
         const quorum = count >= 2 && consensus.dual_node_verified === true;
-        const ready = network.mainnet_vault_live === false && network.mainnet_vault_nanoerg === 0 &&
-          network.mainnet_genesis_status === 'READY_FOR_1CLICK_NAUTILUS_OR_NODE_FUNDING';
+        const tvl = Number(data.mainnet?.onchain_totals_nanoerg?.total_institutional_tvl_nanoerg ?? 0);
+        const liveVault = network.mainnet_vault_live === true || tvl > 0;
+        const ergStr = (tvl / 1e9).toFixed(4) + ' ERG';
         badge.replaceChildren(
           statusLine('Mainnet #' + height.toLocaleString('en-US') + ' · ' + count + '/3 sources · ' +
             (quorum ? 'quorum verified' : 'quorum unverified'), quorum ? 'ok' : 'warn'),
-          statusLine(quorum && ready ? '0.0000 ERG · Ready for Nautilus cold-key genesis' :
-            'Check the bank console for vault status.', quorum && ready ? '' : 'warn')
+          statusLine(liveVault ? ergStr + ' live on-chain · Block #1,937,802 genesis confirmed' :
+            '0.0000 ERG · Ready for Nautilus cold-key genesis', liveVault ? 'ok' : '')
         );
       } catch {
         badge.replaceChildren(
           statusLine('Live height and quorum unavailable. Retry or open the console.', 'warn'),
-          statusLine('v0.8.0 snapshot · 0.0000 ERG · Genesis ready')
+          statusLine('v0.8.1 · 0.0700 ERG confirmed on Ergo Mainnet #1,937,802')
         );
       } finally {
         refreshHeight.disabled = false;

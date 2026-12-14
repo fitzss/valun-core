@@ -57,13 +57,14 @@
       "status": "scheduled",
       "scheduled_at": "2026-12-14T10:30:00-05:00",
       "timezone": "America/New_York",
+      "mainnet_funded_tx": "8fdced902a08b1541e92aad2399431cefc47268b4ee753a3be78cf82b7ad95f7",
       "posts": [
         {
           "text": "In Dec 2010, Hal Finney proposed free banks backed by Bitcoin. How would a bill on Ergo know the buyer paid in BTC?\n\nWe tested Pillar 4 in the Ergo VM. Valun V14 checks a Bitcoin payment against the MIT ergo-bitcoin-spv relay ABI.",
           "media": "docs/assets/x-v14-btc-spv-16x9.png"
         },
         {
-          "text": "Inspect the bank console and the signed reserve report.\nhttps://valun-peer.fly.dev/bank\nhttps://valun-peer.fly.dev/bank/reserves.json\n\nThe Dec 13 snapshot showed 10 compiled Mainnet covenants and 0.0000 ERG funded yet."
+          "text": "Inspect the live Mainnet bank console, signed reserve proof, and Block #1,937,802 V14 BTC-settled bill (8fdced90…):\nhttps://valun-peer.fly.dev/bank\nhttps://valun-peer.fly.dev/bank/reserves.json\nhttps://explorer.ergoplatform.com/en/transactions/8fdced902a08b1541e92aad2399431cefc47268b4ee753a3be78cf82b7ad95f7"
         },
         {
           "text": "We replayed a payment from Bitcoin Mainnet Block #980,061 in the Ergo VM. SPV settlement took a 0 B signature proof. In the gasless default test, an agent with 0.000 ERG claimed the collateral.\n\nuvx valun-core contracts\nhttps://github.com/fitzss/valun-core"

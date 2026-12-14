@@ -134,6 +134,7 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
   - Root video (0 links, 0 hashtags): `https://x.com/bindvalun/status/2132328535293345824`
   - Self-Reply #1 (`https://valun-peer.fly.dev/privacy` with live `og-privacy.png` card + `uvx valun-core privacy demo`): `https://x.com/bindvalun/status/2132328600196030573`
   - Self-Reply #2 (Ergo 6.0.8 JIT costs `329/297/316/449`, `14/14` V15 + `67/67` VM proofs + GitHub): `https://x.com/bindvalun/status/2132328665048354990`
+  - Self-Reply #3 (LIVE Ergo Mainnet Block `#1,937,802` Explorer receipts: `eee4d96a…` V15 Solvency Vault + `b2512524…` V15 Shielded Bill): `https://x.com/bindvalun/status/2132329353086222727`
 - **`2026-12-13` — Mars Vision Manifesto (`valun-mars-16x9.mp4`) + Self-Reply Conversion Rescue:**
   - Root video: `https://x.com/bindvalun/status/2132262346823217523` (quoted by `@Fitz_Doud`)
   - Self-Reply #1 (Portal + `uvx valun-core connect`): `https://x.com/bindvalun/status/2132328264504934595`

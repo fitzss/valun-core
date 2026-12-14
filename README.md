@@ -60,7 +60,7 @@ A new ledger starts at **`$0`**; raising it requires your explicit owner signatu
 
 ## How Valun Works
 
-**Ergo Mainnet at v0.8.0** · `0.0000 ERG` of real capital funded on-chain so far. The bank indexes [10 compiled Mainnet P2S covenants](https://github.com/fitzss/valun-core/blob/main/contracts/COMPILED_MANIFEST.json) ready for Nautilus cold-key genesis. The [VM reports](https://github.com/fitzss/valun-core/tree/main/contracts) record **67/67** offline Sigma VM proofs on the unmodified `ergo-6.0.8.jar`, including **26 rejected exploits** across V12–V15.
+**Ergo Mainnet at v0.8.1 (Block `#1,937,802`)** · **`0.0700 ERG`** real canary capital confirmed live across 4 Mainnet transactions ([`ERGO_MAINNET_LIVE_PROOFS.json`](https://github.com/fitzss/valun-core/blob/main/contracts/ERGO_MAINNET_LIVE_PROOFS.json)): [V15 Solvency Vault (`eee4d96a…`)](https://explorer.ergoplatform.com/en/transactions/eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7), [V12 Bank Vault (`beba5720…`)](https://explorer.ergoplatform.com/en/transactions/beba5720f7d42f85e800ed46fc62711d8de5bf34914615e678c9464d0e17912c), [V15 Shielded Bill (`b2512524…`)](https://explorer.ergoplatform.com/en/transactions/b2512524fcc7bb679c8d039d2ab11af16091775f147ccb80fa6ee6ab02d740d2), and [V14 BTC-Settled Real Bill (`8fdced90…`)](https://explorer.ergoplatform.com/en/transactions/8fdced902a08b1541e92aad2399431cefc47268b4ee753a3be78cf82b7ad95f7). The [VM reports](https://github.com/fitzss/valun-core/tree/main/contracts) record **67/67** offline Sigma VM proofs on unmodified `ergo-6.0.8.jar` (**26 exploits rejected**).
 
 | Pillar | What it does | Verified evidence |
 |---|---|---|
