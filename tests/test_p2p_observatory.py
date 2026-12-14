@@ -16,7 +16,8 @@ import urllib.request
 
 import pytest
 
-from valun_core import __version__
+from valun_core import __version__, ergo_mainnet
+from valun_core.mainnet_scale import load_persistent_mainnet_registry
 from valun_core.node import ValunNode
 from valun_core.p2p import DirectPeerTransport, PeerCard
 from valun_core.schnorr import KeyPair, schnorr_verify
@@ -297,9 +298,87 @@ def test_public_house_page_budget_and_session_metrics() -> None:
     assert 'id="digest">4ec61f485b98</strong>' in text
     assert "Session senders" in text and "Session envelopes" in text
     assert "117/117 VM proofs" in text and "15 covenants" in text and "0 B Bitcoin-SPV" in text
+    assert "57 exploits rejected" in text
     assert 'href="/bank/treasury"' in text and 'href="/bank/reserves.json"' in text
     assert "/bank/mainnet" in text and "#1,937,802" not in text
     assert text.count("<script>") == 1
+
+
+@pytest.mark.parametrize("counts,expected", [
+    ({"v12": 5, "v14b": 9, "v18": 13}, 27),
+    ({"v18": 0}, 0),
+    ({"v18": 12, "v19": True, "v20": "7"}, 12),
+])
+def test_rejection_totals_follow_reported_covenants(counts: dict[str, object], expected: int) -> None:
+    card = _signed_public_card()
+    sc = {f"{version}_adversarial_rejections": n for version, n in counts.items()}
+    sc["v18_vm_proofs_passed"] = 42
+    for render in (bank_console, observatory):
+        page = render({"smart_contracts": sc}, card)
+        assert f"{expected} exploits rejected" in page.decode()
+        if render is observatory:
+            assert len(page) < 8000
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node required to run the embedded browser script")
+def test_public_house_refreshes_rejections_from_matching_bank() -> None:
+    # The public status callback omits smart_contracts. Exercise the actual browser refresh.
+    page = observatory({"ok": True}, _signed_public_card()).decode()
+    script, = re.findall(r"<script>(.*?)</script>", page, re.S)
+    setup = """
+const assert=require('node:assert/strict');
+const nodes={key:{textContent:'peer'},adv:{},tip:{}};
+const document={querySelectorAll:()=>[],getElementById:id=>nodes[id]};
+const setInterval=()=>{};
+const bank={ok:true,keys:{bank_hot_pubkey:'peer'},mainnet:{ok:true,mainnet_rpc_live:true,mainnet_height:123},
+  smart_contracts:{v14b_adversarial_rejections:9,v18_adversarial_rejections:4}};
+const fetch=async path=>({ok:path==='/bank/status',json:async()=>bank});
+"""
+    checks = """
+setImmediate(async()=>{
+  assert.equal(nodes.adv.textContent,'13 exploits rejected');
+  assert.match(nodes.tip.textContent,/Live #123/);
+  bank.keys.bank_hot_pubkey='other';
+  bank.smart_contracts.v18_adversarial_rejections=40;
+  await chain();
+  assert.equal(nodes.adv.textContent,'13 exploits rejected');
+  assert.match(nodes.tip.textContent,/unavailable/);
+});
+"""
+    result = subprocess.run(["node", "-"], input=setup + script + checks,
+                            encoding="utf-8", capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+def test_confirmed_tx_count_follows_snapshot_and_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    card = _signed_public_card()
+
+    def check(status: dict, expected: int) -> None:
+        console = bank_console(status, card).decode()
+        lab = privacy_lab(status, card).decode()
+        assert f"{expected} confirmed Mainnet TXs · 15 compiled covenants" in console
+        assert f"0 Live Boxes · {expected} confirmed TXs" in console
+        assert f"Sigma 6.0.8 · {expected} confirmed Mainnet TXs" in lab
+
+    mn = {"mainnet_rpc_live": True}
+    status = {"mainnet": mn}
+    registry = load_persistent_mainnet_registry()
+    check(status, len(registry["confirmed_mainnet_transactions"]))
+    monkeypatch.setattr(ergo_mainnet, "build_persistent_mainnet_registry",
+                        lambda: {"total_confirmed_mainnet_txs": 101}, raising=False)
+    check(status, 101)
+    status["scale_health"] = {"persistent_mainnet_registry": {"total_confirmed_mainnet_txs": 102}}
+    check(status, 102)
+    mn["confirmed_tx_count"] = 0
+    check(status, 0)
+
+    def unavailable() -> None:
+        raise OSError("registry missing")
+
+    monkeypatch.setattr(ergo_mainnet, "build_persistent_mainnet_registry", unavailable)
+    for render in (bank_console, privacy_lab):
+        page = render({"mainnet": {"confirmed_tx_count": True}}, card).decode()
+        assert "confirmed Mainnet TXs" not in page and "confirmed TXs" not in page
 
 
 def test_live_boxes_match_receipts_and_exclude_invalid_decodes() -> None:
@@ -337,7 +416,7 @@ def test_live_boxes_match_receipts_and_exclude_invalid_decodes() -> None:
     assert console.index('id="quote-verdict"') < console.index('id="out"')
     assert "1 Vault" in lab and "1 Vaults" not in lab
     assert "1 Bill" in lab and "1 Bills" not in lab
-    assert "0.010 ERG" in lab and "0.025 ERG" in lab
+    assert "0.0100 ERG" in lab and "0.0250 ERG" in lab
     assert f'Block #{proofs["inclusion_height"]:,}' in lab
     assert "Run All 4 Live ZK Proofs</button>" in lab
     for tx in (bank, vault, bill, btc):
@@ -358,8 +437,8 @@ def test_live_box_links_and_counts_follow_snapshot_and_fail_closed() -> None:
     }
     console = bank_console({"mainnet": mn}, card).decode()
     lab = privacy_lab({"mainnet": mn}, card).decode()
-    assert "2 Bills" in lab and "0.020000002 ERG" in lab
-    assert "3 Live Boxes" in console and "0.020000052 ERG" in console
+    assert "2 Bills" in lab and 'title="0.020000002 ERG">≈0.0200 ERG' in lab
+    assert "3 Live Boxes" in console and 'title="0.020000052 ERG">≈0.0200 ERG' in console
     assert html.escape(attack) in console
     for page in (console, lab):
         assert f'href="https://explorer.ergoplatform.com/en/transactions/{bill["tx_id"]}"' in page
@@ -415,7 +494,7 @@ def test_v090_boxes_upgrade_lineage_and_split_outputs() -> None:
     assert "117/117" in console and "57 exploits rejected" in console
     assert "15 compiled covenants" in console and console.count("Address unavailable") == 15
     assert "1 V17 Dark Bank" in lab and "0 Vaults" not in lab and "0.0070 ERG" in lab
-    assert "5 Bills" in lab and "0.016 ERG" in lab
+    assert "5 Bills" in lab and "0.0160 ERG" in lab and "0.016 ERG" not in lab
     assert "synthetic 5-bill" in lab and "negative-wrap attacks" in lab and lab.count("/#v16-labs") == 2
     for page in (lab, console):
         assert "NFT df41443ff8ab…" in page and "Upgrade lineage (V15 → V16 → V17)" in page
@@ -437,6 +516,33 @@ def test_v090_boxes_upgrade_lineage_and_split_outputs() -> None:
         other = dict(bank, vault_nft_id="aa" * 32, tx_id="ee" * 32, btc_spv_settled_count=0)
         unrelated = render({"mainnet": {"mainnet_rpc_live": True, "live_v17_dark_banks": [other]}}, card).decode()
         assert "Upgrade lineage" not in unrelated and "mempool.space" not in unrelated
+
+
+def test_v14b_bounty_card_and_live_relay_strip() -> None:
+    card = _signed_public_card()
+    relay = dict(valid_btc_header_relay=True, value_nanoerg=2_500_000,
+                 btc_tip_height=978_308, tx_id="ce" * 32)
+    bounty = dict(valid_v14b_bounty=True, value_nanoerg=4_400_000, claimable_surplus_nanoerg=3_400_000,
+                  high_water_tip_height=978_302, total_headers_paid=6, tx_id="dc" * 32)
+    mn = {"mainnet_rpc_live": True, "live_btc_header_relays": [relay], "live_v14b_bounty_vaults": [bounty]}
+    console = bank_console({"mainnet": mn}, card).decode()
+    assert "Live Mainnet Boxes (V12 · V14 · V14B · V15 · V17)" in console
+    article, = [a for a in re.findall(r"<article>(.*?)</article>", console) if "V14B Relay Tip-Bounty" in a]
+    assert "0.0044 ERG locked" in article
+    assert "High-water BTC #978,302 · 6 hdrs paid" in article
+    claim = "0.0034 ERG claimable · 0-sig $0.000 ERG claim: uvx valun-core spv bounty-claim"
+    assert claim in re.sub(r"<[^>]+>", "", article)
+    for render in (bank_console, privacy_lab):
+        page = render({"mainnet": mn}, card).decode()
+        strip, = re.findall(r'<section class="clearing">(.*?)</section>', page)
+        assert "V14B Relay Tip-Bounty · " + claim in re.sub(r"<[^>]+>", "", strip)
+        assert "BitcoinHeaderRelay at BTC #978,308" in strip and "#978,290" not in strip
+        assert f'/transactions/{relay["tx_id"]}' in strip
+        for invalid in (dict(mn, mainnet_rpc_live=False),
+                        dict(mn, live_v14b_bounty_vaults=[dict(bounty, valid_v14b_bounty=False)])):
+            assert "spv bounty-claim" not in render({"mainnet": invalid}, card).decode()
+        only_bounty = render({"mainnet": dict(mn, live_btc_header_relays=[])}, card).decode()
+        assert "0.0034 ERG claimable" in only_bounty and "mempool.space" not in only_bounty
 
 
 def test_snapshot_lineage_and_multi_output_index_are_scoped_and_escaped() -> None:

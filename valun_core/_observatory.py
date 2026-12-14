@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import re
 from collections import Counter
+from decimal import Decimal
 from functools import lru_cache
 from typing import Any
 from urllib.request import parse_http_list
@@ -103,7 +104,7 @@ em{color:var(--accent)}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
 .card{border:1px solid var(--line);border-top-color:#455569;border-radius:12px;padding:15px;background:linear-gradient(#ffffff04,transparent),var(--panel)}
 .card strong,.card b{display:block;font:700 clamp(17px,1.85vw,21px)/1.25 var(--mono)}
-.card b{font-size:15px;margin-top:6px}
+.card b{font-size:15px;margin-top:6px;text-wrap:balance}
 .em{color:var(--em2)}.gold,.sec{color:var(--gold)}.vio{color:#d6c9ff}
 .card span,label{display:block;text-wrap:balance;margin-top:6px;font-size:11px;letter-spacing:.06em;color:var(--muted)}
 .sec{margin-top:28px;scroll-margin-top:20px;text-wrap:pretty}
@@ -143,6 +144,10 @@ summary{cursor:pointer;color:var(--muted);font:13px/1.6 var(--mono);margin-top:6
 .clearing h3{color:var(--gold);margin-bottom:6px}
 .clearing a{display:inline-block;max-width:100%;font-weight:600}
 .clearing p{margin-top:4px}
+.bounty{border-top:1px solid var(--line);padding-top:8px;text-wrap:pretty}
+.bounty strong{color:var(--gold)}
+.bounty span{display:inline-block}
+.bounty code{display:inline-block;max-width:100%;color:var(--em2);font:13px/1.5 var(--mono);user-select:all}
 nav{margin-top:28px;padding-top:16px;border-top:1px solid var(--line);font:500 13px/1.55 var(--mono);color:var(--muted)}
 @media(max-width:860px){
   .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -184,6 +189,9 @@ for(const b of document.querySelectorAll('[data-copy]')){
 
 
 _TX_LINK_JS = """
+function cliErg(nano){
+  return (nano/1e9).toLocaleString('en-US',{useGrouping:false,minimumFractionDigits:4,maximumFractionDigits:9});
+}
 function setTxLink(el,txId,label){
   el.replaceChildren();
   if(!txId||!/^[a-f0-9]{64}$/i.test(txId))return;
@@ -194,6 +202,12 @@ function setTxLink(el,txId,label){
   el.replaceChildren(a);
 }
 """
+
+
+def _adversarial_rejections(sc: dict[str, Any]) -> int:
+    counts = [n for key, n in sc.items()
+              if key.endswith("_adversarial_rejections") and type(n) is int and n >= 0]
+    return sum(counts) if counts else 5 + 7 + 7 + 9 + 7 + 11 + 11
 
 
 def observatory(status: dict[str, Any], card: Any) -> bytes:
@@ -234,6 +248,7 @@ def observatory(status: dict[str, Any], card: Any) -> bytes:
 
     digest = str(status.get("avl_digest_hex") or "—")[:12]
     version = str(status.get("version") or __version__)[:24]
+    total_adv = _adversarial_rejections(status.get("smart_contracts", {}))
 
     head = _page_head(
         "/",
@@ -280,7 +295,7 @@ nav{border-top:var(--line);padding-top:16px;margin-top:24px}
 <span id="state">{esc(state)}</span></header>
 <main>
 <h1>What’s a <em>verified bug fix</em> worth?</h1>
-<p><a href="/bank">Ergo Mainnet<span id="tip"></span></a> · P2P underwriting peer <code id="peer">{esc(card.peer_id)}</code></p>
+<p><a href="/bank">Ergo Mainnet</a><a href="/bank/mainnet" id="tip"></a> · P2P underwriting peer <code id="peer">{esc(card.peer_id)}</code></p>
 <p>Compare <b>no bid (0%)</b> for an unbacked bill with a quote <b>at par (100% of face)</b> for verified work. The guarantee costs 95 bps.</p>
 <section class="grid">
 <article><strong id="senders" class="ok">{_fmt_count("unique_external_senders")}</strong><span>Session senders</span></article>
@@ -294,7 +309,7 @@ nav{border-top:var(--line);padding-top:16px;margin-top:24px}
 <a href="/privacy">V15 ZK Dark-Pool Lab · 4 Live secp256k1 Proofs</a>
 <a href="/bank">Mainnet Clearing Bank · V14 BTC-SPV &amp; Nautilus Console</a>
 </div>
-<p class="note">117/117 VM proofs · 57 exploits rejected · 15 covenants · <a href="/bank#boxes">0 B Bitcoin-SPV clearing</a></p>
+<p class="note">117/117 VM proofs · <span id="adv">{total_adv} exploits rejected</span> · 15 covenants · <a href="/bank#boxes">0 B Bitcoin-SPV clearing</a></p>
 <span class="lbl">Schnorr public key · {esc(mark)}</span>
 <div class="row"><code id="key">{esc(key)}</code><button hidden data-copy="key">Copy key</button></div>
 <p class="note">Capabilities: {esc(caps)}</p>
@@ -313,8 +328,13 @@ const read=path=>fetch(path,{cache:'no-store',signal:AbortSignal.timeout(10000)}
 async function chain(){
   let tip=' · unavailable';
   try{
-    const m=await read('/bank/mainnet');
-    if(m.ok===true&&m.mainnet_rpc_live===true&&m.bank_hot_pubkey===by('key').textContent&&Number.isSafeInteger(m.mainnet_height)&&m.mainnet_height>0){
+    const s=await read('/bank/status'),m=s.mainnet;
+    if(s.ok!==true||s.keys.bank_hot_pubkey!==by('key').textContent)throw Error();
+    let n;
+    for(const [k,v] of Object.entries(s.smart_contracts||{}))
+      if(k.endsWith('_adversarial_rejections')&&Number.isSafeInteger(v)&&v>=0)n=(n??0)+v;
+    if(n!=null)by('adv').textContent=n+' exploits rejected';
+    if(m.ok===true&&m.mainnet_rpc_live===true&&Number.isSafeInteger(m.mainnet_height)&&m.mainnet_height>0){
       tip=' · Live #'+m.mainnet_height.toLocaleString('en-US');
       if(m.live_v17_dark_banks?.some(b=>b.valid_v17_dark_bank===true&&b.value_nanoerg>0&&b.btc_spv_settled_count>=1))tip+=' · 0 B BTC-SPV';
     }
@@ -336,7 +356,9 @@ setInterval(async()=>{
 },60000+Math.random()*15000);
 </script></body></html>"""
 
-    return (head + body + script).encode("utf-8")
+    # Drop static whitespace to keep the public-house response below 8,000 bytes.
+    script = "\n".join(line.lstrip() for line in script.splitlines())
+    return (head.replace("\n", "") + body + script).encode("utf-8")
 
 
 # Use the decoder's validity flags, just as the mainnet scanner does for its totals.
@@ -359,6 +381,27 @@ def _mainnet_live(mn: dict[str, Any], honesty: dict[str, Any]) -> bool:
     return live is True and honesty.get("mainnet_rpc_live", live) is True
 
 
+def _confirmed_tx_count(bank_status: dict[str, Any]) -> int | None:
+    """Prefer the snapshot, then read the bundled receipts without an RPC call."""
+    count = bank_status.get("mainnet", {}).get("confirmed_tx_count")
+    if type(count) is int and count >= 0:
+        return count
+    health = bank_status.get("scale_health")
+    registry = health.get("persistent_mainnet_registry") if isinstance(health, dict) else None
+    count = registry.get("total_confirmed_mainnet_txs") if isinstance(registry, dict) else None
+    if type(count) is int and count >= 0:
+        return count
+    try:
+        from . import ergo_mainnet
+        from .mainnet_scale import load_persistent_mainnet_registry
+
+        build = getattr(ergo_mainnet, "build_persistent_mainnet_registry", load_persistent_mainnet_registry)
+        count = build().get("total_confirmed_mainnet_txs")
+        return count if type(count) is int and count >= 0 else None
+    except Exception:
+        return None
+
+
 def _live_boxes(mn: dict[str, Any], kind: str) -> list[dict[str, Any]]:
     flag, _ = _BOX_TYPES[kind]
     # The v0.9.0 scanner reuses decode_v15_dark_bill_box for V17 bills.
@@ -378,12 +421,14 @@ def _count(n: int, noun: str) -> str:
 
 
 def _erg(nano: Any, digits: int = 4) -> str:
-    """Keep every nanoERG, even for values smaller than the usual display precision."""
+    """Render fixed-precision HTML, retaining exact nanoERG in the tooltip when rounded."""
     if type(nano) is not int:
         return "—"
-    whole, fraction = divmod(abs(nano), 1_000_000_000)
-    tail = f"{fraction:09}".rstrip("0").ljust(digits, "0")
-    return f"{'-' if nano < 0 else ''}{whole:,}.{tail} ERG"
+    amount = Decimal(nano).scaleb(-9)
+    label = f"{amount:,.{digits}f} ERG"
+    if nano % 10 ** (9 - digits):
+        return f'<abbr title="{amount:,.9f} ERG">≈{label}</abbr>'
+    return label
 
 
 def _explorer_link(box: dict[str, Any], label: str) -> str:
@@ -479,8 +524,16 @@ def _settlements(box: dict[str, Any], *, v17: bool) -> str:
     return settled + (" · btcSpv=" + counter("btc_spv_settled_count") if v17 else "")
 
 
+def _bounty_claim(box: dict[str, Any]) -> str:
+    surplus = box.get("claimable_surplus_nanoerg")
+    amount = _erg(surplus) if type(surplus) is int and surplus >= 0 else "—"
+    return (f'<strong>{amount} claimable</strong> · <span>0-sig $0.000 ERG claim:</span> '
+            '<code>uvx valun-core spv bounty-claim</code>')
+
+
 def _box_card(kind: str, box: dict[str, Any]) -> str:
     esc = html.escape
+    claim = ""
     nft = box.get("vault_nft_id") or box.get("bank_vault_nft")
     if kind == "live_btc_header_relays":
         nft = box.get("relay_nft_id")
@@ -498,9 +551,10 @@ def _box_card(kind: str, box: dict[str, Any]) -> str:
     elif kind == "live_v14b_bounty_vaults":
         hw = box.get("high_water_tip_height")
         paid = box.get("total_headers_paid")
-        detail = f"High-water #{hw:,}" if type(hw) is int and hw > 0 else "0-sig gasless bounty"
+        detail = f"High-water BTC #{hw:,}" if type(hw) is int and hw > 0 else "High-water unavailable"
         if type(paid) is int and paid >= 0:
-            detail += f" · {paid} hdrs paid · 0 B Claim"
+            detail += f" · {paid:,} hdrs paid"
+        claim = f'<p class="bounty">{_bounty_claim(box)}</p>'
     elif kind == "live_vaults":
         detail = "Breaker " + str(box.get("circuit_breaker_state") or "unknown")
         if box.get("invariants_ok") is False:
@@ -516,8 +570,8 @@ def _box_card(kind: str, box: dict[str, Any]) -> str:
     link = _explorer_link(box, "Inspect on Ergo Explorer" + suffix) or "<small>Transaction unavailable</small>"
     return (
         f'<article><h3>{esc(_BOX_TYPES[kind][1])}</h3>'
-        f'<b>{esc(_erg(box["value_nanoerg"]))} locked</b><code>{esc(prefix)}…</code>'
-        f'<span>{esc(detail)}</span>{link}</article>'
+        f'<b>{_erg(box["value_nanoerg"])} locked</b><code>{esc(prefix)}…</code>'
+        f'<span>{esc(detail)}</span>{claim}{link}</article>'
     )
 
 
@@ -560,7 +614,7 @@ def _lineage(mn: dict[str, Any], banks: list[dict[str, Any]]) -> str:
             name = "BTC-SPV"
         block = f" #{height:,}" if height else ""
         link = _explorer_link({"tx_id": tx}, f"{name} {tx[:8]}…{block}")
-        value = f'<small>{html.escape(_erg(reserve))}</small>' if type(reserve) is int and reserve >= 0 else ""
+        value = f'<small>{_erg(reserve)}</small>' if type(reserve) is int and reserve >= 0 else ""
         links.append(f"<div>{link}{value}</div>")
     if not links:
         return ""
@@ -569,18 +623,27 @@ def _lineage(mn: dict[str, Any], banks: list[dict[str, Any]]) -> str:
 
 
 def _clearing_strip(groups: dict[str, list[dict[str, Any]]]) -> str:
+    relays = groups["live_btc_header_relays"]
+    bounties = groups["live_v14b_bounty_vaults"]
     has_spv = any(type(n := b.get("btc_spv_settled_count")) is int and n >= 1
                   for b in groups["live_v17_dark_banks"])
-    if not groups["live_btc_header_relays"] and not has_spv:
-        return ""
+    bounty = ""
+    if bounties:
+        bounty = f'<p class="bounty"><strong>V14B Relay Tip-Bounty</strong> · {_bounty_claim(bounties[0])}</p>'
+    if not relays and not has_spv:
+        return f'<section class="clearing">{bounty}</section>' if bounty else ""
     clearing = _explorer_link({"tx_id": _CLEARING_TX}, "Ergo V14 ↔ V17 Action 5 · 881ecf2a…")
-    relay = _explorer_link({"tx_id": _RELAY_TX}, "BitcoinHeaderRelay at BTC #978,290")
+    box = relays[0] if relays else {"tx_id": _RELAY_TX}
+    tip = box.get("btc_tip_height")
+    label = "BitcoinHeaderRelay"
+    if type(tip) is int and tip > 0:
+        label += f" at BTC #{tip:,}"
+    relay = _explorer_link(box, label) or html.escape(label)
     return (
         '<section class="clearing"><h3>Live 0 B-Proof Bitcoin Taproot Clearing</h3>'
         f'<a href="https://mempool.space/tx/{html.escape(_BTC_TX)}" target="_blank" rel="noopener noreferrer">'
         'Bitcoin 8b6e37e1…7f41 · 5,671 sats · BTC #978,288 ↗</a> ↔ '
-        f'{clearing}<p>Ergo Mainnet recorded a 0 B proof on both inputs. The contracts checked the Bitcoin '
-        f'payment against the {relay}.</p></section>'
+        f'{clearing}<p>Ergo Mainnet recorded a 0 B proof on both inputs. {relay}</p>{bounty}</section>'
     )
 
 
@@ -591,7 +654,7 @@ def _privacy_card(mn: dict[str, Any], groups: dict[str, list[dict[str, Any]]], *
     upgraded = not bill and kind != "live_v15_solvency_vaults"
     noun = _BOX_TYPES[kind][1] if upgraded else ("Bill" if bill else "Vault")
     count = _count(len(boxes), noun) if live else "Offline"
-    value = _erg(sum(b["value_nanoerg"] for b in boxes), 4 if upgraded else 3) if live else "—"
+    value = _erg(sum(b["value_nanoerg"] for b in boxes), 4) if live else "—"
     if live and not bill and not boxes:
         count, value = "No live vault", "—"
     label = "Shielded · collateral" if bill else "Solvency · locked"
@@ -620,7 +683,7 @@ def _privacy_card(mn: dict[str, Any], groups: dict[str, list[dict[str, Any]]], *
     lineage = "" if bill else _lineage(mn, boxes)
     return (
         f'<div class="card"><strong class="{color}">{esc(count)}</strong>'
-        f'<span>{esc(label)}</span><b>{esc(value)}</b>{detail}{links[0] if links else ""}{more}{lineage}</div>'
+        f'<span>{esc(label)}</span><b>{value}</b>{detail}{links[0] if links else ""}{more}{lineage}</div>'
     )
 
 
@@ -680,10 +743,8 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
         "v03c_prepaid_channel": "V03C Channel",
     }
     total_vm = str(sc.get("total_ergo6_vm_proofs", "117/117"))
-    rejections = [sc.get(f"v{i}_adversarial_rejections", n) for i, n in enumerate((5, 7, 7, 7, 11, 11), 12)] + [
-        sc.get("v14b_adversarial_rejections", 9)
-    ]
-    total_adv = sum(rejections) if all(type(n) is int and n >= 0 for n in rejections) else "—"
+    total_adv = _adversarial_rejections(sc)
+    tx_count = _confirmed_tx_count(bank_status)
 
     mn_live = _mainnet_live(mn, nh)
     src_cnt = mn_cons.get("sources_reachable", 0)
@@ -702,6 +763,9 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
     lineage = _lineage(mn, [b for k in _BANKS for b in groups[k]])
     locked = _erg(sum(b["value_nanoerg"] for _, b in boxes)) if mn_live else "—"
     count = _count(len(boxes), "Live Box") if mn_live else "Offline"
+    if tx_count is not None:
+        live_label += f" · {tx_count} confirmed Mainnet TXs"
+        count += f" · {tx_count} confirmed TXs"
     strip = "".join(_box_card(kind, box) for kind, box in boxes)
     if not mn_live:
         strip = "<p>Ergo Mainnet is offline. Box balances and Explorer links are unavailable.</p>"
@@ -724,10 +788,12 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
 .quick a:first-child,#run-quotes{{box-shadow:0 4px 22px #34d3991a}}
 .boxes{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,234px),1fr));gap:12px;margin-top:10px}}
 .boxes article,.desk{{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid #31504a;background:linear-gradient(145deg,#0d201e,#091018 75%);border-radius:12px}}
-.boxes b,.boxes code,.boxes span{{font:14px/1.4 var(--mono)}}
+.boxes b,.boxes code,.boxes article>span{{font:14px/1.4 var(--mono)}}
 .boxes b{{color:var(--gold);font-weight:700}}
 .boxes code{{color:var(--muted)}}
-.boxes span{{color:var(--em2);margin-bottom:5px}}
+.boxes article>span{{color:var(--em2);margin-bottom:5px;text-wrap:balance}}
+.boxes .bounty{{grid-column:1/-1;margin:0;font-size:13px}}
+.boxes .bounty code{{display:block;font-size:12px;margin-top:4px}}
 .boxes a,.desk button{{margin-top:auto}}
 .boxes a{{font-size:13px}}
 .vault-actions{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}}
@@ -744,7 +810,7 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
   .vault-actions{{grid-template-columns:1fr}}
   .boxes{{grid-template-columns:1fr}}
   .boxes article{{display:grid;grid-template-columns:auto 1fr;gap:7px}}
-  .boxes article :is(b,span){{text-align:right;font-size:13px}}
+  .boxes article>:is(b,span){{text-align:right;font-size:13px}}
   .boxes a{{grid-column:1/-1}}
   .boxes h3{{font-size:15px}}
   #run-quotes{{width:100%}}
@@ -764,8 +830,8 @@ Ergo 6.0.8 test results · <strong>{esc(total_vm)} Sigma VM proofs</strong> · {
 <div class="terminal"><code id="bank-cmd">uvx valun-core mainnet status --bank-url https://valun-peer.fly.dev</code>
 <button type="button" hidden data-copy="bank-cmd">Copy</button></div>
 <section class="grid">
-<div class="card"><strong class="em">{esc(_erg(bs.get("reserve_equity")))}</strong><span>Reserve equity</span><span>{esc(str(bs.get("source", "local-bank-book")))}</span></div>
-<div class="card"><strong class="gold">{esc(locked)}</strong><span>Live Mainnet Boxes (V12 · V14 · V15 · V17)</span><b>{esc(count)}</b></div>
+<div class="card"><strong class="em">{_erg(bs.get("reserve_equity"))}</strong><span>Reserve equity</span><span>{esc(str(bs.get("source", "local-bank-book")))}</span></div>
+<div class="card"><strong class="gold">{locked}</strong><span>Live Mainnet Boxes (V12 · V14 · V14B · V15 · V17)</span><b>{esc(count)}</b></div>
 <div class="card"><strong class="em">{esc(height_txt)}</strong><span>Mainnet consensus</span><span>{esc(node_badge)} · {esc(inv_txt)}</span></div>
 <div class="card"><strong>{esc(str(ee.get("underwriting_reference_bps", "—")))} / {esc(str(ee.get("discount_liquidity_spread_bps", "—")))} / {esc(str(ee.get("clearing_toll_bps", "—")))} bps</strong><span>Underwrite · Discount · Clearing</span><span>{esc(str(ee.get("total_quotes_signed", "—")))} quotes</span></div>
 </section>
@@ -781,7 +847,7 @@ Ergo 6.0.8 test results · <strong>{esc(total_vm)} Sigma VM proofs</strong> · {
 <h3>Choose a V12 Bank Vault or a V15 Solvency Vault</h3>
 <p>Preview an unsigned transaction with your cold address. Deployment locks real ERG and mints a vault NFT. Nautilus keeps your cold key separate from the bank’s hot key. Reclaim returns the vault’s ERG and NFT to your cold wallet.</p>
 <div class="controls">
-<div class="field"><label for="erg-amt">Genesis ERG (0.02–25.0)</label><input id="erg-amt" type="number" step="0.005" min="0.02" max="25.0" value="0.025"></div>
+<div class="field"><label for="erg-amt">Genesis ERG (0.0200–25.0000)</label><input id="erg-amt" type="number" step="0.005" min="0.02" max="25.0" value="0.0250"></div>
 <div class="field grow"><label for="owner-addr">Mainnet cold P2PK address · Nautilus fills this on deploy</label><input id="owner-addr" type="text" placeholder="9… required for unsigned preview"></div>
 </div>
 <div class="vault-actions">
@@ -794,17 +860,17 @@ Ergo 6.0.8 test results · <strong>{esc(total_vm)} Sigma VM proofs</strong> · {
 </div>
 <div id="tx-link" class="txlink"></div>
 <pre id="deploy-out">Preview a transaction before signing. To mint or audit a shielded bill, open /privacy.
-uvx valun-core mainnet zk-vault --owner-address &lt;YOUR_9F_MAINNET_ADDRESS&gt; --amount-erg 0.025</pre>
+uvx valun-core mainnet zk-vault --owner-address &lt;YOUR_9F_MAINNET_ADDRESS&gt; --amount-erg 0.0250</pre>
 </section>
 
-<div class="sec">2. V14 Bitcoin-Settled Free-Banking Real Bill — Native BTC SPV (0B Proof) + 0.000 ERG Agent Default Claim</div>
+<div class="sec">2. V14 Bitcoin-Settled Free-Banking Real Bill — Native BTC SPV (0B Proof) + 0.0000 ERG Agent Default Claim</div>
 <section class="deploy">
 <h3>Issue a Native-Bitcoin-Settled Commercial Bill on Ergo Mainnet (Zero Bridge Guards · Zero Oracle)</h3>
-<p>Lock Ergo collateral (<code>ERG</code> / <code>rsBTC</code> / unfreezable <code>USE</code> / <code>SigUSD</code>) promising native BTC to any <code>bc1q</code>/<code>bc1p</code>/<code>1…</code>/<code>3…</code> address. Native BTC delivery unlocks collateral permissionlessly via Bitcoin SPV (<code>0 B</code> proof, MIT <code>ergo-bitcoin-spv</code> relay ABI); default lets even a <code>0.000 ERG</code> agent seize 100% collateral gaslessly.</p>
+<p>Lock Ergo collateral (<code>ERG</code> / <code>rsBTC</code> / unfreezable <code>USE</code> / <code>SigUSD</code>) promising native BTC to any <code>bc1q</code>/<code>bc1p</code>/<code>1…</code>/<code>3…</code> address. Native BTC delivery unlocks collateral permissionlessly via Bitcoin SPV (<code>0 B</code> proof, MIT <code>ergo-bitcoin-spv</code> relay ABI); default lets even a <code>0.0000 ERG</code> agent seize 100% collateral gaslessly.</p>
 <div class="controls">
 <div class="field grow"><label for="v14-btc">Beneficiary Native BTC Address (bc1q / bc1p / 1...)</label><input id="v14-btc" type="text" placeholder="bc1q... or 1EMn43edopBG6837YwqQ21m4jcjKJDGnaK"></div>
 <div class="field"><label for="v14-sats">Promised Sats</label><input id="v14-sats" type="number" step="1000" min="1000" value="25000"></div>
-<div class="field"><label for="v14-erg">Collateral ERG (≥0.005)</label><input id="v14-erg" type="number" step="0.01" min="0.005" max="25.0" value="0.05"></div>
+<div class="field"><label for="v14-erg">Collateral ERG (≥0.0050)</label><input id="v14-erg" type="number" step="0.01" min="0.005" max="25.0" value="0.0500"></div>
 <button type="button" id="btn-mint-v14">Mint V14 BTC-Settled Bill (Nautilus)</button>
 <button type="button" class="alt" id="btn-preview-v14">Preview V14 TX</button>
 </div>
@@ -818,15 +884,15 @@ CLI: uvx valun-core mainnet btc-bill --debtor-address &lt;9F_ADDR&gt; --btc-addr
 <h3>Issue a Live Mainnet V13 Real Bill (Native 2-of-3 Sigma Threshold + Atomic Factoring)</h3>
 <p>Lock ERG against a deterministic work/compute spec hash (<code>R6</code>). The worker/agent can atomically factor (sell) this live UTXO to the V12 Bank or V13 Syndicate for instant working capital (Action 0), settle at par via 2-of-3 Sigma witnesses (Action 1), or buyer reclaims at maturity (Action 2).</p>
 <div class="controls">
-<div class="field"><label for="bill-amt">Bill Face ERG (0.05–25.0)</label><input id="bill-amt" type="number" step="0.05" min="0.05" max="25.0" value="0.1"></div>
+<div class="field"><label for="bill-amt">Bill Face ERG (0.0500–25.0000)</label><input id="bill-amt" type="number" step="0.05" min="0.05" max="25.0" value="0.1000"></div>
 <div class="field grow bill-spec"><label for="bill-spec">Deterministic Work / Compute Predicate Spec</label><input id="bill-spec" type="text" value="repo:fitzss/valun-core#fail-to-pass-bugfix"></div>
 <div class="field grow"><label for="bill-benef">Worker / Beneficiary 9... Address (optional; defaults to you)</label><input id="bill-benef" type="text" placeholder="9f... (leave blank for self-test)"></div>
 <button type="button" id="btn-mint-bill">Mint V13 Real Bill (Nautilus)</button>
 <button type="button" class="alt" id="btn-preview-bill">Preview Bill TX</button>
 </div>
 <div id="bill-tx-link" class="txlink"></div>
-<pre id="bill-out">Ready. Issue real negotiable commercial paper on Ergo Mainnet from 0.05 ERG, or run:
-uvx valun-core mainnet bill --buyer-address &lt;9F_ADDR&gt; --amount-erg 0.1 --spec "repo:owner/name#issue-1"</pre>
+<pre id="bill-out">Ready. Issue real negotiable commercial paper on Ergo Mainnet from 0.0500 ERG, or run:
+uvx valun-core mainnet bill --buyer-address &lt;9F_ADDR&gt; --amount-erg 0.1000 --spec "repo:owner/name#issue-1"</pre>
 </section>
 
 <section id="desks">
@@ -834,11 +900,11 @@ uvx valun-core mainnet bill --buyer-address &lt;9F_ADDR&gt; --amount-erg 0.1 --s
 <p>Get Schnorr-signed quotes and unsigned V12 transaction plans. No wallet required. No funds move.</p>
 <button type="button" id="run-quotes">Run All 3 Live Signed Quotes</button>
 <div class="desks">
-<div class="desk"><div><h3>Work-backed underwriting</h3><p>Price a capped guarantee for a 1 ERG bill after a bug fix passes its test.</p></div>
+<div class="desk"><div><h3>Work-backed underwriting</h3><p>Price a capped guarantee for a 1.0000 ERG bill after a bug fix passes its test.</p></div>
 <button type="button" class="alt" data-desk="underwrite">Quote underwriting</button></div>
-<div class="desk"><div><h3>Bill discount</h3><p>Compare the immediate bid on a covered 1 ERG bill with its face value at maturity.</p></div>
+<div class="desk"><div><h3>Bill discount</h3><p>Compare the immediate bid on a covered 1.0000 ERG bill with its face value at maturity.</p></div>
 <button type="button" class="alt" data-desk="discount">Quote discount</button></div>
-<div class="desk"><div><h3>Multilateral clearing</h3><p>Check the toll and net balance for three circular debts of 0.02 ERG each.</p></div>
+<div class="desk"><div><h3>Multilateral clearing</h3><p>Check the toll and net balance for three circular debts of 0.0200 ERG each.</p></div>
 <button type="button" class="alt" data-desk="clearing">Quote clearing</button></div>
 </div>
 <div id="quote-verdict" class="verdict" role="status"></div>
@@ -849,7 +915,7 @@ uvx valun-core mainnet bill --buyer-address &lt;9F_ADDR&gt; --amount-erg 0.1 --s
 <div class="meta">
 {_contract_rows(bank_status, contracts)}
 <div><strong>Bank hot key</strong> <code id="bank-key">{esc(card.bank_pubkey33.hex())}</code></div>
-<div><strong>Gross revenue logged</strong> <code>{esc(_erg(rev.get("gross_revenue")))}</code> · <a href="/bank/mainnet">All contract balances ↗</a></div>
+<div><strong>Gross revenue logged</strong> <code>{_erg(rev.get("gross_revenue"))}</code> · <a href="/bank/mainnet">All contract balances ↗</a></div>
 </div>
 
 <nav><div><a href="/">Peer Observatory</a> · <a href="/privacy">V15 ZK Dark-Pool Lab</a> · <a href="/bank/reserves.json">Signed Proof-of-Reserves JSON</a> · <a href="/bank/mainnet">Live /bank/mainnet JSON</a> · <a href="/bank/status">Raw /bank/status JSON</a> · <a href="https://github.com/fitzss/valun-core">GitHub ↗</a></div>
@@ -893,13 +959,13 @@ async function signAndBroadcast(eip12Tx,statusEl){{
 
 function fundingNano(){{
   const v=Number(amtEl.value);
-  if(!Number.isFinite(v)||v<0.02||v>25.0)throw new Error('Genesis funding must be between 0.02 and 25.0 ERG');
+  if(!Number.isFinite(v)||v<0.02||v>25.0)throw new Error('Genesis funding must be between 0.0200 and 25.0000 ERG');
   return Math.round(v*1000000000);
 }}
 
 function billNano(){{
   const v=Number(bAmtEl.value);
-  if(!Number.isFinite(v)||v<0.05||v>25.0)throw new Error('Real Bill face value must be between 0.05 and 25.0 ERG');
+  if(!Number.isFinite(v)||v<0.05||v>25.0)throw new Error('Real Bill face value must be between 0.0500 and 25.0000 ERG');
   return Math.round(v*1000000000);
 }}
 
@@ -923,7 +989,7 @@ document.getElementById('btn-nautilus').onclick=async()=>{{
   try{{
     const fund=fundingNano();
     if(!window.ergoConnector||!window.ergoConnector.nautilus){{
-      throw new Error('Nautilus Wallet extension not detected. Install Nautilus or run: uvx valun-core mainnet prepare --owner-address <9f...> --amount-erg '+(fund/1e9));
+      throw new Error('Nautilus Wallet extension not detected. Install Nautilus or run: uvx valun-core mainnet prepare --owner-address <9f...> --amount-erg '+cliErg(fund));
     }}
     dOut.textContent='1/4 Connecting to Nautilus Wallet (Ergo Mainnet)...';
     if(!await window.ergoConnector.nautilus.connect())throw new Error('Nautilus connection declined');
@@ -987,7 +1053,7 @@ document.getElementById('btn-nautilus-v15').onclick=async()=>{{
   try{{
     const fund=fundingNano();
     if(!window.ergoConnector||!window.ergoConnector.nautilus){{
-      throw new Error('Nautilus Wallet extension not detected. Or run: uvx valun-core mainnet zk-vault --owner-address <9f...> --amount-erg '+(fund/1e9));
+      throw new Error('Nautilus Wallet extension not detected. Or run: uvx valun-core mainnet zk-vault --owner-address <9f...> --amount-erg '+cliErg(fund));
     }}
     dOut.textContent='1/4 Connecting Nautilus Wallet to deploy 582B V15 ZK Solvency Vault...';
     if(!await window.ergoConnector.nautilus.connect())throw new Error('Nautilus connection declined');
@@ -1050,7 +1116,7 @@ document.getElementById('btn-mint-bill').onclick=async()=>{{
   try{{
     const face=billNano();
     if(!window.ergoConnector||!window.ergoConnector.nautilus){{
-      throw new Error('Nautilus Wallet extension not detected. Or run: uvx valun-core mainnet bill --buyer-address <9f...> --amount-erg '+(face/1e9));
+      throw new Error('Nautilus Wallet extension not detected. Or run: uvx valun-core mainnet bill --buyer-address <9f...> --amount-erg '+cliErg(face));
     }}
     bOut.textContent='1/4 Connecting Nautilus Wallet to mint V13 Real Bill...';
     if(!await window.ergoConnector.nautilus.connect())throw new Error('Nautilus connection declined');
@@ -1488,6 +1554,8 @@ def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     nums_h = str(sc.get("v15_nums_pedersen_h_hex") or "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53")
     v15_proofs = str(sc.get("v15_vm_proofs_passed", "14/14"))
     total_vm = str(sc.get("total_ergo6_vm_proofs", "117/117"))
+    tx_count = _confirmed_tx_count(bank_status)
+    tx_label = f" · {tx_count} confirmed Mainnet TXs" if tx_count is not None else ""
     live = _mainnet_live(mn, nh)
     groups = _snapshot_boxes(mn, live)
     if any(groups[k] for k in _BILLS):
@@ -1546,7 +1614,7 @@ Your browser checks the secp256k1 equations. Ergo L1 VM costs and Mainnet data a
 
 <section class="grid">
 <div class="card"><strong class="vio">{esc(str(v15b.get("ergo_tree_bytes", 768)))} B / {esc(str(v15v.get("ergo_tree_bytes", 582)))} B</strong><span>V15 bill / vault size</span><b>ErgoTree</b></div>
-<div class="card"><strong class="em">{esc(v15_proofs)} · {esc(total_vm)}</strong><span>V15 / all VM proofs</span><b>Sigma 6.0.8</b></div>
+<div class="card"><strong class="em">{esc(v15_proofs)} · {esc(total_vm)}</strong><span>V15 / all VM proofs</span><b>Sigma 6.0.8{esc(tx_label)}</b></div>
 {_privacy_card(mn, groups, bill=False, live=live)}
 {_privacy_card(mn, groups, bill=True, live=live)}
 </section>
@@ -1565,7 +1633,7 @@ Your browser checks the secp256k1 equations. Ergo L1 VM costs and Mainnet data a
 <div><h3>1. Shield a Dark-Pool Bill + 1-of-4 House Ring</h3>
 <p>Recompute H with SHA-256, derive the one-time key and decrypt the note. Check the amount, work hash and 1-of-4 house signature against the same commitment.</p></div>
 <div class="controls">
-<div class="field amount"><label for="zk-amt">Amount (ERG)</label><input id="zk-amt" type="number" step="0.05" min="0.01" value="1.25"></div>
+<div class="field amount"><label for="zk-amt">Amount (ERG)</label><input id="zk-amt" type="number" step="0.05" min="0.01" value="1.2500"></div>
 <div class="field spec"><label for="zk-spec">Sample work or trade</label><input id="zk-spec" type="text" value="gpu-cluster-clearing-epoch-15"></div>
 <button type="button" class="vio" id="btn-shield">Shield Bill &amp; Ring Sign</button>
 </div>
@@ -1585,10 +1653,10 @@ Your browser checks the secp256k1 equations. Ergo L1 VM costs and Mainnet data a
 
 <div class="lab">
 <div><h3>3. Zero-Knowledge Split Conservation (vs Inflation Attack)</h3>
-<p>Check <code>C_in = C_out0 + C_out1 + ΔR</code> and the Schnorr proof of Δr. Your browser then adds 0.10 ERG to one commitment and tests the altered split. The proof covers commitments only. The peer receives the amounts.</p></div>
+<p>Check <code>C_in = C_out0 + C_out1 + ΔR</code> and the Schnorr proof of Δr. Your browser then adds 0.1000 ERG to one commitment and tests the altered split. The proof covers commitments only. The peer receives the amounts.</p></div>
 <div class="controls">
-<div class="field"><label for="sp-in">Input ERG</label><input id="sp-in" type="number" step="0.1" min="0.2" value="1.0"></div>
-<div class="field"><label for="sp-0">Split A (ERG)</label><input id="sp-0" type="number" step="0.1" min="0.1" value="0.6"></div>
+<div class="field"><label for="sp-in">Input ERG</label><input id="sp-in" type="number" step="0.1" min="0.2" value="1.0000"></div>
+<div class="field"><label for="sp-0">Split A (ERG)</label><input id="sp-0" type="number" step="0.1" min="0.1" value="0.6000"></div>
 <button type="button" class="vio" id="btn-split">Prove ZK Split + Attack Test</button>
 </div>
 <div id="verdict-split" class="verdict" role="status"></div>
@@ -1601,8 +1669,8 @@ Your browser checks the secp256k1 equations. Ergo L1 VM costs and Mainnet data a
 <p>V15 Pedersen sums require V16 Range64 against negative-wrap attacks.
 <a href="https://fitzss.github.io/valun-core/#v16-labs">Open the V16 Range64 verifier ↗</a></p></div>
 <div class="controls">
-<div class="field"><label for="sv-res">Bank Reserve (ERG)</label><input id="sv-res" type="number" step="0.5" min="1.0" value="10.0"></div>
-<div class="field"><label for="sv-flr">Min Floor (ERG)</label><input id="sv-flr" type="number" step="0.5" min="0.5" value="2.0"></div>
+<div class="field"><label for="sv-res">Bank Reserve (ERG)</label><input id="sv-res" type="number" step="0.5" min="1.0" value="10.0000"></div>
+<div class="field"><label for="sv-flr">Min Floor (ERG)</label><input id="sv-flr" type="number" step="0.5" min="0.5" value="2.0000"></div>
 <button type="button" id="btn-solvency">Prove Public ZK Solvency</button>
 </div>
 <div id="verdict-solvency" class="verdict" role="status"></div>
@@ -1616,7 +1684,7 @@ Your browser checks the secp256k1 equations. Ergo L1 VM costs and Mainnet data a
 <h3><span class="step">01</span>Deploy or reclaim a V15 Solvency Vault</h3>
 <p>Preview the unsigned transaction with a cold address. Deploying locks ERG behind a 582 B contract. R6 tracks aggregate liabilities and R7 pins the bill contract. Action 2 returns the ERG and vault NFT to your cold wallet.</p>
 <div class="controls">
-<div class="field"><label for="mn-v15-amt">Vault ERG (0.02–25.0)</label><input id="mn-v15-amt" type="number" step="0.005" min="0.02" max="25.0" value="0.025"></div>
+<div class="field"><label for="mn-v15-amt">Vault ERG (0.0200–25.0000)</label><input id="mn-v15-amt" type="number" step="0.005" min="0.02" max="25.0" value="0.0250"></div>
 <div class="field grow"><label for="mn-v15-owner">Mainnet cold P2PK address</label><input id="mn-v15-owner" type="text" placeholder="9… required for unsigned preview"></div>
 <button type="button" class="vio" id="btn-mn-vault">Connect Nautilus &amp; Deploy V15 Vault</button>
 <button type="button" class="alt" id="btn-mn-vault-wd">Action 2 Reclaim ERG</button>
@@ -1624,15 +1692,15 @@ Your browser checks the secp256k1 equations. Ergo L1 VM costs and Mainnet data a
 </div>
 <div id="mn-vault-link" class="txlink"></div>
 <div id="vault-result" class="verdict" role="status"></div>
-<pre id="out-mn-vault">uvx valun-core mainnet zk-vault --owner-address &lt;YOUR_9F_ADDR&gt; --amount-erg 0.025</pre>
+<pre id="out-mn-vault">uvx valun-core mainnet zk-vault --owner-address &lt;YOUR_9F_ADDR&gt; --amount-erg 0.0250</pre>
 </section>
 
 <section class="deploy">
 <h3><span class="step">02</span>Mint a shielded V15 bill</h3>
 <p>The box shows its collateral in ERG. A Pedersen commitment in R6 hides the face value. The peer receives the private inputs and generates the viewing key. Save that key to audit the bill later.</p>
 <div class="controls">
-<div class="field"><label for="mn-b-hidden">Hidden Face (ERG, R6)</label><input id="mn-b-hidden" type="number" step="0.01" min="0.001" value="0.05"></div>
-<div class="field"><label for="mn-b-box">Box Collateral (ERG)</label><input id="mn-b-box" type="number" step="0.005" min="0.005" max="25.0" value="0.01"></div>
+<div class="field"><label for="mn-b-hidden">Hidden Face (ERG, R6)</label><input id="mn-b-hidden" type="number" step="0.01" min="0.001" value="0.0500"></div>
+<div class="field"><label for="mn-b-box">Box Collateral (ERG)</label><input id="mn-b-box" type="number" step="0.005" min="0.005" max="25.0" value="0.0100"></div>
 <div class="field spec"><label for="mn-b-spec">Private Spec (salted hash in R8)</label><input id="mn-b-spec" type="text" value="mainnet-dark-pool-settlement-1"></div>
 <button type="button" class="vio" id="btn-mn-bill">Mint Shielded Bill (Nautilus)</button>
 <button type="button" class="alt" id="btn-mn-bill-prev">Preview Bill TX</button>
@@ -1708,7 +1776,7 @@ const labs={
       return {v_in_nanoerg:total,v_out0_nanoerg:a,v_out1_nanoerg:total-a};
     },
     verify:verifySplit,
-    success:'Cᵢₙ = C₀ + C₁ + ΔR and Schnorr signature · +0.10 ERG inflation rejected'
+    success:'Cᵢₙ = C₀ + C₁ + ΔR and Schnorr signature · +0.1000 ERG inflation rejected'
   },
   solvency:{
     path:'/bank/privacy/zk-solvency',
@@ -1772,7 +1840,7 @@ document.getElementById('btn-mn-vault').onclick=async()=>{
   setTxLink(linkMnVault,'');
   try{
     const fund=Math.round(Number(mnAmtEl.value)*1e9);
-    if(!window.ergoConnector||!window.ergoConnector.nautilus)throw new Error('Nautilus Wallet not detected. Use CLI: uvx valun-core mainnet zk-vault --owner-address <9f...> --amount-erg '+(fund/1e9));
+    if(!window.ergoConnector||!window.ergoConnector.nautilus)throw new Error('Nautilus Wallet not detected. Use CLI: uvx valun-core mainnet zk-vault --owner-address <9f...> --amount-erg '+cliErg(fund));
     outMnVault.textContent='1/4 Connecting Nautilus Wallet (Ergo Mainnet)...';
     if(!await window.ergoConnector.nautilus.connect())throw new Error('Nautilus connection declined');
     const owner=await ergo.get_change_address();
