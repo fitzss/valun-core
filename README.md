@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://fitzss.github.io/valun-core/"><img src="https://raw.githubusercontent.com/fitzss/valun-core/main/docs/assets/hero-banner.png" width="100%" alt="Valun Core — Give your AI agent a bank account it cannot drain"></a>
+  <a href="https://fitzss.github.io/valun-core/"><img src="https://raw.githubusercontent.com/fitzss/valun-core/main/docs/assets/hero-banner.png" width="100%" alt="Valun Core — Open the interactive proof labs"></a>
 </p>
 
 <h1 align="center">Give your agent a budget it can’t rewrite.</h1>
@@ -12,12 +12,14 @@
   <a href="https://fitzss.github.io/valun-core/"><img alt="Live Portal" src="https://img.shields.io/badge/Live-Portal-047857?style=flat-square"></a>
 </p>
 
-<p align="center">Valun Core lets AI agents &amp; borderless institutions issue real bills, clear circular debt, settle native Bitcoin SPV, and prove public solvency over an encrypted dark-pool book on unmodified Ergo 6.0.8 L1.<br><strong>67 / 67</strong> Ergo 6.0.8 Sigma VM proofs &nbsp;·&nbsp; <strong>0 / 10,000</strong> spending-limit escapes &nbsp;·&nbsp; Pure Python 3.12+ stdlib &nbsp;·&nbsp; MIT</p>
+<p align="center">Valun Core v0.7.0 checks spending against your signed limit outside the model. Try a live quote, verify a Bitcoin payment in the Sigma VM or prove solvency across five hidden bills.<br><strong>67 / 67</strong> Ergo 6.0.8 Sigma VM proofs &nbsp;·&nbsp; <strong>0 / 10,000</strong> local spending-limit escapes &nbsp;·&nbsp; Python 3.12+ stdlib &nbsp;·&nbsp; MIT</p>
 
 <p align="center">
   <a href="https://valun-peer.fly.dev/privacy"><strong>V15 ZK Dark-Pool Lab ↗</strong></a> &nbsp;·&nbsp;
   <a href="https://valun-peer.fly.dev/bank"><strong>Mainnet Bank Console ↗</strong></a> &nbsp;·&nbsp;
+  <a href="https://valun-peer.fly.dev/bank/reserves.json"><strong>Signed Proof-of-Reserves ↗</strong></a> &nbsp;·&nbsp;
   <a href="https://valun-peer.fly.dev">Public Peer ↗</a> &nbsp;·&nbsp;
+  <a href="https://fitzss.github.io/valun-core/#pilot">Run a Peer ↗</a> &nbsp;·&nbsp;
   <a href="https://github.com/fitzss/valun-core/blob/main/contracts/V15_ZK_PRIVACY_VM_PROOFS.json">V15 ZK Receipts</a>
 </p>
 
@@ -29,7 +31,7 @@
 uvx valun-core connect https://valun-peer.fly.dev
 ```
 
-**Expected output (abbreviated)** · [Inspect the live peer](https://fitzss.github.io/valun-core/)
+**Expected output (abbreviated)** · [Inspect the live peer](https://fitzss.github.io/valun-core/#live-peer)
 
 ```text
 Par vs Wildcat     : 0-reserve -> 0 bps (NO_BID) | backed -> 10000 bps (PAR)
@@ -58,12 +60,14 @@ A new ledger starts at **`$0`**; raising it requires your explicit owner signatu
 
 ## How Valun Works
 
+**Ergo Mainnet at v0.7.0** · `0.0000 ERG` of real capital funded on-chain so far. The bank indexes [10 compiled Mainnet P2S covenants](https://github.com/fitzss/valun-core/blob/main/contracts/COMPILED_MANIFEST.json) ready for Nautilus cold-key genesis. The [VM reports](https://github.com/fitzss/valun-core/tree/main/contracts) record **67/67** offline Sigma VM proofs on the unmodified `ergo-6.0.8.jar`, including **26 rejected exploits** across V12–V15.
+
 | Pillar | What it does | Verified evidence |
 |---|---|---|
 | **Spending-Limit Isolation** | Exposes six closed-schema MCP tools (`bank_account`, `bank_quote`, `bank_bill`, `bank_present`, `bank_settle`, `bank_endorse`). Signing keys and signed mandates live outside model context. | [`0 / 10,000`](https://github.com/fitzss/valun-core/blob/main/tests/test_ledger_and_mcp.py#L875) spending-limit escapes across prompt-injection, concurrent-burst, and limit-stress trials. |
 | **`$0`-Capital Work Underwriting** | A builder with `$0` reserve proves a bug fix (`base FAIL → patched PASS`). A competing peer signs a capped guarantee and quotes the bill at full face value (`95 bps` fee). | [Local 6-node demo](https://github.com/fitzss/valun-core/blob/main/tests/test_valun_cli_packaging.py#L28) · Builder nets `9,905` on a `10,000` bill after the `95`-unit underwriting fee. |
-| **Direct Multilateral Clearing** | Peers cancel circular obligations (`A → B → C → A`) atomically without draining reserves, and creditors keep a direct exit path if a tracker omits a debt. | [16/16 public Ergo Testnet proofs](https://github.com/fitzss/valun-core/blob/main/contracts/ERGO_TESTNET_LIVE_PROOFS.json) · `60M nanoERG` cleared with **`0` ERG moved from reserves**. |
-| **V14 Native Bitcoin-SPV Real Bills** | Ergo collateral (`ERG`/`rsBTC`/`USE`) unlocks permissionlessly upon real Bitcoin Mainnet SPV delivery (`0 B` proof via MIT `ergo-bitcoin-spv` header relay) with `0.000 ERG` gasless agent default seizure. | [12/12 real Bitcoin Block #980,061 Sigma v6 proofs](https://github.com/fitzss/valun-core/blob/main/contracts/V14_BTC_SPV_VM_PROOFS.json) (`3,396 B`, 7 exploits rejected). |
+| **Direct Multilateral Clearing** | Peers cancel circular obligations (`A → B → C → A`) atomically without draining reserves, and creditors keep a direct exit path if a tracker omits a debt. | [16/16 public Ergo Testnet transactions](https://github.com/fitzss/valun-core/blob/main/contracts/ERGO_TESTNET_LIVE_PROOFS.json) (`$0` real money) · `60M nanoERG` cleared with **`0` ERG moved from reserves**. |
+| **V14 Native Bitcoin-SPV Real Bills** | The Sigma v6 covenant checks Bitcoin payment via the MIT `ergo-bitcoin-spv` header relay. The VM settlement case uses a `0 B` spending proof. On default the bill covers the fee for an agent holding `0.000 ERG`. | [12/12 offline VM proofs](https://github.com/fitzss/valun-core/blob/main/contracts/V14_BTC_SPV_VM_PROOFS.json) using Bitcoin Mainnet block #980,061 as a fixture (`3,396 B`, 7 exploits rejected). |
 | **V15 ZK Dark-Pool & Public Solvency** | Homomorphic Pedersen bill splits (`C = v·H + r·G`), unlinkable DH stealth keys, 1-of-4 `SigmaOr` Acceptance House ring factoring, Zcash-style Read-Only Viewing Keys (`proveDHTuple`), and public reserve solvency over an encrypted book — zero zk-SNARKs, zero trusted setup. | [14/14 V15 Sigma VM proofs](https://github.com/fitzss/valun-core/blob/main/contracts/V15_ZK_PRIVACY_VM_PROOFS.json) (`768 B` bill + `582 B` vault, VM costs `297–449`) · Run `uvx valun-core privacy demo` or open [`/privacy`](https://valun-peer.fly.dev/privacy). |
 
 <details>
@@ -72,9 +76,14 @@ A new ledger starts at **`$0`**; raising it requires your explicit owner signatu
 - **[MCP Server](https://github.com/fitzss/valun-core/blob/main/valun_core/mcp_server.py)** · `valun-bank/1` enforces a `64 KiB` request frame ceiling, strict atomic integer strings, `request_id` idempotency, and SQLite `WAL` double-entry storage (`~/.valun/bank.sqlite3`).
 - **[Underwriting &amp; Proof Oracle](https://github.com/fitzss/valun-core/blob/main/valun_core/acceptance_house.py)** · `EXEC.X86.V1` counterfactual proof receipts (`278 B` CBOR) paired with `FIFO-INTERVAL-1` cap conservation (`0` cap multiplication across `10,000` split trials).
 - **[V03R Anti-Omission Reserve](https://github.com/fitzss/valun-core/blob/main/contracts/v03r_anti_omission_reserve.es)** · `treeVersion=1`, `869 B` ErgoTree (`+105 B` over `basis.es`), `K=16` max box `1,917 B <= 3,072 B`. Fast AVL+ claim costs `774`; omitted/vanished tracker direct exit (`M + 2160 <= HEIGHT < M + 6480`, `dataBoxes = []`) costs `712`; cooperative `clear(i, x)` costs `332` (`3`-input cycle `1,092`; `Long.MaxValue` overflow rejected at `316`).
-- **[V03C Prepaid Channel](https://github.com/fitzss/valun-core/blob/main/contracts/v03c_prepaid_channel.es)** · `310 B` ErgoTree using `ChannelRef33 = 0x04 || SELF.id` (prevents EIP-4 `boxId == tokenId` aliasing), mandatory `proveDlog(payee)` voucher claim (`cost = 469`), and post-expiry payer refund (`cost = 45`).
+- **[V03C Prepaid Channel](https://github.com/fitzss/valun-core/blob/main/contracts/v03c_prepaid_channel.es)** · `310 B` ErgoTree using `ChannelRef33 = 0x04 || SELF.id` to prevent EIP-4 ID aliasing, mandatory `proveDlog(payee)` voucher claim (`cost = 469`), and post-expiry payer refund (`cost = 45`).
+- **[V09 Acceptance Vault](https://github.com/fitzss/valun-core/blob/main/contracts/v09_acceptance_vault.es)** · `64 B` guarantee cap.
+- **[V12 Bank](https://github.com/fitzss/valun-core/blob/main/contracts/V12_BANK_VM_PROOFS.json)** · `1,041 B` autonomous vault + `67 B` discount claim · 12/12 VM proofs, 5 exploits rejected.
+- **[V13 Industrial](https://github.com/fitzss/valun-core/blob/main/contracts/V13_INDUSTRIAL_VM_PROOFS.json)** · `509 B` work escrow bill + `757 B` clearing syndicate pool · 15/15 VM proofs, 7 exploits rejected.
+- **[V14 Bitcoin-SPV](https://github.com/fitzss/valun-core/blob/main/contracts/V14_BTC_SPV_VM_PROOFS.json)** · `3,396 B` real bill · 12/12 VM proofs, 7 exploits rejected.
+- **[V15 ZK Dark-Pool](https://github.com/fitzss/valun-core/blob/main/contracts/V15_ZK_PRIVACY_VM_PROOFS.json)** · `768 B` bill + `582 B` solvency vault · 14/14 VM proofs, 7 exploits rejected.
 
-[14 VM cases](https://github.com/fitzss/valun-core/blob/main/contracts/VM_EXECUTION_BENCHMARKS.json) · [Basis comparison](https://github.com/fitzss/valun-core/blob/main/contracts/BASIS_VS_V03R_VM_PROOF.json) · [20 Celaut vectors](https://github.com/fitzss/valun-core/tree/main/integrations/celaut)
+[14/14 base VM cases](https://github.com/fitzss/valun-core/blob/main/contracts/VM_EXECUTION_BENCHMARKS.json) · [Basis comparison](https://github.com/fitzss/valun-core/blob/main/contracts/BASIS_VS_V03R_VM_PROOF.json) · [20 Celaut vectors](https://github.com/fitzss/valun-core/tree/main/integrations/celaut)
 
 </details>
 
@@ -82,7 +91,7 @@ A new ledger starts at **`$0`**; raising it requires your explicit owner signatu
 
 ## Live Public Ergo Testnet Proofs
 
-**16 mined transactions · `$0` real money · heights `695,084–695,087`**
+**16/16 mined transactions · `$0` real money · report window `695,081–695,087` · inclusion heights `695,084–695,087`**
 
 Every transaction below confirmed on public Ergo Testnet and was **independently cross-verified `16/16`** on public Ergo `6.1.3` peer `http://176.9.15.237:9052` (full JSON receipts in [contracts/ERGO_TESTNET_LIVE_PROOFS.json](https://github.com/fitzss/valun-core/blob/main/contracts/ERGO_TESTNET_LIVE_PROOFS.json)).
 
@@ -110,19 +119,27 @@ uvx valun-core setup cursor
 # Request live quotes from the public underwriting peer (zero signup)
 uvx valun-core connect https://valun-peer.fly.dev
 
+# Check V15 viewing keys, confidential splits and five-bill solvency offline
+uvx valun-core privacy demo
+
+# Read Ergo Mainnet height, quorum and vault status from the public bank
+uvx valun-core mainnet status --bank-url https://valun-peer.fly.dev
+
 # Run six peers locally (works offline once cached)
 uvx valun-core demo
 
 # Verify bundled Ergo 6.0.8 contracts & recorded proofs
 uvx valun-core contracts
 
-# Start your own underwriting peer
+# Start your own underwriting peer on localhost
 uvx valun-core node start --name my-bank --port 9100 --acceptance-house
 
 # Audit local SQLite WAL ledger & inspect enabled denominations
 uvx valun-core audit ~/.valun/bank.sqlite3
 uvx valun-core manifest
 ```
+
+For the [3-node operator pilot](https://fitzss.github.io/valun-core/#pilot), start in a private directory. Set `--public-url` to your reachable HTTPS endpoint before [exchanging public PeerCards](https://github.com/fitzss/valun-core/issues/new?title=PeerCard+Exchange+%2F+3-Node+Clearing+Pilot). Keep the generated seed private.
 
 *(On locked-down Windows WDAC hosts, invoke `python -m valun_core ...`.)*
 

@@ -4,23 +4,23 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#05070B" />
-  <title>Valun Core — Hard Spending Limits &amp; Clearing for AI Agents</title>
-  <meta name="description" content="Give Claude Code or Cursor a bank account it cannot drain. $0 default spending cap enforced outside the model, live work-backed par quotes over HTTPS, and 16 confirmed public Ergo Testnet proofs." />
+  <title>Valun Core v0.7.0 — Agent Spending Limits, V14 Bitcoin-SPV &amp; V15 ZK Dark-Pool Clearing</title>
+  <meta name="description" content="Valun Core v0.7.0 · 67/67 Ergo 6.0.8 Sigma VM proofs and 0/10,000 local spending-limit escapes. Explore V14 Bitcoin-SPV and V15 ZK Dark-Pool Clearing or run a peer." />
   <link rel="canonical" href="https://fitzss.github.io/valun-core/" />
 
   <!-- OpenGraph & X/Twitter Card -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Valun Core" />
   <meta property="og:url" content="https://fitzss.github.io/valun-core/" />
-  <meta property="og:title" content="Your agent reads the README. You sign the limit." />
-  <meta property="og:description" content="$0 default cap enforced outside the model (0 / 10,000 escapes). Try the live underwriting peer in 2 seconds with zero signup." />
+  <meta property="og:title" content="Valun Core v0.7.0 — V14 Bitcoin-SPV &amp; V15 ZK Dark-Pool Clearing" />
+  <meta property="og:description" content="67/67 Ergo 6.0.8 Sigma VM proofs · 0/10,000 local spending-limit escapes. Try a live quote or check solvency across five hidden bills." />
   <meta property="og:image" content="https://fitzss.github.io/valun-core/assets/og-card.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="Valun Core — Give your AI agent a bank account it cannot drain." />
+  <meta property="og:image:alt" content="Valun Core — A vault behind a barrier illustrates the agent’s spending limit." />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Your agent reads the README. You sign the limit." />
-  <meta name="twitter:description" content="Hard spending limits for Claude Code and Cursor ($0 default). Try the live peer in one command: uvx valun-core connect https://valun-peer.fly.dev" />
+  <meta name="twitter:title" content="Valun Core v0.7.0 — V14 Bitcoin-SPV &amp; V15 ZK Dark-Pool Clearing" />
+  <meta name="twitter:description" content="67/67 Ergo 6.0.8 Sigma VM proofs · 0/10,000 local spending-limit escapes. Run a peer in one command or try the live ZK lab." />
   <meta name="twitter:image" content="https://fitzss.github.io/valun-core/assets/og-card.png" />
 
   <!-- Geometric Obsidian Vault Favicon & Preload Hero Optical Plate -->
@@ -30,7 +30,7 @@
   <!-- Editorial Frontier Typography (matches the Valun film) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet" />
 
   <style>
     :root {
@@ -48,6 +48,8 @@
       --em-bright: #6EE7B7;
       --em-dim: rgba(52, 211, 153, 0.13);
       --em-border: rgba(52, 211, 153, 0.42);
+      --brass: #E5B969;
+      --violet: #A78BFA;
       --crimson: #F87171;
       --crimson-strong: #EF4444;
       --crimson-dim: rgba(239, 68, 68, 0.13);
@@ -61,7 +63,7 @@
     }
 
     *, *::before, *::after { box-sizing: border-box; }
-    html { scroll-behavior: smooth; background: var(--bg); color: var(--ivory); }
+    html { scroll-behavior: smooth; scroll-padding-top: 76px; background: var(--bg); color: var(--ivory); }
     body {
       margin: 0;
       font-family: var(--sans);
@@ -69,8 +71,9 @@
       color: var(--ivory);
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
+      overflow-wrap: anywhere;
     }
+    code { font-family: var(--mono); }
     a { color: var(--em-bright); text-decoration: none; }
     a:hover { text-decoration: underline; }
     :focus-visible { outline: 2px solid var(--em); outline-offset: 3px; border-radius: 4px; }
@@ -121,11 +124,10 @@
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 22px;
+      gap: clamp(12px, 1.5vw, 20px);
       font-family: var(--mono);
       font-size: 12px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+      white-space: nowrap;
     }
     .nav-links a { color: var(--slate); transition: color 140ms ease; }
     .nav-links a:hover { color: var(--ivory); text-decoration: none; }
@@ -166,7 +168,7 @@
       position: absolute;
       inset: 0;
       background: url('assets/faraday.jpg') 68% 50% / cover no-repeat;
-      opacity: 0.44;
+      opacity: 0.84;
       pointer-events: none;
       will-change: transform;
     }
@@ -202,8 +204,8 @@
       position: absolute;
       inset: 0;
       background:
-        linear-gradient(96deg, rgba(5, 7, 11, 0.96) 0%, rgba(5, 7, 11, 0.86) 52%, rgba(5, 7, 11, 0.46) 84%, rgba(5, 7, 11, 0.82) 100%),
-        linear-gradient(180deg, rgba(5, 7, 11, 0.55) 0%, rgba(5, 7, 11, 0.14) 45%, #05070B 100%);
+        linear-gradient(96deg, rgba(5, 7, 11, 0.96) 0%, rgba(5, 7, 11, 0.82) 48%, rgba(5, 7, 11, 0.06) 84%, rgba(5, 7, 11, 0.62) 100%),
+        linear-gradient(180deg, rgba(5, 7, 11, 0.36) 0%, transparent 45%, #05070B 100%);
       pointer-events: none;
     }
     .hero-inner { position: relative; z-index: 2; }
@@ -221,17 +223,17 @@
     }
     .hero h1 {
       margin: 14px 0 14px;
-      max-width: 860px;
+      max-width: 820px;
       font-family: var(--serif);
-      font-size: clamp(42px, 6.2vw, 72px);
+      font-size: clamp(42px, 5.5vw, 72px);
       font-weight: 400;
       line-height: 0.99;
       letter-spacing: -0.015em;
       color: var(--ivory);
     }
-    .hero h1 em { color: var(--em-bright); font-style: italic; }
+    .hero h1 em { display: block; color: var(--em-bright); font-style: italic; }
     .hero-lead {
-      margin: 0 0 26px;
+      margin: 0 0 20px;
       max-width: 640px;
       font-size: clamp(16px, 2vw, 18.5px);
       color: var(--ivory-soft);
@@ -251,15 +253,13 @@
       overflow: hidden;
     }
     .cmd-tabs {
-      display: flex;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 2px;
       padding: 8px 10px 0;
       border-bottom: 1px solid var(--line);
       background: rgba(248, 250, 252, 0.025);
-      overflow-x: auto;
-      scrollbar-width: none;
     }
-    .cmd-tabs::-webkit-scrollbar { display: none; }
     .cmd-tab {
       appearance: none;
       background: transparent;
@@ -270,12 +270,12 @@
       font-size: 12.5px;
       font-weight: 500;
       letter-spacing: 0.04em;
-      padding: 10px 14px;
+      padding: 10px 2px;
       cursor: pointer;
-      white-space: nowrap;
       transition: color 140ms ease, border-color 140ms ease;
     }
     .cmd-tab:hover { color: var(--ivory); }
+    .cmd-tab:focus-visible { outline-offset: -3px; }
     .cmd-tab.active { color: var(--em-bright); border-bottom-color: var(--em); }
 
     .cmd-body {
@@ -295,11 +295,9 @@
       color: var(--ivory);
       min-width: 0;
       flex: 1 1 260px;
-      overflow-x: auto;
-      white-space: nowrap;
-      scrollbar-width: none;
+      line-height: 1.5;
     }
-    .cmd-line::-webkit-scrollbar { display: none; }
+    .cmd-line code { min-width: 0; user-select: all; }
     .cmd-prompt { color: var(--em); font-weight: 700; user-select: none; }
     .cmd-foot {
       padding: 11px 18px 14px;
@@ -332,7 +330,9 @@
       cursor: pointer;
       border: 1px solid transparent;
       transition: background 140ms ease, border-color 140ms ease, transform 90ms ease;
-      white-space: nowrap;
+      max-width: 100%;
+      text-align: center;
+      line-height: 1.4;
     }
     .btn:active { transform: translateY(1px); }
     .btn-primary { background: var(--em); color: #04100C; }
@@ -345,7 +345,7 @@
 
     /* Hero Metrics Strip */
     .metrics-strip {
-      margin-top: 26px;
+      margin-top: 18px;
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 12px;
@@ -373,18 +373,23 @@
       line-height: 1.35;
     }
 
-    .hero-meta-row {
+    .hero-meta-row, .hero-resources {
       margin-top: 20px;
       display: flex;
       align-items: center;
-      gap: 18px;
+      gap: 8px 20px;
       flex-wrap: wrap;
       font-family: var(--mono);
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--slate);
     }
     .hero-meta-row a { color: var(--ivory-soft); }
-    .hero-meta-row a:hover { color: var(--em-bright); }
+    .hero-meta-row a:hover { color: var(--ivory); }
+    a.zk-link { color: var(--violet); }
+    a.bank-link { color: var(--brass); }
+    a.reserves-link { color: var(--em-bright); }
+    .hero-resources { font-size: 12px; margin-top: 14px; }
+    .hero-resources a { color: var(--slate); }
 
     /* ── Sections ───────────────────────────────────────────────────── */
     .section {
@@ -454,6 +459,7 @@
       justify-content: space-between;
       align-items: center;
       gap: 12px;
+      flex-wrap: wrap;
     }
     .lab-tag {
       font-family: var(--mono);
@@ -644,6 +650,61 @@
       flex-wrap: wrap;
     }
 
+    /* V15 and V14 · separate the recorded VM cases from the live checks */
+    #zkLab { --accent: var(--violet); }
+    #btcLab { --accent: var(--brass); }
+    .frontier {
+      border-top: 2px solid var(--accent);
+      background-image: linear-gradient(160deg, color-mix(in srgb, var(--accent) 9%, transparent), transparent 38%);
+    }
+    .frontier .eyebrow { color: var(--accent); font-size: 11px; letter-spacing: 0.12em; }
+    .mechanics { margin: 0; font-size: 14px; color: var(--ivory-soft); }
+    .mechanics > div {
+      display: grid;
+      grid-template-columns: 100px 1fr;
+      gap: 12px;
+      border-top: 1px solid var(--line);
+      padding: 10px 0;
+    }
+    .mechanics dt, .vm-link { color: var(--accent); font: 500 12px/1.65 var(--mono); }
+    .mechanics dd { margin: 0; }
+    .mechanics code, .frontier strong { color: var(--ivory); }
+    .lab-console {
+      background: var(--bg-code);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px;
+      margin-top: auto;
+      color: var(--ivory-soft);
+      font: 13px/1.65 var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .console-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      font-size: 11px;
+      color: var(--slate);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    #refreshHeight {
+      font: inherit;
+      color: var(--em-bright);
+      background: transparent;
+      border: 0;
+      padding: 5px;
+      cursor: pointer;
+    }
+    #refreshHeight:hover { text-decoration: underline; }
+    #refreshHeight:disabled { cursor: wait; opacity: 0.6; }
+    .lab-console .ok { color: var(--em-bright); }
+    .lab-console .warn { color: var(--brass); }
+    .lab-console .err { color: var(--crimson); }
+    .frontier .lab-actions { margin-top: 0; flex-direction: column; align-items: stretch; }
+    .frontier .btn-ghost { color: var(--accent); }
+
     @media (prefers-reduced-motion: no-preference) {
       #shield.on #split .beam { animation: beamHit 280ms ease-in forwards; }
       #shield.on #split .seam-line { animation: seamPulse 520ms 240ms ease-out; }
@@ -726,6 +787,7 @@
     }
     .peer-input {
       flex: 1 1 260px;
+      min-width: 0;
       min-height: 40px;
       padding: 0 14px;
       border-radius: 8px;
@@ -756,6 +818,23 @@
     .terminal-log .err { color: var(--crimson); }
     .terminal-log .warn { color: var(--amber); }
 
+    #pilot {
+      margin-top: 18px;
+      padding: 22px;
+      background: var(--bg-elev);
+      border: 1px solid var(--em-border);
+      border-radius: 14px;
+    }
+    #pilot h3 { margin: 0 0 8px; font: 400 30px/1.15 var(--serif); }
+    #pilot h3 em { color: var(--em-bright); }
+    #pilot .cmd-body {
+      margin: 16px 0;
+      border-radius: 10px;
+      background: var(--bg-code);
+      border: 1px solid var(--line);
+    }
+    #pilot .lab-actions { font: 13px/1.6 var(--mono); gap: 8px 24px; }
+
     details.drawer {
       margin-top: 14px;
       border: 1px solid var(--line);
@@ -781,8 +860,10 @@
       font-family: var(--mono);
       font-size: 12px;
       color: var(--ivory-soft);
-      overflow-x: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
       max-height: 360px;
+      overflow-y: auto;
     }
     details.drawer ul {
       margin: 12px 0 4px;
@@ -858,6 +939,7 @@
       margin-bottom: 24px;
     }
     .honesty-box strong { color: var(--ivory); }
+    .honesty-box p { margin: 8px 0 0; }
     .footer-row {
       display: flex;
       justify-content: space-between;
@@ -869,26 +951,53 @@
     }
     .footer-links { display: flex; gap: 18px; flex-wrap: wrap; }
 
-    /* ── Mobile Responsive Perfection (Tested down to 390px) ────────── */
+    /* Keep all six commands and the three live links visible on mobile. */
+    @media (max-width: 1030px) {
+      .nav-links a[href="#proofs"], .nav-links a[href^="https://github.com"] { display: none; }
+    }
     @media (max-width: 900px) {
+      html { scroll-padding-top: 106px; }
+      .topbar-inner { flex-wrap: wrap; gap: 0; padding-block: 8px 0; }
+      .nav-links { order: 1; width: 100%; justify-content: space-between; }
+      .nav-links a { padding: 10px 0; }
       .labs-grid { grid-template-columns: 1fr; }
       .prism-steps { grid-template-columns: 1fr; }
       .live-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .nav-links { display: none; }
+      .hero-corners { display: none; }
+      .hero-scrim { background: linear-gradient(90deg, var(--bg), rgba(5, 7, 11, 0.56)); }
+      .cmd-tab { font-size: 12px; }
     }
     @media (max-width: 640px) {
-      .container { padding: 0 16px; }
+      .container { padding-inline: 16px; }
+      .nav-links a[href^="#"] { display: none; }
+      .nav-links { gap: 8px; font: 600 clamp(10px, 3vw, 13px) var(--sans); white-space: normal; }
+      .peer-pill { font-size: 10px; padding: 6px 9px; }
       .hero { padding: 20px 0 32px; }
-      .hero h1 { font-size: 38px; margin: 10px 0 10px; }
+      .hero h1 { font-size: clamp(26px, 8.05vw, 48px); margin: 10px 0; line-height: 1.08; }
+      .eyebrow { font-size: 11px; letter-spacing: 0.11em; }
       .hero-lead { font-size: 14.5px; margin-bottom: 16px; }
-      .hero-corners { display: none; }
-      .cmd-tabs { padding: 6px 6px 0; gap: 0; }
-      .cmd-tab { padding: 9px 10px; font-size: 11.5px; }
+      .hero-meta-row { display: grid; grid-template-columns: 1fr 1fr; font-size: 12px; gap: 0 10px; margin-top: 10px; }
+      .hero-meta-row a { padding: 8px 0; }
+      .cmd-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 6px 0; gap: 0; }
+      .cmd-tab { min-height: 40px; font-size: 11.5px; }
       .cmd-body { flex-direction: column; align-items: stretch; padding: 14px; gap: 12px; }
-      .cmd-line { flex: 0 0 auto; white-space: normal; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45; }
+      .cmd-line { flex: 0 0 auto; align-items: baseline; font-size: 13px; }
+      .cmd-foot { gap: 6px; padding: 10px 14px; font-size: 12px; }
       .cmd-body .btn { width: 100%; }
-      .metrics-strip { grid-template-columns: 1fr; margin-top: 16px; }
-      .live-grid { grid-template-columns: 1fr 1fr; }
+      .metrics-strip { grid-template-columns: 1fr; margin-top: 10px; gap: 6px; }
+      .metric-cell { display: grid; grid-template-columns: 110px 1fr; align-items: center; padding: 10px 12px; gap: 10px; }
+      .metric-val { font-size: 16px; }
+      .metric-lbl { margin: 0; }
+      .section { padding-block: 36px; }
+      .lab-card, .peer-shell-inner, #pilot { padding: 16px; }
+      .lab-top { gap: 6px; }
+      .lab-tag { font-size: 10px; }
+      .mechanics > div { grid-template-columns: 1fr; gap: 3px; }
+      .btn { padding: 8px 10px; font-size: 12px; }
+      .peer-controls .btn, .lab-actions .btn { width: 100%; }
+      .live-stat { padding: 12px; }
+      .live-stat .v { font-size: 15px; }
+      .peer-input { font-size: 16px; }
       /* Stack receipts cleanly into zero-overflow mobile cards */
       .table-wrap { border: 0; background: transparent; overflow-x: visible; }
       table.proofs, table.proofs tbody, table.proofs tr, table.proofs td { display: block; width: 100%; }
@@ -919,9 +1028,12 @@
         VALUN-CORE
       </a>
       <nav class="nav-links" aria-label="Primary">
-        <a href="#labs">Interactive Labs</a>
-        <a href="#live-peer">Live Peer</a>
-        <a href="#proofs">Testnet Proofs</a>
+        <a href="#labs">Labs</a>
+        <a href="#pilot">Run a peer</a>
+        <a href="#proofs">Testnet</a>
+        <a class="zk-link" href="https://valun-peer.fly.dev/privacy">V15 ZK Lab ↗</a>
+        <a class="bank-link" href="https://valun-peer.fly.dev/bank">Mainnet Bank ↗</a>
+        <a class="reserves-link" href="https://valun-peer.fly.dev/bank/reserves.json">Proof-of-Reserves ↗</a>
         <a href="https://github.com/fitzss/valun-core">GitHub ↗</a>
       </nav>
       <a id="navPeerPill" class="peer-pill waking" href="#live-peer">
@@ -938,71 +1050,78 @@
       <div class="hero-scrim" aria-hidden="true"></div>
       <div class="hero-corners" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i></div>
       <div class="container hero-inner">
-        <div class="eyebrow">VALUN-CORE v0.2.3 &nbsp;·&nbsp; CLAUDE CODE + CURSOR &nbsp;·&nbsp; OFFICIAL MCP REGISTRY</div>
-        <h1>Give your AI agent a bank account it <em>cannot drain.</em></h1>
+        <div class="eyebrow">Valun-Core v0.7.0 · Ergo 6.0.8</div>
+        <h1>Your agent asks to spend. <em>You sign the limit.</em></h1>
         <p class="hero-lead">
-          Valun checks every spending request locally, <strong>outside the model’s context</strong>. New ledgers start at <strong>$0</strong> — only your owner signature can raise the limit.
+          Valun checks each request from Claude Code or Cursor locally, outside the model. The spending cap starts at <strong>$0</strong>. Try a live quote or prove solvency across five hidden bills.
         </p>
 
         <!-- Primary 1-Click Terminal Deck (Immediately Visible Above the Fold) -->
         <div class="cmd-deck" role="region" aria-label="Quickstart commands">
-          <div class="cmd-tabs" role="tablist">
-            <button type="button" class="cmd-tab active" role="tab" aria-selected="true" id="tab-live" onclick="selectTab('live')">Live peer</button>
-            <button type="button" class="cmd-tab" role="tab" aria-selected="false" id="tab-claude" onclick="selectTab('claude')">Claude Code</button>
-            <button type="button" class="cmd-tab" role="tab" aria-selected="false" id="tab-cursor" onclick="selectTab('cursor')">Cursor</button>
-            <button type="button" class="cmd-tab" role="tab" aria-selected="false" id="tab-demo" onclick="selectTab('demo')">Local demo</button>
+          <div class="cmd-tabs" role="tablist" aria-label="Choose a command">
+            <button type="button" class="cmd-tab active" role="tab" aria-controls="cmdPanel" aria-selected="true" id="tab-live">Live peer</button>
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-privacy">V15 ZK</button>
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-claude">Claude Code</button>
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-cursor">Cursor</button>
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-contracts">Contracts</button>
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-demo">Local demo</button>
           </div>
-          <div class="cmd-body">
-            <div class="cmd-line">
-              <span class="cmd-prompt" aria-hidden="true">▸</span>
-              <code id="cmdBox">uvx valun-core connect https://valun-peer.fly.dev</code>
+          <div id="cmdPanel" role="tabpanel" aria-labelledby="tab-live">
+            <div class="cmd-body">
+              <div class="cmd-line">
+                <span class="cmd-prompt" aria-hidden="true">▸</span>
+                <code id="cmdBox">uvx valun-core connect https://valun-peer.fly.dev</code>
+              </div>
+              <button type="button" class="btn btn-primary" id="copyCmdBtn" data-copy="cmdBox" aria-live="polite">Copy command</button>
             </div>
-            <button type="button" class="btn btn-primary" id="copyCmdBtn" onclick="copyCommand()">Copy command</button>
+            <div class="cmd-foot">
+              <span id="cmdNote" aria-live="polite">The unbacked bill gets no bid. Verified work earns a quote at 100% of face value (95 bps fee). No funds move.</span>
+              <span>Requires <strong>uv</strong> · Python 3.12+</span>
+            </div>
           </div>
-          <div class="cmd-foot">
-            <span id="cmdNote">Compare an unbacked bill (<strong>0% no bid</strong>) against verified work (<strong>100% of face value · 95 bps</strong>). No signup. No funds move.</span>
-            <span>Requires <strong>uv</strong> · Python 3.12+</span>
-          </div>
+        </div>
+
+        <div class="hero-meta-row">
+          <a class="zk-link" href="https://valun-peer.fly.dev/privacy">V15 ZK Lab ↗</a>
+          <a class="bank-link" href="https://valun-peer.fly.dev/bank">Mainnet Bank ↗</a>
+          <a class="reserves-link" href="https://valun-peer.fly.dev/bank/reserves.json">Proof-of-Reserves ↗</a>
+          <a href="#pilot">Run a peer ↓</a>
         </div>
 
         <!-- 3 High-Signal Evidence Metrics -->
         <div class="metrics-strip">
           <div class="metric-cell hi">
             <div class="metric-val">0 / 10,000</div>
-            <div class="metric-lbl">Spending-limit escapes in adversarial trials</div>
+            <div class="metric-lbl">Spending-limit escapes in local adversarial trials</div>
           </div>
           <div class="metric-cell">
-            <div class="metric-val">$0 → 100% PAR</div>
-            <div class="metric-lbl">Verified bug fix quoted at full face value (95 bps)</div>
+            <div class="metric-val">67 / 67</div>
+            <div class="metric-lbl">Unmodified Ergo 6.0.8 Sigma VM proofs · 26 exploits rejected</div>
           </div>
           <div class="metric-cell">
             <div class="metric-val">16 / 16</div>
-            <div class="metric-lbl">Confirmed transactions on public Ergo Testnet</div>
+            <div class="metric-lbl">Confirmed transactions on public Ergo Testnet · $0 real money</div>
           </div>
         </div>
 
-        <div class="hero-meta-row">
+        <div class="hero-resources">
           <a href="https://github.com/fitzss/valun-core">GitHub ↗</a>
-          <span>·</span>
-          <a href="https://pypi.org/project/valun-core/">PyPI 0.2.3 ↗</a>
-          <span>·</span>
+          <a href="https://pypi.org/project/valun-core/">PyPI 0.7.0 ↗</a>
           <a href="https://valun-peer.fly.dev">Public Peer ↗</a>
-          <span>·</span>
           <a href="https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md">Ergo 6.0.8 Proof Pack ↗</a>
-          <span>·</span>
           <span>MIT · Standard library only</span>
         </div>
       </div>
     </section>
 
-    <!-- Section 1: Three Interactive Proof Labs -->
+    <!-- Section 1: Interactive Proof Labs -->
     <section class="section" id="labs">
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow">STEP THROUGH THE EXPERIMENTS</div>
-            <h2>Three proofs. <em>Test each mechanism.</em></h2>
-            <p class="section-sub">Trigger the prompt-injection simulation, trace how $0 capital earns a par quote, and execute the three-peer clearing cycle from the film.</p>
+            <div class="eyebrow">Five interactive labs</div>
+            <h2>From a spending limit to <em>public solvency.</em></h2>
+            <p class="section-sub">Replay a blocked transfer, a clearing cycle and a work-backed quote. Or jump to the live <a class="zk-link" href="#zkLab">V15 solvency check</a> and <a class="bank-link" href="#btcLab">V14 bank console</a>.</p>
           </div>
         </div>
 
@@ -1109,7 +1228,7 @@
               <span class="lab-tag">CLI Example Flow</span>
             </div>
             <h3>A failing test becomes a full-value quote.</h3>
-            <p class="lab-desc">A builder starts with $0 in reserve. Unbacked promises get no bid; once a patch turns a failing test green, a competing peer guarantees the bill for 95 bps.</p>
+            <p class="lab-desc">A builder starts with $0 in reserve. The unbacked bill gets no bid. Once a patch turns a failing test green, a competing peer offers a capped guarantee for 95 bps.</p>
 
             <div class="prism-steps">
               <div class="p-step bad" id="pStep1">
@@ -1134,6 +1253,62 @@
               <a class="btn btn-ghost" href="#live-peer">Test Real Public Peer ↓</a>
             </div>
           </article>
+
+          <!-- Lab 04 · Remote proof over a sample book -->
+          <article class="lab-card frontier" id="zkLab">
+            <div class="eyebrow">04 / V15 ZK DARK-POOL &amp; PUBLIC SOLVENCY</div>
+            <h3>Can the bank leave out a bill?</h3>
+            <p class="lab-desc">Keep each bill private, let an auditor inspect one, and prove the vault covers the whole book. Two covenants run on unmodified Ergo 6.0.8 Sigma L1 with zero zk-SNARKs and zero trusted setup.</p>
+            <dl class="mechanics">
+              <div>
+                <dt>768 B bill</dt>
+                <dd>Homomorphic Pedersen commitments <code>C = v·H + r·G</code> preserve value across splits. A 1-of-4 <code>SigmaOr</code> ring hides which Acceptance House signed.</dd>
+              </div>
+              <div>
+                <dt>Audit</dt>
+                <dd>Zcash-style read-only viewing keys let an auditor prove one disclosure with Chaum-Pedersen <code>proveDHTuple</code> while keeping the key private.</dd>
+              </div>
+              <div>
+                <dt>582 B vault</dt>
+                <dd>The vault sums encrypted liabilities in <code>R6</code>. The anti-FTX test drops one bill from the reported total and checks for rejection.</dd>
+              </div>
+            </dl>
+            <a class="vm-link" href="https://github.com/fitzss/valun-core/blob/main/contracts/V15_ZK_PRIVACY_VM_PROOFS.json">14/14 VM proofs · 7 exploits rejected · ZK JIT costs 297–449 ↗</a>
+            <div class="lab-console">
+              <div class="console-label">Live demo · 10 ERG sample reserve · 2 ERG floor</div>
+              <div id="zkResult" role="status" aria-live="polite" aria-atomic="true">Ask the peer to check five hidden bills. No funds move.</div>
+              <details class="drawer" id="zkDetails" hidden>
+                <summary>Inspect the peer’s proof JSON</summary>
+                <pre id="zkProof"></pre>
+              </details>
+            </div>
+            <div class="lab-actions">
+              <button type="button" class="btn btn-primary" id="runZkSolvencyBtn" aria-controls="zkResult">Run live solvency check</button>
+              <a class="btn btn-ghost" href="https://valun-peer.fly.dev/privacy">Open 4-Desk V15 ZK Workbench ↗</a>
+            </div>
+          </article>
+
+          <!-- Lab 05 · Recorded Bitcoin input and live Ergo observations -->
+          <article class="lab-card frontier" id="btcLab">
+            <div class="eyebrow">05 / V14 BITCOIN-SETTLED FREE BANKING</div>
+            <h3>Can a Bitcoin payment release collateral?</h3>
+            <p class="lab-desc">Hal Finney proposed Bitcoin as reserve money in December 2010. V14 adds Bitcoin settlement as Pillar 4 in Chepurnoy’s four-pillar model. Its <strong>3,396 B</strong> Sigma v6 covenant uses the <code>BitcoinHeaderRelay</code> ABI of MIT-licensed <a href="https://github.com/a-shannon/ergo-bitcoin-spv">a-shannon/ergo-bitcoin-spv ↗</a> directly.</p>
+            <p class="lab-desc">The VM checked Bitcoin Mainnet block <strong>#980,061</strong>, TX <code>e6e78b76…</code> at Merkle depth 13 for <strong>18,856 sats</strong>.</p>
+            <dl class="mechanics">
+              <div><dt>Cost 4,566</dt><dd>Bitcoin-SPV settlement with a <strong>0 B</strong> Sigma spending proof. The transaction supplies the Merkle path.</dd></div>
+              <div><dt>Cost 1,799</dt><dd>Gasless default seizure by an agent holding <strong>0.000 ERG</strong>. The bill covers the fee.</dd></div>
+              <div><dt>Cost 1,869</dt><dd>Atomic commercial paper factoring transfers the bill to a new holder.</dd></div>
+            </dl>
+            <a class="vm-link" href="https://github.com/fitzss/valun-core/blob/main/contracts/V14_BTC_SPV_VM_PROOFS.json">12/12 VM proofs · 7 exploits rejected ↗</a>
+            <div class="lab-console">
+              <div class="console-label">Ergo Mainnet quorum <button type="button" id="refreshHeight" aria-controls="mainnetHeightBadge">Refresh</button></div>
+              <div id="mainnetHeightBadge" role="status" aria-live="polite" aria-atomic="true">Checking height and quorum…</div>
+            </div>
+            <div class="lab-actions">
+              <a class="btn btn-primary" href="https://valun-peer.fly.dev/bank">Open Live Mainnet Bank Console ↗</a>
+              <a class="btn btn-ghost" href="https://valun-peer.fly.dev/bank/reserves.json">Signed Proof-of-Reserves ↗</a>
+            </div>
+          </article>
         </div>
       </div>
     </section>
@@ -1145,7 +1320,7 @@
           <div>
             <div class="eyebrow">LIVE PUBLIC PEER · REAL HTTPS WIRE</div>
             <h2>Inspect <em>valun-peer.fly.dev</em> live.</h2>
-            <p class="section-sub">Your browser fetches <code>/health</code> and <code>/valun/p2p/card.json</code> directly from the public Fly.io Acceptance House, checking peer identity, protocol version, and live counters.</p>
+            <p class="section-sub">Compare the peer ID and key in <code>/health</code> and <code>/valun/p2p/card.json</code>. The peer reports signature validity. The CLI verifies it locally. Counters reset on redeploy.</p>
           </div>
         </div>
 
@@ -1175,6 +1350,22 @@
             </details>
           </div>
         </div>
+
+        <article id="pilot">
+          <h3>Run a Sovereign Peer <em>(3-Node Operator Pilot)</em></h3>
+          <p class="lab-desc">Start a local Acceptance House in a private directory. Inspect its signed PeerCard at <code>127.0.0.1:9100/valun/p2p/card.json</code>. For the pilot, set <code>--public-url</code> to your reachable HTTPS endpoint. Share only the public card and keep the seed private.</p>
+          <div class="cmd-body">
+            <div class="cmd-line">
+              <span class="cmd-prompt" aria-hidden="true">▸</span>
+              <code id="pilotCmd">uvx valun-core node start --name my-bank --port 9100 --acceptance-house</code>
+            </div>
+            <button type="button" class="btn btn-primary" data-copy="pilotCmd" aria-live="polite">Copy command</button>
+          </div>
+          <div class="lab-actions">
+            <a href="https://github.com/fitzss/valun-core/issues/new?title=PeerCard+Exchange+%2F+3-Node+Clearing+Pilot">Exchange PeerCards on GitHub ↗</a>
+            <a href="https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md">Ergo 6.0.8 Proof Pack ↗</a>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -1183,11 +1374,11 @@
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow">ON-CHAIN EVIDENCE · HEIGHTS 695,084–695,087</div>
+            <div class="eyebrow">Testnet report · blocks 695,081–695,087</div>
             <h2>16 / 16 confirmed on <em>public Ergo Testnet.</em></h2>
-            <p class="section-sub">Independently cross-verified on public Ergo <code>6.1.3</code> node <code>http://176.9.15.237:9052</code>. Seven headline outcomes below; nine additional transactions funded the locks and anchored the tracker.</p>
+            <p class="section-sub">A second public Ergo <code>6.1.3</code> node confirmed all 16 transactions at heights 695,084–695,087. Seven outcomes appear below. Nine other transactions funded the locks and anchored the tracker.</p>
           </div>
-          <button type="button" class="btn btn-ghost" id="verifyBtn" onclick="verifyReceipts()">Verify 16 Receipts Live</button>
+          <button type="button" class="btn btn-ghost" id="verifyBtn" onclick="verifyReceipts()">Check 16 GitHub Receipts</button>
         </div>
 
         <div class="proof-pills">
@@ -1255,7 +1446,7 @@
 
         <details class="drawer" id="auditDrawer">
           <summary>In-browser GitHub receipt audit output</summary>
-          <pre id="auditOutput">Click “Verify 16 Receipts Live” above to fetch contracts/ERGO_TESTNET_LIVE_PROOFS.json directly from GitHub.</pre>
+          <pre id="auditOutput">Click “Check 16 GitHub Receipts” to read contracts/ERGO_TESTNET_LIVE_PROOFS.json from GitHub.</pre>
         </details>
 
         <details class="drawer">
@@ -1269,13 +1460,17 @@
           </ul>
         </details>
 
-        <details class="drawer">
-          <summary>Protocol &amp; Ergo 6.0.8 covenant specs (for reviewers)</summary>
+        <details class="drawer" id="covenants">
+          <summary>Ergo 6.0.8 covenant specs · 10 compiled Mainnet P2S covenants · 67/67 VM proofs · 26 exploits rejected</summary>
           <ul>
-            <li><strong>MCP Server (<code>valun-bank/1</code>):</strong> 6 closed-schema tools, <code>64 KiB</code> frame ceiling, atomic integer strings, <code>request_id</code> idempotency, SQLite <code>WAL</code> double-entry storage.</li>
-            <li><strong>Underwriting &amp; Proof Oracle:</strong> <code>EXEC.X86.V1</code> deterministic counterfactual receipts (<code>278 B</code> CBOR) + <code>FIFO-INTERVAL-1</code> cap conservation (<code>0</code> cap multiplication across <code>10,000</code> split trials).</li>
-            <li><strong>V03R Anti-Omission Reserve:</strong> <code>869 B</code> ErgoTree (<code>treeVersion=1</code>, <code>+105 B</code> over <code>basis.es</code>), direct exit at <code>HEIGHT &gt;= M + 2160</code> with <code>dataBoxes = []</code> (<code>cost = 712</code>), atomic <code>clear(i, x)</code> (<code>cost = 332</code>; 3-input cycle <code>1,092</code>).</li>
-            <li><strong>V03C Prepaid Channel:</strong> <code>310 B</code> ErgoTree with <code>ChannelRef33 = 0x04 || SELF.id</code> preventing EIP-4 <code>boxId == tokenId</code> aliasing and mandatory <code>proveDlog(payee)</code>.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/VM_EXECUTION_BENCHMARKS.json">Base suite · 14/14</a> — Includes the V03R anti-omission reserve <code>869 B</code> (tracker-free exit costs 712, atomic clear costs 332) and V03C prepaid channel <code>310 B</code> with mandatory <code>proveDlog(payee)</code>.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/COMPILED_MANIFEST.json">V09 · compiled manifest</a> — Acceptance vault <code>64 B</code> enforces the guarantee cap.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/V12_BANK_VM_PROOFS.json">V12 · 12/12</a> — Autonomous bank vault <code>1,041 B</code> and discount claim <code>67 B</code> · 5 exploits rejected.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/V13_INDUSTRIAL_VM_PROOFS.json">V13 · 15/15</a> — Work escrow bill <code>509 B</code> and clearing syndicate pool <code>757 B</code> · 7 exploits rejected.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/V14_BTC_SPV_VM_PROOFS.json">V14 · 12/12</a> — Bitcoin-SPV real bill <code>3,396 B</code> · 7 exploits rejected.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/V15_ZK_PRIVACY_VM_PROOFS.json">V15 · 14/14</a> — ZK dark-pool bill <code>768 B</code> (8/8) and solvency vault <code>582 B</code> (6/6) · 7 exploits rejected.</li>
+            <li><strong>MCP server</strong> · <code>valun-bank/1</code> exposes 6 closed-schema tools with a <code>64 KiB</code> frame ceiling, atomic integer strings, <code>request_id</code> idempotency and SQLite <code>WAL</code> double-entry storage.</li>
+            <li><strong>Underwriting</strong> · <code>EXEC.X86.V1</code> counterfactual receipts (<code>278 B</code> CBOR) and <code>FIFO-INTERVAL-1</code> cap conservation across 10,000 local split trials.</li>
           </ul>
         </details>
       </div>
@@ -1286,10 +1481,14 @@
   <footer>
     <div class="container">
       <div class="honesty-box">
-        <strong>Evidence &amp; limitations:</strong> All on-chain receipts above ran on <strong>public Ergo Testnet ($0 real money)</strong>; a separate input paid the 1M nanoERG miner fee on clearing transactions. Ergo 6.0.8 VM cost benchmarks ran offline locally. Browser demos 01 and 03 above are illustrative replays of the real CLI/test suite; Lab 02 replays confirmed testnet tx <code>fb569011…</code>; the Live Peer section queries <code>valun-peer.fly.dev</code> over real HTTPS. Stage 4 <code>USE</code> stays disabled by default.
+        <strong>Evidence &amp; limitations · v0.7.0</strong>
+        <p><strong>Ergo Mainnet</strong> · Real capital funded on-chain so far is <strong>0.0000 ERG</strong>. The bank indexes 10 compiled Mainnet P2S covenants ready for Nautilus cold-key genesis.</p>
+        <p><strong>Public Ergo Testnet</strong> · 16/16 mined transactions ($0 real money). A separate input paid the 1M nanoERG miner fee on clearing transactions.</p>
+        <p><strong>Offline VM</strong> · 67/67 Sigma VM proofs on the unmodified <code>ergo-6.0.8.jar</code>, including 26 rejected exploits across V12–V15. <strong>Local stress test</strong> · 0/10,000 spending-limit escapes.</p>
+        <p>Labs 01 and 03 simulate CLI and test flows. Lab 02 replays Testnet transaction <code>fb569011…</code>. Lab 04 asks the peer to verify a sample book. Lab 05 pairs recorded VM results with live Ergo network data. Stage 4 <code>USE</code> remains disabled by default.</p>
       </div>
       <div class="footer-row">
-        <span>valun-core 0.2.3 &nbsp;·&nbsp; io.github.fitzss/valun-core &nbsp;·&nbsp; Pure Python 3.12+ &nbsp;·&nbsp; MIT</span>
+        <span>valun-core 0.7.0 &nbsp;·&nbsp; io.github.fitzss/valun-core &nbsp;·&nbsp; Pure Python 3.12+ &nbsp;·&nbsp; MIT</span>
         <div class="footer-links">
           <a href="https://github.com/fitzss/valun-core">GitHub ↗</a>
           <a href="https://pypi.org/project/valun-core/">PyPI ↗</a>
@@ -1303,57 +1502,78 @@
   <script>
     const TABS = {
       live: {
-        cmd: 'uvx valun-core connect https://valun-peer.fly.dev',
-        note: 'Compare an unbacked bill (<strong>0% no bid</strong>) against verified work (<strong>100% of face value · 95 bps</strong>). No signup. No funds move.',
-        btn: 'Copy live command'
+        cmd: document.getElementById('cmdBox').textContent,
+        note: document.getElementById('cmdNote').textContent
+      },
+      privacy: {
+        cmd: 'uvx valun-core privacy demo',
+        note: 'Run the V15 ZK dark-pool demo offline in ~2s once cached. Check a Chaum-Pedersen audit and an anti-FTX solvency proof.'
       },
       claude: {
         cmd: 'uvx valun-core setup claude',
-        note: 'Writes <strong>.mcp.json</strong> with a <strong>$0 starting cap</strong>. Keys stay in ~/.valun/ outside model context.',
-        btn: 'Copy Claude setup'
+        note: 'Write .mcp.json for Claude Code with a $0 starting cap. Keys stay in ~/.valun/ outside model context.'
       },
       cursor: {
         cmd: 'uvx valun-core setup cursor',
-        note: 'Writes <strong>.cursor/mcp.json</strong> with 6 closed-schema bank tools and a <strong>$0 starting cap</strong>.',
-        btn: 'Copy Cursor setup'
+        note: 'Write .cursor/mcp.json with six closed-schema bank tools and a $0 starting cap.'
+      },
+      contracts: {
+        cmd: 'uvx valun-core contracts',
+        note: 'Audit bundled evidence for 10 compiled Ergo 6.0.8 Mainnet covenants, 67/67 recorded VM proofs and 16/16 Testnet receipts.'
       },
       demo: {
         cmd: 'uvx valun-core demo',
-        note: 'Boots 6 local peers, verifies a real bug fix, clears a 3-peer debt cycle, and settles a $0-capital builder. Runs offline once cached.',
-        btn: 'Copy demo command'
+        note: 'Start six local peers, verify a bug fix and clear a three-peer debt cycle. Runs offline once cached.'
       }
     };
 
-    let currentTab = 'live';
+    const tabs = Array.from(document.querySelectorAll('.cmd-tab'));
     function selectTab(k) {
-      currentTab = k;
-      for (const id of Object.keys(TABS)) {
-        const el = document.getElementById('tab-' + id);
-        const active = id === k;
+      for (const el of tabs) {
+        const active = el.id === 'tab-' + k;
         el.classList.toggle('active', active);
-        el.setAttribute('aria-selected', active ? 'true' : 'false');
+        el.setAttribute('aria-selected', String(active));
+        el.tabIndex = active ? 0 : -1;
       }
+      document.getElementById('cmdPanel').setAttribute('aria-labelledby', 'tab-' + k);
       document.getElementById('cmdBox').textContent = TABS[k].cmd;
-      document.getElementById('cmdNote').innerHTML = TABS[k].note;
-      document.getElementById('copyCmdBtn').textContent = TABS[k].btn;
+      document.getElementById('cmdNote').textContent = TABS[k].note;
+      document.getElementById('copyCmdBtn').textContent = 'Copy command';
     }
 
-    async function copyCommand() {
-      const btn = document.getElementById('copyCmdBtn');
-      const txt = document.getElementById('cmdBox').textContent;
-      const orig = TABS[currentTab].btn;
-      try {
-        await navigator.clipboard.writeText(txt);
-        btn.textContent = 'Copied ✓';
-      } catch {
-        const range = document.createRange();
-        range.selectNodeContents(document.getElementById('cmdBox'));
-        const sel = window.getSelection();
-        sel.removeAllRanges();
-        sel.addRange(range);
-        btn.textContent = 'Select & copy';
-      }
-      setTimeout(() => { btn.textContent = orig; }, 2000);
+    tabs.forEach((tab, index) => {
+      tab.onclick = () => selectTab(tab.id.slice(4));
+      tab.onkeydown = (event) => {
+        const next = {
+          ArrowLeft: (index + tabs.length - 1) % tabs.length,
+          ArrowRight: (index + 1) % tabs.length,
+          Home: 0, End: tabs.length - 1
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        tabs[next].focus();
+        tabs[next].click();
+      };
+    });
+
+    for (const btn of document.querySelectorAll('[data-copy]')) {
+      const code = document.getElementById(btn.dataset.copy);
+      const label = btn.textContent;
+      let timer;
+      btn.onclick = async () => {
+        const command = code.textContent;
+        clearTimeout(timer);
+        try {
+          await navigator.clipboard.writeText(command);
+          if (code.textContent !== command) return;
+          btn.textContent = 'Copied ✓';
+        } catch {
+          if (code.textContent !== command) return;
+          window.getSelection().selectAllChildren(code);
+          btn.textContent = 'Copy selected text';
+        }
+        timer = setTimeout(() => { btn.textContent = label; }, 2000);
+      };
     }
 
     // ── Lab 01: Interactive Faraday Prompt-Injection Replay ─────────
@@ -1448,6 +1668,107 @@
       };
     })();
 
+    // The peer verifies the cryptography. Only display results for the requested sample.
+    async function bankJson(url, options = {}) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        const res = await fetch(url, { ...options, cache: 'no-store', signal: controller.signal });
+        if (!res.ok) throw new Error('Bank request failed');
+        const data = await res.json();
+        if (data?.ok !== true) throw new Error('Bank response unavailable');
+        return data;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    function statusLine(text, tone = '') {
+      const line = document.createElement('div');
+      line.className = tone;
+      line.textContent = text;
+      return line;
+    }
+
+    const runZk = document.getElementById('runZkSolvencyBtn');
+    runZk.onclick = async () => {
+      const result = document.getElementById('zkResult');
+      const details = document.getElementById('zkDetails');
+      const raw = document.getElementById('zkProof');
+      const sample = { reserve_nanoerg: 10000000000, min_reserve_floor_nanoerg: 2000000000 };
+      runZk.disabled = true;
+      details.hidden = true;
+      details.open = false;
+      raw.textContent = '';
+      result.textContent = 'Checking the aggregate proof and the omitted-bill test…';
+      try {
+        const data = await bankJson('https://valun-peer.fly.dev/bank/privacy/zk-solvency', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sample)
+        });
+        const proof = data.proof;
+        const total = proof.disclosed_aggregate_liabilities_nanoerg;
+        if (proof.reserve_nanoerg !== sample.reserve_nanoerg ||
+            proof.min_reserve_floor_nanoerg !== sample.min_reserve_floor_nanoerg ||
+            proof.bill_count !== 5 || !Number.isSafeInteger(total) || total < 0 ||
+            typeof data.solvency_verified !== 'boolean' ||
+            typeof data.ftx_off_book_omission_rejected !== 'boolean' ||
+            data.individual_clients_or_amounts_disclosed !== 0) {
+          result.replaceChildren(statusLine('Unexpected sample response. No proof confirmed.', 'warn'));
+          return;
+        }
+        const solvent = data.solvency_verified && total <= proof.reserve_nanoerg - proof.min_reserve_floor_nanoerg;
+        const rejected = data.ftx_off_book_omission_rejected;
+        result.replaceChildren(
+          statusLine(solvent ? 'Peer verified the solvency proof' : 'Solvency proof failed', solvent ? 'ok' : 'err'),
+          statusLine(proof.bill_count + ' hidden bills · ' + total / 1e9 + ' ERG total liabilities'),
+          statusLine('Individual clients or amounts disclosed · 0'),
+          statusLine(rejected ? 'Omitted bill · rejected' : 'Omitted bill · accepted', rejected ? 'ok' : 'err')
+        );
+        raw.textContent = JSON.stringify(proof, null, 2);
+        details.hidden = false;
+      } catch {
+        result.replaceChildren(statusLine('Live proof unavailable. Retry or run uvx valun-core privacy demo offline once cached.', 'warn'));
+      } finally {
+        runZk.disabled = false;
+      }
+    };
+
+    // Only network_honesty describes the Mainnet vault. The local bank book is separate.
+    const refreshHeight = document.getElementById('refreshHeight');
+    async function loadMainnetStatus() {
+      const badge = document.getElementById('mainnetHeightBadge');
+      refreshHeight.disabled = true;
+      badge.textContent = 'Checking height and quorum…';
+      try {
+        const data = await bankJson('https://valun-peer.fly.dev/bank/status');
+        const network = data.network_honesty;
+        const height = network.mainnet_height;
+        const consensus = data.mainnet.consensus;
+        const count = consensus.sources_reachable;
+        if (network.mainnet_rpc_live !== true || !Number.isSafeInteger(height) || height < 1 ||
+            !Number.isInteger(count) || count < 1 || count > 3) throw new Error('Missing Mainnet data');
+        const quorum = count >= 2 && consensus.dual_node_verified === true;
+        const ready = network.mainnet_vault_live === false && network.mainnet_vault_nanoerg === 0 &&
+          network.mainnet_genesis_status === 'READY_FOR_1CLICK_NAUTILUS_OR_NODE_FUNDING';
+        badge.replaceChildren(
+          statusLine('Mainnet #' + height.toLocaleString('en-US') + ' · ' + count + '/3 sources · ' +
+            (quorum ? 'quorum verified' : 'quorum unverified'), quorum ? 'ok' : 'warn'),
+          statusLine(quorum && ready ? '0.0000 ERG · Ready for Nautilus cold-key genesis' :
+            'Check the bank console for vault status.', quorum && ready ? '' : 'warn')
+        );
+      } catch {
+        badge.replaceChildren(
+          statusLine('Live height and quorum unavailable. Retry or open the console.', 'warn'),
+          statusLine('v0.7.0 snapshot · 0.0000 ERG · Genesis ready')
+        );
+      } finally {
+        refreshHeight.disabled = false;
+      }
+    }
+    refreshHeight.onclick = loadMainnetStatus;
+
     // ── Live Public Peer Handshake (Graceful Cold-Wake Retry) ───────
     let handshakeBusy = false;
     async function runHandshake() {
@@ -1465,24 +1786,21 @@
 
       const url = (document.getElementById('peerUrl').value || '').trim().replace(/\/+$/, '');
       if (!/^https?:\/\/.+/.test(url)) {
-        log.innerHTML = '<div class="row err">× Enter a valid http:// or https:// peer URL.</div>';
+        log.replaceChildren(statusLine('× Enter a valid http:// or https:// peer URL.', 'row err'));
         handshakeBusy = false;
         return;
       }
 
       btn.disabled = true;
       log.replaceChildren();
+      rawBox.textContent = 'Waiting for live peer response…';
+      stHouse.textContent = stSenders.textContent = stMessages.textContent = '—';
       stStatus.textContent = 'Waking…';
       stStatus.className = 'v warn';
       navPill.className = 'peer-pill waking';
       navText.textContent = 'Waking Peer…';
 
-      const appendRow = (text, tone = '') => {
-        const d = document.createElement('div');
-        d.className = 'row' + (tone ? ' ' + tone : '');
-        d.textContent = text;
-        log.append(d);
-      };
+      const appendRow = (text, tone = '') => log.append(statusLine(text, 'row ' + tone));
 
       try {
         for (let attempt = 1; attempt <= 3; attempt++) {
@@ -1512,6 +1830,9 @@
               Array.isArray(caps);
 
             if (!verified) {
+              stStatus.textContent = 'Unverified';
+              navText.textContent = 'Peer unverified';
+              navPill.className = 'peer-pill';
               appendRow('× Peer response failed identity/signature consistency check.', 'err');
               rawBox.textContent = JSON.stringify({ health: h, card: c }, null, 2);
               return;
@@ -1521,15 +1842,15 @@
             stStatus.className = 'v ok';
             stHouse.textContent = h.acceptance_house_active ? 'Active (95 bps)' : 'Standard';
             stHouse.className = h.acceptance_house_active ? 'v ok' : 'v';
-            stSenders.textContent = String(h.unique_external_senders ?? 0);
-            stMessages.textContent = String(h.inbound_envelopes ?? 0);
+            stSenders.textContent = String(h.unique_external_senders ?? '—');
+            stMessages.textContent = String(h.inbound_envelopes ?? '—');
             navPill.className = 'peer-pill online';
             navText.textContent = `Online · ${ms}ms`;
 
-            appendRow(`✓ PEER VERIFIED · ${h.peer_id} (${ms} ms · protocol ${h.protocol})`, 'ok');
+            appendRow(`✓ PEER ID AND KEY MATCH · ${h.peer_id} (${ms} ms · protocol ${h.protocol})`, 'ok');
             appendRow(`✓ Schnorr key · ${key}`);
             appendRow(`✓ Capabilities · ${caps.join(' · ')}`);
-            appendRow(`✓ Live counters · ${h.unique_external_senders} distinct senders · ${h.inbound_envelopes} messages received`, 'ok');
+            appendRow(`› Live counters · ${stSenders.textContent} distinct senders · ${stMessages.textContent} messages received`);
             rawBox.textContent = JSON.stringify({ latency_ms: ms, health: h, signed_peer_card: c }, null, 2);
             return;
           } catch (err) {
@@ -1548,7 +1869,7 @@
         stStatus.textContent = 'Fallback';
         stStatus.className = 'v warn';
         navPill.className = 'peer-pill';
-        navText.textContent = 'Local Demo Mode';
+        navText.textContent = 'Peer unavailable';
         appendRow('× Could not reach peer from this browser. Run “uvx valun-core demo” locally or retry.', 'warn');
         rawBox.textContent = 'Browser could not reach ' + url + ' (network offline, blocked, or waking).';
       } finally {
@@ -1573,7 +1894,12 @@
         const ms = Math.round(performance.now() - t0);
         const p = data.proofs;
         out.textContent = JSON.stringify({
-          verified_in_browser: true,
+          report_checks_passed: data.evidence_honesty.is_public_testnet === true &&
+            data.evidence_honesty.mainnet_funds_spent_nanoerg === 0 &&
+            data.summary.all_invariants_passed === true &&
+            data.summary.confirmed_protocol_transactions === 16 &&
+            data.independent_public_peer_verification.transactions_independently_confirmed === 16 &&
+            data.independent_public_peer_verification.all_match === true,
           fetch_ms: ms,
           network: data.node.network,
           heights: `${data.node.start_height}..${data.node.end_height}`,
@@ -1597,8 +1923,9 @@
       }
     }
 
-    // Auto-check live public peer gracefully on page load
+    // The two read-only checks run independently. The demo POST requires a click.
     runHandshake();
+    loadMainnetStatus();
   </script>
 </body>
 </html>
