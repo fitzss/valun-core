@@ -111,6 +111,22 @@
       ]
     },
     {
+      "id": "cyberpunk-zero-key-launch",
+      "status": "scheduled",
+      "scheduled_at": "2026-12-14T17:00:00-05:00",
+      "timezone": "America/New_York",
+      "mainnet_funded_tx": "f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa",
+      "posts": [
+        {
+          "text": "Hand an AI agent your hot key and one poisoned README drains it.\nLock it at $0 and it’s dead weight—unless it can earn credit from verified work.\n\n$0 spend cap outside the model. Hidden bills + live L1 solvency on Ergo Mainnet.\n\nWatch what changes when the key never moves.",
+          "media": "C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-cyberpunk-zero-key-16x9.mp4"
+        },
+        {
+          "text": "Run it yourself in 60 seconds (zero signup, zero funds at risk):\n\nuvx valun-core connect https://valun-peer.fly.dev\nuvx valun-core privacy demo\n\nLive Ergo Mainnet proofs (small ~0.07 ERG operator canary):\nhttps://fitzss.github.io/valun-core/#mainnet-live\nhttps://valun-peer.fly.dev/privacy"
+        }
+      ]
+    },
+    {
       "id": "staged-human-signoff-replies",
       "status": "staged_for_approval",
       "posts": [

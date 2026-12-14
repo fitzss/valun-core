@@ -178,7 +178,8 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
 | Sequence | Slot ID (`distribution/GTM-QUEUE.json`) | Scheduled Window | Core Asset & Hook |
 |---|---|---|---|
 | **Hold (Do Not Fire)** | `v14-finney-btc-spv-launch` | Held by Fitz (`2026-12-14`) — always pass explicit slot ID to `run-slot` | `docs/assets/x-v14-btc-spv-16x9.png` + Hal Finney 2010 Pillar 4 `V14` on MIT `ergo-bitcoin-spv` (do not fire). |
-| **Next #1 (Agent Escape Challenge)** | `agent-escape-challenge` | Tuesday `2026-12-15` `10:30 AM ET` | `valun-frontier-16x9.mp4` (`44s`) — Claude Code / Cursor `$0`-cap prompt-injection escape challenge (`0 / 10,000` escapes). |
+| **Next #1 (Cyberpunk 3D Flagship — THE $0 KEY)** | `cyberpunk-zero-key-launch` | Staged `2026-12-14` `5:00 PM ET` (awaiting Fitz watch & explicit go) | `C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-cyberpunk-zero-key-16x9.mp4` (`48.0s`, `51.5 MB`, 100% procedural WebGL 3D cyberpunk film built by Codex Astra 6.3, `0/1,439` frozen frames, Charlie ElevenLabs VO + 112 BPM analog synth & hit foley, `-14.4 LUFS`). |
+| **Next #2 (Agent Escape Challenge)** | `agent-escape-challenge` | Tuesday `2026-12-15` `10:30 AM ET` | `valun-frontier-16x9.mp4` (`44s`) — Claude Code / Cursor `$0`-cap prompt-injection escape challenge (`0 / 10,000` escapes). |
 | **Human Sign-Off Staged** | `staged-human-signoff-replies` | Awaiting Fitz 1-click sign-off | Surgical technical replies for `@upwindstrategy` (V14 `BitcoinHeaderRelay` ABI compatibility) and `@chepurnoy` (Dec 12 economic-intelligence coding + GPU inference tweet `2131881388962173246`). |
 | **Direct Technical Outreach** | `distribution/01_BASIS_TRACKER_ISSUE_AND_PR.md`, `02_CELAUT_NODO_711_265_DROPIN.md`, `03_FIRST_10_OPERATORS_OUTREACH.md` | `basis-tracker#29` & `nodo#711` live; operator DMs staged | High-signal engineering issues/PRs/DMs (zero fluff). |
 
@@ -220,8 +221,10 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
 - **Track 1 Live 9-TX Mainnet Proof-of-Work Demo (`30.00s`, `15.04 MB`, `1920×1080`, `30fps`, `bt709`, `-14.50 LUFS`, real Chrome CDP + CLI capture — staged in `mainnet-live-9tx-demo`):**
   - Video: `C:\Users\fitzd\GITBILLS-X-LAUNCH\valun-mainnet-live-demo-16x9.mp4` (studio copy: `C:\Users\fitzd\valun-media-studio\out\valun-mainnet-live-demo-16x9.mp4`)
   - 6-Frame QA Contact Sheet: `C:\Users\fitzd\valun-media-studio\out\demo-qa\contact-sheet-demo.png`
-- **Track 2 Sci-Fi Short Film — *THE BLANK COLUMN* (CANCELED / PULLED FROM QUEUE `2026-12-14` by Fitz — do not post):**
-  - Pulled `blank-column-scifi-film` from `distribution/GTM-QUEUE.json` so it cannot fire. Local archive only at `C:\Users\fitzd\valun-media-studio\out\valun-blank-column-cutB-x.mp4`.
+- **Flagship Procedural 3D Cyberpunk Film — *THE $0 KEY* (`48.00s`, `51.54 MB`, `1920×1080`, `30fps`, `bt709`, `8.26 Mbps`, `-14.4 LUFS`, `0 / 1,439` frozen frames, Codex Astra 6.3 WebGL/Canvas + Charlie ElevenLabs VO + 112 BPM analog synth score — staged in `cyberpunk-zero-key-launch`):**
+  - Video (X Launch Copy, SHA-256 verified): `C:\Users\fitzd\GITBILLS-X-LAUNCH\valun-cyberpunk-zero-key-16x9.mp4` (studio copy: `C:\Users\fitzd\valun-media-studio\out\valun-cyberpunk-zero-key-16x9.mp4`)
+  - 12-Frame QA Contact Sheet: `C:\Users\fitzd\valun-media-studio\out\cyberpunk-frontier\qa\contact-sheet-12.png`
+- **Previous *THE BLANK COLUMN* (SCRAPPED `2026-12-14` by Fitz — removed from `GITBILLS-X-LAUNCH` & `GTM-QUEUE.json`).**
 - **Brand Graphics (`docs/assets/`, upgraded `2026-12-14` `a21408c` to `9 LIVE MAINNET TXS · V15 L1 ZK + V16 RANGE64`, 2× supersampled Chrome + local Instrument Serif / JetBrains Mono, all `< 485 KB`):**
   - `hero-banner.png` (`1280×420`, `336 KB`), `og-card.png` (`1200×630`, `419 KB` Faraday 9-TX + V16 OG), `og-privacy.png` (`1200×630`, `480 KB` V15 L1 `#1,937,826–827` `proveDHTuple` / `1-of-4` ring / Pedersen split + V16 64-bit range proof OG), `og-bank.png` (`1200×630`, `438 KB` V14 BTC-SPV `0 B` + V12/V15 `0.050 ERG` vaults / `0.0730 ERG` 6-box clearing bank OG), `x-v15-darkpool-16x9.png`, `x-v14-btc-spv-16x9.png`, `x-banner-1500x500.png`, `faraday.jpg`, `prism.jpg`, `horizon.jpg`, `triad.jpg`.
 - **Web / UI / UX Surface Upgrades Live (`2026-12-14` — ready for GTM X drops):**
