@@ -856,8 +856,27 @@ class AutonomousBankEngine:
                 ).fetchall()
             ]
 
-        chain = self.chain_observer.snapshot()
         mn = self.mainnet_client.scan_live_state()
+        if mn.get("is_mainnet"):
+            cons = mn.get("consensus", {})
+            best_node = next(
+                (s for s in (cons.get("secondary"), cons.get("primary"), cons.get("explorer")) if isinstance(s, dict) and s.get("reachable")),
+                {},
+            )
+            chain = {
+                "configured": True,
+                "reachable": bool(mn.get("mainnet_rpc_live")),
+                "node_url": best_node.get("url"),
+                "node_name": best_node.get("name"),
+                "network": "mainnet",
+                "app_version": best_node.get("app_version"),
+                "full_height": mn.get("mainnet_height"),
+                "peers_count": best_node.get("peers_count"),
+                "dual_node_verified": bool(cons.get("dual_node_verified")),
+                "checked_at": mn.get("checked_at"),
+            }
+        else:
+            chain = self.chain_observer.snapshot()
         mn_live_vaults = [v for v in mn.get("live_vaults", []) if v.get("valid_v12_layout")]
         mn_vault_live = len(mn_live_vaults) > 0
         if mn_vault_live:

@@ -859,7 +859,12 @@ def _cmd_bank(args: argparse.Namespace) -> int:
             print(json.dumps(out, indent=2))
             return 0
         print(f"valun-core v{__version__} — Live Autonomous Smart-Contract Bank Desk @ {base}")
-        print(f"  Ergo Chain         : {status['ergo_chain'].get('network')} height={status['ergo_chain'].get('full_height')} (breaker={status['circuit_breaker']['state']})")
+        nh = status.get("network_honesty", {})
+        print(
+            f"  Ergo Chain         : {nh.get('active_chain_environment') or status['ergo_chain'].get('network')} "
+            f"height={nh.get('mainnet_height') or status['ergo_chain'].get('full_height')} "
+            f"(dual_node={nh.get('dual_node_verified')}, breaker={status['circuit_breaker']['state']})"
+        )
         print(f"  1. Underwrite Desk : 1.0 ERG work-backed -> {uw['quote']['fee_bps']} bps fee ({uw['quote']['fee_nanoerg']:,} nanoERG) | V12 Action 0")
         print(f"  2. Discount Desk   : 1.0 ERG covered -> {disc['quote']['executable_bid_bps']} bps instant payout ({disc['quote']['bank_spread_nanoerg']:,} spread, {disc['quote']['annualized_yield_bps']} bps APY)")
         print(f"  3. Clearing Desk   : 60M loop -> {clr['quote']['extinguished_nanoerg']:,} cleared, 0 ERG outflow, {clr['quote']['clearing_toll_nanoerg']:,} nanoERG toll ({clr['quote']['clearing_toll_bps']} bps)")

@@ -264,8 +264,8 @@ class ErgoMainnetClient:
         primary_url: str | None = DEFAULT_MAINNET_PRIMARY_URL,
         secondary_url: str | None = DEFAULT_MAINNET_SECONDARY_URL,
         explorer_api_url: str | None = DEFAULT_MAINNET_EXPLORER_API,
-        cache_ttl_sec: float = 20.0,
-        timeout_sec: float = 4.5,
+        cache_ttl_sec: float = 45.0,
+        timeout_sec: float = 5.0,
     ) -> None:
         self.primary_url = primary_url.rstrip("/") if primary_url else None
         self.secondary_url = secondary_url.rstrip("/") if secondary_url else None
@@ -329,9 +329,40 @@ class ErgoMainnetClient:
                 "checked_at": int(time.time()),
             }
 
+    def fetch_explorer_state(self) -> dict[str, Any]:
+        if not self.explorer_api_url:
+            return {"configured": False, "reachable": False}
+        try:
+            d = self._http_req(f"{self.explorer_api_url}/networkState")
+            return {
+                "configured": True,
+                "reachable": True,
+                "url": self.explorer_api_url,
+                "name": "ergo-platform-explorer-v1",
+                "network": "mainnet",
+                "full_height": d.get("height"),
+                "best_block_id": d.get("lastBlockId"),
+                "checked_at": int(time.time()),
+            }
+        except Exception as exc:
+            return {
+                "configured": True,
+                "reachable": False,
+                "url": self.explorer_api_url,
+                "error": type(exc).__name__,
+                "checked_at": int(time.time()),
+            }
+
     def fetch_unspent_boxes(self, address: str, *, limit: int = 25) -> list[dict[str, Any]]:
-        """Fetch real unspent Mainnet boxes from Primary Explorer Node, falling back to official Explorer API."""
+        """Fetch real unspent Mainnet boxes via official Ergo Explorer API, falling back to Primary Explorer Node."""
         last_err: Exception | None = None
+        if self.explorer_api_url:
+            try:
+                res = self._http_req(f"{self.explorer_api_url}/boxes/unspent/byAddress/{address}?limit={int(limit)}")
+                if isinstance(res, dict) and isinstance(res.get("items"), list):
+                    return list(res["items"])
+            except Exception as exc:
+                last_err = exc
         if self.primary_url:
             try:
                 res = self._http_req(
@@ -344,19 +375,12 @@ class ErgoMainnetClient:
                     return res
             except Exception as exc:
                 last_err = exc
-        if self.explorer_api_url:
-            try:
-                res = self._http_req(f"{self.explorer_api_url}/boxes/unspent/byAddress/{address}?limit={int(limit)}")
-                if isinstance(res, dict) and isinstance(res.get("items"), list):
-                    return list(res["items"])
-            except Exception as exc:
-                last_err = exc
         if last_err is not None:
             raise ErgoMainnetError(f"failed to fetch Mainnet UTXOs for address: {last_err}", error_code="E_RPC_UNAVAILABLE")
         return []
 
     def scan_live_state(self, *, force: bool = False) -> dict[str, Any]:
-        """Dual-node Mainnet consensus check + live UTXO scan across V12/V09/V03R contracts + invariant watchdog."""
+        """Multi-source Ergo Mainnet consensus check + live UTXO scan across V12/V09/V03R contracts + invariant watchdog."""
         now = time.monotonic()
         with self._lock:
             if not force and self._cached_scan is not None and (now - self._last_scan) < self._ttl:
@@ -381,23 +405,26 @@ class ErgoMainnetClient:
 
         primary = self.fetch_node_info(self.primary_url)
         secondary = self.fetch_node_info(self.secondary_url)
+        explorer = self.fetch_explorer_state()
         alerts: list[str] = []
 
-        p_h = primary.get("full_height")
-        s_h = secondary.get("full_height")
+        valid_sources = [
+            src
+            for src in (primary, secondary, explorer)
+            if src.get("reachable") and src.get("network") == "mainnet" and isinstance(src.get("full_height"), int)
+        ]
+        heights = [int(src["full_height"]) for src in valid_sources]
         height_skew: int | None = None
         dual_ok = False
-        if isinstance(p_h, int) and isinstance(s_h, int):
-            height_skew = abs(p_h - s_h)
-            dual_ok = (
-                primary.get("network") == "mainnet"
-                and secondary.get("network") == "mainnet"
-                and height_skew <= MAX_CONSENSUS_HEIGHT_SKEW
-            )
+        if len(heights) >= 2:
+            height_skew = max(heights) - min(heights)
+            dual_ok = height_skew <= MAX_CONSENSUS_HEIGHT_SKEW
             if height_skew > MAX_CONSENSUS_HEIGHT_SKEW:
                 alerts.append(f"DUAL_NODE_HEIGHT_SKEW:{height_skew}")
-        elif not primary.get("reachable"):
-            alerts.append("PRIMARY_MAINNET_RPC_UNREACHABLE")
+        elif len(heights) == 0:
+            alerts.append("ALL_MAINNET_RPCS_UNREACHABLE")
+        else:
+            alerts.append("SINGLE_MAINNET_SOURCE_ONLY")
 
         # Scan live unspent boxes at canonical Mainnet P2S contract addresses
         def _safe_boxes(addr: str) -> list[dict[str, Any]]:
@@ -421,19 +448,21 @@ class ErgoMainnetClient:
         total_v09_erg = sum(int(b.get("value", 0)) for b in v09_raw)
         total_v03r_erg = sum(int(b.get("value", 0)) for b in v03r_raw)
 
-        best_height = max([h for h in (p_h, s_h) if isinstance(h, int)], default=None)
+        best_height = max(heights, default=None)
         snap = {
             "ok": True,
             "network": "mainnet",
             "is_mainnet": True,
-            "mainnet_rpc_live": bool(primary.get("reachable") or secondary.get("reachable")),
+            "mainnet_rpc_live": len(valid_sources) > 0,
             "mainnet_vault_live": len(valid_v12) > 0,
             "mainnet_height": best_height,
             "consensus": {
                 "dual_node_verified": dual_ok,
+                "sources_reachable": len(valid_sources),
                 "height_skew": height_skew,
                 "primary": primary,
                 "secondary": secondary,
+                "explorer": explorer,
                 "alerts": alerts,
                 "invariants_clean": len(alerts) == 0,
             },
@@ -524,13 +553,20 @@ class ErgoMainnetClient:
         if floor >= fund or single_cap <= 0 or agg_cap < single_cap or drawdown_cap <= 0:
             raise ErgoMainnetError("inconsistent V12 risk parameters vs vault_funding_nanoerg", error_code="E_INVALID_RISK_PARAMS")
 
-        # Determine real Mainnet creation height
+        # Determine real Mainnet creation height from live Mainnet quorum (secondary 6.0.8 -> explorer -> primary)
         height = creation_height
         if height is None:
-            info = self.fetch_node_info(self.primary_url)
-            if not info.get("reachable") or not isinstance(info.get("full_height"), int):
+            for probe in (
+                lambda: self.fetch_node_info(self.secondary_url),
+                self.fetch_explorer_state,
+                lambda: self.fetch_node_info(self.primary_url),
+            ):
+                info = probe()
+                if info.get("reachable") and isinstance(info.get("full_height"), int):
+                    height = int(info["full_height"])
+                    break
+            if height is None:
                 raise ErgoMainnetError("Ergo Mainnet RPC unreachable to fetch creationHeight", error_code="E_RPC_UNAVAILABLE")
-            height = int(info["full_height"])
 
         # Fetch real unspent Mainnet UTXOs on owner's address (or accept caller-supplied Nautilus EIP-12 UTXOs)
         utxos = list(provided_utxos) if provided_utxos is not None else self.fetch_unspent_boxes(owner_address, limit=50)
@@ -691,15 +727,21 @@ class ErgoMainnetClient:
 
     def check_signed_tx(self, signed_tx: dict[str, Any]) -> dict[str, Any]:
         """Dry-run validate a signed Mainnet TX against real Ergo Mainnet `/transactions/check` (no broadcast)."""
-        if not self.primary_url:
-            raise ErgoMainnetError("primary Mainnet RPC URL not configured", error_code="E_RPC_UNAVAILABLE")
+        nodes = [u for u in (self.secondary_url, self.primary_url) if u]
+        if not nodes:
+            raise ErgoMainnetError("no Mainnet RPC URL configured", error_code="E_RPC_UNAVAILABLE")
         body = json.dumps(signed_tx).encode("utf-8")
-        try:
-            tx_id = self._http_req(f"{self.primary_url}/transactions/check", method="POST", body=body)
-            return {"ok": True, "valid": True, "tx_id": str(tx_id), "node": self.primary_url}
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            return {"ok": False, "valid": False, "status": exc.code, "detail": detail}
+        last_err: dict[str, Any] | None = None
+        for url in nodes:
+            try:
+                tx_id = self._http_req(f"{url}/transactions/check", method="POST", body=body)
+                return {"ok": True, "valid": True, "tx_id": str(tx_id), "node": url}
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")
+                return {"ok": False, "valid": False, "status": exc.code, "detail": detail, "node": url}
+            except Exception as exc:
+                last_err = {"ok": False, "valid": False, "error": str(exc), "node": url}
+        return last_err or {"ok": False, "valid": False, "detail": "all Mainnet nodes unreachable"}
 
     def broadcast_signed_tx(self, signed_tx: dict[str, Any]) -> dict[str, Any]:
         """Validate via `/transactions/check`, then broadcast signed TX to BOTH Mainnet full nodes."""
