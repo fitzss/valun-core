@@ -155,7 +155,9 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
 | Sequence | Slot ID (`distribution/GTM-QUEUE.json`) | Scheduled Window | Core Asset & Hook |
 |---|---|---|---|
 | **Next #1 (Pillar 4 / BTC SPV)** | `v14-finney-btc-spv-launch` | Monday `2026-12-14` `10:30 AM ET` | `docs/assets/x-v14-btc-spv-16x9.png` + Hal Finney 2010 Pillar 4 `V14` on MIT `ergo-bitcoin-spv` (BTC `#980,061`, `0 B` SPV proof, `0.000 ERG` agent default claim) → links `/bank` (`og-bank.png`) + `/bank/reserves.json`. |
-| **Next #2 (Agent Escape Challenge)** | `agent-escape-challenge` | Tuesday `2026-12-15` `10:30 AM ET` | `valun-frontier-16x9.mp4` (`44s`) — Claude Code / Cursor `$0`-cap prompt-injection escape challenge (`0 / 10,000` escapes). |
+| **Next #2 (Live 9-TX Mainnet Demo)** | `mainnet-live-9tx-demo` | Monday `2026-12-14` `1:00 PM ET` | `C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-mainnet-live-demo-16x9.mp4` (`30.0s`, `15.0 MB`, live Chrome CDP + CLI capture of 6 active Mainnet UTXOs `0.0730 ERG`, 4/4 ZK proofs, L1 Pedersen split `f797295e…`, V16 `range64` `225ms`). |
+| **Next #3 (Flagship Sci-Fi Short Film)** | `blank-column-scifi-film` | Monday `2026-12-14` `5:00 PM ET` | `C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-blank-column-16x9.mp4` (`79.5s`, `71.1 MB`, Cut B silent-gesture master of *THE BLANK COLUMN*, Nano Banana + ElevenLabs + Codex Astra 6.3, links `/privacy` & portal in Reply #1). |
+| **Next #4 (Agent Escape Challenge)** | `agent-escape-challenge` | Tuesday `2026-12-15` `10:30 AM ET` | `valun-frontier-16x9.mp4` (`44s`) — Claude Code / Cursor `$0`-cap prompt-injection escape challenge (`0 / 10,000` escapes). |
 | **Human Sign-Off Staged** | `staged-human-signoff-replies` | Awaiting Fitz 1-click sign-off | Surgical technical replies for `@upwindstrategy` (V14 `BitcoinHeaderRelay` ABI compatibility) and `@chepurnoy` (Dec 12 economic-intelligence coding + GPU inference tweet `2131881388962173246`). |
 | **Direct Technical Outreach** | `distribution/01_BASIS_TRACKER_ISSUE_AND_PR.md`, `02_CELAUT_NODO_711_265_DROPIN.md`, `03_FIRST_10_OPERATORS_OUTREACH.md` | `basis-tracker#29` & `nodo#711` live; operator DMs staged | High-signal engineering issues/PRs/DMs (zero fluff). |
 
@@ -194,10 +196,16 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
 - **V15 ZK Dark-Pool Frontier Launch Film (`39.83s`, `17.34 MB`, `1920×1080`, `30fps`, `bt709`, `-14.5 LUFS`, ElevenLabs `eleven_multilingual_v2`, SHA-256 verified — posted live on X `2026-12-13`):**
   - Video: `C:\Users\fitzd\GITBILLS-X-LAUNCH\valun-v15-darkpool-16x9.mp4` (studio copy: `C:\Users\fitzd\valun-media-studio\out\valun-v15-darkpool-16x9.mp4`)
   - 6-Frame QA Contact Sheet: `C:\Users\fitzd\valun-media-studio\out\v15-qa\contact-sheet-v15.png`
+- **Track 1 Live 9-TX Mainnet Proof-of-Work Demo (`30.00s`, `15.04 MB`, `1920×1080`, `30fps`, `bt709`, `-14.50 LUFS`, real Chrome CDP + CLI capture — staged in `mainnet-live-9tx-demo`):**
+  - Video: `C:\Users\fitzd\GITBILLS-X-LAUNCH\valun-mainnet-live-demo-16x9.mp4` (studio copy: `C:\Users\fitzd\valun-media-studio\out\valun-mainnet-live-demo-16x9.mp4`)
+  - 6-Frame QA Contact Sheet: `C:\Users\fitzd\valun-media-studio\out\demo-qa\contact-sheet-demo.png`
+- **Track 2 Flagship Sci-Fi Short Film — *THE BLANK COLUMN* (`79.50s`, `71.13 MB` X-ready / `7.18 Mbps` `CRF 18` `bt709` `-14.52 LUFS`, Cut B silent-gesture master, Nano Banana 9 plates + ElevenLabs Alexandra/Bill + Codex Astra 6.3 — staged in `blank-column-scifi-film`):**
+  - Video (X Launch Copy, Cut B): `C:\Users\fitzd\GITBILLS-X-LAUNCH\valun-blank-column-16x9.mp4` (studio X copy: `C:\Users\fitzd\valun-media-studio\out\valun-blank-column-cutB-x.mp4`; archival mezzanines: `out\valun-blank-column-cutB-silent.mp4` & competing `out\valun-blank-column-cutA-spoken.mp4`)
+  - 3×3 QA Contact Sheet: `C:\Users\fitzd\valun-media-studio\out\blank-column-qa\contact-sheet-blank-column.png`
 - **Brand Graphics (`docs/assets/`, upgraded `2026-12-14` to `v0.8.1 · LIVE ERGO MAINNET #1,937,802`, 2× supersampled Chrome+Instrument Serif/JetBrains Mono):**
   - `hero-banner.png` (`1280×420` GitHub README hero), `og-card.png` (`1200×630` v0.8.1 Live Mainnet `#1,937,802` Faraday OG), `og-privacy.png` (`1200×630` V15 Live Mainnet `#1,937,802` ZK Dark-Pool OG), `og-bank.png` (`1200×630` V14 Live Mainnet `#1,937,802` Bitcoin-SPV Bank OG), `x-v15-darkpool-16x9.png`, `x-v14-btc-spv-16x9.png`, `x-banner-1500x500.png`, `faraday.jpg`, `prism.jpg`, `horizon.jpg`, `triad.jpg`.
 - **Web / UI / UX Surface Upgrades Live (`2026-12-14` — ready for GTM X drops):**
-  - `https://fitzss.github.io/valun-core/#mainnet-live` — Dedicated 4-contract Block `#1,937,802` + Block `#1,937,813` Treasury live verification section (1-click live box-ID + `/bank/reserves.json` verifier, zero `innerHTML`).
+  - `https://fitzss.github.io/valun-core/#mainnet-live` — Dedicated 9-TX Mainnet (`#1,937,802`–`#1,937,827`) + 6 active UTXOs (`0.0730 ERG`) + Treasury (`#1,937,813`) live verification section (1-click live 6-box + `/bank/reserves.json` verifier, zero `innerHTML`, updated `2026-12-14` after L1 ZK transitions).
   - `https://fitzss.github.io/valun-core/#start` — 3-track self-serve onboarding (`AI Coding Agents`, `ZK & Privacy Auditors`, `Sovereign Node Operators`).
   - `https://valun-peer.fly.dev/bank#desks` — Zero-wallet 1-click `Run All 3 Live Signed Quotes` + live confirmed Mainnet box cards above Nautilus controls.
   - `https://valun-peer.fly.dev/privacy` — Mobile-above-the-fold parallel `Run All 4 Live ZK Proofs` (~2s measured), direct Block `#1,937,802` Explorer links, and explicit remote viewing-key trust boundary notice.

@@ -1330,8 +1330,8 @@
         <!-- 3 High-Signal Evidence Metrics -->
         <div class="metrics-strip">
           <a class="metric-cell hi" href="#mainnet-live">
-            <div class="metric-val" id="liveMetric">4 / 4 Live</div>
-            <div class="metric-lbl">Ergo Mainnet Block #1,937,802 · 0.0700 ERG across V15, V12 &amp; V14 · operator canary capital · zero external deposits</div>
+            <div class="metric-val" id="liveMetric">6 / 6 Live</div>
+            <div class="metric-lbl">Ergo Mainnet Blocks #1,937,802–#1,937,827 · 0.0730 ERG across 6 active boxes (9 TXs) · operator canary capital · zero external deposits</div>
           </a>
           <a class="metric-cell" href="#shield">
             <div class="metric-val">0 / 10,000</div>
@@ -1358,22 +1358,22 @@
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow">Ergo Mainnet proofs · Block #1,937,802</div>
-            <h2 id="mainnetTitle">Four contracts. <em>One block.</em></h2>
-            <p class="section-sub"><strong>0.0700 ERG of operator canary capital · zero external deposits.</strong> Inspect each transaction on Explorer or compare the peer’s unspent boxes with its signed reserve report.</p>
+            <div class="eyebrow">Ergo Mainnet proofs · Blocks #1,937,802–#1,937,827</div>
+            <h2 id="mainnetTitle">Four contracts. <em>Nine Mainnet TXs.</em></h2>
+            <p class="section-sub"><strong>0.0730 ERG of operator canary capital across 6 live boxes · zero external deposits.</strong> Inspect genesis (#1,937,802), treasury routing (#1,937,813), and live L1 ZK transitions (#1,937,826–#1,937,827) on Explorer, or compare the peer’s unspent boxes with its signed reserve report.</p>
           </div>
           <button type="button" class="btn btn-primary" id="verifyMainnet" aria-controls="verification">Verify Live Mainnet &amp; Reserves</button>
         </div>
 
         <dl class="telemetry" aria-label="Ergo Mainnet telemetry" aria-describedby="feedNote">
-          <div><dt id="heightLabel">Recorded block</dt><dd id="chainHeight">#1,937,802</dd></div>
+          <div><dt id="heightLabel">Recorded block</dt><dd id="chainHeight">#1,937,827</dd></div>
           <div><dt>Quorum</dt><dd id="chainQuorum">3/3 sources</dd></div>
-          <div><dt>Canary locked</dt><dd id="chainCapital">0.0700 ERG · 4 boxes</dd></div>
+          <div><dt>Canary locked</dt><dd id="chainCapital">0.0730 ERG · 6 boxes</dd></div>
           <div><dt>Invariants</dt><dd id="chainInvariants">CLEAN</dd></div>
           <div><dt>Treasury routing</dt><dd id="chainTreasury">#1,937,813 confirmed</dd></div>
         </dl>
         <div class="feed-note" id="feedNote">
-          <span id="chainSource">Recorded Mainnet receipt · #1,937,802</span>
+          <span id="chainSource">Recorded Mainnet receipts · #1,937,802–#1,937,827</span>
           <span id="treasurySource">Recorded treasury receipt · #1,937,813</span>
         </div>
         <div class="verification" id="verification">
@@ -1425,11 +1425,11 @@
               </span>
               <span>ErgoTree · 768 B</span>
             </div>
-            <h3>V15 Shielded Dark-Pool Bill</h3>
-            <p>A Pedersen commitment in <code>R6</code> hides the <strong>0.050 ERG</strong> face value. Explorer shows the collateral and no plaintext face value. A read-only viewing key disclosed the amount for audit. The peer verified the Chaum-Pedersen <code>proveDHTuple</code> proof.</p>
+            <h3>V15 Shielded Dark-Pool Bills (3 Live)</h3>
+            <p>Pedersen commitments in <code>R6</code> hide face values while Ergo L1 consensus enforced <code>proveDHTuple</code> audit (<a href="https://explorer.ergoplatform.com/en/transactions/3d7cae1b6794413d175ff76a738b5282ed99cc2f602a7f9a1d61518002db221e">3d7cae1b…</a>), 1-of-4 ring factoring (<a href="https://explorer.ergoplatform.com/en/transactions/5369c643693002b316ca3a4890ae5ee2bb566fb5195fc23da4045976854f1268">5369c643…</a>), and a confidential split (<a href="https://explorer.ergoplatform.com/en/transactions/f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa">f797295e…</a>, 0.100 → 0.060 + 0.040 ERG hidden).</p>
             <div class="contract-foot">
-              <span><strong>0.010 ERG</strong> collateral</span>
-              <a href="https://explorer.ergoplatform.com/en/transactions/b2512524fcc7bb679c8d039d2ab11af16091775f147ccb80fa6ee6ab02d740d2">TX b2512524… ↗</a>
+              <span><strong>0.013 ERG</strong> across 3 boxes</span>
+              <a href="https://explorer.ergoplatform.com/en/transactions/f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa">Split TX f797295e… ↗</a>
             </div>
           </article>
           <article class="contract bank">
@@ -1873,7 +1873,7 @@
     <div class="container">
       <div class="honesty-box">
         <strong>Evidence &amp; limitations · v0.8.1</strong>
-        <p><strong>Ergo Mainnet · Block #1,937,802</strong> confirmed <strong>0.0700 ERG</strong> across <a href="#mainnet-live">four contracts</a> · operator canary capital · zero external deposits. The V15 and V12 vaults each locked 0.025 ERG. The V15 and V14 bills each locked 0.010 ERG. The hidden 0.050 ERG face value and the promise of 25,000 sats are separate from the locked amounts.</p>
+        <p><strong>Ergo Mainnet · Blocks #1,937,802–#1,937,827</strong> confirmed <strong>9 transactions</strong> and <strong>0.0730 ERG</strong> locked across <a href="#mainnet-live">6 active UTXOs</a> · operator canary capital · zero external deposits. Block #1,937,802 minted the V15 and V12 vaults (0.025 ERG each), V15 Bill #1 (0.010 ERG), and V14 BTC-SPV bill (0.010 ERG). Blocks #1,937,826–#1,937,827 confirmed 4 live L1 ZK transitions: <code>proveDHTuple</code> audit (<code>3d7cae1b…</code>), V15 Bill #2 mint (<code>999555fd…</code>, 0.003 ERG), 1-of-4 ring factoring (<code>5369c643…</code>), and Pedersen confidential split (<code>f797295e…</code>, 0.100 → 0.060 + 0.040 ERG hidden into two 0.0015 ERG child boxes). Hidden face values and the 25,000-sat promise are separate from the locked collateral.</p>
         <p><strong>Block #1,937,813</strong> confirmed a separate <a href="https://explorer.ergoplatform.com/en/transactions/3459b5cdc166549392ae1b4f27908598944171226197000c3e17d1b1b90bee9e">0.0020 ERG Owner Treasury dust-test payout (3459b5cd…)</a> to <code>9gbECjw7…R2Ghe4</code>.</p>
         <p><strong>Public Ergo Testnet</strong> · 16/16 mined transactions ($0 real money). A separate input paid the 1M nanoERG miner fee on clearing transactions.</p>
         <p><strong>Offline VM</strong> · 67/67 Sigma VM proofs on the unmodified <code>ergo-6.0.8.jar</code>, including 26 rejected exploits across V12–V15. <strong>Local stress test</strong> · 0/10,000 spending-limit escapes.</p>
@@ -2126,21 +2126,28 @@
       }
     };
 
-    // Match only the four outputs in contracts/ERGO_MAINNET_LIVE_PROOFS.json.
-    // The bank-wide total can also include unrelated reserves.
+    // Match the six active Mainnet UTXOs in contracts/ERGO_MAINNET_LIVE_PROOFS.json
+    // and contracts/V15_MAINNET_ZK_TRANSITIONS.json (#1,937,802 and #1,937,826-#1,937,827).
     const bankUrl = 'https://valun-peer.fly.dev/bank/';
     const bankKey = '033d1c517e718c20f6492cf6e33812fb4dc5fb360cbdfc28ef3e5b768c75098eb8';
     const treasuryAddress = '9gbECjw7whGSfskdZyaHN42Qh7JMs3muXUozg6BW4kNXGR2Ghe4';
     const canaries = [
-      ['live_v15_solvency_vaults', 'v15_solvency_vaults', 'valid_v15_vault', 25000000,
-        '0c480f6de51d1bd1c3ac90ed207ba3757c19667cc37723fc04a30547b21bdc1a'],
-      ['live_vaults', 'v12_bank_vaults', 'valid_v12_layout', 25000000,
-        'f43b0a2ecb3a341083dbdfb0f99be53008664521b246d7104f318a18015c86e2'],
-      ['live_v15_dark_bills', 'v15_dark_pool_bills', 'valid_v15_bill', 10000000,
-        '7977a77405f95a913d72d2b79e0ec08fa923957059a125a6a6bfaf7dca8dc4e6'],
-      ['live_v14_btc_bills', 'v14_btc_bills', 'valid_v14_btc_bill', 10000000,
-        'b3667406f932f372b0624b8666c4ca45c0fd5b2df79a645fced997b4439ec18d']
+      ['live_v15_solvency_vaults', 'v15_solvency_vaults', 'valid_v15_vault', 25000000, [
+        ['0c480f6de51d1bd1c3ac90ed207ba3757c19667cc37723fc04a30547b21bdc1a', 25000000]
+      ]],
+      ['live_vaults', 'v12_bank_vaults', 'valid_v12_layout', 25000000, [
+        ['f43b0a2ecb3a341083dbdfb0f99be53008664521b246d7104f318a18015c86e2', 25000000]
+      ]],
+      ['live_v15_dark_bills', 'v15_dark_pool_bills', 'valid_v15_bill', 13000000, [
+        ['b55b8882fcdc8cd0bda2d364a0e0fc9155a13a8a9c6a9b1580e8a0cfc2ae6662', 10000000],
+        ['aaee615db0882ebbcb6dd498948b00f862902532703080a2e2ace108837797f0', 1500000],
+        ['e86f6d8606182b4af286a8768d99a8503ea3e768322419de3e60b5e068107ce3', 1500000]
+      ]],
+      ['live_v14_btc_bills', 'v14_btc_bills', 'valid_v14_btc_bill', 10000000, [
+        ['b3667406f932f372b0624b8666c4ca45c0fd5b2df79a645fced997b4439ec18d', 10000000]
+      ]]
     ];
+    const expectedBoxCount = canaries.reduce((sum, [, , , , items]) => sum + items.length, 0);
     const byId = id => document.getElementById(id);
     const refreshHeight = byId('refreshHeight');
     const verifyMainnet = byId('verifyMainnet');
@@ -2150,13 +2157,28 @@
       el.className = tone;
     };
     function matchingBoxes(report, totals) {
-      return canaries.filter(([list, group, valid, amount, id]) => {
+      let matched = 0;
+      for (const [list, group, valid, groupAmount, items] of canaries) {
         const boxes = report?.[list];
-        return Array.isArray(boxes) && totals?.[group + '_count'] === 1 &&
-          totals[group + '_nanoerg'] === amount &&
-          boxes.filter(box => box?.[valid] === true).length === 1 &&
-          boxes.some(box => box?.[valid] === true && box.box_id === id && box.value_nanoerg === amount);
-      }).length;
+        if (!Array.isArray(boxes) ||
+          !Number.isSafeInteger(totals?.[group + '_count']) || totals[group + '_count'] < items.length ||
+          !Number.isSafeInteger(totals?.[group + '_nanoerg']) || totals[group + '_nanoerg'] < groupAmount) {
+          continue;
+        }
+        for (const [id, amount] of items) {
+          if (boxes.some(box => box?.[valid] === true && box.box_id === id && box.value_nanoerg === amount)) {
+            matched += 1;
+          }
+        }
+      }
+      return matched;
+    }
+    function totalLiveBoxCount(totals) {
+      if (!totals || typeof totals !== 'object') return 0;
+      return canaries.reduce((sum, [, group]) => {
+        const n = totals[group + '_count'];
+        return sum + (Number.isSafeInteger(n) && n >= 0 ? n : 0);
+      }, 0);
     }
     function hasQuorum(consensus) {
       const sources = consensus?.sources_reachable;
@@ -2164,10 +2186,10 @@
     }
     function isLiveChain(data) {
       return data?.ok === true && data.is_mainnet === true && data.network === 'mainnet' &&
-        data.mainnet_rpc_live === true && Number.isSafeInteger(data.mainnet_height) && data.mainnet_height >= 1937802;
+        data.mainnet_rpc_live === true && Number.isSafeInteger(data.mainnet_height) && data.mainnet_height >= 1937827;
     }
     function backedTotal(total) {
-      return Number.isSafeInteger(total) && total >= 70000000;
+      return Number.isSafeInteger(total) && total >= 73000000;
     }
 
     // Reuse the same observation for the proof strip, Lab 05 and the peer observatory.
@@ -2177,13 +2199,13 @@
       const badge = byId('mainnetHeightBadge');
       if (!isLiveChain(data)) {
         for (const [id, value] of recorded) show(id, value);
-        show('chainSource', 'Live scan unavailable · showing recorded block #1,937,802', 'warn');
-        show('liveMetric', '4 / 4 mined', 'metric-val');
+        show('chainSource', 'Live scan unavailable · showing recorded blocks #1,937,802–#1,937,827', 'warn');
+        show('liveMetric', '6 / 6 mined', 'metric-val');
         show('launchQuorum', '3/3 at launch');
         show('stQuorum', 'Unavailable', 'v warn');
         badge.replaceChildren(
           statusLine('Live height and quorum unavailable. Retry or open the console.', 'warn'),
-          statusLine('Recorded at #1,937,802 · 0.0700 ERG operator canary capital · zero external deposits')
+          statusLine('Recorded at #1,937,827 · 0.0730 ERG operator canary capital across 6 boxes · zero external deposits')
         );
         return;
       }
@@ -2196,8 +2218,12 @@
       const clean = consensus?.invariants_clean;
       const totals = data.onchain_totals_nanoerg;
       const boxes = matchingBoxes(data, totals);
-      const funded = boxes === 4 && backedTotal(totals?.total_institutional_tvl_nanoerg);
-      const capital = funded ? '0.0700 ERG · 4 boxes' : boxes + '/4 matched · check report';
+      const tvl = totals?.total_institutional_tvl_nanoerg;
+      const activeCount = totalLiveBoxCount(totals);
+      const funded = boxes === expectedBoxCount && backedTotal(tvl);
+      const capital = funded
+        ? (tvl / 1e9).toFixed(4) + ' ERG · ' + activeCount + ' boxes'
+        : boxes + '/' + expectedBoxCount + ' matched · check report';
       show('heightLabel', 'Live block height');
       show('chainHeight', height);
       show('chainQuorum', sources + (quorum ? ' sources' : ' unverified'), quorum ? 'ok' : 'warn');
@@ -2205,7 +2231,7 @@
       show('chainInvariants', clean === true ? 'CLEAN' : clean === false ? 'ALERT' : 'UNKNOWN', clean === true ? 'ok' : 'warn');
       show('stQuorum', sources + (quorum ? ' verified' : ' unverified'), quorum ? 'v ok' : 'v warn');
       show('launchQuorum', quorum ? sources + ' quorum' : 'quorum unverified');
-      show('liveMetric', funded && quorum && clean === true ? '4 / 4 Live' : 'Check status', 'metric-val');
+      show('liveMetric', funded && quorum && clean === true ? expectedBoxCount + ' / ' + expectedBoxCount + ' Live' : 'Check status', 'metric-val');
       const scanDate = Number.isSafeInteger(data.checked_at) ? new Date(data.checked_at * 1000) : null;
       const timestamp = scanDate && Number.isFinite(scanDate.getTime())
         ? 'Peer scan · ' + scanDate.toISOString().slice(0, 19).replace('T', ' ') + ' UTC' : 'Peer report';
@@ -2214,7 +2240,7 @@
       badge.replaceChildren(
         statusLine('Mainnet ' + height + ' · ' + sources + ' sources · ' +
           (quorum ? 'quorum verified' : 'quorum unverified'), quorum ? 'ok' : 'warn'),
-        statusLine('Block #1,937,802 · ' + capital, funded ? 'ok' : 'warn'),
+        statusLine('Blocks #1,937,802–#1,937,827 · ' + capital, funded ? 'ok' : 'warn'),
         statusLine('Operator canary capital · zero external deposits')
       );
     }
@@ -2250,8 +2276,8 @@
         ['Quorum on both reports', hasQuorum(chain?.consensus) && att?.dual_node_verified === true &&
           att.consensus_sources_reachable === chain.consensus.sources_reachable],
         ['Clean invariants on both reports', chain?.consensus?.invariants_clean === true && att?.invariants_clean === true],
-        ['Matching totals ≥ 70,000,000 nanoERG', backedTotal(total) && signed?.total_institutional_tvl_nanoerg === total],
-        ['4 live UTXOs · IDs and locked amounts', chainBoxes === 4 && reserveBoxes === 4],
+        ['Matching totals ≥ 73,000,000 nanoERG', backedTotal(total) && signed?.total_institutional_tvl_nanoerg === total],
+        ['6 live UTXOs · IDs and locked amounts', chainBoxes === expectedBoxCount && reserveBoxes === expectedBoxCount],
         ['Bank key and signature format', chain?.bank_hot_pubkey === bankKey && att?.bank_hot_pubkey === bankKey &&
           att.schema === 'valun-proof-of-reserves/1' && att.owner_treasury_address === treasuryAddress &&
           typeof reserves.digest_hex === 'string' && /^[a-f0-9]{64}$/.test(reserves.digest_hex) &&
