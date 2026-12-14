@@ -20,7 +20,7 @@
       "in_reply_to": "2132252818946064528",
       "posts": [
         {
-          "text": "Here are the missing commands. Check the peer, set up Claude Code with a $0 cap, then try the v0.7.0 privacy proofs.\n\nuvx valun-core connect https://valun-peer.fly.dev\nuvx valun-core setup claude\nuvx valun-core privacy demo\n\nhttps://fitzss.github.io/valun-core/"
+          "text": "Here are the missing commands. Check the peer, set up Claude Code with a $0 cap, then try the v0.8.0 privacy proofs.\n\nuvx valun-core connect https://valun-peer.fly.dev\nuvx valun-core setup claude\nuvx valun-core privacy demo\n\nhttps://fitzss.github.io/valun-core/"
         }
       ]
     },
@@ -29,11 +29,11 @@
       "status": "ready",
       "posts": [
         {
-          "text": "Can a bank prove it covers five bills without publishing the five invoices?\n\nWe shipped V15 ZK Dark-Pool Clearing & Public Solvency in valun-core v0.7.0. A 768 B bill hides the amount. A 582 B vault adds each commitment to the running total.",
-          "media": "docs/assets/x-v15-darkpool-16x9.png"
+          "text": "Can a private bank prove solvency without exposing a single client?\n\nWe shipped V15 Dark-Pool Clearing in valun-core v0.8.0: 768 B bill + 582 B vault on unmodified Ergo 6.0.8 Sigma L1.\n\nZero SNARKs. Zero trusted setup. 67/67 VM proofs.",
+          "media": "C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-v15-darkpool-16x9.mp4"
         },
         {
-          "text": "Shield a bill, open it with a viewing key, then try to split it into more than you started with. The last demo checks the reserve against all five hidden bills.\n\nhttps://valun-peer.fly.dev/privacy\n\nRun it locally\nuvx valun-core privacy demo"
+          "text": "Run all 4 live secp256k1 proofs in 1 click (shield bill, Chaum-Pedersen viewing-key audit, Pedersen split attack, anti-FTX 5-bill solvency) + 1-click Nautilus Mainnet V15 deploy:\nhttps://valun-peer.fly.dev/privacy\n\nOr offline:\nuvx valun-core privacy demo"
         },
         {
           "text": "Ergo 6.0.8 JIT costs were 329 / 297 / 316 / 449 for the split, 1-of-4 ring, proveDHTuple audit and solvency check, respectively.\n\n14/14 V15 cases passed, including the omitted liability test. 67/67 VM proofs across the suite.\nhttps://github.com/fitzss/valun-core"

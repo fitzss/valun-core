@@ -4,22 +4,22 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#05070B" />
-  <title>Valun Core v0.7.0 — Agent Spending Limits, V14 Bitcoin-SPV &amp; V15 ZK Dark-Pool Clearing</title>
-  <meta name="description" content="Valun Core v0.7.0 · 67/67 Ergo 6.0.8 Sigma VM proofs and 0/10,000 local spending-limit escapes. Explore V14 Bitcoin-SPV and V15 ZK Dark-Pool Clearing or run a peer." />
+  <title>Valun Core v0.8.0 — Agent Spending Limits, V14 Bitcoin-SPV &amp; V15 ZK Dark-Pool Clearing</title>
+  <meta name="description" content="Valun Core v0.8.0 · 67/67 Ergo 6.0.8 Sigma VM proofs and 0/10,000 local spending-limit escapes. Explore V14 Bitcoin-SPV and V15 ZK Dark-Pool Clearing or run a peer." />
   <link rel="canonical" href="https://fitzss.github.io/valun-core/" />
 
   <!-- OpenGraph & X/Twitter Card -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Valun Core" />
   <meta property="og:url" content="https://fitzss.github.io/valun-core/" />
-  <meta property="og:title" content="Valun Core v0.7.0 — V14 Bitcoin-SPV &amp; V15 ZK Dark-Pool Clearing" />
+  <meta property="og:title" content="Valun Core v0.8.0 — V14 Bitcoin-SPV &amp; V15 ZK Dark-Pool Clearing" />
   <meta property="og:description" content="67/67 Ergo 6.0.8 Sigma VM proofs · 0/10,000 local spending-limit escapes. Try a live quote or check solvency across five hidden bills." />
   <meta property="og:image" content="https://fitzss.github.io/valun-core/assets/og-card.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Valun Core — A vault behind a barrier illustrates the agent’s spending limit." />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Valun Core v0.7.0 — V14 Bitcoin-SPV &amp; V15 ZK Dark-Pool Clearing" />
+  <meta name="twitter:title" content="Valun Core v0.8.0 — V14 Bitcoin-SPV &amp; V15 ZK Dark-Pool Clearing" />
   <meta name="twitter:description" content="67/67 Ergo 6.0.8 Sigma VM proofs · 0/10,000 local spending-limit escapes. Run a peer in one command or try the live ZK lab." />
   <meta name="twitter:image" content="https://fitzss.github.io/valun-core/assets/og-card.png" />
 
@@ -1050,7 +1050,7 @@
       <div class="hero-scrim" aria-hidden="true"></div>
       <div class="hero-corners" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i></div>
       <div class="container hero-inner">
-        <div class="eyebrow">Valun-Core v0.7.0 · Ergo 6.0.8</div>
+        <div class="eyebrow">Valun-Core v0.8.0 · Ergo 6.0.8</div>
         <h1>Your agent asks to spend. <em>You sign the limit.</em></h1>
         <p class="hero-lead">
           Valun checks each request from Claude Code or Cursor locally, outside the model. The spending cap starts at <strong>$0</strong>. Try a live quote or prove solvency across five hidden bills.
@@ -1106,7 +1106,7 @@
 
         <div class="hero-resources">
           <a href="https://github.com/fitzss/valun-core">GitHub ↗</a>
-          <a href="https://pypi.org/project/valun-core/">PyPI 0.7.0 ↗</a>
+          <a href="https://pypi.org/project/valun-core/">PyPI 0.8.0 ↗</a>
           <a href="https://valun-peer.fly.dev">Public Peer ↗</a>
           <a href="https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md">Ergo 6.0.8 Proof Pack ↗</a>
           <span>MIT · Standard library only</span>
@@ -1481,14 +1481,14 @@
   <footer>
     <div class="container">
       <div class="honesty-box">
-        <strong>Evidence &amp; limitations · v0.7.0</strong>
+        <strong>Evidence &amp; limitations · v0.8.0</strong>
         <p><strong>Ergo Mainnet</strong> · Real capital funded on-chain so far is <strong>0.0000 ERG</strong>. The bank indexes 10 compiled Mainnet P2S covenants ready for Nautilus cold-key genesis.</p>
         <p><strong>Public Ergo Testnet</strong> · 16/16 mined transactions ($0 real money). A separate input paid the 1M nanoERG miner fee on clearing transactions.</p>
         <p><strong>Offline VM</strong> · 67/67 Sigma VM proofs on the unmodified <code>ergo-6.0.8.jar</code>, including 26 rejected exploits across V12–V15. <strong>Local stress test</strong> · 0/10,000 spending-limit escapes.</p>
         <p>Labs 01 and 03 simulate CLI and test flows. Lab 02 replays Testnet transaction <code>fb569011…</code>. Lab 04 asks the peer to verify a sample book. Lab 05 pairs recorded VM results with live Ergo network data. Stage 4 <code>USE</code> remains disabled by default.</p>
       </div>
       <div class="footer-row">
-        <span>valun-core 0.7.0 &nbsp;·&nbsp; io.github.fitzss/valun-core &nbsp;·&nbsp; Pure Python 3.12+ &nbsp;·&nbsp; MIT</span>
+        <span>valun-core 0.8.0 &nbsp;·&nbsp; io.github.fitzss/valun-core &nbsp;·&nbsp; Pure Python 3.12+ &nbsp;·&nbsp; MIT</span>
         <div class="footer-links">
           <a href="https://github.com/fitzss/valun-core">GitHub ↗</a>
           <a href="https://pypi.org/project/valun-core/">PyPI ↗</a>
@@ -1761,7 +1761,7 @@
       } catch {
         badge.replaceChildren(
           statusLine('Live height and quorum unavailable. Retry or open the console.', 'warn'),
-          statusLine('v0.7.0 snapshot · 0.0000 ERG · Genesis ready')
+          statusLine('v0.8.0 snapshot · 0.0000 ERG · Genesis ready')
         );
       } finally {
         refreshHeight.disabled = false;

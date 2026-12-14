@@ -258,7 +258,7 @@ def test_transport_without_status_callback_still_serves_html_or_json() -> None:
         st_h, hdr_h, body_h = _get(f"{url}/", accept="text/html")
         assert st_h == 200 and "text/html" in hdr_h["content-type"]
         assert "minimal-peer" in body_h.decode("utf-8")
-        assert "v0.7.0" in body_h.decode("utf-8")
+        assert "v0.8.0" in body_h.decode("utf-8")
     finally:
         transport.stop()
 

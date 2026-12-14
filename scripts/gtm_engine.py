@@ -84,7 +84,7 @@ def read_log(path):
     if not path.exists():
         return []
     entries = []
-    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+    for number, line in enumerate(path.read_text(encoding="utf-8-sig").split("\n"), 1):
         if not line.strip():
             continue
         try:
@@ -383,7 +383,7 @@ def sync_history(entries, credentials, owner):
         row.update(text=text, sha256=sha256(text), x_sha256=sha256(body["text"]), source="x_lookup")
         row.pop("lookup_pending")
         row.pop("draft_text", None)
-    atomic_write(LOG, "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in entries))
+    atomic_write(LOG, "".join(json.dumps(row, ensure_ascii=True) + "\n" for row in entries))
 
 
 def live_credentials():
@@ -585,7 +585,7 @@ def publish(args):
                      "campaign": slot["id"], "text": payload["text"], "sha256": sha256(payload["text"]),
                      "in_reply_to": payload.get("reply", {}).get("in_reply_to_tweet_id"),
                      "quote": payload.get("quote_tweet_id"), "mainnet_funded_tx": args.mainnet_funded_tx}
-            log.write((json.dumps(entry, ensure_ascii=False) + "\n").encode())
+            log.write((json.dumps(entry, ensure_ascii=True) + "\n").encode())
             log.flush()
             os.fsync(log.fileno())
             save("posted" if len(ids) == len(steps) else "partial")
