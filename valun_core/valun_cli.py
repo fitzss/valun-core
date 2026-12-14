@@ -387,6 +387,7 @@ def verify_bundled_contracts() -> dict[str, Any]:
     v13_pool_src = _load_package_bytes("v13_clearing_syndicate_pool.es")
     v14_relay_src = _load_package_bytes("v14_bitcoin_header_relay.es")
     v14_btc_src = _load_package_bytes("v14_btc_settled_real_bill.es")
+    v14b_bounty_src = _load_package_bytes("v14b_relay_tip_bounty.es")
     v15_bill_src = _load_package_bytes("v15_zk_dark_pool_bill.es")
     v15_vault_src = _load_package_bytes("v15_zk_solvency_vault.es")
     v16_bank_src = _load_package_bytes("v16_dark_pool_clearing_bank.es")
@@ -395,6 +396,7 @@ def verify_bundled_contracts() -> dict[str, Any]:
     v12_vm = _load_package_json("V12_BANK_VM_PROOFS.json")
     v13_vm = _load_package_json("V13_INDUSTRIAL_VM_PROOFS.json")
     v14_vm = _load_package_json("V14_BTC_SPV_VM_PROOFS.json")
+    v14b_vm = _load_package_json("V14B_BOUNTY_VM_PROOFS.json")
     v15_vm = _load_package_json("V15_ZK_PRIVACY_VM_PROOFS.json")
     v16_vm = _load_package_json("V16_DARK_BANK_VM_PROOFS.json")
     v17_vm = _load_package_json("V17_BATCH_BTC_VM_PROOFS.json")
@@ -406,6 +408,7 @@ def verify_bundled_contracts() -> dict[str, Any]:
     assert hashlib.sha256(v13_pool_src).hexdigest() == manifest["contracts"]["v13_clearing_syndicate_pool.es"]["source_sha256"]
     assert hashlib.sha256(v14_relay_src).hexdigest() == manifest["contracts"]["v14_bitcoin_header_relay.es"]["source_sha256"]
     assert hashlib.sha256(v14_btc_src).hexdigest() == manifest["contracts"]["v14_btc_settled_real_bill.es"]["source_sha256"]
+    assert hashlib.sha256(v14b_bounty_src).hexdigest() == manifest["contracts"]["v14b_relay_tip_bounty.es"]["source_sha256"]
     assert hashlib.sha256(v15_bill_src).hexdigest() == manifest["contracts"]["v15_zk_dark_pool_bill.es"]["source_sha256"]
     assert hashlib.sha256(v15_vault_src).hexdigest() == manifest["contracts"]["v15_zk_solvency_vault.es"]["source_sha256"]
     assert hashlib.sha256(v16_bank_src).hexdigest() == manifest["contracts"]["v16_dark_pool_clearing_bank.es"]["source_sha256"]
@@ -418,6 +421,8 @@ def verify_bundled_contracts() -> dict[str, Any]:
     assert v13_vm["adversarial_rejections"] == 7
     assert v14_vm["cases_passed"] == v14_vm["cases_total"] == 12
     assert v14_vm["adversarial_rejections"] == 7
+    assert v14b_vm["cases_passed"] == v14b_vm["cases_total"] == 14
+    assert v14b_vm["adversarial_rejections"] == 9
     assert v15_vm["cases_passed"] == v15_vm["cases_total"] == 14
     assert v15_vm["adversarial_rejections"] == 7
     assert v16_vm["cases_passed"] == v16_vm["cases_total"] == 16
@@ -453,6 +458,9 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v14_btc_bill_ergotree_bytes": manifest["contracts"]["v14_btc_settled_real_bill.es"]["ergo_tree_bytes"],
         "v14_btc_spv_vm_proofs_passed": f"{v14_vm['cases_passed']}/{v14_vm['cases_total']}",
         "v14_btc_spv_adversarial_rejections": v14_vm["adversarial_rejections"],
+        "v14b_relay_tip_bounty_ergotree_bytes": manifest["contracts"]["v14b_relay_tip_bounty.es"]["ergo_tree_bytes"],
+        "v14b_bounty_vm_proofs_passed": f"{v14b_vm['cases_passed']}/{v14b_vm['cases_total']}",
+        "v14b_bounty_adversarial_rejections": v14b_vm["adversarial_rejections"],
         "v15_dark_bill_ergotree_bytes": manifest["contracts"]["v15_zk_dark_pool_bill.es"]["ergo_tree_bytes"],
         "v15_solvency_vault_ergotree_bytes": manifest["contracts"]["v15_zk_solvency_vault.es"]["ergo_tree_bytes"],
         "v15_zk_privacy_vm_proofs_passed": f"{v15_vm['cases_passed']}/{v15_vm['cases_total']}",
@@ -465,13 +473,14 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v17_batch_btc_vm_proofs_passed": f"{v17_vm['cases_passed']}/{v17_vm['cases_total']}",
         "v17_batch_btc_adversarial_rejections": v17_vm["adversarial_rejections"],
         "total_ergo6_vm_proofs_passed": (
-            f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed'] + v14_vm['cases_passed'] + v15_vm['cases_passed'] + v16_vm['cases_passed'] + v17_vm['cases_passed']}/"
-            f"{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total'] + v14_vm['cases_total'] + v15_vm['cases_total'] + v16_vm['cases_total'] + v17_vm['cases_total']}"
+            f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed'] + v14_vm['cases_passed'] + v14b_vm['cases_passed'] + v15_vm['cases_passed'] + v16_vm['cases_passed'] + v17_vm['cases_passed']}/"
+            f"{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total'] + v14_vm['cases_total'] + v14b_vm['cases_total'] + v15_vm['cases_total'] + v16_vm['cases_total'] + v17_vm['cases_total']}"
         ),
         "total_adversarial_rejections": (
             v12_vm["adversarial_rejections"]
             + v13_vm["adversarial_rejections"]
             + v14_vm["adversarial_rejections"]
+            + v14b_vm["adversarial_rejections"]
             + v15_vm["adversarial_rejections"]
             + v16_vm["adversarial_rejections"]
             + v17_vm["adversarial_rejections"]
@@ -537,15 +546,15 @@ def _cmd_contracts(args: argparse.Namespace) -> int:
     print(f"V03R Tracker-Free Exit  : cost = {res['v03r_tracker_free_exit_cost']} (upstream basis.es trapped on omission)")
     print(f"V03R Atomic clear(i, x) : cost = {res['v03r_atomic_clear_cost']} (0 ERG moved)")
     print(f"V03C Prepaid Channel    : {res['v03c_ergotree_bytes']} B (ChannelRef33 + proveDlog(payee))")
-    print(f"V14 Bitcoin-SPV Stack   : {res['v14_btc_bill_ergotree_bytes']} B Bill + {res['v14_btc_relay_ergotree_bytes']} B MIT BitcoinHeaderRelay ({res['v14_btc_spv_vm_proofs_passed']} Sigma v6 VM proofs, 0B SPV proof)")
+    print(f"V14 Bitcoin-SPV Stack   : {res['v14_btc_bill_ergotree_bytes']} B Bill + {res['v14_btc_relay_ergotree_bytes']} B MIT BitcoinHeaderRelay ({res['v14_btc_spv_vm_proofs_passed']} VM proofs, 0B SPV) + {res['v14b_relay_tip_bounty_ergotree_bytes']} B V14B Tip-Bounty ({res['v14b_bounty_vm_proofs_passed']} VM proofs, 0B gasless)")
     print(f"V15 ZK Dark-Pool Stack  : {res['v15_dark_bill_ergotree_bytes']} B Bill + {res['v15_solvency_vault_ergotree_bytes']} B Solvency Vault ({res['v15_zk_privacy_vm_proofs_passed']} VM proofs, 0 SNARKs)")
     print(f"V16.1 / V17 Dark Bank   : {res['v16_dark_bank_ergotree_bytes']} B V16.1 ({res['v16_dark_bank_vm_proofs_passed']}) | {res['v17_dark_bank_ergotree_bytes']} B V17 Bank + {res['v17_batch_bill_ergotree_bytes']} B Batch Bill ({res['v17_batch_btc_vm_proofs_passed']})")
     print(
         f"Live Ergo 6.0.8 VM      : {res['total_ergo6_vm_proofs_passed']} total proofs verified, "
         f"{res['total_adversarial_rejections']} exploits rejected "
         f"(base {res['vm_proofs_passed']} + V12 {res['v12_bank_vm_proofs_passed']} + V13 {res['v13_industrial_vm_proofs_passed']} "
-        f"+ V14 {res['v14_btc_spv_vm_proofs_passed']} + V15 {res['v15_zk_privacy_vm_proofs_passed']} "
-        f"+ V16 {res['v16_dark_bank_vm_proofs_passed']} + V17 {res['v17_batch_btc_vm_proofs_passed']})"
+        f"+ V14 {res['v14_btc_spv_vm_proofs_passed']} + V14B {res['v14b_bounty_vm_proofs_passed']} "
+        f"+ V15 {res['v15_zk_privacy_vm_proofs_passed']} + V16 {res['v16_dark_bank_vm_proofs_passed']} + V17 {res['v17_batch_btc_vm_proofs_passed']})"
     )
     print(f"Full-Chain PoW Proofs   : {res['chain_proofs_mined_txs']} mined txs + {res['chain_proofs_negative_rejected']} attacks rejected ({res['chain_proofs_network']})")
     print(f"Public Ergo Testnet     : {res['public_testnet_mined_txs']}/16 mined txs confirmed (heights {res['public_testnet_heights']}, third-party peer verified={res['public_testnet_peer_verified']})")
@@ -1099,6 +1108,87 @@ def _cmd_spv(args: argparse.Namespace) -> int:
         print(f"  Ergo TX ID         : {res['tx_id']} (pass --out advance.json to sign sponsor fee via Nautilus or Ergo node)")
         return 0
 
+    if spv_cmd == "bounty-claim":
+        base = args.url.rstrip("/")
+        if not getattr(args, "relayer_address", None):
+            res = _http_json_call(f"{base}/bank/mainnet/bounty")
+            if args.json:
+                print(json.dumps(res, indent=2))
+                return 0
+            print(f"valun-core v{__version__} -- V14B Self-Subsidizing Bitcoin PoW Relay Tip-Bounty @ {base}")
+            print(
+                f"  Live Bounty Vaults : {res.get('live_bounty_vaults_count', 0)} "
+                f"| total_reserve={int(res.get('total_bounty_reserve_nanoerg', 0)):,} nanoERG "
+                f"| claimable_above_floor={int(res.get('total_claimable_above_floor_nanoerg', 0)):,} nanoERG"
+            )
+            print("  Relayer Wallet Req : 0.000 ERG ($0 gasless, 0 signatures required on BOTH inputs!)")
+            for b in res.get("live_bounty_vaults") or []:
+                print(
+                    f"  Bounty Vault       : {str(b.get('box_id', ''))[:16]}... | "
+                    f"rate={int(b.get('bounty_per_header_nanoerg', 0)):,}/hdr | "
+                    f"high_water=#{b.get('high_water_tip_height')} | paid={b.get('total_headers_paid')} hdrs"
+                )
+            print("  Claim Profit Now   : pass --relayer-address <YOUR_9_ERGO_ADDRESS> [--broadcast]")
+            return 0
+        req_bounty: dict[str, Any] = {
+            "relayer_address": args.relayer_address,
+            "batch_size": int(args.batch_size),
+            "auto_broadcast": bool(getattr(args, "broadcast", False)),
+        }
+        res = _http_json_call(f"{base}/bank/mainnet/bounty/claim", req_bounty)
+        if getattr(args, "out", None):
+            pathlib.Path(args.out).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+        if args.json:
+            print(json.dumps(res, indent=2))
+            return 0
+        if res.get("already_at_tip"):
+            print(f"valun-core v{__version__} -- BitcoinHeaderRelay Already Synced @ BTC #{res.get('relay_btc_tip_height')}")
+            return 0
+        print(f"valun-core v{__version__} -- Zero-Signature V14B Relay Tip-Bounty Claim Ready @ {base}")
+        print(
+            f"  Signatures / ERG   : {res.get('total_signatures_required', 0)} signatures | "
+            f"relayer wallet ERG required={res.get('relayer_wallet_erg_required', 0)} (IN(0)=0B, IN(1)=0B)"
+        )
+        print(
+            f"  Bitcoin PoW Batch  : #{res['from_btc_height'] + 1}..#{res['to_btc_height']} "
+            f"({res['paid_headers']} paid headers -> high_water=#{res['high_water_after']})"
+        )
+        print(
+            f"  Relayer Net Profit : +{res['relayer_net_profit_nanoerg']:,} nanoERG -> {res.get('relayer_address')} "
+            f"(miner fee {res['miner_fee_paid_from_bounty_nanoerg']:,} paid by V14B!)"
+        )
+        print(f"  Ergo TX ID         : {res['tx_id']} (broadcast={bool(res.get('broadcast'))})")
+        return 0
+
+    if spv_cmd == "catchup-plan":
+        base = args.url.rstrip("/")
+        req_cp: dict[str, Any] = {"max_hops": int(args.hops)}
+        if getattr(args, "target_height", None) is not None:
+            req_cp["target_btc_height"] = int(args.target_height)
+        if getattr(args, "relayer_address", None):
+            req_cp["relayer_address"] = args.relayer_address
+        res = _http_json_call(f"{base}/bank/mainnet/spv-catchup-plan", req_cp)
+        if getattr(args, "out", None):
+            pathlib.Path(args.out).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+        if args.json:
+            print(json.dumps(res, indent=2))
+            return 0
+        print(f"valun-core v{__version__} -- Chained Multi-Hop Bitcoin-SPV Catchup Plan @ {base}")
+        print(
+            f"  Tip Gap            : BTC #{res['start_btc_tip_height']} -> #{res['target_btc_height']} "
+            f"({res['total_blocks_behind']} blocks behind, {res['total_6header_hops_needed']} total 6-header hops)"
+        )
+        print(
+            f"  Materialized Hops  : {res['materialized_hops_count']} chained TXs -> BTC #{res['materialized_to_btc_height']} "
+            f"| total relayer net profit=+{res['total_relayer_net_profit_nanoerg']:,} nanoERG"
+        )
+        for h in res.get("hops") or []:
+            print(
+                f"    Hop #{h['hop_index']} [{h['mode']}]: BTC #{h['from_btc_height'] + 1}..#{h['to_btc_height']} "
+                f"| tx={str(h['tx_id'])[:16]}... | next_relay={str(h['new_relay_box_id'])[:12]}..."
+            )
+        return 0
+
     if spv_cmd == "clear-invoice":
         base = args.url.rstrip("/")
         req_body_c: dict[str, Any] = {
@@ -1209,6 +1299,18 @@ def _cmd_mainnet(args: argparse.Namespace) -> int:
             f"({tot.get('v14_btc_header_relays_nanoerg', 0) / 1e9:.4f} ERG) + "
             f"{tot.get('v14_btc_bills_count', 0)} BTC bill(s) "
             f"({tot.get('v14_btc_bills_nanoerg', 0) / 1e9:.4f} ERG){relay_extra}"
+        )
+        bounties = res.get("live_v14b_bounty_vaults") or []
+        bounty_extra = ""
+        if bounties:
+            b0 = bounties[0]
+            bounty_extra = (
+                f" | high_water=#{b0.get('high_water_tip_height')}, paid={b0.get('total_headers_paid')} hdrs, "
+                f"rate={int(b0.get('bounty_per_header_nanoerg', 0)):,}/hdr (0-sig gasless)"
+            )
+        print(
+            f"  V14B Tip-Bounty    : {tot.get('v14b_bounty_vaults_count', 0)} vault(s) "
+            f"({tot.get('v14b_bounty_vaults_nanoerg', 0) / 1e9:.4f} ERG){bounty_extra}"
         )
         print(
             f"  V15 ZK Dark-Pool   : {tot.get('v15_dark_pool_bills_count', 0)} shielded bill(s) "
@@ -1619,6 +1721,147 @@ def _cmd_privacy(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_p2p_batch_cosign_demo() -> dict[str, Any]:
+    """Boot 3 completely independent sovereign ValunNodes (Bank + Peer A + Peer B) and execute a
+    zero-coordinator Direct P2P CBOR V17 Multi-Peer Ergo 6.0.8 Sigma co-signing round + adversarial bait-and-switch check!
+    """
+    from .ergo_tx import ERGO_MINER_FEE_TREE_HEX, p2pk_ergo_tree_hex, sigma_byte
+    from .p2p import P2PError
+
+    t0 = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="valun-p2p-v17-cosign-") as tmp:
+        tmp_path = pathlib.Path(tmp)
+        nodes: dict[str, ValunNode] = {}
+        try:
+            for name in ("bank", "peer-a", "peer-b"):
+                owner_kp = KeyPair.from_seed(f"p2p-v17-owner-{name}".encode())
+                bank_kp = KeyPair.from_seed(f"p2p-v17-bank-{name}".encode())
+                nodes[name] = ValunNode(
+                    peer_id=name,
+                    db_path=tmp_path / f"{name}.db",
+                    owner_pubkey=owner_kp.pubkey,
+                    bank_keypair=bank_kp,
+                    host="127.0.0.1",
+                    port=0,
+                    auto_start=True,
+                )
+            # Direct PeerCard discovery (zero central coordinator)
+            for s_name, src in nodes.items():
+                for d_name, dst in nodes.items():
+                    if s_name != d_name:
+                        src.discover_and_register_peer(dst.endpoint_url)
+
+            # Distinct local Ergo L1 Sigma secrets isolated on each node
+            bank_hot_sk = KeyPair.from_seed(b"v17-bank-hot").secret_bytes
+            bank_delta_r_sk = KeyPair.from_seed(b"v17-bank-delta-r").secret_bytes
+            peer_a_stealth_sk = KeyPair.from_seed(b"v17-peer-a-stealth").secret_bytes
+            peer_b_stealth_sk = KeyPair.from_seed(b"v17-peer-b-stealth").secret_bytes
+
+            vault_box_id = blake2b256(b"v17-live-vault-box").hex()
+            bill_a_box_id = blake2b256(b"v17-peer-a-dark-bill").hex()
+            bill_b_box_id = blake2b256(b"v17-peer-b-dark-bill").hex()
+
+            vault_tree = p2pk_ergo_tree_hex(nodes["bank"].bank_pubkey33)
+            peer_a_tree = p2pk_ergo_tree_hex(nodes["peer-a"].bank_pubkey33)
+            peer_b_tree = p2pk_ergo_tree_hex(nodes["peer-b"].bank_pubkey33)
+
+            reg_bank = nodes["bank"].register_v17_batch_input_signer(
+                vault_box_id,
+                mode="cand",
+                secret_bytes32=bank_hot_sk,
+                second_secret_bytes32=bank_delta_r_sk,
+                required_output_ergo_tree_hex=vault_tree,
+                min_output_nanoerg=7_000_000,
+            )
+            reg_a = nodes["peer-a"].register_v17_batch_input_signer(
+                bill_a_box_id,
+                mode="dlog",
+                secret_bytes32=peer_a_stealth_sk,
+                required_output_ergo_tree_hex=peer_a_tree,
+                min_output_nanoerg=2_000_000,
+            )
+            reg_b = nodes["peer-b"].register_v17_batch_input_signer(
+                bill_b_box_id,
+                mode="dlog",
+                secret_bytes32=peer_b_stealth_sk,
+                required_output_ergo_tree_hex=peer_b_tree,
+                min_output_nanoerg=2_000_000,
+            )
+
+            unsigned_tx = {
+                "inputs": [
+                    {"boxId": vault_box_id, "extension": {"0": sigma_byte(3)}},
+                    {"boxId": bill_a_box_id, "extension": {"0": sigma_byte(1)}},
+                    {"boxId": bill_b_box_id, "extension": {"0": sigma_byte(1)}},
+                ],
+                "dataInputs": [],
+                "outputs": [
+                    {"value": 8_000_000, "ergoTree": vault_tree, "assets": [], "creationHeight": 1938300, "additionalRegisters": {}},
+                    {"value": 2_000_000, "ergoTree": peer_a_tree, "assets": [], "creationHeight": 1938300, "additionalRegisters": {}},
+                    {"value": 2_000_000, "ergoTree": peer_b_tree, "assets": [], "creationHeight": 1938300, "additionalRegisters": {}},
+                    {"value": 1_000_000, "ergoTree": ERGO_MINER_FEE_TREE_HEX, "assets": [], "creationHeight": 1938300, "additionalRegisters": {}},
+                ],
+            }
+            res = nodes["bank"].run_p2p_v17_batch_cosign(
+                peer_pubkeys=[nodes["peer-a"].bank_pubkey33, nodes["peer-b"].bank_pubkey33],
+                unsigned_tx=unsigned_tx,
+                expected_input_pubkeys={
+                    0: ("cand", reg_bank["pubkeys_hex"]),
+                    1: ("dlog", reg_a["pubkeys_hex"]),
+                    2: ("dlog", reg_b["pubkeys_hex"]),
+                },
+            )
+
+            # Adversarial check: initiator tries to underpay Peer A in a bait-and-switch TX -> Peer A MUST reject!
+            bad_tx = json.loads(json.dumps(unsigned_tx))
+            bad_tx["outputs"][1]["value"] = 1_000_000  # steals 1,000,000 nanoERG from Peer A
+            bad_tx["outputs"][0]["value"] = 9_000_000
+            bait_rejected = False
+            bait_error_code = ""
+            try:
+                nodes["bank"].run_p2p_v17_batch_cosign(
+                    peer_pubkeys=[nodes["peer-a"].bank_pubkey33, nodes["peer-b"].bank_pubkey33],
+                    unsigned_tx=bad_tx,
+                )
+            except P2PError as exc:
+                bait_rejected = True
+                bait_error_code = exc.error_code
+
+            all_finalized = all(
+                (n.get_v17_batch_session(res["session_id"]) or {}).get("status") == "FINALIZED"
+                for n in nodes.values()
+            )
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            return {
+                **res,
+                "elapsed_ms": elapsed_ms,
+                "all_3_sovereign_nodes_persisted_finalized": all_finalized,
+                "adversarial_bait_and_switch_rejected": bait_rejected,
+                "adversarial_rejection_code": bait_error_code,
+            }
+        finally:
+            for n in nodes.values():
+                n.stop()
+
+
+def _cmd_p2p(args: argparse.Namespace) -> int:
+    res = run_p2p_batch_cosign_demo()
+    if args.json:
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") and res.get("adversarial_bait_and_switch_rejected") else 2
+    print(f"valun-core v{__version__} -- Zero-Coordinator Direct P2P CBOR V17 Multi-Peer Co-Signing ({res['elapsed_ms']} ms)")
+    print(f"  Central Coordinator : None (3 independent HTTP/CBOR ValunNodes: {', '.join(res['participants_finalized'])})")
+    print(f"  Ergo 6.0.8 TX ID    : {res['tx_id']} (session={res['session_id'][:16]}...)")
+    for sp in res["sigma_proof_summary"]:
+        print(
+            f"    IN({sp['input_index']}) {sp['signer_peer_id']:<7} : "
+            f"{sp['mode'].upper()} ({sp['proof_len_bytes']}B Ergo L1 Sigma proof, verified={sp['verified']})"
+        )
+    print(f"  SQLite WAL Durable  : all 3 nodes independently verified & persisted FINALIZED={res['all_3_sovereign_nodes_persisted_finalized']}")
+    print(f"  Bait-Switch Guard   : peer underpayment rejected={res['adversarial_bait_and_switch_rejected']} ({res['adversarial_rejection_code']})")
+    return 0 if res.get("ok") and res.get("adversarial_bait_and_switch_rejected") else 2
+
+
 def _cmd_connect(args: argparse.Namespace) -> int:
     res = run_live_connect(args.url)
     if args.json:
@@ -1676,9 +1919,18 @@ def main(argv: list[str] | None = None) -> int:
     p_priv_dc.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_dc.set_defaults(func=_cmd_privacy)
 
-    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 103/103 VM proofs")
+    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 117/117 VM proofs")
     p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")
     p_contracts.set_defaults(func=_cmd_contracts)
+
+    p_p2p = sub.add_parser("p2p", help="Zero-coordinator Direct P2P CBOR multi-peer cryptographic coordination")
+    p2p_sub = p_p2p.add_subparsers(dest="p2p_cmd", required=True)
+    p_p2p_cosign = p2p_sub.add_parser(
+        "batch-cosign",
+        help="Run a live 3-node Direct P2P CBOR V17 batch Ergo 6.0.8 Sigma co-signing proof (zero central coordinator)",
+    )
+    p_p2p_cosign.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_p2p_cosign.set_defaults(func=_cmd_p2p)
 
     p_node = sub.add_parser("node", help="Run or inspect a live founder-offline ValunNode P2P daemon")
     node_sub = p_node.add_subparsers(dest="node_cmd", required=True)
@@ -1750,6 +2002,28 @@ def main(argv: list[str] | None = None) -> int:
     p_spv_adv.add_argument("--out", default=None, help="Optional output JSON file path for unsigned/EIP-12 TX bundle")
     p_spv_adv.add_argument("--json", action="store_true", help="Output structured JSON")
     p_spv_adv.set_defaults(func=_cmd_spv)
+    p_spv_bty = spv_sub.add_parser(
+        "bounty-claim",
+        help="Inspect or claim the 0-signature, $0.000 ERG gasless V14B Bitcoin PoW Relay Tip-Bounty",
+    )
+    p_spv_bty.add_argument("--relayer-address", default=None, help="Your Ergo Mainnet 9... P2PK address to receive net ERG profit (omit to inspect bounty status)")
+    p_spv_bty.add_argument("--batch-size", type=int, default=6, help="Bitcoin PoW headers to append (1..6, default 6)")
+    p_spv_bty.add_argument("--broadcast", action="store_true", help="Broadcast the 0-signature ready TX immediately to Ergo Mainnet")
+    p_spv_bty.add_argument("--url", default="https://valun-peer.fly.dev", help="Remote peer/bank base URL (default https://valun-peer.fly.dev)")
+    p_spv_bty.add_argument("--out", default=None, help="Optional output JSON file path")
+    p_spv_bty.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_spv_bty.set_defaults(func=_cmd_spv)
+    p_spv_cp = spv_sub.add_parser(
+        "catchup-plan",
+        help="Compose a chained multi-hop Bitcoin-SPV catchup pipeline (auto-using V14B zero-sig bounty hops)",
+    )
+    p_spv_cp.add_argument("--target-height", type=int, default=None, help="Target Bitcoin height (defaults to live Bitcoin tip)")
+    p_spv_cp.add_argument("--hops", type=int, default=3, help="Number of chained 6-header hops to materialize (1..6, default 3)")
+    p_spv_cp.add_argument("--relayer-address", default=None, help="Optional Ergo Mainnet 9... payout address for V14B bounty hops")
+    p_spv_cp.add_argument("--url", default="https://valun-peer.fly.dev", help="Remote peer/bank base URL (default https://valun-peer.fly.dev)")
+    p_spv_cp.add_argument("--out", default=None, help="Optional output JSON file path")
+    p_spv_cp.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_spv_cp.set_defaults(func=_cmd_spv)
     p_spv_clr = spv_sub.add_parser("clear-invoice", help="Auto-discover live V14 bill + relay + V17 bank and build a 0B-proof Bitcoin-SPV clearing TX")
     p_spv_clr.add_argument("txid", help="64-hex confirmed Bitcoin Mainnet payment TXID")
     p_spv_clr.add_argument("--vout", type=int, default=0, help="Target output index (default 0)")

@@ -1190,3 +1190,271 @@ def build_relay_tip_advance_tx(
         "eip12_unsigned_tx": eip12_unsigned_tx,
         "partially_signed_tx": partially_signed_tx,
     }
+
+
+def build_bounty_relay_advance_tx(
+    *,
+    relay_box: dict[str, Any],
+    bounty_box: dict[str, Any],
+    relayer_payout_ergo_tree_hex: str,
+    next_headers_raw80: list[bytes],
+    prover: ScorexBatchAVLProver,
+    creation_height: int,
+    miner_fee_nanoerg: int = 1_000_000,
+) -> dict[str, Any]:
+    """Build a 100% ZERO-SIGNATURE, `$0.000 ERG` GASLESS self-subsidizing `BitcoinHeaderRelay + V14B`
+    tip-bounty claim TX (`IN(0)` relay = 0 B proof, `IN(1)` V14B bounty = 0 B proof)!
+
+    Any external relayer holding ZERO ERG advances `1..6` real Bitcoin Mainnet PoW headers and
+    receives deterministic net ERG profit directly at `relayer_payout_ergo_tree_hex`!
+    """
+    from .ergo_mainnet import decode_sigma_coll_long
+    from .ergo_sigma_prover import compute_tx_id
+    from .ergo_tx import ERGO_MINER_FEE_TREE_HEX, compute_ergo_box_id
+
+    adv = build_relay_tip_advance_tx(
+        relay_box=relay_box,
+        next_headers_raw80=next_headers_raw80,
+        prover=prover,
+        creation_height=creation_height,
+        sponsor_utxos=None,
+        miner_fee_nanoerg=miner_fee_nanoerg,
+    )
+    bregs = bounty_box.get("additionalRegisters") or {}
+    norm_b: dict[str, str] = {}
+    for k, v in bregs.items():
+        if isinstance(v, dict) and isinstance(v.get("serializedValue"), str):
+            norm_b[k] = v["serializedValue"]
+        elif isinstance(v, str):
+            norm_b[k] = v
+
+    r5 = decode_sigma_coll_long(norm_b["R5"])
+    bounty_per_hdr, max_per_tx, min_floor, max_target, high_water, total_paid = [int(x) for x in r5]
+    old_tip = int(adv["from_btc_height"])
+    new_tip = int(adv["to_btc_height"])
+    if old_tip < high_water or new_tip <= high_water:
+        raise BtcSpvError(
+            f"relay tip {old_tip}->{new_tip} does not advance past V14B highWaterTipHeight {high_water}",
+            error_code="E_BOUNTY_STALE_OR_REPLAY",
+        )
+    capped_new_tip = min(new_tip, max_target)
+    paid_headers = capped_new_tip - high_water
+    if not (1 <= paid_headers <= 6):
+        raise BtcSpvError(f"paid_headers {paid_headers} outside 1..6 (max_target={max_target})", error_code="E_BOUNTY_TARGET_REACHED")
+
+    allowed_payout = min(paid_headers * bounty_per_hdr, max_per_tx)
+    bounty_val = int(bounty_box["value"])
+    max_available = bounty_val - min_floor
+    if max_available < miner_fee_nanoerg:
+        raise BtcSpvError(
+            f"V14B bounty vault balance {bounty_val} too close to minReserveFloor {min_floor}",
+            error_code="E_BOUNTY_FLOOR_REACHED",
+        )
+    actual_payout = min(allowed_payout, max_available)
+    if actual_payout < miner_fee_nanoerg:
+        raise BtcSpvError(
+            f"allowed_payout {actual_payout} < miner_fee {miner_fee_nanoerg} (advance more headers in batch!)",
+            error_code="E_BOUNTY_BELOW_FEE",
+        )
+    net_profit = actual_payout - miner_fee_nanoerg
+    bounty_next_val = bounty_val - actual_payout
+    if 0 < net_profit < 1_000_000:
+        # Sub-dust profit stays in V14B bounty continuation so TX remains 100% consensus-valid
+        bounty_next_val += net_profit
+        net_profit = 0
+
+    relay_out0 = adv["unsigned_tx"]["outputs"][0]
+    relay_ext = adv["unsigned_tx"]["inputs"][0]["extension"]
+    bounty_ext = {"0": sigma_byte(0)}
+    bounty_assets = [{"tokenId": str(a["tokenId"]), "amount": int(a["amount"])} for a in (bounty_box.get("assets") or [])]
+    bounty_out1 = {
+        "value": bounty_next_val,
+        "ergoTree": str(bounty_box["ergoTree"]),
+        "assets": bounty_assets,
+        "creationHeight": int(creation_height),
+        "additionalRegisters": {
+            "R4": norm_b["R4"],
+            "R5": sigma_coll_long([bounty_per_hdr, max_per_tx, min_floor, max_target, capped_new_tip, total_paid + paid_headers]),
+        },
+    }
+    outputs: list[dict[str, Any]] = [relay_out0, bounty_out1]
+    if net_profit >= 1_000_000:
+        outputs.append(
+            {
+                "value": net_profit,
+                "ergoTree": str(relayer_payout_ergo_tree_hex),
+                "assets": [],
+                "creationHeight": int(creation_height),
+                "additionalRegisters": {},
+            }
+        )
+    outputs.append(
+        {
+            "value": int(miner_fee_nanoerg),
+            "ergoTree": ERGO_MINER_FEE_TREE_HEX,
+            "assets": [],
+            "creationHeight": int(creation_height),
+            "additionalRegisters": {},
+        }
+    )
+
+    unsigned_tx = {
+        "inputs": [
+            {"boxId": str(relay_box["boxId"]), "extension": relay_ext},
+            {"boxId": str(bounty_box["boxId"]), "extension": bounty_ext},
+        ],
+        "dataInputs": [],
+        "outputs": outputs,
+    }
+    tx_id = compute_tx_id(unsigned_tx)
+    new_relay_id = compute_ergo_box_id(
+        value=int(relay_out0["value"]),
+        ergo_tree_hex=str(relay_out0["ergoTree"]),
+        creation_height=int(creation_height),
+        assets=relay_out0["assets"],
+        registers=relay_out0["additionalRegisters"],
+        tx_id_hex=tx_id,
+        index=0,
+    ).hex()
+    new_bounty_id = compute_ergo_box_id(
+        value=int(bounty_out1["value"]),
+        ergo_tree_hex=str(bounty_out1["ergoTree"]),
+        creation_height=int(creation_height),
+        assets=bounty_out1["assets"],
+        registers=bounty_out1["additionalRegisters"],
+        tx_id_hex=tx_id,
+        index=1,
+    ).hex()
+
+    # BOTH INPUTS ARE 0 B PROOFS -> COMPLETE, READY-TO-BROADCAST `signed_tx` WITH ZERO SIGNATURES!
+    signed_tx = {
+        "id": tx_id,
+        "inputs": [
+            {"boxId": str(relay_box["boxId"]), "spendingProof": {"proofBytes": "", "extension": relay_ext}},
+            {"boxId": str(bounty_box["boxId"]), "spendingProof": {"proofBytes": "", "extension": bounty_ext}},
+        ],
+        "dataInputs": [],
+        "outputs": outputs,
+    }
+    return {
+        "ok": True,
+        "schema": "valun-v14b-zero-sig-bounty-relay-claim/1",
+        "tx_id": tx_id,
+        "total_signatures_required": 0,
+        "relayer_wallet_erg_required": 0,
+        "relay_proof_bytes": 0,
+        "bounty_proof_bytes": 0,
+        "from_btc_height": old_tip,
+        "to_btc_height": new_tip,
+        "paid_headers": paid_headers,
+        "high_water_after": capped_new_tip,
+        "total_headers_paid_after": total_paid + paid_headers,
+        "gross_bounty_claimed_nanoerg": actual_payout,
+        "miner_fee_paid_from_bounty_nanoerg": int(miner_fee_nanoerg),
+        "relayer_net_profit_nanoerg": net_profit,
+        "remaining_bounty_reserve_nanoerg": bounty_next_val,
+        "new_tip_hash": adv["new_tip_hash"],
+        "new_avl_digest_hex": adv["new_avl_digest_hex"],
+        "avl_proof_bytes": adv["avl_proof_bytes"],
+        "appended_block_hashes": adv["appended_block_hashes"],
+        "new_relay_box_id": new_relay_id,
+        "new_relay_box": {**relay_out0, "boxId": new_relay_id, "transactionId": tx_id, "index": 0},
+        "new_bounty_box_id": new_bounty_id,
+        "new_bounty_box": {**bounty_out1, "boxId": new_bounty_id, "transactionId": tx_id, "index": 1},
+        "unsigned_tx": unsigned_tx,
+        "signed_tx": signed_tx,
+    }
+
+
+def build_chained_catchup_and_spv_clear_plan(
+    *,
+    relay_box: dict[str, Any],
+    prover: ScorexBatchAVLProver,
+    headers_by_height: dict[int, bytes],
+    target_btc_height: int,
+    creation_height: int,
+    bounty_box: dict[str, Any] | None = None,
+    relayer_payout_ergo_tree_hex: str | None = None,
+    max_hops_to_materialize: int = 3,
+    miner_fee_nanoerg: int = 1_000_000,
+) -> dict[str, Any]:
+    """Compose a chained multi-hop `relay_advance -> relay_advance -> ...` pipeline advancing a live
+    `BitcoinHeaderRelay` toward `target_btc_height` (automatically using self-subsidizing `$0 ERG`
+    `V14B` bounty hops whenever funded, with each hop chaining `new_relay_box_id` into the next hop!).
+    """
+    from .ergo_mainnet import decode_btc_header_relay_box
+
+    dec = decode_btc_header_relay_box(relay_box)
+    if not dec.get("valid_btc_header_relay"):
+        raise BtcSpvError("invalid BitcoinHeaderRelay box", error_code="E_BAD_RELAY_BOX")
+    start_tip = int(dec["btc_tip_height"])
+    gap = max(0, int(target_btc_height) - start_tip)
+    total_hops_needed = (gap + 5) // 6 if gap > 0 else 0
+    hops_to_build = min(total_hops_needed, max(1, min(6, int(max_hops_to_materialize)))) if gap > 0 else 0
+
+    cur_relay = relay_box
+    cur_bounty = bounty_box
+    cur_tip = start_tip
+    hops: list[dict[str, Any]] = []
+    total_bounty_profit = 0
+
+    for hop_idx in range(hops_to_build):
+        take = min(6, int(target_btc_height) - cur_tip)
+        if take <= 0:
+            break
+        batch_raw = []
+        for h in range(cur_tip + 1, cur_tip + take + 1):
+            if h not in headers_by_height:
+                raise BtcSpvError(f"missing header for chained catchup hop at height {h}", error_code="E_MISSING_HDR")
+            batch_raw.append(headers_by_height[h])
+
+        used_bounty = False
+        if cur_bounty is not None and relayer_payout_ergo_tree_hex:
+            try:
+                hop_pkg = build_bounty_relay_advance_tx(
+                    relay_box=cur_relay,
+                    bounty_box=cur_bounty,
+                    relayer_payout_ergo_tree_hex=relayer_payout_ergo_tree_hex,
+                    next_headers_raw80=batch_raw,
+                    prover=prover,
+                    creation_height=creation_height,
+                    miner_fee_nanoerg=miner_fee_nanoerg,
+                )
+                used_bounty = True
+                cur_relay = hop_pkg["new_relay_box"]
+                cur_bounty = hop_pkg["new_bounty_box"]
+                total_bounty_profit += int(hop_pkg["relayer_net_profit_nanoerg"])
+                hops.append({"hop_index": hop_idx + 1, "mode": "V14B_ZERO_SIG_SELF_SUBSIDIZED", **hop_pkg})
+                cur_tip = int(hop_pkg["to_btc_height"])
+                continue
+            except BtcSpvError:
+                pass
+
+        hop_pkg = build_relay_tip_advance_tx(
+            relay_box=cur_relay,
+            next_headers_raw80=batch_raw,
+            prover=prover,
+            creation_height=creation_height,
+            sponsor_utxos=None,
+            miner_fee_nanoerg=miner_fee_nanoerg,
+        )
+        cur_relay = hop_pkg["new_relay_box"]
+        hops.append({"hop_index": hop_idx + 1, "mode": "PERMISSIONLESS_SPONSORED_0B", **hop_pkg})
+        cur_tip = int(hop_pkg["to_btc_height"])
+
+    return {
+        "ok": True,
+        "schema": "valun-btc-spv-chained-catchup-plan/1",
+        "start_btc_tip_height": start_tip,
+        "target_btc_height": int(target_btc_height),
+        "total_blocks_behind": gap,
+        "total_6header_hops_needed": total_hops_needed,
+        "materialized_hops_count": len(hops),
+        "materialized_to_btc_height": cur_tip,
+        "remaining_blocks_after_plan": max(0, int(target_btc_height) - cur_tip),
+        "final_chained_relay_box_id": cur_relay.get("boxId"),
+        "final_chained_relay_box": cur_relay,
+        "final_chained_bounty_box": cur_bounty,
+        "total_relayer_net_profit_nanoerg": total_bounty_profit,
+        "hops": hops,
+    }

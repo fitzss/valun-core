@@ -214,7 +214,7 @@ def append_payout_log_entry(
     if amount < MIN_CHANGE_BOX_NANOERG:
         raise TreasurySecurityError("amount_nanoerg must be >= 1_000_000", error_code="E_BAD_AMOUNT")
     kind = str(entry.get("kind") or "high_water_sweep").strip()
-    if kind not in ("dust_test", "high_water_sweep", "fee_split", "v16_l1_enforced_sweep", "v17_keeper_l1_sweep", "v14_v17_btc_spv_clearing"):
+    if kind not in ("dust_test", "high_water_sweep", "fee_split", "v16_l1_enforced_sweep", "v17_keeper_l1_sweep", "v14_v17_btc_spv_clearing", "v14b_self_subsidized_relay_bounty"):
         raise TreasurySecurityError(f"invalid payout kind: {kind}", error_code="E_BAD_KIND")
 
     canonical = {

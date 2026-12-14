@@ -750,6 +750,51 @@ def decode_btc_header_relay_box(box: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def decode_v14b_bounty_box(box: dict[str, Any]) -> dict[str, Any]:
+    """Decode a live Ergo Mainnet `V14B` Self-Subsidizing Bitcoin PoW Relay Tip-Bounty Vault (`R4..R5`)."""
+    regs = box.get("additionalRegisters") or {}
+    out: dict[str, Any] = {
+        "box_id": box.get("boxId"),
+        "tx_id": box.get("transactionId"),
+        "value_nanoerg": int(box.get("value", 0)),
+        "creation_height": int(box.get("creationHeight", 0)),
+        "explorer_tx_url": f"{ERGO_EXPLORER_WEB}/transactions/{box.get('transactionId', '')}",
+        "valid_v14b_bounty": False,
+    }
+    try:
+        r4, r5 = _reg_hex(regs, "R4"), _reg_hex(regs, "R5")
+        if not r4 or not r5:
+            raise ValueError("missing R4 or R5")
+        r4b = bytes.fromhex(decode_sigma_coll_byte(r4).hex())
+        r5l = decode_sigma_coll_long(r5)
+        if len(r4b) != 98 or len(r5l) != 6:
+            raise ValueError("unexpected V14B register shapes")
+        from .treasury import OWNER_TREASURY_PUBKEY_HEX
+
+        relay_nft_hex = r4b[0:32].hex()
+        cold_pk_hex = r4b[32:65].hex()
+        treasury_pk_hex = r4b[65:98].hex()
+        out.update(
+            {
+                "valid_v14b_bounty": True,
+                "relay_nft_id": relay_nft_hex,
+                "owner_cold_pubkey": cold_pk_hex,
+                "owner_treasury_pubkey": treasury_pk_hex,
+                "owner_treasury_pinned": treasury_pk_hex == OWNER_TREASURY_PUBKEY_HEX,
+                "bounty_per_header_nanoerg": int(r5l[0]),
+                "max_bounty_per_tx_nanoerg": int(r5l[1]),
+                "min_reserve_floor_nanoerg": int(r5l[2]),
+                "max_target_height": int(r5l[3]),
+                "high_water_tip_height": int(r5l[4]),
+                "total_headers_paid": int(r5l[5]),
+                "claimable_surplus_nanoerg": max(0, int(box.get("value", 0)) - int(r5l[2])),
+            }
+        )
+    except Exception as exc:
+        out["error"] = str(exc)
+    return out
+
+
 def decode_v14_btc_bill_box(box: dict[str, Any]) -> dict[str, Any]:
     """Decode a live Ergo Mainnet V14 Bitcoin-Settled Free-Banking Real Bill UTXO (`R4..R9`)."""
     regs = box.get("additionalRegisters") or {}
@@ -814,7 +859,7 @@ class ErgoMainnetClient:
         secondary_url: str | None = DEFAULT_MAINNET_SECONDARY_URL,
         explorer_api_url: str | None = DEFAULT_MAINNET_EXPLORER_API,
         cache_ttl_sec: float = 45.0,
-        timeout_sec: float = 3.5,
+        timeout_sec: float = 5.0,
     ) -> None:
         self.primary_url = primary_url.rstrip("/") if primary_url else None
         self.secondary_url = secondary_url.rstrip("/") if secondary_url else None
@@ -832,6 +877,7 @@ class ErgoMainnetClient:
         self.v13_bill_meta = c["v13_work_escrow_bill.es"]
         self.v13_pool_meta = c["v13_clearing_syndicate_pool.es"]
         self.v14_btc_relay_meta = c["v14_bitcoin_header_relay.es"]
+        self.v14b_bounty_meta = c["v14b_relay_tip_bounty.es"]
         self.v14_btc_bill_meta = c["v14_btc_settled_real_bill.es"]
         self.v15_dark_bill_meta = c["v15_zk_dark_pool_bill.es"]
         self.v15_solvency_vault_meta = c["v15_zk_solvency_vault.es"]
@@ -941,7 +987,7 @@ class ErgoMainnetClient:
     def fetch_unspent_boxes(self, address: str, *, limit: int = 25) -> list[dict[str, Any]]:
         """Fetch real unspent Mainnet boxes across 3-source quorum (Explorer API -> Primary -> Secondary) with retry."""
         last_err: Exception | None = None
-        for attempt in range(2):
+        for attempt in range(3):
             if self.explorer_api_url:
                 try:
                     res = self._http_req(f"{self.explorer_api_url}/boxes/unspent/byAddress/{address}?limit={int(limit)}")
@@ -963,8 +1009,8 @@ class ErgoMainnetClient:
                         return res
                 except Exception as exc:
                     last_err = exc
-            if attempt == 0 and last_err is not None:
-                time.sleep(0.35)
+            if attempt < 2 and last_err is not None:
+                time.sleep(0.25 * (attempt + 1))
         if last_err is not None:
             raise ErgoMainnetError(f"failed to fetch Mainnet UTXOs for address: {last_err}", error_code="E_RPC_UNAVAILABLE")
         return []
@@ -1013,7 +1059,7 @@ class ErgoMainnetClient:
                 pass
             return _safe_boxes(self.v14_btc_relay_meta["p2s_address"])
 
-        with ThreadPoolExecutor(max_workers=16) as pool:
+        with ThreadPoolExecutor(max_workers=8) as pool:
             f_pri = pool.submit(self.fetch_node_info, self.primary_url)
             f_sec = pool.submit(self.fetch_node_info, self.secondary_url)
             f_exp = pool.submit(self.fetch_explorer_state)
@@ -1021,6 +1067,7 @@ class ErgoMainnetClient:
             f_v13b = pool.submit(_safe_boxes, self.v13_bill_meta["p2s_address"])
             f_v13p = pool.submit(_safe_boxes, self.v13_pool_meta["p2s_address"])
             f_v14r = pool.submit(_safe_relay_boxes)
+            f_v14b = pool.submit(_safe_boxes, self.v14b_bounty_meta["p2s_address"])
             f_v14 = pool.submit(_safe_boxes, self.v14_btc_bill_meta["p2s_address"])
             f_v15b = pool.submit(_safe_boxes, self.v15_dark_bill_meta["p2s_address"])
             f_v15v = pool.submit(_safe_boxes, self.v15_solvency_vault_meta["p2s_address"])
@@ -1038,6 +1085,7 @@ class ErgoMainnetClient:
             v13_bill_raw = f_v13b.result()
             v13_pool_raw = f_v13p.result()
             v14_relay_raw = f_v14r.result()
+            v14b_bounty_raw = f_v14b.result()
             v14_raw = f_v14.result()
             v15_bill_raw = f_v15b.result()
             v15_vault_raw = f_v15v.result()
@@ -1079,6 +1127,8 @@ class ErgoMainnetClient:
         valid_v13_pools = [p for p in decoded_v13_pools if p.get("valid_v13_pool")]
         decoded_v14_relays = [decode_btc_header_relay_box(b) for b in v14_relay_raw]
         valid_v14_relays = [r for r in decoded_v14_relays if r.get("valid_btc_header_relay")]
+        decoded_v14b_bounties = [decode_v14b_bounty_box(b) for b in v14b_bounty_raw]
+        valid_v14b_bounties = [b for b in decoded_v14b_bounties if b.get("valid_v14b_bounty")]
         decoded_v14_bills = [decode_v14_btc_bill_box(b) for b in v14_raw]
         valid_v14_bills = [b for b in decoded_v14_bills if b.get("valid_v14_btc_bill")]
         decoded_v15_vaults = [
@@ -1121,6 +1171,7 @@ class ErgoMainnetClient:
         total_v13_bills_erg = sum(int(b["value_nanoerg"]) for b in valid_v13_bills)
         total_v13_pools_erg = sum(int(p["value_nanoerg"]) for p in valid_v13_pools)
         total_v14_relays_erg = sum(int(r["value_nanoerg"]) for r in valid_v14_relays)
+        total_v14b_bounties_erg = sum(int(b["value_nanoerg"]) for b in valid_v14b_bounties)
         total_v14_erg = sum(int(b["value_nanoerg"]) for b in valid_v14_bills)
         total_v15_bills_erg = sum(int(b["value_nanoerg"]) for b in valid_v15_bills)
         total_v15_vaults_erg = sum(int(v["value_nanoerg"]) for v in valid_v15_vaults)
@@ -1158,6 +1209,8 @@ class ErgoMainnetClient:
                 "v13_syndicate_pools_nanoerg": total_v13_pools_erg,
                 "v14_btc_header_relays_count": len(valid_v14_relays),
                 "v14_btc_header_relays_nanoerg": total_v14_relays_erg,
+                "v14b_bounty_vaults_count": len(valid_v14b_bounties),
+                "v14b_bounty_vaults_nanoerg": total_v14b_bounties_erg,
                 "v14_btc_bills_count": len(valid_v14_bills),
                 "v14_btc_bills_nanoerg": total_v14_erg,
                 "v15_dark_pool_bills_count": len(valid_v15_bills),
@@ -1179,6 +1232,7 @@ class ErgoMainnetClient:
                     + total_v13_bills_erg
                     + total_v13_pools_erg
                     + total_v14_relays_erg
+                    + total_v14b_bounties_erg
                     + total_v14_erg
                     + total_v15_bills_erg
                     + total_v15_vaults_erg
@@ -1193,6 +1247,7 @@ class ErgoMainnetClient:
             "live_v13_bills": decoded_v13_bills,
             "live_v13_pools": decoded_v13_pools,
             "live_btc_header_relays": decoded_v14_relays,
+            "live_v14b_bounty_vaults": decoded_v14b_bounties,
             "live_v14_btc_bills": decoded_v14_bills,
             "live_v15_solvency_vaults": decoded_v15_vaults,
             "live_v15_dark_bills": decoded_v15_bills,
@@ -1220,6 +1275,7 @@ class ErgoMainnetClient:
             ("v13_work_escrow_bill.es", "v13_work_escrow_bill"),
             ("v13_clearing_syndicate_pool.es", "v13_clearing_syndicate_pool"),
             ("v14_bitcoin_header_relay.es", "v14_bitcoin_header_relay"),
+            ("v14b_relay_tip_bounty.es", "v14b_relay_tip_bounty"),
             ("v14_btc_settled_real_bill.es", "v14_btc_settled_real_bill"),
             ("v15_zk_dark_pool_bill.es", "v15_zk_dark_pool_bill"),
             ("v15_zk_solvency_vault.es", "v15_zk_solvency_vault"),

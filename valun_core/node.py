@@ -25,7 +25,15 @@ from .acceptance_house import (
 from .avl import ScorexAvlTree
 from .bank_engine import AutonomousBankEngine, BankEngineError, BankRiskConfig
 from .ergo_mainnet import ErgoMainnetClient
-from .ergo_sigma_prover import ProtocolBoundedBankSigner
+from .ergo_sigma_prover import (
+    ProtocolBoundedBankSigner,
+    compute_tx_id,
+    prove_cand_dlog_sigma,
+    prove_dlog_sigma,
+    tx_bytes_to_sign,
+    verify_cand_dlog_sigma,
+    verify_dlog_sigma,
+)
 from .keeper import AutonomousBankKeeper
 from .cbor import (
     CborError,
@@ -81,7 +89,7 @@ from .real_bill import (
     VerificationProfile,
     WitnessAttestation,
 )
-from .schnorr import KeyPair, N, basis_debt_key, schnorr_sign, schnorr_verify, validate_pubkey
+from .schnorr import G, KeyPair, N, _point_mul, basis_debt_key, encode_point, schnorr_sign, schnorr_verify, validate_pubkey
 
 DEFAULT_CLEARING_DOMAIN_ID = blake2b256(b"valun/p2p/clearing-domain/1")
 DEFAULT_MIN_ACCEPT_BID_BPS = 8_000  # V08-LIMIT-1 hard local gate (< 8000 bps suspends unsecured)
@@ -137,6 +145,18 @@ CREATE TABLE IF NOT EXISTS node_clearing_proposals (
 CREATE TABLE IF NOT EXISTS node_kv (
     k TEXT PRIMARY KEY,
     v TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS p2p_v17_batch_sessions (
+    session_id TEXT PRIMARY KEY,
+    tx_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    initiator_pubkey TEXT NOT NULL,
+    input_count INTEGER NOT NULL,
+    signed_inputs_json TEXT NOT NULL,
+    unsigned_tx_json TEXT NOT NULL,
+    signed_tx_json TEXT,
+    updated_at INTEGER NOT NULL
 ) STRICT;
 """
 
@@ -345,6 +365,8 @@ class ValunNode:
         # Serialization lock for inbound envelope handling (never held across outbound HTTP)
         self._inbound_lock = threading.RLock()
         self._peer_card: PeerCard | None = None
+        # Local Ergo L1 Sigma input signers for zero-coordinator P2P CBOR V17 batch co-signing
+        self._v17_local_signers: dict[str, dict[str, Any]] = {}
 
         resolved_ergo_url = ergo_node_url if ergo_node_url is not None else os.environ.get("VALUN_ERGO_NODE_URL", "").strip() or None
         if mainnet_client is not None:
@@ -400,6 +422,7 @@ class ValunNode:
             get_scale_health=self.bank_engine.scale_health,
             get_keeper_status=self.keeper.status,
             get_batch_pool_status=self.bank_engine.batch_pool_status,
+            get_bounty_status=self.bank_engine.bounty_status,
             on_bank_post=self._on_http_bank_post,
         )
         if auto_start:
@@ -523,6 +546,9 @@ class ValunNode:
                 "bank_keeper": "/bank/keeper",
                 "bank_keeper_tick": "/bank/keeper/tick",
                 "bank_mainnet_relay_advance": "/bank/mainnet/relay/advance",
+                "bank_mainnet_bounty": "/bank/mainnet/bounty",
+                "bank_mainnet_bounty_claim": "/bank/mainnet/bounty/claim",
+                "bank_mainnet_spv_catchup_plan": "/bank/mainnet/spv-catchup-plan",
                 "bank_mainnet_spv_clear": "/bank/mainnet/spv-clear",
                 "bank_mainnet_batch_pool": "/bank/mainnet/batch-pool",
                 "bank_mainnet_batch_pool_submit": "/bank/mainnet/batch-pool/submit",
@@ -622,6 +648,10 @@ class ValunNode:
                 )
             if path == "/bank/mainnet/relay/advance":
                 return 200, self.bank_engine.prepare_mainnet_relay_advance(payload)
+            if path == "/bank/mainnet/bounty/claim":
+                return 200, self.bank_engine.prepare_mainnet_bounty_claim(payload)
+            if path == "/bank/mainnet/spv-catchup-plan":
+                return 200, self.bank_engine.prepare_mainnet_spv_catchup_plan(payload)
             if path == "/bank/mainnet/spv-clear":
                 return 200, self.bank_engine.prepare_mainnet_spv_clear(payload)
             if path == "/bank/mainnet/batch-pool/submit":
@@ -2043,6 +2073,12 @@ class ValunNode:
             return self._handle_refresh(env)
         if verb == EnvelopeVerb.FAULT_PROOF:
             return self._handle_fault_proof(env)
+        if verb == EnvelopeVerb.V17_BATCH_PROPOSE:
+            return self._handle_v17_batch_propose(env)
+        if verb == EnvelopeVerb.V17_BATCH_COSIGN:
+            return {"status": "OK", "verb": "V17_BATCH_COSIGN"}
+        if verb == EnvelopeVerb.V17_BATCH_FINALIZE:
+            return self._handle_v17_batch_finalize(env)
         raise P2PError(f"unexpected inbound verb {verb.value}", error_code="E_UNEXPECTED_VERB")
 
     # -----------------------------------------------------------------------
@@ -3090,4 +3126,436 @@ class ValunNode:
             "status": "OK",
             "quarantined_pubkey": proof.sender_pubkey33.hex(),
             "proof_id": pid,
+        }
+
+    # -----------------------------------------------------------------------
+    # Zero-Coordinator Direct P2P CBOR V17 Multi-Peer Batch Co-Signing
+    # -----------------------------------------------------------------------
+
+    def register_v17_batch_input_signer(
+        self,
+        box_id: str,
+        *,
+        mode: str,
+        secret_bytes32: bytes,
+        second_secret_bytes32: bytes | None = None,
+        required_output_ergo_tree_hex: str | None = None,
+        min_output_nanoerg: int = 0,
+    ) -> dict[str, Any]:
+        """Register a local Ergo L1 Sigma input signer for autonomous P2P CBOR V17 batch co-signing.
+
+        Secrets remain strictly isolated inside this node's local process memory and NEVER leave the node.
+        Supported `mode`:
+          - `"dlog"`: produces consensus-exact 56 B `ProveDlog(pk)` Ergo 6.0.8 Sigma proof.
+          - `"cand"`: produces consensus-exact 88 B `CAND(ProveDlog(pk_0), ProveDlog(pk_1))` Sigma proof.
+        Optional `required_output_ergo_tree_hex` + `min_output_nanoerg` enforces an independent local
+        payout invariant so this peer refuses to co-sign any tampered or bait-and-switch transaction!
+        """
+        bid = str(box_id).strip().lower()
+        if len(bid) != 64:
+            raise P2PError("box_id must be 64-hex", error_code="E_BAD_BOX_ID")
+        m = str(mode).strip().lower()
+        if m not in ("dlog", "cand"):
+            raise P2PError("mode must be 'dlog' or 'cand'", error_code="E_BAD_SIGNER_MODE")
+        sk0 = bytes(secret_bytes32)
+        if len(sk0) != 32:
+            raise P2PError("secret_bytes32 must be 32 bytes", error_code="E_BAD_SECRET")
+        pk0 = encode_point(_point_mul(int.from_bytes(sk0, "big") % N, G))
+        secrets: list[bytes] = [sk0]
+        pubkeys: list[bytes] = [pk0]
+        if m == "cand":
+            if second_secret_bytes32 is None or len(bytes(second_secret_bytes32)) != 32:
+                raise P2PError("cand mode requires 32-byte second_secret_bytes32", error_code="E_BAD_SECRET")
+            sk1 = bytes(second_secret_bytes32)
+            pk1 = encode_point(_point_mul(int.from_bytes(sk1, "big") % N, G))
+            secrets.append(sk1)
+            pubkeys.append(pk1)
+        self._v17_local_signers[bid] = {
+            "box_id": bid,
+            "mode": m,
+            "secrets": secrets,
+            "pubkeys": pubkeys,
+            "required_output_ergo_tree_hex": str(required_output_ergo_tree_hex).strip().lower()
+            if required_output_ergo_tree_hex
+            else None,
+            "min_output_nanoerg": int(min_output_nanoerg),
+        }
+        return {
+            "box_id": bid,
+            "mode": m,
+            "pubkeys_hex": [pk.hex() for pk in pubkeys],
+            "required_output_ergo_tree_hex": self._v17_local_signers[bid]["required_output_ergo_tree_hex"],
+            "min_output_nanoerg": int(min_output_nanoerg),
+        }
+
+    def _sign_local_v17_inputs(
+        self,
+        unsigned_tx: dict[str, Any],
+        msg_bytes: bytes,
+    ) -> list[dict[str, Any]]:
+        """Independently check local payout invariants & produce Ergo 6.0.8 Sigma proofs for matching inputs."""
+        outputs = unsigned_tx.get("outputs") or []
+        signed_parts: list[dict[str, Any]] = []
+        for idx, inp in enumerate(unsigned_tx.get("inputs") or []):
+            bid = str(inp.get("boxId") or "").strip().lower()
+            spec = self._v17_local_signers.get(bid)
+            if spec is None:
+                continue
+            req_tree = spec["required_output_ergo_tree_hex"]
+            min_out = int(spec["min_output_nanoerg"])
+            if req_tree is not None or min_out > 0:
+                matched_val = sum(
+                    int(o.get("value", 0))
+                    for o in outputs
+                    if req_tree is None or str(o.get("ergoTree", "")).strip().lower() == req_tree
+                )
+                if matched_val < max(1, min_out):
+                    raise P2PError(
+                        f"refusing V17 co-sign for {bid[:12]}...: expected output >= {min_out} to {req_tree}, found {matched_val}",
+                        error_code="E_PAYOUT_INVARIANT_VIOLATED",
+                    )
+            if spec["mode"] == "dlog":
+                proof_bytes = prove_dlog_sigma(spec["secrets"][0], msg_bytes)
+                assert verify_dlog_sigma(spec["pubkeys"][0], msg_bytes, proof_bytes)
+            else:
+                proof_bytes = prove_cand_dlog_sigma(spec["secrets"], msg_bytes)
+                assert verify_cand_dlog_sigma(spec["pubkeys"], msg_bytes, proof_bytes)
+            signed_parts.append(
+                {
+                    "input_index": idx,
+                    "box_id": bid,
+                    "mode": spec["mode"],
+                    "pubkeys_hex": [pk.hex() for pk in spec["pubkeys"]],
+                    "proof_bytes_hex": proof_bytes.hex(),
+                    "proof_len": len(proof_bytes),
+                    "signer_peer_id": self.peer_id,
+                    "signer_bank_pubkey": self.bank_pubkey33.hex(),
+                }
+            )
+        return signed_parts
+
+    @staticmethod
+    def _verify_v17_sigma_part(part: dict[str, Any], msg_bytes: bytes) -> bool:
+        mode = str(part.get("mode", "")).strip().lower()
+        pks = [bytes.fromhex(str(h)) for h in (part.get("pubkeys_hex") or [])]
+        proof_b = bytes.fromhex(str(part.get("proof_bytes_hex") or ""))
+        if mode == "trivial":
+            return len(proof_b) == 0
+        if mode == "dlog" and len(pks) == 1:
+            return verify_dlog_sigma(pks[0], msg_bytes, proof_b)
+        if mode == "cand" and len(pks) >= 2:
+            return verify_cand_dlog_sigma(pks, msg_bytes, proof_b)
+        return False
+
+    def _save_v17_batch_session(
+        self,
+        *,
+        session_id: str,
+        tx_id: str,
+        status: str,
+        initiator_pubkey: str,
+        input_count: int,
+        signed_inputs: list[dict[str, Any]],
+        unsigned_tx: dict[str, Any],
+        signed_tx: dict[str, Any] | None = None,
+    ) -> None:
+        with self.ledger._lock:
+            self.ledger._begin_immediate()
+            try:
+                self.ledger._conn.execute(
+                    """
+                    INSERT INTO p2p_v17_batch_sessions (
+                        session_id, tx_id, status, initiator_pubkey, input_count,
+                        signed_inputs_json, unsigned_tx_json, signed_tx_json, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(session_id) DO UPDATE SET
+                        status = excluded.status,
+                        signed_inputs_json = excluded.signed_inputs_json,
+                        signed_tx_json = excluded.signed_tx_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        session_id,
+                        tx_id,
+                        status,
+                        initiator_pubkey,
+                        int(input_count),
+                        json.dumps(signed_inputs, sort_keys=True),
+                        json.dumps(unsigned_tx, sort_keys=True),
+                        json.dumps(signed_tx, sort_keys=True) if signed_tx is not None else None,
+                        _now_sec(),
+                    ),
+                )
+                self.ledger._commit()
+            except Exception:
+                self.ledger._rollback()
+                raise
+
+    def get_v17_batch_session(self, session_id: str) -> dict[str, Any] | None:
+        with self.ledger._lock:
+            row = self.ledger._conn.execute(
+                "SELECT * FROM p2p_v17_batch_sessions WHERE session_id = ?", (str(session_id),)
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "session_id": str(row["session_id"]),
+            "tx_id": str(row["tx_id"]),
+            "status": str(row["status"]),
+            "initiator_pubkey": str(row["initiator_pubkey"]),
+            "input_count": int(row["input_count"]),
+            "signed_inputs": json.loads(str(row["signed_inputs_json"])),
+            "unsigned_tx": json.loads(str(row["unsigned_tx_json"])),
+            "signed_tx": json.loads(str(row["signed_tx_json"])) if row["signed_tx_json"] else None,
+            "updated_at": int(row["updated_at"]),
+        }
+
+    def _handle_v17_batch_propose(self, env: SignedEnvelope) -> dict[str, Any]:
+        """Peer handler for direct P2P CBOR `V17_BATCH_PROPOSE`: independently checks `tx_id`,
+        `tx_bytes_to_sign`, and local payout invariants before returning real Ergo 6.0.8 Sigma proof(s)!
+        """
+        p = env.payload
+        session_id = str(p["session_id"])
+        claimed_tx_id = str(p["tx_id"]).strip().lower()
+        claimed_msg_hex = str(p["tx_bytes_to_sign_hex"]).strip().lower()
+        unsigned_tx = json.loads(str(p["unsigned_tx_json"]))
+
+        recomputed_msg = tx_bytes_to_sign(unsigned_tx)
+        recomputed_tx_id = compute_tx_id(unsigned_tx)
+        if recomputed_tx_id != claimed_tx_id or recomputed_msg.hex() != claimed_msg_hex:
+            raise P2PError(
+                f"V17_BATCH_PROPOSE tx_id/bytesToSign mismatch: claimed={claimed_tx_id[:12]} vs computed={recomputed_tx_id[:12]}",
+                error_code="E_TX_ID_MISMATCH",
+            )
+
+        signed_parts = self._sign_local_v17_inputs(unsigned_tx, recomputed_msg)
+        if not signed_parts:
+            raise P2PError("no locally registered V17 batch inputs match proposal", error_code="E_NO_LOCAL_INPUTS")
+
+        self._save_v17_batch_session(
+            session_id=session_id,
+            tx_id=recomputed_tx_id,
+            status="COSIGNED",
+            initiator_pubkey=env.sender_pubkey33.hex(),
+            input_count=len(unsigned_tx.get("inputs") or []),
+            signed_inputs=signed_parts,
+            unsigned_tx=unsigned_tx,
+        )
+        resp_env = self.p2p_store.create_next_outbound(
+            recipient_pubkey33=env.sender_pubkey33,
+            verb=EnvelopeVerb.V17_BATCH_COSIGN,
+            payload={
+                "session_id": session_id,
+                "tx_id": recomputed_tx_id,
+                "peer_id": self.peer_id,
+                "signed_inputs_json": json.dumps(signed_parts, sort_keys=True),
+            },
+            sign_fn=self._transport_sign,
+        )
+        return {
+            "status": "OK",
+            "session_id": session_id,
+            "tx_id": recomputed_tx_id,
+            "signed_inputs_count": len(signed_parts),
+            "response_envelope_cbor": resp_env.to_cbor(),
+        }
+
+    def _handle_v17_batch_finalize(self, env: SignedEnvelope) -> dict[str, Any]:
+        """Peer handler for `V17_BATCH_FINALIZE`: independently verifies EVERY Sigma proof in the assembled TX!"""
+        p = env.payload
+        session_id = str(p["session_id"])
+        tx_id = str(p["tx_id"]).strip().lower()
+        signed_inputs = json.loads(str(p["signed_inputs_json"]))
+        signed_tx = json.loads(str(p["signed_tx_json"]))
+        unsigned_tx = json.loads(str(p["unsigned_tx_json"]))
+
+        msg_bytes = tx_bytes_to_sign(unsigned_tx)
+        if compute_tx_id(unsigned_tx) != tx_id or str(signed_tx.get("id", "")).lower() != tx_id:
+            raise P2PError("V17_BATCH_FINALIZE tx_id mismatch", error_code="E_TX_ID_MISMATCH")
+        if len(signed_inputs) != len(unsigned_tx.get("inputs") or []):
+            raise P2PError("V17_BATCH_FINALIZE incomplete input proofs", error_code="E_INCOMPLETE_PROOFS")
+        for part in signed_inputs:
+            if not self._verify_v17_sigma_part(part, msg_bytes):
+                raise InvalidSignatureError(f"V17_BATCH_FINALIZE invalid Ergo Sigma proof for input {part.get('input_index')}")
+            idx = int(part["input_index"])
+            tx_pf = str(signed_tx["inputs"][idx]["spendingProof"]["proofBytes"]).lower()
+            if tx_pf != str(part["proof_bytes_hex"]).lower():
+                raise P2PError(f"V17_BATCH_FINALIZE proof mismatch at input {idx}", error_code="E_PROOF_MISMATCH")
+
+        self._save_v17_batch_session(
+            session_id=session_id,
+            tx_id=tx_id,
+            status="FINALIZED",
+            initiator_pubkey=env.sender_pubkey33.hex(),
+            input_count=len(signed_inputs),
+            signed_inputs=signed_inputs,
+            unsigned_tx=unsigned_tx,
+            signed_tx=signed_tx,
+        )
+        return {
+            "status": "OK",
+            "session_id": session_id,
+            "tx_id": tx_id,
+            "verified_sigma_proofs": len(signed_inputs),
+            "persisted_status": "FINALIZED",
+        }
+
+    def run_p2p_v17_batch_cosign(
+        self,
+        *,
+        peer_pubkeys: Sequence[bytes | str],
+        unsigned_tx: dict[str, Any],
+        expected_input_pubkeys: dict[int, tuple[str, list[str]]] | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Execute a zero-coordinator Direct P2P CBOR multi-peer Ergo 6.0.8 V17 batch co-signing round!
+
+        1. Initiator signs any locally registered inputs.
+        2. Sends Schnorr-signed CBOR `V17_BATCH_PROPOSE` directly to every participating sovereign peer.
+        3. Each peer independently verifies `tx_id`, `tx_bytes_to_sign`, and its own output payout invariant,
+           then returns its real consensus-exact `56 B ProveDlog` / `88 B CAND` Sigma proof over signed CBOR.
+        4. Initiator cryptographically verifies EVERY returned Sigma proof against `tx_bytes_to_sign` and
+           `expected_input_pubkeys`, assembles the complete broadcast-ready `signed_tx`, and broadcasts
+           `V17_BATCH_FINALIZE` so every sovereign node verifies and persists the exact finalized TX!
+        """
+        msg_bytes = tx_bytes_to_sign(unsigned_tx)
+        tx_id = compute_tx_id(unsigned_tx)
+        sid = session_id or blake2b256(b"valun/p2p/v17-batch-cosign/1:" + bytes.fromhex(tx_id) + self.bank_pubkey33).hex()[:32]
+        inputs = unsigned_tx.get("inputs") or []
+        collected: dict[int, dict[str, Any]] = {}
+
+        # Step 1: Sign local inputs
+        for part in self._sign_local_v17_inputs(unsigned_tx, msg_bytes):
+            collected[int(part["input_index"])] = part
+
+        # Step 2: Direct P2P CBOR V17_BATCH_PROPOSE -> V17_BATCH_COSIGN with each sovereign peer
+        peer_cards = [self.p2p_store.get_peer(pk) for pk in peer_pubkeys]
+        propose_payload = {
+            "session_id": sid,
+            "tx_id": tx_id,
+            "tx_bytes_to_sign_hex": msg_bytes.hex(),
+            "unsigned_tx_json": json.dumps(unsigned_tx, sort_keys=True),
+        }
+        peer_acks: list[dict[str, Any]] = []
+        for card in peer_cards:
+            env = self.p2p_store.create_next_outbound(
+                recipient_pubkey33=card.bank_pubkey33,
+                verb=EnvelopeVerb.V17_BATCH_PROPOSE,
+                payload=propose_payload,
+                sign_fn=self._transport_sign,
+            )
+            ack = DirectPeerTransport.send_envelope(card.endpoint_url, env)
+            if ack.payload.get("status") != "OK":
+                raise P2PError(
+                    f"peer {card.peer_id} rejected V17_BATCH_PROPOSE: {ack.payload}",
+                    error_code=str(ack.payload.get("error_code") or "E_COSIGN_REJECTED"),
+                )
+            resp_env = SignedEnvelope.from_cbor(bytes(ack.payload["response_envelope_cbor"]))
+            if not resp_env.verify() or resp_env.sender_pubkey33 != card.bank_pubkey33:
+                raise InvalidSignatureError(f"peer {card.peer_id} returned invalid V17_BATCH_COSIGN Schnorr envelope")
+            if resp_env.verb != EnvelopeVerb.V17_BATCH_COSIGN or str(resp_env.payload.get("tx_id")) != tx_id:
+                raise P2PError(f"peer {card.peer_id} returned unexpected V17_BATCH_COSIGN payload", error_code="E_BAD_COSIGN")
+            parts = json.loads(str(resp_env.payload["signed_inputs_json"]))
+            for part in parts:
+                idx = int(part["input_index"])
+                if idx in collected:
+                    raise P2PError(f"duplicate Sigma proof returned for input {idx}", error_code="E_DUP_INPUT_PROOF")
+                if not self._verify_v17_sigma_part(part, msg_bytes):
+                    raise InvalidSignatureError(
+                        f"peer {card.peer_id} returned INVALID Ergo 6.0.8 Sigma proof for input {idx}"
+                    )
+                collected[idx] = part
+            peer_acks.append({"peer_id": card.peer_id, "signed_inputs": len(parts)})
+
+        # Step 3: Fill any explicitly declared 0-byte trivial inputs & verify expected pubkeys
+        for idx, inp in enumerate(inputs):
+            if expected_input_pubkeys and idx in expected_input_pubkeys:
+                exp_mode, exp_pks = expected_input_pubkeys[idx]
+                if exp_mode == "trivial" and idx not in collected:
+                    collected[idx] = {
+                        "input_index": idx,
+                        "box_id": str(inp["boxId"]).lower(),
+                        "mode": "trivial",
+                        "pubkeys_hex": [],
+                        "proof_bytes_hex": "",
+                        "proof_len": 0,
+                        "signer_peer_id": "protocol-trivial",
+                        "signer_bank_pubkey": "",
+                    }
+                if idx not in collected:
+                    raise P2PError(f"missing Ergo Sigma proof for input {idx}", error_code="E_INCOMPLETE_PROOFS")
+                got = collected[idx]
+                if got["mode"] != exp_mode or [h.lower() for h in got["pubkeys_hex"]] != [h.lower() for h in exp_pks]:
+                    raise InvalidSignatureError(f"input {idx} signer mode/pubkey mismatch")
+            elif idx not in collected:
+                raise P2PError(f"missing Ergo Sigma proof for input {idx}", error_code="E_INCOMPLETE_PROOFS")
+
+        ordered_parts = [collected[i] for i in range(len(inputs))]
+        signed_tx = {
+            "id": tx_id,
+            "inputs": [
+                {
+                    "boxId": str(inp["boxId"]),
+                    "spendingProof": {
+                        "proofBytes": str(collected[idx]["proof_bytes_hex"]),
+                        "extension": dict(inp.get("extension") or {}),
+                    },
+                }
+                for idx, inp in enumerate(inputs)
+            ],
+            "dataInputs": list(unsigned_tx.get("dataInputs") or []),
+            "outputs": list(unsigned_tx.get("outputs") or []),
+        }
+
+        # Step 4: Persist locally & broadcast V17_BATCH_FINALIZE to every sovereign peer
+        self._save_v17_batch_session(
+            session_id=sid,
+            tx_id=tx_id,
+            status="FINALIZED",
+            initiator_pubkey=self.bank_pubkey33.hex(),
+            input_count=len(ordered_parts),
+            signed_inputs=ordered_parts,
+            unsigned_tx=unsigned_tx,
+            signed_tx=signed_tx,
+        )
+        finalize_payload = {
+            "session_id": sid,
+            "tx_id": tx_id,
+            "signed_inputs_json": json.dumps(ordered_parts, sort_keys=True),
+            "unsigned_tx_json": json.dumps(unsigned_tx, sort_keys=True),
+            "signed_tx_json": json.dumps(signed_tx, sort_keys=True),
+        }
+        finalized_peers: list[str] = [self.peer_id]
+        for card in peer_cards:
+            fenv = self.p2p_store.create_next_outbound(
+                recipient_pubkey33=card.bank_pubkey33,
+                verb=EnvelopeVerb.V17_BATCH_FINALIZE,
+                payload=finalize_payload,
+                sign_fn=self._transport_sign,
+            )
+            fack = DirectPeerTransport.send_envelope(card.endpoint_url, fenv)
+            if fack.payload.get("status") != "OK":
+                raise P2PError(f"peer {card.peer_id} rejected V17_BATCH_FINALIZE: {fack.payload}", error_code="E_FINALIZE_REJECTED")
+            finalized_peers.append(card.peer_id)
+
+        return {
+            "ok": True,
+            "schema": "valun-p2p-cbor-v17-batch-cosign/1",
+            "central_coordinator_used": False,
+            "session_id": sid,
+            "tx_id": tx_id,
+            "participants_finalized": finalized_peers,
+            "verified_inputs_count": len(ordered_parts),
+            "sigma_proof_summary": [
+                {
+                    "input_index": p["input_index"],
+                    "box_id": p["box_id"],
+                    "mode": p["mode"],
+                    "proof_len_bytes": p["proof_len"],
+                    "signer_peer_id": p["signer_peer_id"],
+                    "verified": True,
+                }
+                for p in ordered_parts
+            ],
+            "signed_tx": signed_tx,
         }

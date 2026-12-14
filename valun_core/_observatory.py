@@ -294,7 +294,7 @@ nav{border-top:var(--line);padding-top:16px;margin-top:24px}
 <a href="/privacy">V15 ZK Dark-Pool Lab · 4 Live secp256k1 Proofs</a>
 <a href="/bank">Mainnet Clearing Bank · V14 BTC-SPV &amp; Nautilus Console</a>
 </div>
-<p class="note">103/103 VM proofs · 48 exploits rejected · 14 covenants · <a href="/bank#boxes">0 B Bitcoin-SPV clearing</a></p>
+<p class="note">117/117 VM proofs · 57 exploits rejected · 15 covenants · <a href="/bank#boxes">0 B Bitcoin-SPV clearing</a></p>
 <span class="lbl">Schnorr public key · {esc(mark)}</span>
 <div class="row"><code id="key">{esc(key)}</code><button hidden data-copy="key">Copy key</button></div>
 <p class="note">Capabilities: {esc(caps)}</p>
@@ -345,6 +345,7 @@ _BOX_TYPES = {
     "live_v16_dark_banks": ("valid_v16_dark_bank", "V16 Dark Bank"),
     "live_v15_solvency_vaults": ("valid_v15_vault", "V15 Solvency Vault"),
     "live_btc_header_relays": ("valid_btc_header_relay", "BitcoinHeaderRelay"),
+    "live_v14b_bounty_vaults": ("valid_v14b_bounty", "V14B Relay Tip-Bounty"),
     "live_vaults": ("valid_v12_layout", "V12 Bank Vault"),
     "live_v17_dark_bills": ("valid_v17_bill", "V17 Batch Bill"),
     "live_v15_dark_bills": ("valid_v15_bill", "V15 Shielded Bill"),
@@ -494,6 +495,12 @@ def _box_card(kind: str, box: dict[str, Any]) -> str:
         tip = box.get("btc_tip_height")
         detail = f"BTC Tip #{tip:,}" if type(tip) is int and tip > 0 else "BTC tip unavailable"
         detail += " · 0 B PoW Relay"
+    elif kind == "live_v14b_bounty_vaults":
+        hw = box.get("high_water_tip_height")
+        paid = box.get("total_headers_paid")
+        detail = f"High-water #{hw:,}" if type(hw) is int and hw > 0 else "0-sig gasless bounty"
+        if type(paid) is int and paid >= 0:
+            detail += f" · {paid} hdrs paid · 0 B Claim"
     elif kind == "live_vaults":
         detail = "Breaker " + str(box.get("circuit_breaker_state") or "unknown")
         if box.get("invariants_ok") is False:
@@ -663,6 +670,7 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
         "v13_clearing_syndicate_pool": "V13 Syndicate Pool",
         "v14_bitcoin_header_relay": "V14 BitcoinHeaderRelay",
         "v14_btc_settled_real_bill": "V14 BTC-SPV Bill",
+        "v14b_relay_tip_bounty": "V14B Relay Tip-Bounty",
         **_V15_CONTRACTS,
         "v16_dark_pool_clearing_bank": "V16 Dark-Pool Clearing Bank",
         "v17_btc_spv_batch_dark_bank": "V17 BTC-SPV Batch Dark Bank",
@@ -671,8 +679,10 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
         "v03r_anti_omission_reserve": "V03R Reserve",
         "v03c_prepaid_channel": "V03C Channel",
     }
-    total_vm = str(sc.get("total_ergo6_vm_proofs", "103/103"))
-    rejections = [sc.get(f"v{i}_adversarial_rejections", n) for i, n in enumerate((5, 7, 7, 7, 11, 11), 12)]
+    total_vm = str(sc.get("total_ergo6_vm_proofs", "117/117"))
+    rejections = [sc.get(f"v{i}_adversarial_rejections", n) for i, n in enumerate((5, 7, 7, 7, 11, 11), 12)] + [
+        sc.get("v14b_adversarial_rejections", 9)
+    ]
     total_adv = sum(rejections) if all(type(n) is int and n >= 0 for n in rejections) else "—"
 
     mn_live = _mainnet_live(mn, nh)
@@ -1477,7 +1487,7 @@ def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     v15v = sc.get("v15_zk_solvency_vault", {})
     nums_h = str(sc.get("v15_nums_pedersen_h_hex") or "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53")
     v15_proofs = str(sc.get("v15_vm_proofs_passed", "14/14"))
-    total_vm = str(sc.get("total_ergo6_vm_proofs", "103/103"))
+    total_vm = str(sc.get("total_ergo6_vm_proofs", "117/117"))
     live = _mainnet_live(mn, nh)
     groups = _snapshot_boxes(mn, live)
     if any(groups[k] for k in _BILLS):

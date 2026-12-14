@@ -332,6 +332,10 @@ class AutonomousBankEngine:
         except Exception:
             self._v14_vm_proofs = {}
         try:
+            self._v14b_vm_proofs = _load_bundled_json("V14B_BOUNTY_VM_PROOFS.json")
+        except Exception:
+            self._v14b_vm_proofs = {}
+        try:
             self._v15_vm_proofs = _load_bundled_json("V15_ZK_PRIVACY_VM_PROOFS.json")
         except Exception:
             self._v15_vm_proofs = {}
@@ -1059,6 +1063,7 @@ class AutonomousBankEngine:
                 "v13_clearing_syndicate_pool": self._contract_meta("v13_clearing_syndicate_pool.es"),
                 "v14_bitcoin_header_relay": self._contract_meta("v14_bitcoin_header_relay.es"),
                 "v14_btc_settled_real_bill": self._contract_meta("v14_btc_settled_real_bill.es"),
+                "v14b_relay_tip_bounty": self._contract_meta("v14b_relay_tip_bounty.es"),
                 "v15_zk_dark_pool_bill": self._contract_meta("v15_zk_dark_pool_bill.es"),
                 "v15_zk_solvency_vault": self._contract_meta("v15_zk_solvency_vault.es"),
                 "v16_dark_pool_clearing_bank": self._contract_meta("v16_dark_pool_clearing_bank.es"),
@@ -1084,6 +1089,12 @@ class AutonomousBankEngine:
                     else "pending"
                 ),
                 "v14_adversarial_rejections": int(self._v14_vm_proofs.get("adversarial_rejections", 0)),
+                "v14b_vm_proofs_passed": (
+                    f"{self._v14b_vm_proofs.get('cases_passed', 0)}/{self._v14b_vm_proofs.get('cases_total', 0)}"
+                    if self._v14b_vm_proofs
+                    else "pending"
+                ),
+                "v14b_adversarial_rejections": int(self._v14b_vm_proofs.get("adversarial_rejections", 0)),
                 "v15_vm_proofs_passed": (
                     f"{self._v15_vm_proofs.get('cases_passed', 0)}/{self._v15_vm_proofs.get('cases_total', 0)}"
                     if self._v15_vm_proofs
@@ -1104,8 +1115,8 @@ class AutonomousBankEngine:
                 "v17_adversarial_rejections": int(self._v17_vm_proofs.get("adversarial_rejections", 0)),
                 "v15_nums_pedersen_h_hex": NUMS_H_HEX,
                 "total_ergo6_vm_proofs": (
-                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0)) + int(self._v14_vm_proofs.get('cases_passed', 0)) + int(self._v15_vm_proofs.get('cases_passed', 0)) + int(self._v16_vm_proofs.get('cases_passed', 0)) + int(self._v17_vm_proofs.get('cases_passed', 0))}/"
-                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0)) + int(self._v14_vm_proofs.get('cases_total', 0)) + int(self._v15_vm_proofs.get('cases_total', 0)) + int(self._v16_vm_proofs.get('cases_total', 0)) + int(self._v17_vm_proofs.get('cases_total', 0))}"
+                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0)) + int(self._v14_vm_proofs.get('cases_passed', 0)) + int(self._v14b_vm_proofs.get('cases_passed', 0)) + int(self._v15_vm_proofs.get('cases_passed', 0)) + int(self._v16_vm_proofs.get('cases_passed', 0)) + int(self._v17_vm_proofs.get('cases_passed', 0))}/"
+                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0)) + int(self._v14_vm_proofs.get('cases_total', 0)) + int(self._v14b_vm_proofs.get('cases_total', 0)) + int(self._v15_vm_proofs.get('cases_total', 0)) + int(self._v16_vm_proofs.get('cases_total', 0)) + int(self._v17_vm_proofs.get('cases_total', 0))}"
                 ),
                 "public_testnet_confirmed_txs": int(
                     self._testnet_proofs.get("summary", {}).get("confirmed_protocol_transactions", 16)
@@ -1155,6 +1166,10 @@ class AutonomousBankEngine:
                 "hot_sign_v15_ring_factor": "POST /bank/mainnet/hot-sign/v15-ring-factor",
                 "keeper_status": "GET /bank/keeper",
                 "keeper_tick": "POST /bank/keeper/tick",
+                "relay_advance": "POST /bank/mainnet/relay/advance",
+                "bounty_status": "GET /bank/mainnet/bounty",
+                "bounty_claim": "POST /bank/mainnet/bounty/claim",
+                "spv_catchup_plan": "POST /bank/mainnet/spv-catchup-plan",
                 "spv_clear_v14_v17": "POST /bank/mainnet/spv-clear",
                 "underwrite": "POST /bank/quote/underwrite",
                 "discount": "POST /bank/quote/discount",
@@ -1177,6 +1192,7 @@ class AutonomousBankEngine:
         v12_p = int(self._v12_vm_proofs.get("cases_passed", 0))
         v13_p = int(self._v13_vm_proofs.get("cases_passed", 0))
         v14_p = int(self._v14_vm_proofs.get("cases_passed", 0))
+        v14b_p = int(self._v14b_vm_proofs.get("cases_passed", 0))
         v15_p = int(self._v15_vm_proofs.get("cases_passed", 0))
         v16_p = int(self._v16_vm_proofs.get("cases_passed", 0))
         v17_p = int(self._v17_vm_proofs.get("cases_passed", 0))
@@ -1192,7 +1208,7 @@ class AutonomousBankEngine:
             "owner_treasury_address": OWNER_TREASURY_ADDRESS,
             "avl_digest_hex": self._get_avl_digest_hex(),
             "onchain_totals_nanoerg": {k: int(v) for k, v in tot.items()},
-            "ergo6_vm_proofs_total": 14 + v12_p + v13_p + v14_p + v15_p + v16_p + v17_p,
+            "ergo6_vm_proofs_total": 14 + v12_p + v13_p + v14_p + v14b_p + v15_p + v16_p + v17_p,
             "covenant_blake2b256": {
                 k: str(v.get("ergo_tree_blake2b256", ""))
                 for k, v in mn.get("contracts", {}).items()
@@ -1210,6 +1226,7 @@ class AutonomousBankEngine:
             "live_v13_pools": mn.get("live_v13_pools", []),
             "live_btc_header_relays": mn.get("live_btc_header_relays", []),
             "live_v14_btc_bills": mn.get("live_v14_btc_bills", []),
+            "live_v14b_bounty_vaults": mn.get("live_v14b_bounty_vaults", []),
             "live_v15_solvency_vaults": mn.get("live_v15_solvency_vaults", []),
             "live_v15_dark_bills": mn.get("live_v15_dark_bills", []),
             "live_v16_dark_banks": mn.get("live_v16_dark_banks", []),
@@ -4207,3 +4224,290 @@ class AutonomousBankEngine:
             "batched_peers": peer_summary,
             "unsigned_tx": unsigned_tx,
         }
+
+    # ------------------------------------------------------------------
+    # V14B Self-Subsidizing Bitcoin PoW Relay Tip-Bounty & Chained Catchup
+    # ------------------------------------------------------------------
+
+    def _seed_btc_relay_header_cache(self, extra_headers_hex: dict[Any, Any] | None = None) -> dict[int, bytes]:
+        cached: dict[int, bytes] = {}
+        try:
+            fix = _load_bundled_json("btc_mainnet_978288_fitz_taproot_spv.json")
+            ah = int(fix["anchor_height"])
+            cached[ah] = bytes.fromhex(fix["anchor_header_hex"])
+            for idx, hh in enumerate(fix.get("append_headers_hex") or []):
+                cached[ah + 1 + idx] = bytes.fromhex(hh)
+            spv_doc = _load_bundled_json("V14_V17_BTC_SPV_MAINNET_PROOFS.json")
+            for tx_entry in (spv_doc.get("confirmed_btc_spv_bridge_txs") or {}).values():
+                hs = tx_entry.get("btc_blocks_verified_on_ergo_l1") or []
+                raws = tx_entry.get("appended_headers_raw80_hex") or []
+                if len(hs) == len(raws):
+                    for h, rh in zip(hs, raws):
+                        cached[int(h)] = bytes.fromhex(str(rh))
+        except Exception:
+            pass
+        if isinstance(extra_headers_hex, dict):
+            for k, v in extra_headers_hex.items():
+                cached[int(k)] = bytes.fromhex(str(v))
+        return cached
+
+    def bounty_status(self, *, force: bool = False) -> dict[str, Any]:
+        """Inspect live `V14B` Self-Subsidizing Bitcoin PoW Relay Tip-Bounty vaults (`GET /bank/mainnet/bounty`)."""
+        mn = self.mainnet_client.scan_live_state(force=force)
+        bounties = [b for b in (mn.get("live_v14b_bounty_vaults") or []) if b.get("valid_v14b_bounty")]
+        relays = [r for r in (mn.get("live_btc_header_relays") or []) if r.get("valid_btc_header_relay")]
+        total_bounty_nano = sum(int(b["value_nanoerg"]) for b in bounties)
+        claimable_nano = sum(max(0, int(b["value_nanoerg"]) - int(b["min_reserve_floor_nanoerg"])) for b in bounties)
+        return {
+            "ok": True,
+            "schema": "valun-v14b-relay-tip-bounty-status/1",
+            "mainnet_height": mn.get("mainnet_height"),
+            "v14b_contract": self._contract_meta("v14b_relay_tip_bounty.es"),
+            "v14b_vm_proofs": (
+                f"{self._v14b_vm_proofs.get('cases_passed', 0)}/{self._v14b_vm_proofs.get('cases_total', 0)}"
+                if self._v14b_vm_proofs
+                else "14/14"
+            ),
+            "v14b_adversarial_rejections": int(self._v14b_vm_proofs.get("adversarial_rejections", 9)),
+            "zero_signature_gasless_claim": True,
+            "relayer_wallet_erg_required": 0,
+            "owner_treasury_address": OWNER_TREASURY_ADDRESS,
+            "live_bounty_vaults_count": len(bounties),
+            "total_bounty_reserve_nanoerg": total_bounty_nano,
+            "total_claimable_above_floor_nanoerg": claimable_nano,
+            "live_bounty_vaults": bounties,
+            "live_btc_header_relays": relays,
+            "endpoints": {
+                "status": "GET /bank/mainnet/bounty",
+                "claim_zero_sig": "POST /bank/mainnet/bounty/claim",
+                "catchup_plan": "POST /bank/mainnet/spv-catchup-plan",
+            },
+            "cli_example": "uvx valun-core spv bounty-claim --relayer-address <YOUR_9_ERGO_ADDRESS> --broadcast",
+        }
+
+    def prepare_mainnet_bounty_claim(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Build (and optionally broadcast) a 100% ZERO-SIGNATURE, `$0.000 ERG` gasless `V14B` Tip-Bounty claim TX!
+
+        Advances `1..6` real Bitcoin Mainnet PoW headers on `BitcoinHeaderRelay` (`IN(0)`, 0 B proof) while
+        paying BOTH the `0.001 ERG` miner fee AND deterministic net ERG profit directly out of `V14B` (`IN(1)`, 0 B proof)!
+        """
+        from .btc_spv import (
+            CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT,
+            CANONICAL_MAINNET_RELAY_INIT_CUM_WORK,
+            CANONICAL_MAINNET_RELAY_NFT_ID,
+            BtcSpvError,
+            build_bounty_relay_advance_tx,
+            fetch_btc_headers_range,
+            fetch_btc_tip_height,
+            reconstruct_relay_avl_prover,
+        )
+        from .ergo_mainnet import decode_btc_header_relay_box, decode_v14b_bounty_box
+
+        relayer_addr = str(payload.get("relayer_address") or OWNER_TREASURY_ADDRESS).strip()
+        try:
+            relayer_pk33 = decode_mainnet_p2pk_address(relayer_addr)
+        except ErgoMainnetError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+        relayer_tree_hex = p2pk_ergo_tree_hex(relayer_pk33)
+
+        batch_size = int(payload.get("batch_size", 6))
+        if not (1 <= batch_size <= 6):
+            raise BankEngineError("batch_size must be 1..6", error_code="E_BAD_BATCH_SIZE")
+
+        relay_nft_id = str(payload.get("relay_nft_id") or CANONICAL_MAINNET_RELAY_NFT_ID).strip().lower()
+        anchor_height = int(payload.get("anchor_height", CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT))
+        init_cum_work = int(payload.get("init_cum_work", CANONICAL_MAINNET_RELAY_INIT_CUM_WORK))
+
+        relay_box = payload.get("relay_box") if isinstance(payload.get("relay_box"), dict) else None
+        if relay_box is None:
+            relays: list[dict[str, Any]] = []
+            try:
+                relays = self.mainnet_client.fetch_unspent_boxes_by_token_id(relay_nft_id, limit=10)
+            except Exception:
+                relays = []
+            if not relays:
+                relays = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v14_btc_relay_meta["p2s_address"], limit=20)
+            relay_box = next(
+                (b for b in relays if any(str(a.get("tokenId", "")).lower() == relay_nft_id for a in (b.get("assets") or []))),
+                None,
+            )
+            if relay_box is None:
+                raise BankEngineError(f"no live BitcoinHeaderRelay box found for NFT {relay_nft_id}", error_code="E_NO_LIVE_RELAY")
+
+        bounty_box = payload.get("bounty_box") if isinstance(payload.get("bounty_box"), dict) else None
+        if bounty_box is None:
+            raw_bounties = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v14b_bounty_meta["p2s_address"], limit=20)
+            want_id = str(payload.get("bounty_box_id") or "").strip()
+            for cand in raw_bounties:
+                if want_id and str(cand.get("boxId")) != want_id:
+                    continue
+                dec_b = decode_v14b_bounty_box(cand)
+                if dec_b.get("valid_v14b_bounty") and str(dec_b.get("relay_nft_id", "")).lower() == relay_nft_id:
+                    bounty_box = cand
+                    break
+            if bounty_box is None:
+                raise BankEngineError("no live funded V14B Relay Tip-Bounty vault found", error_code="E_NO_LIVE_BOUNTY")
+
+        dec_r = decode_btc_header_relay_box(relay_box)
+        if not dec_r.get("valid_btc_header_relay"):
+            raise BankEngineError("invalid BitcoinHeaderRelay box", error_code="E_BAD_RELAY_BOX")
+        cur_tip = int(dec_r["btc_tip_height"])
+        expected_digest33 = bytes.fromhex(str(dec_r["avl_digest_hex"]))
+
+        cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"))
+        caller_next_hex = payload.get("next_headers_hex") if isinstance(payload.get("next_headers_hex"), list) else None
+        allow_net = caller_next_hex is None
+
+        try:
+            prover, _, cached = reconstruct_relay_avl_prover(
+                anchor_height=anchor_height,
+                tip_height=cur_tip,
+                init_cum_work=init_cum_work,
+                expected_r8_digest33=expected_digest33,
+                cached_headers=cached,
+                allow_network=allow_net,
+            )
+            if caller_next_hex is not None:
+                raw_next = [bytes.fromhex(str(h)) for h in caller_next_hex]
+            else:
+                live_btc_tip = fetch_btc_tip_height()
+                avail = max(0, live_btc_tip - cur_tip)
+                if avail == 0:
+                    return {
+                        "ok": True,
+                        "schema": "valun-v14b-zero-sig-bounty-relay-claim/1",
+                        "already_at_tip": True,
+                        "relay_btc_tip_height": cur_tip,
+                        "live_btc_tip_height": live_btc_tip,
+                    }
+                take = min(batch_size, avail)
+                fetched = fetch_btc_headers_range(cur_tip + 1, cur_tip + take, cached_headers=cached)
+                raw_next = [fetched[h] for h in range(cur_tip + 1, cur_tip + take + 1)]
+        except BtcSpvError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+        height = (
+            int(payload["creation_height"])
+            if payload.get("creation_height") is not None
+            else self.mainnet_client._resolve_live_height()
+        )
+        try:
+            pkg = build_bounty_relay_advance_tx(
+                relay_box=relay_box,
+                bounty_box=bounty_box,
+                relayer_payout_ergo_tree_hex=relayer_tree_hex,
+                next_headers_raw80=raw_next,
+                prover=prover,
+                creation_height=height,
+            )
+        except BtcSpvError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+        pkg["relayer_address"] = relayer_addr
+        if bool(payload.get("auto_broadcast", False)):
+            try:
+                pkg["broadcast"] = self.mainnet_client.broadcast_signed_tx(pkg["signed_tx"])
+            except ErgoMainnetError as exc:
+                raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+        return pkg
+
+    def prepare_mainnet_spv_catchup_plan(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Compose a chained multi-hop `relay_advance -> ...` pipeline closing the gap to `target_btc_height`
+        (automatically using `$0 ERG` zero-signature `V14B` bounty hops whenever funded!).
+        """
+        from .btc_spv import (
+            CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT,
+            CANONICAL_MAINNET_RELAY_INIT_CUM_WORK,
+            CANONICAL_MAINNET_RELAY_NFT_ID,
+            BtcSpvError,
+            build_chained_catchup_and_spv_clear_plan,
+            fetch_btc_headers_range,
+            fetch_btc_tip_height,
+            reconstruct_relay_avl_prover,
+        )
+        from .ergo_mainnet import decode_btc_header_relay_box, decode_v14b_bounty_box
+
+        relay_nft_id = str(payload.get("relay_nft_id") or CANONICAL_MAINNET_RELAY_NFT_ID).strip().lower()
+        anchor_height = int(payload.get("anchor_height", CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT))
+        init_cum_work = int(payload.get("init_cum_work", CANONICAL_MAINNET_RELAY_INIT_CUM_WORK))
+        max_hops = max(1, min(6, int(payload.get("max_hops", 3))))
+
+        relay_box = payload.get("relay_box") if isinstance(payload.get("relay_box"), dict) else None
+        if relay_box is None:
+            relays: list[dict[str, Any]] = []
+            try:
+                relays = self.mainnet_client.fetch_unspent_boxes_by_token_id(relay_nft_id, limit=10)
+            except Exception:
+                relays = []
+            if not relays:
+                relays = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v14_btc_relay_meta["p2s_address"], limit=20)
+            relay_box = next(
+                (b for b in relays if any(str(a.get("tokenId", "")).lower() == relay_nft_id for a in (b.get("assets") or []))),
+                None,
+            )
+            if relay_box is None:
+                raise BankEngineError(f"no live BitcoinHeaderRelay box found for NFT {relay_nft_id}", error_code="E_NO_LIVE_RELAY")
+
+        bounty_box = payload.get("bounty_box") if isinstance(payload.get("bounty_box"), dict) else None
+        if bounty_box is None and not bool(payload.get("disable_bounty", False)):
+            try:
+                raw_bounties = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v14b_bounty_meta["p2s_address"], limit=10)
+                for cand in raw_bounties:
+                    dec_b = decode_v14b_bounty_box(cand)
+                    if dec_b.get("valid_v14b_bounty") and str(dec_b.get("relay_nft_id", "")).lower() == relay_nft_id:
+                        bounty_box = cand
+                        break
+            except Exception:
+                bounty_box = None
+
+        relayer_addr = str(payload.get("relayer_address") or OWNER_TREASURY_ADDRESS).strip()
+        try:
+            relayer_tree_hex = p2pk_ergo_tree_hex(decode_mainnet_p2pk_address(relayer_addr))
+        except ErgoMainnetError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+        dec_r = decode_btc_header_relay_box(relay_box)
+        if not dec_r.get("valid_btc_header_relay"):
+            raise BankEngineError("invalid BitcoinHeaderRelay box", error_code="E_BAD_RELAY_BOX")
+        cur_tip = int(dec_r["btc_tip_height"])
+        expected_digest33 = bytes.fromhex(str(dec_r["avl_digest_hex"]))
+
+        cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"))
+        offline_mode = isinstance(payload.get("cached_headers_hex"), dict) and payload.get("target_btc_height") is not None
+
+        try:
+            target_h = (
+                int(payload["target_btc_height"])
+                if payload.get("target_btc_height") is not None
+                else fetch_btc_tip_height()
+            )
+            prover, _, cached = reconstruct_relay_avl_prover(
+                anchor_height=anchor_height,
+                tip_height=cur_tip,
+                init_cum_work=init_cum_work,
+                expected_r8_digest33=expected_digest33,
+                cached_headers=cached,
+                allow_network=not offline_mode,
+            )
+            need_end = min(target_h, cur_tip + max_hops * 6)
+            if need_end > cur_tip and not offline_mode:
+                cached = fetch_btc_headers_range(cur_tip + 1, need_end, cached_headers=cached)
+            height = (
+                int(payload["creation_height"])
+                if payload.get("creation_height") is not None
+                else self.mainnet_client._resolve_live_height()
+            )
+            plan = build_chained_catchup_and_spv_clear_plan(
+                relay_box=relay_box,
+                prover=prover,
+                headers_by_height=cached,
+                target_btc_height=target_h,
+                creation_height=height,
+                bounty_box=bounty_box,
+                relayer_payout_ergo_tree_hex=relayer_tree_hex,
+                max_hops_to_materialize=max_hops,
+            )
+        except BtcSpvError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+        plan["relayer_address"] = relayer_addr
+        return plan

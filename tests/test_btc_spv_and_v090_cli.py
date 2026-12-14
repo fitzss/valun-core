@@ -35,7 +35,7 @@ FIXTURE_PATH = REPO_ROOT / "contracts" / "btc_mainnet_978288_fitz_taproot_spv.js
 
 
 def test_pure_python_btc_spv_batch_avl_and_adversarial_tamper_rejection() -> None:
-    assert __version__ == "0.9.1"
+    assert __version__ == "0.9.2"
     raw = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
     ver = verify_and_build_ergo_spv_proofs(raw)
     assert ver["verified"] is True

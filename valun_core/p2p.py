@@ -175,6 +175,9 @@ class EnvelopeVerb(str, Enum):
     CLEAR_PROPOSE = "CLEAR_PROPOSE"
     CLEAR_PREPARE = "CLEAR_PREPARE"
     CLEAR_COMMIT = "CLEAR_COMMIT"
+    V17_BATCH_PROPOSE = "V17_BATCH_PROPOSE"
+    V17_BATCH_COSIGN = "V17_BATCH_COSIGN"
+    V17_BATCH_FINALIZE = "V17_BATCH_FINALIZE"
     REFRESH = "REFRESH"
     FAULT_PROOF = "FAULT_PROOF"
     ACK = "ACK"
@@ -1118,6 +1121,7 @@ class DirectPeerTransport:
         get_scale_health: Callable[[], dict[str, Any]] | None = None,
         get_keeper_status: Callable[[], dict[str, Any]] | None = None,
         get_batch_pool_status: Callable[[], dict[str, Any]] | None = None,
+        get_bounty_status: Callable[[], dict[str, Any]] | None = None,
         on_bank_post: Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     ) -> None:
         self.host = host
@@ -1132,6 +1136,7 @@ class DirectPeerTransport:
         self._get_scale_health = get_scale_health
         self._get_keeper_status = get_keeper_status
         self._get_batch_pool_status = get_batch_pool_status
+        self._get_bounty_status = get_bounty_status
         self._on_bank_post = on_bank_post
         self._server: _ValunThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -1169,6 +1174,7 @@ class DirectPeerTransport:
             get_scale_health = self._get_scale_health
             get_keeper_status = self._get_keeper_status
             get_batch_pool_status = self._get_batch_pool_status
+            get_bounty_status = self._get_bounty_status
             handle_bank_post = self._on_bank_post
 
             class _Handler(BaseHTTPRequestHandler):
@@ -1313,6 +1319,12 @@ class DirectPeerTransport:
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
+                    if path == "/bank/mainnet/bounty" and get_bounty_status is not None:
+                        try:
+                            self._send_json(200, get_bounty_status())
+                        except Exception as exc:
+                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        return
                     if path == "/privacy" and get_bank_status is not None:
                         try:
                             bstat = get_bank_status()
@@ -1394,6 +1406,8 @@ class DirectPeerTransport:
                             "/bank/mainnet/hot-sign/v15-ring-factor",
                             "/bank/keeper/tick",
                             "/bank/mainnet/relay/advance",
+                            "/bank/mainnet/bounty/claim",
+                            "/bank/mainnet/spv-catchup-plan",
                             "/bank/mainnet/spv-clear",
                             "/bank/mainnet/batch-pool/submit",
                             "/bank/mainnet/batch-pool/build",

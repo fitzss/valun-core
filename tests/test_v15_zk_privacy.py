@@ -219,7 +219,7 @@ def test_v15_live_http_privacy_workbench_endpoints_and_cli(tmp_path: pathlib.Pat
         st_j, priv_status = _http_req(f"{base}/privacy", accept="application/json")
         assert st_j == 200 and isinstance(priv_status, dict)
         assert priv_status["v15_vm_proofs_passed"] == "14/14"
-        assert priv_status["total_ergo6_vm_proofs"] == "103/103"
+        assert priv_status["total_ergo6_vm_proofs"] == "117/117"
 
         st_s, shielded = _http_req(
             f"{base}/bank/privacy/shield-bill",

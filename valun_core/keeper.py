@@ -259,14 +259,32 @@ class AutonomousBankKeeper:
         v17_banks = [v for v in (snap.get("live_v17_dark_banks") or []) if v.get("valid_v17_dark_bank")]
         v16_banks = [v for v in (snap.get("live_v16_dark_banks") or []) if v.get("valid_v16_dark_bank")]
         btc_relays = [r for r in (snap.get("live_btc_header_relays") or []) if r.get("valid_btc_header_relay")]
+        v14b_bounties = [b for b in (snap.get("live_v14b_bounty_vaults") or []) if b.get("valid_v14b_bounty")]
         all_dark_bills = list(snap.get("live_v15_dark_bills") or []) + list(snap.get("live_v17_dark_bills") or [])
 
         # BitcoinHeaderRelayTipAdvancer: track real-time Bitcoin tip vs live Ergo BitcoinHeaderRelay box
         relay_status: dict[str, Any] = {
             "relays_observed": len(btc_relays),
+            "bounty_vaults_observed": len(v14b_bounties),
             "permissionless_advance_endpoint": "POST /bank/mainnet/relay/advance",
+            "zero_sig_bounty_claim_endpoint": "POST /bank/mainnet/bounty/claim",
             "mode": "AUTO_ADVANCE_ARMED" if self.auto_relay_advance_enabled else "PERMISSIONLESS_STAGING_AND_MONITOR",
         }
+        if v14b_bounties:
+            b0 = v14b_bounties[0]
+            claimable = max(0, int(b0.get("value_nanoerg", 0)) - int(b0.get("min_reserve_floor_nanoerg", 0)))
+            bph = max(1, int(b0.get("bounty_per_header_nanoerg", 1)))
+            relay_status["v14b_tip_bounty"] = {
+                "live_bounty_box_id": b0.get("box_id"),
+                "live_bounty_reserve_nanoerg": int(b0.get("value_nanoerg", 0)),
+                "claimable_above_floor_nanoerg": claimable,
+                "bounty_per_header_nanoerg": int(b0.get("bounty_per_header_nanoerg", 0)),
+                "max_bounty_per_tx_nanoerg": int(b0.get("max_bounty_per_tx_nanoerg", 0)),
+                "high_water_tip_height": int(b0.get("high_water_tip_height", 0)),
+                "total_headers_paid": int(b0.get("total_headers_paid", 0)),
+                "remaining_paid_capacity_headers": claimable // bph,
+                "zero_signature_gasless_claim": True,
+            }
         if btc_relays:
             r0 = btc_relays[0]
             relay_tip = int(r0["btc_tip_height"])

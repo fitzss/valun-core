@@ -1,0 +1,111 @@
+{
+  "schema": "valun-v14b-bounty-vm-proofs/1",
+  "compiler": "ergo-6.0.8 (sigmastate offline /script/p2sAddress)",
+  "contract": "v14b_relay_tip_bounty.es",
+  "ergo_tree_bytes": 934,
+  "ergo_tree_blake2b256": "0abc81f28181daf4451f05479f480025f3d85c0d5c782c52e4d808398c6ce354",
+  "p2s_address": "3wrpGQPFPK4vwYGeAJFXeMHsURTQdLgkEUFfhNsnmpJyKq3quhCkdW5iYQpYGXhWW8wTo5TExnggBtnqFsZuggwWYEqbHtk74ztE5Gn88QEyjzf9q5CMrWZfSqYwCmTj4JVbwyXn8CiLXr55QZ7VzuCE9f15V4izYpMbELJruZvCoNE7jA2aFje1Jgy3PKJAx4TTL69juLeTiBeNkVcN48rWmaPh24W1g3XU7N7BXS1pyNL6mWqtU8JnSdcRhfJiGZhkvGRELD3vr3HbscXJuUFQL3MGutU4X5sSxpcBoA7tcibYL5wdr78fQGu6apoLYoHdzwaNWUeKKzYrrjCzkSzf8NEMswrg6HZt35s9Hc7xU3NqFP6DC2dRmrqAxpMdkoas9mfAUvLabHE8dsa1Y51T6ByDmdJoqiKbFTDenixHeiV5gXpz8Q9pcyBdaMhmKMPnQKRExWGqyaaj1D1Bmq34KrZU5gnJMghvzY4DSgSmCTobAe5e3cUX9qXA41m5MykeSVi8oumhwbyFcqMHNTZpPAm5AMNotxGuwwWmv4tE5QtGWVa5qiajgBnd8yvbd9XSEpCLi3XTqVWyagYxASs5t45zsn61XDiJwGisyY2TYeTYyH8rUozUk5SzBDrBvtFdX2HjRQ2cHtzqd63mD2TPWt9d4mRVTAFd5zvBZPk1xFRKC4equSDHGLvxXTYLV97us2zQzLsszZ83Yw5vb2sWaEop8q51GbaZbVjw4wA5dvHmx6GVwZuKGrA55tDF49q5vbbbPaEqaGWiCu7gXL9fCT8MFHy8WdHXViVQa2aB2TqXvWPDwbENFQy4Nf7ZCvZmGVybfFYTSdehVYBybEz15Avm4bRJy1eTeaZUNUhDk4yX6tuzT2DcTaLriUTANCPuReEh4mtPiyGRy59CzqWKqtnJZTFwvuzf67wpoUqYfToUV9MtcRzEaTjnK7UWUs75itbQRUmHiWt1SAi35cVKMFkdiEkjRcrRxAPkVY111Cr4ujRznyTnWq7v2ZNxX9QH8v9tL1uHLStEgTkDZTYbvRMRMDkMEZvcacjoEBZrxKLqpKiKhVWpjgHDucBpw77SvLZt5cuPgwee4dK5mRBAZXbHv1aW3iRTfKbzJ21L4LU5BjAUuhCxVrvwYnn6eWGtR9wYLqBmrqDaQtGCnKNtzaBF9WzRXL7Xwkk4L7EE5nWScmKYmkVVJTmWPT1xZJof7rpBJiweXiGHVZ1e3QrbLbVedG1a8RjPz9gfB2M1qK4MLc8cRzSkZEvHru9Pqu",
+  "cases_passed": 14,
+  "cases_total": 14,
+  "adversarial_rejections": 9,
+  "cases": [
+    {
+      "case": "pos_action0_6header_gasless_claim_0B",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 352,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}"
+    },
+    {
+      "case": "pos_action0_3header_partial_claim_0B",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 352,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}"
+    },
+    {
+      "case": "pos_action1_permissionless_topup_0B",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 194,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}"
+    },
+    {
+      "case": "pos_action2_cold_key_reclaim",
+      "expected": "PROVE_DLOG_COLD",
+      "passed": true,
+      "cost": 170,
+      "sigma_prop": "{\"op\": -51, \"h\": \"03d0fa98993fe6b1ea5fcf99c0bcd43f8d3a52947209d8bd01ca2bb5bbecb0a310\"}"
+    },
+    {
+      "case": "pos_action3_post_target_immutable_treasury_sweep_0B",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 245,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}"
+    },
+    {
+      "case": "adv1_stale_branch_below_high_water_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 293,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+    },
+    {
+      "case": "adv2_duplicate_replay_same_height_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 296,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+    },
+    {
+      "case": "adv3_empty_loop_spam_zero_headers_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 287,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+    },
+    {
+      "case": "adv4_non_increasing_chainwork_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 287,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+    },
+    {
+      "case": "adv5_overclaim_by_1_nanoerg_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 370,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+    },
+    {
+      "case": "adv6_breach_min_reserve_floor_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 359,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+    },
+    {
+      "case": "adv7_spoofed_relay_nft_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 217,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+    },
+    {
+      "case": "adv8_tampered_high_water_counter_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 355,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+    },
+    {
+      "case": "adv9_treasury_sweep_redirect_to_attacker_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 230,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+    }
+  ]
+}
