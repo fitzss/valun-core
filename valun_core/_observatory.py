@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import html
 import re
+from collections import Counter
 from functools import lru_cache
 from typing import Any
 from urllib.request import parse_http_list
+
+from . import __version__
 
 
 def prefers_html(headers: Any) -> bool:
@@ -131,6 +134,15 @@ button:disabled{cursor:wait;opacity:.65}
 pre,.meta{margin:12px 0 0;padding:14px;border-radius:10px;background:#04070d;border:1px solid var(--line);color:#cbd5e1;font:12.5px/1.55 var(--mono)}
 pre{overflow:auto;white-space:pre-wrap;max-height:380px}
 .meta{line-height:1.85}
+summary{cursor:pointer;color:var(--muted);font:13px/1.6 var(--mono);margin-top:6px}
+.lineage summary{color:var(--accent)}
+.lineage div{display:flex;gap:0 8px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;max-width:445px;border-bottom:1px solid var(--line)}
+.lineage a{display:block;margin:5px 0;font:13px/1.5 var(--mono)}
+.lineage small{color:var(--muted);font:12px/1.5 var(--mono);padding-bottom:4px}
+.clearing{margin:12px 0;padding:14px 18px;border:1px solid #41503c;border-radius:12px;background:#0c1919;font-size:14px}
+.clearing h3{color:var(--gold);margin-bottom:6px}
+.clearing a{display:inline-block;max-width:100%;font-weight:600}
+.clearing p{margin-top:4px}
 nav{margin-top:28px;padding-top:16px;border-top:1px solid var(--line);font:500 13px/1.55 var(--mono);color:var(--muted)}
 @media(max-width:860px){
   .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -141,6 +153,8 @@ nav{margin-top:28px;padding-top:16px;border-top:1px solid var(--line);font:500 1
   header{gap:10px;padding-bottom:12px;font-size:11px;letter-spacing:.04em}
   header div{gap:6px}
   .pill{font-size:11px;letter-spacing:.025em}
+  .clearing{padding:12px;font-size:13px}
+  .clearing a{padding-top:4px}
   h1{margin-top:16px}
   .sub{font-size:14px;margin-bottom:14px}
   .grid{gap:8px;margin:14px 0}
@@ -219,7 +233,7 @@ def observatory(status: dict[str, Any], card: Any) -> bytes:
         return esc(str(val) if type(val) is int and 0 <= val < 2**64 else "—")
 
     digest = str(status.get("avl_digest_hex") or "—")[:12]
-    version = str(status.get("version") or "0.8.0")[:24]
+    version = str(status.get("version") or __version__)[:24]
 
     head = _page_head(
         "/",
@@ -280,6 +294,7 @@ nav{border-top:var(--line);padding-top:16px;margin-top:24px}
 <a href="/privacy">V15 ZK Dark-Pool Lab · 4 Live secp256k1 Proofs</a>
 <a href="/bank">Mainnet Clearing Bank · V14 BTC-SPV &amp; Nautilus Console</a>
 </div>
+<p class="note">103/103 VM proofs · 48 exploits rejected · 14 covenants · <a href="/bank#boxes">0 B Bitcoin-SPV clearing</a></p>
 <span class="lbl">Schnorr public key · {esc(mark)}</span>
 <div class="row"><code id="key">{esc(key)}</code><button hidden data-copy="key">Copy key</button></div>
 <p class="note">Capabilities: {esc(caps)}</p>
@@ -299,8 +314,10 @@ async function chain(){
   let tip=' · unavailable';
   try{
     const m=await read('/bank/mainnet');
-    if(m.ok===true&&m.mainnet_rpc_live===true&&m.bank_hot_pubkey===by('key').textContent&&Number.isSafeInteger(m.mainnet_height)&&m.mainnet_height>0)
+    if(m.ok===true&&m.mainnet_rpc_live===true&&m.bank_hot_pubkey===by('key').textContent&&Number.isSafeInteger(m.mainnet_height)&&m.mainnet_height>0){
       tip=' · Live #'+m.mainnet_height.toLocaleString('en-US');
+      if(m.live_v17_dark_banks?.some(b=>b.valid_v17_dark_bank===true&&b.value_nanoerg>0&&b.btc_spv_settled_count>=1))tip+=' · 0 B BTC-SPV';
+    }
   }catch{}
   by('tip').textContent=tip;
 }
@@ -324,18 +341,32 @@ setInterval(async()=>{
 
 # Use the decoder's validity flags, just as the mainnet scanner does for its totals.
 _BOX_TYPES = {
+    "live_v17_dark_banks": ("valid_v17_dark_bank", "V17 Dark Bank"),
+    "live_v16_dark_banks": ("valid_v16_dark_bank", "V16 Dark Bank"),
     "live_v15_solvency_vaults": ("valid_v15_vault", "V15 Solvency Vault"),
+    "live_btc_header_relays": ("valid_btc_header_relay", "BitcoinHeaderRelay"),
     "live_vaults": ("valid_v12_layout", "V12 Bank Vault"),
+    "live_v17_dark_bills": ("valid_v17_bill", "V17 Batch Bill"),
     "live_v15_dark_bills": ("valid_v15_bill", "V15 Shielded Bill"),
     "live_v14_btc_bills": ("valid_v14_btc_bill", "V14 BTC-SPV Bill"),
 }
 
 
+def _mainnet_live(mn: dict[str, Any], honesty: dict[str, Any]) -> bool:
+    """An explicit offline result from either source overrides a cached live flag."""
+    live = mn.get("mainnet_rpc_live", honesty.get("mainnet_rpc_live"))
+    return live is True and honesty.get("mainnet_rpc_live", live) is True
+
+
 def _live_boxes(mn: dict[str, Any], kind: str) -> list[dict[str, Any]]:
     flag, _ = _BOX_TYPES[kind]
+    # The v0.9.0 scanner reuses decode_v15_dark_bill_box for V17 bills.
+    legacy = "valid_v15_bill" if kind == "live_v17_dark_bills" else flag
+    boxes = mn.get(kind)
+    if not isinstance(boxes, list):
+        return []
     return [
-        box for box in mn.get(kind) or []
-        if isinstance(box, dict) and box.get(flag) is True
+        box for box in boxes if isinstance(box, dict) and box.get(flag, box.get(legacy)) is True
         and type(box.get("value_nanoerg")) is int and box["value_nanoerg"] > 0
     ]
 
@@ -365,24 +396,117 @@ def _explorer_link(box: dict[str, Any], label: str) -> str:
     )
 
 
+# Mined heights come from the Mainnet proof receipts under contracts/.
+# creation_height is builder-selected and is not evidence of inclusion.
+_VAULT_NFT = "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16"
+_BTC_TX = "8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41"
+_CLEARING_TX = "881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a"
+_RELAY_TX = "67612719e2b41284fad0ad1472bd1a90330d7f753f3414c0a41f1557371d4f69"
+_SPLIT_TX = "f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa"
+_SPLIT_OUTPUTS = {
+    "aaee615db0882ebbcb6dd498948b00f862902532703080a2e2ace108837797f0": 0,
+    "e86f6d8606182b4af286a8768d99a8503ea3e768322419de3e60b5e068107ce3": 1,
+}
+_VAULT_STEPS = (
+    ("V15", "eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7", 1_937_802),
+    ("V16", "d6959c14e58e19a962daacd7ed9d110b6f0f91275f53f948ee1e546b2244374c", 1_938_149),
+    ("V16.1", "9b5ca10b6474deb8ad03d9c63b587e69da6ea2ac97bf613bf3338260b743b136", 1_938_168),
+    ("V17", "88b8374d9ba8b245f5e615377054d3dbe70d7d0d8fafe415fa430728346a95f2", 1_938_199),
+    ("Live BTC-SPV", _CLEARING_TX, 1_938_248),
+)
+_INCLUSION = {
+    **{tx: height for _, tx, height in _VAULT_STEPS},
+    "b2512524fcc7bb679c8d039d2ab11af16091775f147ccb80fa6ee6ab02d740d2": 1_937_802,
+    "3d7cae1b6794413d175ff76a738b5282ed99cc2f602a7f9a1d61518002db221e": 1_937_826,
+    _SPLIT_TX: 1_937_827,
+    "c03324c688e3a08b3f66d9fcb150f3ba4c477c62548ea06b03d21089446a7274": 1_938_089,
+    "0382f3b54676cdc80eb80ff89c355ca236d6e56f4a9c1ad70e2d76b1065153a9": 1_938_149,
+    _RELAY_TX: 1_938_248,
+}
+_BANKS = ("live_v17_dark_banks", "live_v16_dark_banks", "live_v15_solvency_vaults")
+_BILLS = ("live_v15_dark_bills", "live_v17_dark_bills")
+
+
+def _output_index(box: dict[str, Any], index: Any) -> int | None:
+    tx, bid = str(box.get("tx_id")), str(box.get("box_id"))
+    if bid in _SPLIT_OUTPUTS:
+        return _SPLIT_OUTPUTS[bid]
+    value = box.get("output_index")
+    if value is None and box.get("box_id") and isinstance(index, dict):
+        group = index.get(tx, index)
+        if isinstance(group, dict):
+            group = group.get("outputs", group)
+        if isinstance(group, list):
+            group = {str(b.get("box_id")): b for b in group if isinstance(b, dict)}
+        if isinstance(group, dict):
+            value = group.get(bid)
+            if isinstance(value, dict):
+                value = value.get("output_index")
+    return value if type(value) is int and 0 <= value <= 65535 else None
+
+
+def _snapshot_boxes(mn: dict[str, Any], live: bool) -> dict[str, list[dict[str, Any]]]:
+    """Annotate copies only. RPC list order is unrelated to transaction output order."""
+    groups = {k: _live_boxes(mn, k) if live else [] for k in _BOX_TYPES}
+    index = mn.get("multi_output_tx_index")
+    if isinstance(index, list):
+        index = {row.get("tx_id"): row for row in index
+                 if isinstance(row, dict) and isinstance(row.get("tx_id"), str)}
+    counts = Counter(str(b.get("tx_id")) for boxes in groups.values() for b in boxes)
+    seen: set[tuple[str, str]] = set()
+    for boxes in groups.values():
+        for i, box in enumerate(boxes):
+            tx = str(box.get("tx_id"))
+            out = _output_index(box, index)
+            suffix = f" out[{out}]" if out is not None else ""
+            if counts[tx] > 1 and (not suffix or (tx, suffix) in seen):
+                bid = str(box.get("box_id") or "")
+                suffix = f" box {bid[:8]}…" if bid else ""
+                if not suffix or (tx, suffix) in seen:
+                    suffix = f" box #{len(seen) + 1}"
+            seen.add((tx, suffix))
+            boxes[i] = dict(box, output_label=suffix)
+    return groups
+
+
+def _settlements(box: dict[str, Any], *, v17: bool) -> str:
+    def counter(key: str) -> str:
+        n = box.get(key)
+        return f"{n:,}" if type(n) is int and n >= 0 else "—"
+
+    settled = "settled=" + counter("total_bills_settled")
+    return settled + (" · btcSpv=" + counter("btc_spv_settled_count") if v17 else "")
+
+
 def _box_card(kind: str, box: dict[str, Any]) -> str:
     esc = html.escape
     nft = box.get("vault_nft_id") or box.get("bank_vault_nft")
+    if kind == "live_btc_header_relays":
+        nft = box.get("relay_nft_id")
     prefix = ("NFT " if nft else "Box ") + str(nft or box.get("box_id") or "—")[:12]
-    if box.get("invariants_ok") is False:
-        detail = "Invariant alert"
+    if kind in _BANKS:
+        detail = "Invariants OK" if box.get("invariants_ok") is True else "Checks unavailable"
+        if box.get("invariants_ok") is False:
+            detail = "Invariant alert"
+        if kind != "live_v15_solvency_vaults":
+            detail = _settlements(box, v17=kind == "live_v17_dark_banks") + " · " + detail
+    elif kind == "live_btc_header_relays":
+        tip = box.get("btc_tip_height")
+        detail = f"BTC Tip #{tip:,}" if type(tip) is int and tip > 0 else "BTC tip unavailable"
+        detail += " · 0 B PoW Relay"
     elif kind == "live_vaults":
         detail = "Breaker " + str(box.get("circuit_breaker_state") or "unknown")
-    elif kind == "live_v15_solvency_vaults":
-        detail = "Invariants OK" if box.get("invariants_ok") is True else "Checks unavailable"
-    elif kind == "live_v15_dark_bills":
+        if box.get("invariants_ok") is False:
+            detail += " · Invariant alert"
+    elif kind in _BILLS:
         detail = "R6 Pedersen · hidden face"
     else:
         sats = box.get("min_sats")
         detail = f"{sats:,} sats" if type(sats) is int else "BTC amount unavailable"
         if re.fullmatch(r"5120[0-9a-fA-F]{64}", str(box.get("expected_btc_spk_hex"))):
             detail += " · Taproot"
-    link = _explorer_link(box, "Inspect on Ergo Explorer") or "<small>Transaction unavailable</small>"
+    suffix = box.get("output_label", "")
+    link = _explorer_link(box, "Inspect on Ergo Explorer" + suffix) or "<small>Transaction unavailable</small>"
     return (
         f'<article><h3>{esc(_BOX_TYPES[kind][1])}</h3>'
         f'<b>{esc(_erg(box["value_nanoerg"]))} locked</b><code>{esc(prefix)}…</code>'
@@ -390,36 +514,106 @@ def _box_card(kind: str, box: dict[str, Any]) -> str:
     )
 
 
-# The RPC exposes creation_height (chosen by the builder), not the mined block.
-# Inclusion receipts from contracts/ERGO_MAINNET_LIVE_PROOFS.json, which is not
-# packaged in the Fly image. Only annotate a matching live transaction.
-_V15_INCLUSION = {
-    "eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7": 1_937_802,
-    "b2512524fcc7bb679c8d039d2ab11af16091775f147ccb80fa6ee6ab02d740d2": 1_937_802,
-}
+def _lineage(mn: dict[str, Any], banks: list[dict[str, Any]]) -> str:
+    """Only called with funded, live bank boxes. Do not infer upgrades from a V15 genesis."""
+    if not banks:
+        return ""
+    nfts = {str(b.get("vault_nft_id")) for b in banks if b.get("vault_nft_id")}
+    canonical = any(b.get("vault_nft_id") == _VAULT_NFT and b.get("valid_v17_dark_bank") is True
+                    for b in banks)
+    steps = mn.get("vault_migration_lineage")
+    if isinstance(steps, dict):
+        if steps.get("vault_nft_id") and str(steps["vault_nft_id"]) not in nfts:
+            return ""
+        steps = steps.get("steps") or steps.get("lineage") or steps.get("events")
+    records: dict[str, tuple[str, int | None, Any]] = {}
+    for step in steps if isinstance(steps, list) else []:
+        if not isinstance(step, dict):
+            continue
+        nft = step.get("nft_id") or step.get("vault_nft_id")
+        if nft and str(nft) not in nfts:
+            continue
+        tx = str(step.get("tx_id") or "")
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", tx):
+            continue
+        covenant = str(step.get("covenant") or "Upgrade").split(" ")[0]
+        name = str(step.get("label") or step.get("version") or covenant)
+        height = _INCLUSION.get(tx) or step.get("block_height") or step.get("inclusion_height") or step.get("height")
+        records[tx] = (name, height if type(height) is int and height > 0 else None, step.get("reserve_nanoerg"))
+    if canonical:
+        # A stage can end in a settle or sweep. Preserve those receipts and
+        # include the actual upgrade transactions for this singleton only.
+        for name, tx, height in _VAULT_STEPS:
+            reserve = records[tx][2] if tx in records else None
+            records[tx] = (name, height, reserve)
+    links = []
+    for tx in sorted(records, key=lambda t: records[t][1] or 2**63):
+        name, height, reserve = records[tx]
+        if name == "Live BTC-SPV" and not any(b.get("tx_id") == tx for b in banks):
+            name = "BTC-SPV"
+        block = f" #{height:,}" if height else ""
+        link = _explorer_link({"tx_id": tx}, f"{name} {tx[:8]}…{block}")
+        value = f'<small>{html.escape(_erg(reserve))}</small>' if type(reserve) is int and reserve >= 0 else ""
+        links.append(f"<div>{link}{value}</div>")
+    if not links:
+        return ""
+    return ('<details class="lineage"><summary>Upgrade lineage (V15 → V16 → V17)</summary>'
+            + "".join(links) + "</details>")
 
 
-def _privacy_card(mn: dict[str, Any], kind: str, live: bool) -> str:
+def _clearing_strip(groups: dict[str, list[dict[str, Any]]]) -> str:
+    has_spv = any(type(n := b.get("btc_spv_settled_count")) is int and n >= 1
+                  for b in groups["live_v17_dark_banks"])
+    if not groups["live_btc_header_relays"] and not has_spv:
+        return ""
+    clearing = _explorer_link({"tx_id": _CLEARING_TX}, "Ergo V14 ↔ V17 Action 5 · 881ecf2a…")
+    relay = _explorer_link({"tx_id": _RELAY_TX}, "BitcoinHeaderRelay at BTC #978,290")
+    return (
+        '<section class="clearing"><h3>Live 0 B-Proof Bitcoin Taproot Clearing</h3>'
+        f'<a href="https://mempool.space/tx/{html.escape(_BTC_TX)}" target="_blank" rel="noopener noreferrer">'
+        'Bitcoin 8b6e37e1…7f41 · 5,671 sats · BTC #978,288 ↗</a> ↔ '
+        f'{clearing}<p>Ergo Mainnet recorded a 0 B proof on both inputs. The contracts checked the Bitcoin '
+        f'payment against the {relay}.</p></section>'
+    )
+
+
+def _privacy_card(mn: dict[str, Any], groups: dict[str, list[dict[str, Any]]], *, bill: bool, live: bool) -> str:
     esc = html.escape
-    bill = kind == "live_v15_dark_bills"
-    boxes = _live_boxes(mn, kind) if live else []
-    count = _count(len(boxes), "Bill" if bill else "Vault") if live else "Offline"
-    value = _erg(sum(b["value_nanoerg"] for b in boxes), 3) if live else "—"
+    kind = next((k for k in _BANKS if groups[k]), "live_v15_solvency_vaults")
+    boxes = [b for k in _BILLS for b in groups[k]] if bill else groups[kind]
+    upgraded = not bill and kind != "live_v15_solvency_vaults"
+    noun = _BOX_TYPES[kind][1] if upgraded else ("Bill" if bill else "Vault")
+    count = _count(len(boxes), noun) if live else "Offline"
+    value = _erg(sum(b["value_nanoerg"] for b in boxes), 4 if upgraded else 3) if live else "—"
+    if live and not bill and not boxes:
+        count, value = "No live vault", "—"
     label = "Shielded · collateral" if bill else "Solvency · locked"
     color = "gold" if bill else "em"
     links = []
     for box in boxes:
-        block = box.get("inclusion_height") or _V15_INCLUSION.get(str(box.get("tx_id")))
-        where = f"Block #{block:,}" if type(block) is int and block > 0 else "Ergo Explorer"
-        link = _explorer_link(box, "Inspect " + where)
+        tx = str(box.get("tx_id") or "")
+        block = _INCLUSION.get(tx) or box.get("inclusion_height") or box.get("block_height")
+        title = tx[:8] + "…" + box["output_label"]
+        if type(block) is int and block > 0:
+            title += f" (#{block:,})" if bill or upgraded else f" · Block #{block:,}"
+        link = _explorer_link(box, title)
         if link:
             links.append(link)
     more = ""
     if len(links) > 1:
-        more = f'<details><summary>{len(links) - 1} more</summary>{"".join(links[1:])}</details>'
+        more = f'<details><summary>{esc(str(len(links) - 1))} more</summary>{"".join(links[1:])}</details>'
+    detail = ""
+    if upgraded:
+        for b in boxes:
+            nft = str(b.get("vault_nft_id") or "")
+            if nft:
+                origin = "Upgraded from V15 · " if nft == _VAULT_NFT else ""
+                detail += f'<small>{esc(origin)}NFT {esc(nft[:12])}…</small>'
+            detail += f'<small>{esc(_settlements(b, v17=kind == "live_v17_dark_banks"))}</small>'
+    lineage = "" if bill else _lineage(mn, boxes)
     return (
         f'<div class="card"><strong class="{color}">{esc(count)}</strong>'
-        f'<span>{esc(label)}</span><b>{esc(value)}</b>{links[0] if links else ""}{more}</div>'
+        f'<span>{esc(label)}</span><b>{esc(value)}</b>{detail}{links[0] if links else ""}{more}{lineage}</div>'
     )
 
 
@@ -467,23 +661,21 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
         "v12_discount_claim": "V12 DiscountClaim",
         "v13_work_escrow_bill": "V13 Real Bill",
         "v13_clearing_syndicate_pool": "V13 Syndicate Pool",
+        "v14_bitcoin_header_relay": "V14 BitcoinHeaderRelay",
         "v14_btc_settled_real_bill": "V14 BTC-SPV Bill",
         **_V15_CONTRACTS,
+        "v16_dark_pool_clearing_bank": "V16 Dark-Pool Clearing Bank",
+        "v17_btc_spv_batch_dark_bank": "V17 BTC-SPV Batch Dark Bank",
+        "v17_batchable_dark_pool_bill": "V17 Batchable Dark-Pool Bill",
         "v09_acceptance_vault": "V09 BillVault",
         "v03r_anti_omission_reserve": "V03R Reserve",
         "v03c_prepaid_channel": "V03C Channel",
     }
     total_vm = str(sc.get("total_ergo6_vm_proofs", "103/103"))
-    total_adv = (
-        int(sc.get("v12_adversarial_rejections", 5))
-        + int(sc.get("v13_adversarial_rejections", 7))
-        + int(sc.get("v14_adversarial_rejections", 7))
-        + int(sc.get("v15_adversarial_rejections", 7))
-        + int(sc.get("v16_adversarial_rejections", 11))
-        + int(sc.get("v17_adversarial_rejections", 11))
-    )
+    rejections = [sc.get(f"v{i}_adversarial_rejections", n) for i, n in enumerate((5, 7, 7, 7, 11, 11), 12)]
+    total_adv = sum(rejections) if all(type(n) is int and n >= 0 for n in rejections) else "—"
 
-    mn_live = nh.get("mainnet_rpc_live", mn.get("mainnet_rpc_live")) is True
+    mn_live = _mainnet_live(mn, nh)
     src_cnt = mn_cons.get("sources_reachable", 0)
     mn_height = nh.get("mainnet_height") or mn.get("mainnet_height")
     height_txt = f"#{mn_height:,}" if mn_live and type(mn_height) is int and mn_height > 0 else "—"
@@ -495,20 +687,22 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
         inv_txt = "Invariants clean" if mn_cons["invariants_clean"] else "Invariant alert"
     cb_state = str(cb.get("state") or "unknown")
     live_label = "Live on Ergo Mainnet" if mn_live else "Ergo Mainnet offline"
-    boxes = [(kind, b) for kind in _BOX_TYPES for b in _live_boxes(mn, kind)] if mn_live else []
+    groups = _snapshot_boxes(mn, mn_live)
+    boxes = [(kind, b) for kind in _BOX_TYPES for b in groups[kind]]
+    lineage = _lineage(mn, [b for k in _BANKS for b in groups[k]])
     locked = _erg(sum(b["value_nanoerg"] for _, b in boxes)) if mn_live else "—"
     count = _count(len(boxes), "Live Box") if mn_live else "Offline"
     strip = "".join(_box_card(kind, box) for kind, box in boxes)
     if not mn_live:
         strip = "<p>Ergo Mainnet is offline. Box balances and Explorer links are unavailable.</p>"
     elif not boxes:
-        strip = "<p>No funded V12, V14 or V15 boxes in this snapshot.</p>"
+        strip = "<p>No funded boxes in this snapshot.</p>"
 
     page = _page_head(
         "/bank",
-        "Valun Mainnet Bank | Hal Finney 2010 Bitcoin-Settled Free Banking",
-        f"Live Ergo Mainnet status and {total_vm} Ergo 6.0.8 Sigma VM proofs. V14 Bitcoin-SPV Real Bills "
-        "tested on BTC #980,061 with a 0B proof and a gasless default claim for a 0.000 ERG agent. MIT.",
+        "Valun Mainnet Bank | V17 Bitcoin-SPV clearing",
+        f"Inspect Ergo Mainnet boxes, Bitcoin Taproot clearing and vault upgrades. "
+        f"Valun Core v{__version__} includes {len(contracts)} covenants and {total_vm} Sigma VM proofs.",
         "og-bank.png",
     ) + f"""<style>
 {_CONSOLE_CSS}
@@ -549,8 +743,8 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
 <header><div><a href="/">← Peer Observatory</a><a href="/privacy">V15 ZK Dark-Pool Lab ↗</a></div>
 <span class="pill"><span class="dot"></span><span>Ergo Mainnet {esc(height_txt)} · {esc(node_badge)} · Breaker {esc(cb_state)}</span></span></header>
 <h1>Autonomous <em>Smart-Contract Bank.</em></h1>
-<p class="sub"><strong>Hal Finney’s 2010 proposal for Bitcoin-backed free banking</strong> · {esc(live_label)}<br>
-Negotiable bills can settle in native BTC (0 B SPV proof), and agents can claim default collateral with <strong>0.000 ERG</strong>. <strong>{esc(total_vm)} Ergo 6.0.8 Sigma VM proofs</strong> passed, rejecting {esc(str(total_adv))} exploits in consensus.</p>
+<p class="sub"><strong>Valun Core v{esc(__version__)}</strong> · {esc(live_label)} · {esc(str(len(contracts)))} compiled covenants<br>
+Ergo 6.0.8 test results · <strong>{esc(total_vm)} Sigma VM proofs</strong> · {esc(str(total_adv))} exploits rejected</p>
 <div class="quick">
 <a href="#desks">Try Live Signed Quotes (No Wallet) ↓</a>
 <a href="#boxes">Inspect Live Mainnet Boxes ↓</a>
@@ -561,11 +755,13 @@ Negotiable bills can settle in native BTC (0 B SPV proof), and agents can claim 
 <button type="button" hidden data-copy="bank-cmd">Copy</button></div>
 <section class="grid">
 <div class="card"><strong class="em">{esc(_erg(bs.get("reserve_equity")))}</strong><span>Reserve equity</span><span>{esc(str(bs.get("source", "local-bank-book")))}</span></div>
-<div class="card"><strong class="gold">{esc(locked)}</strong><span>Live Mainnet Boxes (V12 · V14 · V15)</span><b>{esc(count)}</b></div>
+<div class="card"><strong class="gold">{esc(locked)}</strong><span>Live Mainnet Boxes (V12 · V14 · V15 · V17)</span><b>{esc(count)}</b></div>
 <div class="card"><strong class="em">{esc(height_txt)}</strong><span>Mainnet consensus</span><span>{esc(node_badge)} · {esc(inv_txt)}</span></div>
 <div class="card"><strong>{esc(str(ee.get("underwriting_reference_bps", "—")))} / {esc(str(ee.get("discount_liquidity_spread_bps", "—")))} / {esc(str(ee.get("clearing_toll_bps", "—")))} bps</strong><span>Underwrite · Discount · Clearing</span><span>{esc(str(ee.get("total_quotes_signed", "—")))} quotes</span></div>
 </section>
 <section id="boxes">
+{_clearing_strip(groups)}
+{lineage}
 <h2 class="sec">Confirmed Ergo Mainnet boxes</h2>
 <div class="boxes">{strip}</div>
 </section>
@@ -603,7 +799,7 @@ uvx valun-core mainnet zk-vault --owner-address &lt;YOUR_9F_MAINNET_ADDRESS&gt; 
 <button type="button" class="alt" id="btn-preview-v14">Preview V14 TX</button>
 </div>
 <div id="v14-tx-link" class="txlink"></div>
-<pre id="v14-out">Verified against real Bitcoin Mainnet Block #980,061 TX e6e78b76… (depth 13, 18,856 sats, 0B proof at cost 4,566).
+<pre id="v14-out">VM test fixture · Bitcoin block #980,061 · TX e6e78b76… · depth 13 · 18,856 sats · 0 B proof · cost 4,566.
 CLI: uvx valun-core mainnet btc-bill --debtor-address &lt;9F_ADDR&gt; --btc-address &lt;bc1q...&gt; --sats 25000</pre>
 </section>
 
@@ -970,6 +1166,307 @@ for(const b of quoteButtons)b.onclick=()=>runQuotes(b.dataset.desk?[b.dataset.de
     return page.encode("utf-8")
 
 
+# Kept independent of the DOM and network so the exact browser verifier can
+# also be exercised against the Python engine in Node.
+_PRIVACY_VERIFIER_JS = r"""
+function check(condition, reason){
+  if(!condition)throw Error(reason);
+}
+const utf8=s=>new TextEncoder().encode(s);
+const hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
+function hexToBytes(s,size){
+  check(typeof s==='string' && s.length===2*size && !/[^0-9a-fA-F]/.test(s),'Invalid hex or byte length');
+  return Uint8Array.from({length:size},(_,i)=>parseInt(s.slice(2*i,2*i+2),16));
+}
+function concat(...parts){
+  const out=new Uint8Array(parts.reduce((len,p)=>len+p.length,0));
+  let offset=0;
+  for(const p of parts){out.set(p,offset);offset+=p.length;}
+  return out;
+}
+const bytesToBigInt=b=>BigInt('0x'+hex(b));
+function unsigned(n){
+  check(Number.isSafeInteger(n) && n>=0,'Expected a non-negative, exact integer');
+  return BigInt(n);
+}
+function u64be(n){
+  const b=new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0,n,false);
+  return b;
+}
+
+// RFC 7693, unkeyed BLAKE2b with a 32-byte digest parameter (not a truncation
+// of BLAKE2b-512). Words and output bytes are little-endian.
+const IV=[
+  0x6a09e667f3bcc908n,0xbb67ae8584caa73bn,0x3c6ef372fe94f82bn,0xa54ff53a5f1d36f1n,
+  0x510e527fade682d1n,0x9b05688c2b3e6c1fn,0x1f83d9abfb41bd6bn,0x5be0cd19137e2179n
+];
+const SIGMA=[
+  [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],
+  [14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3],
+  [11,8,12,0,5,2,15,13,10,14,3,6,7,1,9,4],
+  [7,9,3,1,13,12,11,14,2,6,5,10,4,0,15,8],
+  [9,0,5,7,2,4,10,15,14,1,11,12,6,8,3,13],
+  [2,12,6,10,0,11,8,3,4,13,7,5,15,14,1,9],
+  [12,5,1,15,14,13,4,10,0,7,6,3,9,2,8,11],
+  [13,11,7,14,12,1,3,9,5,0,15,4,8,6,2,10],
+  [6,15,14,9,11,3,0,8,12,2,13,7,1,4,10,5],
+  [10,2,8,4,7,6,1,5,15,11,9,14,3,12,13,0]
+];
+const MASK64=(1n<<64n)-1n;
+const rotr=(x,k)=>((x>>k)|(x<<(64n-k)))&MASK64;
+function blake2b256(data){
+  const h=IV.slice();
+  h[0]^=0x01010020n;
+  // Process the last full block as final, including a zero-byte block for empty input.
+  for(let offset=0;offset<data.length || offset===0;offset+=128){
+    const end=Math.min(offset+128,data.length);
+    const block=new Uint8Array(128);
+    block.set(data.subarray(offset,end));
+    const view=new DataView(block.buffer);
+    const m=Array.from({length:16},(_,i)=>view.getBigUint64(i*8,true));
+    const v=h.concat(IV);
+    v[12]^=BigInt(end);
+    if(end===data.length)v[14]^=MASK64;
+    function mix(a,b,c,d,x,y){
+      v[a]=(v[a]+v[b]+m[x])&MASK64;
+      v[d]=rotr(v[d]^v[a],32n);
+      v[c]=(v[c]+v[d])&MASK64;
+      v[b]=rotr(v[b]^v[c],24n);
+      v[a]=(v[a]+v[b]+m[y])&MASK64;
+      v[d]=rotr(v[d]^v[a],16n);
+      v[c]=(v[c]+v[d])&MASK64;
+      v[b]=rotr(v[b]^v[c],63n);
+    }
+    for(let round=0;round<12;round++){
+      const s=SIGMA[round%10];
+      for(let i=0;i<4;i++)mix(i,i+4,i+8,i+12,s[2*i],s[2*i+1]);
+      for(let i=0;i<4;i++)mix(i,4+(i+1)%4,8+(i+2)%4,12+(i+3)%4,s[8+2*i],s[9+2*i]);
+    }
+    for(let i=0;i<8;i++)h[i]^=v[i]^v[i+8];
+  }
+  const digest=new DataView(new ArrayBuffer(32));
+  for(let i=0;i<4;i++)digest.setBigUint64(8*i,h[i],true);
+  return new Uint8Array(digest.buffer);
+}
+
+// Public verification and disposable demo keys only. Affine infinity is null.
+const P=0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
+const N=0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+const G=[0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n,
+         0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8n];
+const mod=x=>((x%P)+P)%P;
+function inverse(x){
+  let a=mod(x),b=P,u=1n,v=0n;
+  check(a!==0n,'No field inverse');
+  while(b){
+    const q=a/b;
+    [a,b]=[b,a-q*b];
+    [u,v]=[v,u-q*v];
+  }
+  return mod(u);
+}
+function powMod(x,k){
+  let y=1n;
+  while(k){
+    if(k&1n)y=y*x%P;
+    x=x*x%P;
+    k>>=1n;
+  }
+  return y;
+}
+function decodePoint(b){
+  check(b instanceof Uint8Array && b.length===33 && (b[0]===2 || b[0]===3),'Invalid compressed point');
+  const x=bytesToBigInt(b.subarray(1));
+  check(x<P,'Non-canonical x');
+  const y2=(x*x*x+7n)%P;
+  let y=powMod(y2,(P+1n)/4n);
+  check(y*y%P===y2,'Point off curve');
+  if(Number(y&1n)!==(b[0]&1))y=P-y;
+  check(y<P && Number(y&1n)===(b[0]&1),'Invalid parity');
+  return [x,y];
+}
+function encodePoint(p){
+  check(p!==null,'Point at infinity');
+  return concat([2+Number(p[1]&1n)],hexToBytes(p[0].toString(16).padStart(64,'0'),32));
+}
+function pointAdd(p,q){
+  if(!p)return q;
+  if(!q)return p;
+  const [x,y]=p,[u,v]=q;
+  if(x===u && mod(y+v)===0n)return null;
+  const m=mod(x===u ? 3n*x*x*inverse(2n*y) : (v-y)*inverse(u-x));
+  const X=mod(m*m-x-u);
+  return [X,mod(m*(x-X)-y)];
+}
+const pointSub=(p,q)=>pointAdd(p,q && [q[0],mod(-q[1])]);
+function pointMul(k,p){
+  let acc=null;
+  k=((k%N)+N)%N;
+  while(k){
+    if(k&1n)acc=pointAdd(acc,p);
+    p=pointAdd(p,p);
+    k>>=1n;
+  }
+  return acc;
+}
+const samePoint=(p,q)=>p===q || !!(p && q && p[0]===q[0] && p[1]===q[1]);
+const pointBytes=s=>hexToBytes(s,33);
+const point=s=>decodePoint(pointBytes(s));
+function scalar(s,allowZero=false){
+  const n=bytesToBigInt(hexToBytes(s,32));
+  check(n<N && (allowZero || n>0n),'Non-canonical scalar');
+  return n;
+}
+function hashToScalar(domain,data){
+  for(let ctr=0;ctr<256;ctr++){
+    const s=bytesToBigInt(blake2b256(concat(domain,[ctr],data)))%N;
+    if(s>=1n && s<N)return {s,ctr};
+  }
+  throw Error('No nonzero scalar');
+}
+function schnorrVerify(sig,msg,pub){
+  try{
+    if(sig.length!==65 || (sig[33]&0x80)!==0)return false;
+    const a=sig.slice(0,33),z=bytesToBigInt(sig.slice(33));
+    const X=decodePoint(pub),A=decodePoint(a);
+    const eb=blake2b256(concat(a,msg,pub)),e=bytesToBigInt(eb);
+    if((eb[0]&0x80)!==0 || z<1n || z>=N || e<1n || e>=N)return false;
+    return samePoint(pointMul(z,G),pointAdd(A,pointMul(e,X)));
+  }catch{return false;}
+}
+
+const NUMS_H_HEX='024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53';
+async function numsGenerator(){
+  check(globalThis.crypto?.subtle,'SHA-256 requires HTTPS or localhost');
+  const hash=await crypto.subtle.digest('SHA-256',concat(utf8('valun/v15/pedersen-H/1:'),[2]));
+  const candidate=concat([2],new Uint8Array(hash));
+  check(hex(candidate)===NUMS_H_HEX,'NUMS derivation failed');
+  return decodePoint(candidate);
+}
+function openNote(regs,shared,spend,H,expectedAmount){
+  const tweak=hashToScalar(utf8('valun/v15/stealth-tweak/1'),shared).s;
+  const stealth=pointAdd(pointMul(tweak,G),point(spend));
+  check(hex(encodePoint(stealth))===regs.R5_stealth_one_time_pubkey_hex,'R5 stealth key mismatch');
+  const plain=hexToBytes(regs.R9_encrypted_viewing_note_hex,72);
+  for(let ctr=0;ctr*32<plain.length;ctr++){
+    const pad=blake2b256(concat(utf8('valun/v15/note-pad/1:'),shared,[ctr]));
+    for(let i=0;i<32 && ctr*32+i<plain.length;i++)plain[ctr*32+i]^=pad[i];
+  }
+  const mac=blake2b256(concat(utf8('valun/v15/note-mac/1:'),shared,plain.slice(0,56)));
+  check(hex(mac.slice(0,16))===hex(plain.slice(56)),'R9 MAC mismatch');
+  const value=bytesToBigInt(plain.slice(0,8)),rHex=hex(plain.slice(8,40));
+  check(value>0n && value===unsigned(expectedAmount),'Amount mismatch');
+  const commitment=pointAdd(pointMul(value,H),pointMul(scalar(rHex),G));
+  check(hex(encodePoint(commitment))===regs.R6_pedersen_commitment_hex,'R6 opening mismatch');
+  return {rHex,salt:plain.slice(40,56)};
+}
+function verifyRing(proof,regs){
+  const keys=proof.ring_pubkeys_hex,es=proof.challenges_hex,zs=proof.responses_hex;
+  const ring=regs.R7_acceptance_ring_pubkeys_hex;
+  check([keys,es,zs,ring].every(a=>Array.isArray(a) && a.length===4) && proof.ring_size===4,
+        'Expected a 1-of-4 ring');
+  const pubs=keys.map(pointBytes);
+  check(new Set(pubs.map(hex)).size===4 && keys.every((k,i)=>k===ring[i]),'R7 ring mismatch');
+  const msg=blake2b256(concat(utf8('valun/v15/ring-endorse/1:'),pointBytes(regs.R6_pedersen_commitment_hex)));
+  check(hex(msg)===proof.message_hex,'Ring message does not endorse R6');
+  let sum=0n;
+  const commitments=pubs.map((pub,i)=>{
+    const e=scalar(es[i],true),z=scalar(zs[i],true);
+    sum+=e;
+    return encodePoint(pointSub(pointMul(z,G),pointMul(e,decodePoint(pub))));
+  });
+  const total=hashToScalar(utf8('valun/v15/ring-or/1'),concat(...pubs,msg,...commitments));
+  check(sum%N===total.s,'Ring challenge mismatch');
+}
+async function verifyShield(receipt,request){
+  const H=await numsGenerator();
+  check(receipt.nums_pedersen_h_hex===NUMS_H_HEX,'Wrong Pedersen H');
+  const vk=receipt.demo_recipient_read_only_viewing_key,regs=receipt.public_onchain_box_registers;
+  const sk=scalar(vk.view_secret_hex);
+  check(hex(encodePoint(pointMul(sk,G)))===vk.view_pubkey_hex,'Viewing key mismatch');
+  const shared=encodePoint(pointMul(sk,point(regs.R4_ephemeral_pubkey_hex)));
+  const note=openNote(regs,shared,vk.spend_pubkey_hex,H,request.amount_nanoerg);
+  check(hex(blake2b256(concat(note.salt,utf8(request.work_spec))))===regs.R8_salted_spec_hash_hex,
+        'R8 work specification mismatch');
+  verifyRing(receipt.anonymous_1of4_house_ring_sig.proof,regs);
+  return true;
+}
+
+// Auditor input is the public certificate alone. The caller separately binds it
+// to the bill from the current run to prevent substitution of another valid bill.
+async function verifyAudit(cert){
+  const regs=cert.public_registers,dht=cert.dht_proof;
+  check(dht.r_point_hex===regs.R4_ephemeral_pubkey_hex,'R4 mismatch');
+  const [r,p,s,a1,a2]=[dht.r_point_hex,dht.p_view_hex,dht.shared_s_hex,dht.a1_hex,dht.a2_hex].map(pointBytes);
+  const domain=utf8('valun/v15/dh-tuple/1');
+  check(dht.domain_hex===hex(domain),'Unexpected DHTuple domain');
+  const {s:e}=hashToScalar(domain,concat(r,p,s,a1,a2));
+  const challenge=dht.fiat_shamir?.challenge_e_hex;
+  if(challenge!==undefined)check(scalar(challenge)===e,'DHTuple challenge mismatch');
+  const z=scalar(dht.z_hex);
+  check(samePoint(pointMul(z,G),pointAdd(decodePoint(a1),pointMul(e,decodePoint(p)))),'DHTuple zG mismatch');
+  check(samePoint(pointMul(z,decodePoint(r)),pointAdd(decodePoint(a2),pointMul(e,decodePoint(s)))),
+        'DHTuple zR mismatch');
+  const note=openNote(regs,s,cert.spend_pubkey_hex,await numsGenerator(),cert.disclosed_amount_nanoerg);
+  check(note.rHex===cert.disclosed_blinding_r_hex,'Disclosed blinding mismatch');
+  return true;
+}
+function verifyConservation(proof){
+  try{
+    const outs=proof.c_outs_hex;
+    if(!Array.isArray(outs) || outs.length!==2)return false;
+    const ctx=utf8('valun/v15/conservation/1');
+    if(proof.context_tag_hex!==hex(ctx))return false;
+    const input=pointBytes(proof.c_in_hex),delta=pointBytes(proof.delta_r_point_hex);
+    const [a,b]=outs.map(pointBytes);
+    const sum=pointAdd(pointAdd(decodePoint(a),decodePoint(b)),decodePoint(delta));
+    if(!samePoint(sum,decodePoint(input)))return false;
+    const msg=blake2b256(concat(ctx,input,a,b,delta));
+    return schnorrVerify(hexToBytes(proof.proof_sig_hex,65),msg,delta);
+  }catch{return false;}
+}
+async function verifySplit(receipt){
+  const proof=receipt.proof;
+  check(verifyConservation(proof),'Split equation or Schnorr signature failed');
+  const [a,b]=proof.c_outs_hex;
+  const inflated=pointAdd(point(a),pointMul(100_000_000n,await numsGenerator()));
+  check(!verifyConservation({...proof,c_outs_hex:[hex(encodePoint(inflated)),b]}),'Inflation accepted');
+  const attack=receipt.adversarial_inflation_transcript?.tampered_proof;
+  if(attack!==undefined)check(!verifyConservation(attack),'Peer inflation example passed');
+  return true;
+}
+function verifySolvency(proof,H){
+  try{
+    const bills=proof.individual_bill_commitments_hex;
+    if(!Array.isArray(bills) || bills.length!==5 || proof.bill_count!==5)return false;
+    const reserve=unsigned(proof.reserve_nanoerg),floor=unsigned(proof.min_reserve_floor_nanoerg);
+    const total=unsigned(proof.disclosed_aggregate_liabilities_nanoerg);
+    if(reserve<total+floor)return false;
+    const agg=pointBytes(proof.aggregate_liability_commitment_hex),R=pointBytes(proof.r_total_point_hex);
+    const sum=bills.map(point).reduce(pointAdd,null);
+    if(!samePoint(sum,decodePoint(agg)) || !samePoint(sum,pointAdd(pointMul(total,H),decodePoint(R))))return false;
+    const msg=blake2b256(concat(utf8('valun/v15/dark-pool-solvency/1'),
+                               u64be(reserve),u64be(floor),u64be(total),agg,R));
+    return schnorrVerify(hexToBytes(proof.solvency_proof_sig_hex,65),msg,R);
+  }catch{return false;}
+}
+async function verifySolvencyLab(receipt,request){
+  const p=receipt.proof,H=await numsGenerator();
+  check(p.reserve_nanoerg===request.reserve_nanoerg &&
+        p.min_reserve_floor_nanoerg===request.min_reserve_floor_nanoerg,'Reserve or floor mismatch');
+  check(verifySolvency(p,H),'Solvency sum, reserve or Schnorr signature failed');
+  const smaller=p.disclosed_aggregate_liabilities_nanoerg-1_000_000_000;
+  check(!verifySolvency({...p,disclosed_aggregate_liabilities_nanoerg:smaller},H),'Understatement accepted');
+  check(!verifySolvency({...p,individual_bill_commitments_hex:p.individual_bill_commitments_hex.slice(1)},H),
+        'Missing bill accepted');
+  const attack=receipt.ftx_off_book_omission_transcript?.tampered_proof;
+  if(attack!==undefined)check(!verifySolvency(attack,H),'Peer omission example passed');
+  return true;
+}
+"""
+
+
 def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     """Render the Live V15 Zero-Knowledge Dark-Pool & Public-Solvency Workbench (`GET /privacy`)."""
     esc = html.escape
@@ -981,9 +1478,10 @@ def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     nums_h = str(sc.get("v15_nums_pedersen_h_hex") or "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53")
     v15_proofs = str(sc.get("v15_vm_proofs_passed", "14/14"))
     total_vm = str(sc.get("total_ergo6_vm_proofs", "103/103"))
-    live = nh.get("mainnet_rpc_live", mn.get("mainnet_rpc_live")) is True
-    if live and _live_boxes(mn, "live_v15_dark_bills"):
-        evidence = "Check the shielded bill on Ergo Mainnet Explorer. You’ll see the collateral and an R6 commitment, with no plaintext face value."
+    live = _mainnet_live(mn, nh)
+    groups = _snapshot_boxes(mn, live)
+    if any(groups[k] for k in _BILLS):
+        evidence = "Explorer shows the ERG collateral and R6 commitment. The bill’s face value stays hidden."
     elif live:
         evidence = "No shielded bills in this Ergo Mainnet snapshot. You can still run all four demos."
     else:
@@ -992,20 +1490,26 @@ def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     page = _page_head(
         "/privacy",
         "Valun V15 | Zero-Knowledge Dark-Pool Clearing & Public Solvency",
-        "768B Ergo 6.0.8 Sigma L1 dark-pool bills: Pedersen splits, 1-of-4 ring factoring, "
-        "Chaum-Pedersen viewing-key audits, anti-FTX public solvency. Zero SNARKs, zero trusted setup.",
+        "Verify a shielded bill, ring signature, audit certificate, split and synthetic five-bill solvency "
+        "proof in your browser. Inspect live Ergo Mainnet boxes separately.",
         "og-privacy.png",
         stroke="A78BFA",
     ) + f"""<style>
 {_CONSOLE_CSS}
 :root{{--accent:#d1c2ff;--tint:var(--vio)}}
 body{{background:radial-gradient(ellipse 74% 530px at 46% 0,#211b3b99,transparent),radial-gradient(ellipse 54% 380px at 92% 280px,#0c382944,transparent),#05070b}}
-.card a{{display:block;font:600 14px/1.5 var(--mono);margin-top:6px}}
+.card a{{display:block;font:600 13px/1.5 var(--mono);margin-top:6px}}
+.card small{{display:block;color:var(--muted);margin-top:5px;font:12px/1.5 var(--mono)}}
+@media(min-width:861px){{
+  .grid{{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,1.25fr)}}
+  .card:nth-child(2){{grid-area:2/1}}
+  .card:nth-child(3){{grid-area:1/2/3/3}}
+  .card:nth-child(4){{grid-area:1/3/3/4}}
+}}
 .evidence{{font-size:14px;margin-bottom:14px}}
 .actions{{display:flex;gap:12px;align-items:stretch;flex-wrap:wrap;margin-top:12px}}
 .actions .terminal{{flex:1 1 340px;min-width:0}}
 #btn-run-all{{flex:1 1 270px;min-height:52px;font-size:16px;box-shadow:0 5px 28px #34d39918}}
-summary{{cursor:pointer;color:var(--muted);font:13px/1.6 var(--mono)}}
 .labs{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px;margin-top:14px}}
 .lab{{min-width:0;background:#090d17;border:1px solid #413757;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px}}
 .amount{{flex:0.7 1 110px}}
@@ -1017,23 +1521,27 @@ summary{{cursor:pointer;color:var(--muted);font:13px/1.6 var(--mono)}}
   .lab{{padding:14px}}
   .grid{{margin-bottom:10px}}
   .card a,.card b{{font-size:13px}}
+  .card:nth-child(n+3){{grid-column:1/-1}}
   .evidence{{font-size:13px}}
   .actions{{gap:8px}}
   #zk-spec{{font-size:13px}}
 }}
 </style></head><body><div class="wrap">
-<header><div><a href="/">← Peer Observatory</a><a href="/bank">Smart-Contract Bank →</a></div>
+<header><div><a href="/">← Peer Observatory</a><a href="/bank">Smart-Contract Bank →</a>
+<a href="https://fitzss.github.io/valun-core/#v16-labs">V16 Range64 ↗</a></div>
 <span class="pill"><span class="dot"></span><span>V15 ZK Dark-Pool · Ergo 6.0.8 · No trusted setup</span></span></header>
-<h1>Private Dark-Pool Clearing. <em>Public proof of solvency.</em></h1>
-<p class="sub">Shield a bill, audit its value, split it and check reserves across five hidden bills. <strong>Use sample data only.</strong> The peer receives your inputs and generates demo keys.</p>
+<h1>Private Dark-Pool Clearing. <em>Verify locally.</em></h1>
+<p class="sub"><strong>Use sample data only.</strong> The peer receives your inputs and generates demo keys.
+Your browser checks the secp256k1 equations. Ergo L1 VM costs and Mainnet data are peer-reported.</p>
 
 <section class="grid">
 <div class="card"><strong class="vio">{esc(str(v15b.get("ergo_tree_bytes", 768)))} B / {esc(str(v15v.get("ergo_tree_bytes", 582)))} B</strong><span>V15 bill / vault size</span><b>ErgoTree</b></div>
 <div class="card"><strong class="em">{esc(v15_proofs)} · {esc(total_vm)}</strong><span>V15 / all VM proofs</span><b>Sigma 6.0.8</b></div>
-{_privacy_card(mn, "live_v15_solvency_vaults", live)}
-{_privacy_card(mn, "live_v15_dark_bills", live)}
+{_privacy_card(mn, groups, bill=False, live=live)}
+{_privacy_card(mn, groups, bill=True, live=live)}
 </section>
 <p class="evidence">{esc(evidence)}</p>
+{_clearing_strip(groups)}
 <div class="sec">Live secp256k1 proofs · No wallet or funds needed</div>
 <div class="actions">
 <button type="button" id="btn-run-all">Run All 4 Live ZK Proofs</button>
@@ -1045,7 +1553,7 @@ summary{{cursor:pointer;color:var(--muted);font:13px/1.6 var(--mono)}}
 
 <div class="lab">
 <div><h3>1. Shield a Dark-Pool Bill + 1-of-4 House Ring</h3>
-<p>Generates an unlinkable one-time DH stealth key (<code>R5</code>), hides face value inside Pedersen <code>C = v·H + r·G</code> (<code>R6</code>), encrypts the viewing-key envelope (<code>R9</code>), and attaches a verified 1-of-4 Acceptance House CDS Ring Signature.</p></div>
+<p>Recompute H with SHA-256, derive the one-time key and decrypt the note. Check the amount, work hash and 1-of-4 house signature against the same commitment.</p></div>
 <div class="controls">
 <div class="field amount"><label for="zk-amt">Amount (ERG)</label><input id="zk-amt" type="number" step="0.05" min="0.01" value="1.25"></div>
 <div class="field spec"><label for="zk-spec">Sample work or trade</label><input id="zk-spec" type="text" value="gpu-cluster-clearing-epoch-15"></div>
@@ -1057,7 +1565,7 @@ summary{{cursor:pointer;color:var(--muted);font:13px/1.6 var(--mono)}}
 
 <div class="lab">
 <div><h3>2. Zcash-Style Viewing-Key Decrypt &amp; Auditor Cert</h3>
-<p>The peer uses the demo viewing key to decrypt <code>R9</code> and verify the Pedersen opening. The auditor receives a <strong>Chaum-Pedersen <code>proveDHTuple</code></strong> certificate without the viewing key. Run this lab directly to shield a bill first.</p></div>
+<p>The peer uses the demo viewing key to issue a Chaum-Pedersen certificate. Your browser checks both equations and opens the note using only the certificate. Running this lab first also shields a bill.</p></div>
 <div class="controls">
 <button type="button" id="btn-audit">Decrypt &amp; Issue Chaum-Pedersen Audit Cert</button>
 </div>
@@ -1067,7 +1575,7 @@ summary{{cursor:pointer;color:var(--muted);font:13px/1.6 var(--mono)}}
 
 <div class="lab">
 <div><h3>3. Zero-Knowledge Split Conservation (vs Inflation Attack)</h3>
-<p>Proves <code>v_in == v_0 + v_1</code> in 100% zero knowledge via <code>C_in == C_out0 · C_out1 · ΔR</code> + Schnorr PoK(<code>Δr</code>), AND runs a live adversarial inflation attack (<code>+0.10 ERG</code>) rejected by NUMS generator <code>H</code>.</p></div>
+<p>Check <code>C_in = C_out0 + C_out1 + ΔR</code> and the Schnorr proof of Δr. Your browser then adds 0.10 ERG to one commitment and tests the altered split. The proof covers commitments only. The peer receives the amounts.</p></div>
 <div class="controls">
 <div class="field"><label for="sp-in">Input ERG</label><input id="sp-in" type="number" step="0.1" min="0.2" value="1.0"></div>
 <div class="field"><label for="sp-0">Split A (ERG)</label><input id="sp-0" type="number" step="0.1" min="0.1" value="0.6"></div>
@@ -1078,8 +1586,10 @@ summary{{cursor:pointer;color:var(--muted);font:13px/1.6 var(--mono)}}
 </div>
 
 <div class="lab">
-<div><h3>4. Dark-Pool Aggregate Bank Solvency (Anti-FTX Proof)</h3>
-<p>Five hidden bills total <code>6.0 ERG</code>. Test whether reserves cover that sum plus the floor, then see what happens when the bank omits a bill. The proof discloses the total while keeping each bill amount private.</p></div>
+<div><h3>4. Interactive synthetic 5-bill solvency check</h3>
+<p><strong>Separate from live Mainnet boxes.</strong> Check reserves against five sample commitments and a floor. Test an understated total and a dropped bill. This checks only the supplied list.</p>
+<p>V15 Pedersen sums require V16 Range64 against negative-wrap attacks.
+<a href="https://fitzss.github.io/valun-core/#v16-labs">Open the V16 Range64 verifier ↗</a></p></div>
 <div class="controls">
 <div class="field"><label for="sv-res">Bank Reserve (ERG)</label><input id="sv-res" type="number" step="0.5" min="1.0" value="10.0"></div>
 <div class="field"><label for="sv-flr">Min Floor (ERG)</label><input id="sv-flr" type="number" step="0.5" min="0.5" value="2.0"></div>
@@ -1129,10 +1639,10 @@ summary{{cursor:pointer;color:var(--muted);font:13px/1.6 var(--mono)}}
 <pre id="out-mn-bill">uvx valun-core mainnet zk-audit --view-secret &lt;64HEX&gt; --spend-pubkey &lt;66HEX&gt;</pre>
 </section>
 
-<div class="sec">Compiled Unmodified Ergo 6.0.8 Mainnet V15 Covenants &amp; Zero-Trapdoor NUMS Generator</div>
+<div class="sec">Ergo 6.0.8 Mainnet V15 covenants and NUMS generator</div>
 <div class="meta">
 {_contract_rows(bank_status, _V15_CONTRACTS)}
-<div><strong>NUMS Pedersen Generator H:</strong> <code>{esc(nums_h)}</code> (<code>0x02 || sha256("valun/v15/pedersen-H/1:" || 0x02)</code> — zero trapdoor!)</div>
+<div><strong>Peer-reported Pedersen H</strong> <code>{esc(nums_h)}</code> (<code>0x02 || sha256("valun/v15/pedersen-H/1:" || 0x02)</code>)</div>
 <div><strong>Peer Key:</strong> <code>{esc(card.bank_pubkey33.hex())}</code></div>
 </div>
 
@@ -1141,18 +1651,25 @@ summary{{cursor:pointer;color:var(--muted);font:13px/1.6 var(--mono)}}
 
 <script>
 {_COPY_JS}
-{_TX_LINK_JS}"""
-    script = """
+{_TX_LINK_JS}
+{_PRIVACY_VERIFIER_JS}"""
+    script = r"""
 let lastShield=null;
-const nano=id=>Math.round(Number(by(id).value)*1e9);
+const localVerdict='Verified locally in your browser (secp256k1)';
+function nano(id){
+  const text=by(id).value;
+  check(/^(?:\d+\.?\d{0,9}|\.\d{1,9})$/.test(text),'Enter ERG with up to nine decimal places');
+  const [whole,frac='']=text.split('.');
+  const n=Number(whole+frac.padEnd(9,'0'));
+  unsigned(n);
+  return n;
+}
 const labs={
   shield:{
     path:'/bank/privacy/shield-bill',
     payload:()=>({amount_nanoerg:nano('zk-amt'),work_spec:by('zk-spec').value.trim()||'confidential-trade'}),
-    verified:j=>j.nums_pedersen_h_verified===true && j.public_onchain_box_registers?.R5_stealth_one_time_pubkey_hex
-      && j.public_leakage_audit?.amount_visible_onchain===false
-      && j.anonymous_1of4_house_ring_sig?.ring_size===4 && j.anonymous_1of4_house_ring_sig.verified===true,
-    success:'STEALTH + 1-OF-4 RING VERIFIED'
+    verify:verifyShield,
+    success:'NUMS H, stealth key, MAC, C = v·H + r·G, work hash and 1-of-4 ring'
   },
   audit:{
     path:'/bank/privacy/view-decrypt',
@@ -1161,12 +1678,18 @@ const labs={
       if(!vk)throw Error('Shield a bill first');
       return {
         view_secret_hex:vk.view_secret_hex,spend_pubkey_hex:vk.spend_pubkey_hex,
-        public_registers:lastShield.public_onchain_box_registers,expected_work_spec:lastShield.work_spec_echo_private
+        public_registers:lastShield.public_onchain_box_registers,expected_work_spec:lastShield.work_spec
       };
     },
-    verified:j=>j.decrypted?.pedersen_commitment_verified===true && j.decrypted.work_spec_matches===true
-      && j.audit_cert_stateless_verified===true && j.master_view_key_exposed_to_auditor===false,
-    success:'DHTUPLE AUDIT PASS · VIEW_SK NEVER EXPOSED TO AUDITOR'
+    verify:j=>{
+      const cert=j.selective_disclosure_audit_cert,regs=lastShield.public_onchain_box_registers;
+      const keys=lastShield.demo_recipient_read_only_viewing_key;
+      check(cert.spend_pubkey_hex===keys.spend_pubkey_hex && cert.dht_proof.p_view_hex===keys.view_pubkey_hex &&
+            Object.keys(regs).every(k=>JSON.stringify(regs[k])===JSON.stringify(cert.public_registers[k])),
+            'Certificate belongs to a different bill');
+      return verifyAudit(cert);
+    },
+    success:'zG = A₁ + eP, zR = A₂ + eS, stealth key, MAC and Pedersen opening'
   },
   split:{
     path:'/bank/privacy/zk-conservation',
@@ -1174,15 +1697,14 @@ const labs={
       const total=nano('sp-in'),a=nano('sp-0');
       return {v_in_nanoerg:total,v_out0_nanoerg:a,v_out1_nanoerg:total-a};
     },
-    verified:j=>j.conservation_verified===true && j.adversarial_inflation_attack_rejected===true,
-    success:'SPLIT VERIFIED · +0.10 ERG INFLATION REJECTED'
+    verify:verifySplit,
+    success:'Cᵢₙ = C₀ + C₁ + ΔR and Schnorr signature · +0.10 ERG inflation rejected'
   },
   solvency:{
     path:'/bank/privacy/zk-solvency',
     payload:()=>({reserve_nanoerg:nano('sv-res'),min_reserve_floor_nanoerg:nano('sv-flr')}),
-    verified:j=>j.solvency_verified===true && j.proof?.bill_count===5
-      && j.individual_clients_or_amounts_disclosed===0 && j.ftx_off_book_omission_rejected===true,
-    success:'SOLVENT OVER 5 HIDDEN BILLS · FTX OMISSION REJECTED'
+    verify:verifySolvencyLab,
+    success:'ΣCᵢ = total·H + R, reserve ≥ total + floor and Schnorr signature · lower total and missing bill rejected'
   }
 };
 
@@ -1348,11 +1870,14 @@ document.getElementById('btn-mn-audit').onclick=async()=>{
     }else if(!j.matched_bills.length){
       verdict(billResult,'No matching bills in this scan');
     }else{
-      const n=j.matched_bills.length;
-      const verified=j.matched_bills.filter(b=>b.audit_cert_stateless_verified===true).length;
-      verdict(billResult,verified+'/'+n+' audit certificates verified',verified===n?'pass':'fail');
+      for(const bill of j.matched_bills){
+        const cert=bill.selective_disclosure_audit_cert;
+        check(cert.spend_pubkey_hex===sp.toLowerCase(),'Spend key mismatch');
+        await verifyAudit(cert);
+      }
+      verdict(billResult,localVerdict+' · '+j.matched_bills.length+' certificates · Box matches reported by peer','pass');
     }
-  }catch(e){verdict(billResult,'Mainnet audit error','fail');outMnBill.textContent=e.message;}
+  }catch(e){verdict(billResult,'NOT VERIFIED · Mainnet audit error','fail');outMnBill.textContent=e.message;}
 };
 
 function resetLab(name){
@@ -1371,18 +1896,18 @@ async function runLab(name){
   const lab=labs[name],pill=by('verdict-'+name),out=by('out-'+name);
   verdict(pill,'VERIFYING…');
   try{
+    const request=lab.payload();
     const response=await fetch(lab.path,{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(lab.payload()),signal:AbortSignal.timeout?.(15000)
+      body:JSON.stringify(request),signal:AbortSignal.timeout?.(15000)
     });
     const receipt=await response.json();
     out.textContent=JSON.stringify(receipt,null,2);
     out.parentElement.hidden=false;
-    if(!response.ok||receipt?.ok!==true||!lab.verified(receipt)){
-      throw Error(receipt?.message||receipt?.error||'Check the JSON receipt');
-    }
-    if(name==='shield')lastShield=receipt;
-    verdict(pill,lab.success,'pass');
+    check(response.ok,'Peer request failed · Check the JSON receipt');
+    check(await lab.verify(receipt,request)===true,'Local check failed');
+    if(name==='shield')lastShield={...receipt,work_spec:request.work_spec};
+    verdict(pill,localVerdict+' · '+lab.success,'pass');
     return true;
   }catch(e){
     verdict(pill,'NOT VERIFIED · '+e.message,'fail');
@@ -1418,8 +1943,8 @@ async function run(name){
     ]);
     const passed=pair+Number(split)+Number(solvency);
     const elapsed=((performance.now()-start)/1000).toFixed(1)+'s';
-    const result=passed===4?'4/4 LIVE SECP256K1 ZK PROOFS VERIFIED · 2 ATTACKS REJECTED':
-      passed+'/4 VERIFIED · Review the failed checks below';
+    const result=passed===4?'4/4 · '+localVerdict+' · 3 local attacks rejected':
+      'NOT VERIFIED · '+passed+'/4 checks passed · Review the results below';
     verdict(summary,result+' · '+elapsed,passed===4?'pass':'fail');
   }finally{
     for(const el of controls)el.disabled=false;

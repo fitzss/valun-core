@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import hashlib
 import html
 import http.client
 import json
 import pathlib
 import re
+import shutil
 import socket
+import subprocess
 import urllib.request
 
 import pytest
 
+from valun_core import __version__
 from valun_core.node import ValunNode
 from valun_core.p2p import DirectPeerTransport, PeerCard
-from valun_core.schnorr import KeyPair
+from valun_core.schnorr import KeyPair, schnorr_verify
+from valun_core.zk_privacy import _hash_to_scalar
 from valun_core._observatory import bank_console, observatory, privacy_lab
 
 
@@ -258,7 +263,7 @@ def test_transport_without_status_callback_still_serves_html_or_json() -> None:
         st_h, hdr_h, body_h = _get(f"{url}/", accept="text/html")
         assert st_h == 200 and "text/html" in hdr_h["content-type"]
         assert "minimal-peer" in body_h.decode("utf-8")
-        assert "v0.8.0" in body_h.decode("utf-8")
+        assert f"v{__version__}" in body_h.decode("utf-8")
     finally:
         transport.stop()
 
@@ -291,6 +296,7 @@ def test_public_house_page_budget_and_session_metrics() -> None:
     text = page.decode()
     assert 'id="digest">4ec61f485b98</strong>' in text
     assert "Session senders" in text and "Session envelopes" in text
+    assert "103/103 VM proofs" in text and "14 covenants" in text and "0 B Bitcoin-SPV" in text
     assert 'href="/bank/treasury"' in text and 'href="/bank/reserves.json"' in text
     assert "/bank/mainnet" in text and "#1,937,802" not in text
     assert text.count("<script>") == 1
@@ -368,6 +374,222 @@ def test_live_box_links_and_counts_follow_snapshot_and_fail_closed() -> None:
     unfunded = {"mainnet": {"mainnet_rpc_live": True}}
     assert "No funded" in bank_console(unfunded, card).decode()
     assert "0 Bills" in privacy_lab(unfunded, card).decode()
+
+
+def test_v090_boxes_upgrade_lineage_and_split_outputs() -> None:
+    card = _signed_public_card()
+    contracts = pathlib.Path(__file__).resolve().parents[1] / "contracts"
+    spv = json.loads((contracts / "V14_V17_BTC_SPV_MAINNET_PROOFS.json").read_text(encoding="utf-8"))
+    v15 = json.loads((contracts / "V15_MAINNET_ZK_TRANSITIONS.json").read_text(encoding="utf-8"))
+    v17 = json.loads((contracts / "V17_MAINNET_BATCH_AND_KEEPER_PROOFS.json").read_text(encoding="utf-8"))
+    split = v15["confirmed_zk_transitions"]["tx4_l1_zk_pedersen_confidential_split"]
+    txs = spv["confirmed_btc_spv_bridge_txs"]
+    relay = txs["tx25_permissionless_0b_btc_pow_header_relay_978288_978290"]
+    clearing = txs["tx26_v14_v17_action5_atomic_btc_spv_clearing_0b"]
+    bank = dict(valid_v17_dark_bank=True, vault_nft_id=v17["vault_nft_id"], invariants_ok=True,
+                value_nanoerg=spv["final_live_v17_vault_reserve_nanoerg"], tx_id=clearing["tx_id"],
+                total_bills_settled=spv["final_total_bills_settled"], btc_spv_settled_count=1)
+    bill = dict(valid_v15_bill=True, value_nanoerg=1_500_000)
+    mn = {
+        "mainnet_rpc_live": True,
+        "live_v17_dark_banks": [bank],
+        "live_vaults": [dict(valid_v12_layout=True, value_nanoerg=25_000_000)],
+        "live_btc_header_relays": [
+            dict(valid_btc_header_relay=True, value_nanoerg=2_000_000, tx_id=relay["tx_id"],
+                 relay_nft_id=spv["bitcoin_header_relay"]["singleton_nft_id"], btc_tip_height=978_290),
+        ],
+        "live_v15_dark_bills": [
+            dict(bill, tx_id=split["tx_id"], box_id=split["child_b_box_id"]),
+            dict(bill, tx_id=split["tx_id"], box_id=split["child_a_box_id"]),
+            dict(bill, tx_id="3d7cae1b6794413d175ff76a738b5282ed99cc2f602a7f9a1d61518002db221e",
+                 value_nanoerg=10_000_000),
+            dict(bill, tx_id="c03324c688e3a08b3f66d9fcb150f3ba4c477c62548ea06b03d21089446a7274"),
+            dict(bill, tx_id="0382f3b54676cdc80eb80ff89c355ca236d6e56f4a9c1ad70e2d76b1065153a9"),
+        ],
+    }
+    console = bank_console({"mainnet": mn}, card).decode()
+    lab = privacy_lab({"mainnet": mn}, card).decode()
+    assert "8 Live Boxes" in console and "0.0500 ERG" in console
+    assert "settled=3 · btcSpv=1 · Invariants OK" in console
+    assert "NFT 18ebfc4778bd…" in console and "BTC Tip #978,290 · 0 B PoW Relay" in console
+    assert "103/103" in console and "48 exploits rejected" in console
+    assert "14 compiled covenants" in console and console.count("Address unavailable") == 14
+    assert "1 V17 Dark Bank" in lab and "0 Vaults" not in lab and "0.0070 ERG" in lab
+    assert "5 Bills" in lab and "0.016 ERG" in lab
+    assert "synthetic 5-bill" in lab and "negative-wrap attacks" in lab and lab.count("/#v16-labs") == 2
+    for page in (lab, console):
+        assert "NFT df41443ff8ab…" in page and "Upgrade lineage (V15 → V16 → V17)" in page
+        for link in ("V15 eee4d96a… #1,937,802", "V16 d6959c14… #1,938,149", "V16.1 9b5ca10b… #1,938,168",
+                     "V17 88b8374d… #1,938,199", "Live BTC-SPV 881ecf2a… #1,938,248"):
+            assert link in page
+        assert spv["bitcoin_tx_proven"]["mempool_url"] in page and clearing["explorer_url"] in page
+        assert "5,671 sats" in page and "0 B proof on both inputs" in page
+        assert page.count(split["explorer_url"]) == 2
+    for i, child in enumerate(("aaee615d", "e86f6d86")):
+        assert f"f797295e… out[{i}] (#1,937,827)" in lab
+        article, = [a for a in re.findall(r"<article>(.*?)</article>", console) if child in a]
+        assert f"out[{i}]" in article
+    for label in ("3d7cae1b… (#1,937,826)", "c03324c6… (#1,938,089)", "0382f3b5… (#1,938,149)"):
+        assert label in lab
+    for render in (privacy_lab, bank_console):
+        offline = render({"mainnet": dict(mn, mainnet_rpc_live=False)}, card).decode()
+        assert "Upgrade lineage" not in offline and "mempool.space" not in offline and "881ecf2a" not in offline
+        other = dict(bank, vault_nft_id="aa" * 32, tx_id="ee" * 32, btc_spv_settled_count=0)
+        unrelated = render({"mainnet": {"mainnet_rpc_live": True, "live_v17_dark_banks": [other]}}, card).decode()
+        assert "Upgrade lineage" not in unrelated and "mempool.space" not in unrelated
+
+
+def test_snapshot_lineage_and_multi_output_index_are_scoped_and_escaped() -> None:
+    card = _signed_public_card()
+    tx = "f797295e" + "00" * 28  # Same prefix as the recorded split, different transaction.
+    nft = "aa" * 32
+    attack = '"><img src=x onerror=alert(1)>'
+    bill = dict(valid_v17_bill=True, value_nanoerg=100, tx_id=tx)
+    mn = {
+        "mainnet_rpc_live": True,
+        "live_v16_dark_banks": [dict(valid_v16_dark_bank=True, vault_nft_id=nft, value_nanoerg=11_500_000)],
+        "live_v17_dark_bills": [
+            dict(bill, box_id="cc" * 32), dict(bill, box_id="dd" * 32, output_index=7),
+            dict(bill, box_id="ee" * 32), dict(bill, valid_v17_bill=False, valid_v15_bill=True),
+            dict(valid_v15_bill=True, box_id="ab" * 32, value_nanoerg=100, tx_id=tx),
+        ],
+        "multi_output_tx_index": [{"tx_id": tx, "outputs": [{"box_id": "cc" * 32, "output_index": 4}]}],
+        "vault_migration_lineage": [
+            dict(tx_id="bc" * 32, nft_id=nft, block_height=99, label=attack, explorer_url="javascript:evil"),
+            dict(tx_id="cd" * 32, nft_id="de" * 32, block_height=80),
+            dict(tx_id=attack, label="INVALID"),
+        ],
+    }
+    for render in (bank_console, privacy_lab):
+        page = render({"mainnet": mn}, card).decode()
+        assert "V16 Dark Bank" in page and "0.0115 ERG" in page
+        assert "out[4]" in page and "out[7]" in page and "box eeeeeeee…" in page and "box abababab…" in page
+        assert "1,937,827" not in page and "1,937,802" not in page
+        assert html.escape(attack) in page and "bcbcbcbc… #99" in page and "cd" * 32 not in page
+        assert "javascript:" not in page and "<img" not in page and "INVALID" not in page
+        assert "4 Bills" in page or page.count("V17 Batch Bill") == 4
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node required to run the embedded browser script")
+def test_local_proofs_and_byte_tampering(tmp_path: pathlib.Path) -> None:
+    """Run the served JS on real Python proofs. Only the DOM and transport are stubs."""
+    with _make_node(tmp_path) as node:
+        engine = node.bank_engine
+        shield = engine.privacy_shield_bill({"amount_nanoerg": 1_250_000_000, "work_spec": "compute π"})
+        vk = shield["demo_recipient_read_only_viewing_key"]
+        audit = engine.privacy_view_decrypt({
+            "view_secret_hex": vk["view_secret_hex"],
+            "spend_pubkey_hex": vk["spend_pubkey_hex"],
+            "public_registers": shield["public_onchain_box_registers"],
+        })
+        split = engine.privacy_zk_conservation({})
+        solvency = engine.privacy_zk_solvency({})
+    dht = audit["selective_disclosure_audit_cert"]["dht_proof"]
+    transcript = b"".join(bytes.fromhex(dht[k]) for k in (
+        "r_point_hex", "p_view_hex", "shared_s_hex", "a1_hex", "a2_hex",
+    ))
+    e = _hash_to_scalar(bytes.fromhex(dht["domain_hex"]), transcript)
+    dht["fiat_shamir"] = {"challenge_e_hex": f"{e:064x}"}
+    page = privacy_lab({}, _signed_public_card()).decode()
+    script, = re.findall(r"<script>(.*?)</script>", page, re.S)
+    kp = KeyPair.generate()
+    signature = kp.sign(b"browser")
+    assert schnorr_verify(signature, b"browser", kp.pubkey)
+    data = {
+        "hashes": {n: hashlib.blake2b(bytes(i % 256 for i in range(n)), digest_size=32).hexdigest()
+                   for n in (0, 1, 127, 128, 129, 255, 256, 257, 513)},
+        "sig": signature.hex(), "pub": kp.pubkey.hex(),
+        "receipts": {"shield": shield, "audit": audit, "split": split, "solvency": solvency},
+    }
+    setup = r"""
+const assert=require('node:assert/strict');
+globalThis.crypto ??= require('node:crypto').webcrypto;
+const inputs={'zk-amt':'1.25','zk-spec':'compute π','sv-res':'10','sv-flr':'2','sp-in':'1.0','sp-0':'0.6'};
+const nodes=new Map();
+const document={
+  querySelectorAll:()=>[],
+  getElementById(id){
+    if(!nodes.has(id))nodes.set(id,{value:inputs[id],parentElement:{},closest:()=>({})});
+    return nodes.get(id);
+  }
+};
+"""
+    checks = r"""
+async function test(){
+  for(const [n,expected] of Object.entries(data.hashes)){
+    assert.equal(hex(blake2b256(Uint8Array.from({length:Number(n)},(_,i)=>i))),expected);
+  }
+  const sig=hexToBytes(data.sig,65),pub=pointBytes(data.pub);
+  assert(schnorrVerify(sig,utf8('browser'),pub));
+  sig[33]|=128;
+  assert(!schnorrVerify(sig,utf8('browser'),pub));
+  assert.throws(()=>point('02'+P.toString(16)));
+  assert.throws(()=>point('02'+'00'.repeat(32)));
+  assert.throws(()=>point('04'+data.pub.slice(2)));
+  assert.throws(()=>point(data.pub+'00'));
+  const {shield,audit,split,solvency}=data.receipts;
+  const cert=audit.selective_disclosure_audit_cert;
+  assert(await verifyAudit(cert)); // No access to the viewing key or lastShield.
+  const replies=structuredClone(data.receipts);
+  globalThis.fetch=async path=>{
+    const name=Object.keys(labs).find(k=>labs[k].path===path);
+    return {ok:true,json:async()=>structuredClone(replies[name])};
+  };
+  // A false peer verdict must not override valid proof bytes.
+  replies.shield.nums_pedersen_h_verified=false;
+  replies.shield.anonymous_1of4_house_ring_sig.verified=false;
+  replies.audit.audit_cert_stateless_verified=false;
+  replies.split.conservation_verified=replies.split.adversarial_inflation_attack_rejected=false;
+  replies.solvency.solvency_verified=replies.solvency.ftx_off_book_omission_rejected=false;
+  await run();
+  assert.match(summary.textContent,/4\/4 .*3 local attacks rejected/);
+  for(const name of Object.keys(labs)){
+    assert(by('verdict-'+name).textContent.startsWith('Verified locally in your browser (secp256k1)'));
+  }
+  const flip=s=>s.slice(0,-2)+(parseInt(s.slice(-2),16)^1).toString(16).padStart(2,'0');
+  async function reject(name,mutate){
+    replies[name]=structuredClone(data.receipts[name]); // restore all positive flags
+    mutate(replies[name]);
+    await run(name);
+    assert.match(by('verdict-'+name).textContent,/^NOT VERIFIED/);
+    assert.equal(summary.textContent,'');
+  }
+  await reject('audit',j=>{
+    const d=j.selective_disclosure_audit_cert.dht_proof;
+    d.z_hex=flip(d.z_hex);
+  });
+  await reject('audit',j=>j.selective_disclosure_audit_cert.dht_proof.fiat_shamir={challenge_e_hex:'01'.repeat(32)});
+  await reject('audit',j=>j.selective_disclosure_audit_cert.disclosed_amount_nanoerg++);
+  await reject('shield',j=>{
+    const z=j.anonymous_1of4_house_ring_sig.proof.responses_hex;
+    z[0]=flip(z[0]);
+  });
+  await reject('shield',j=>j.nums_pedersen_h_hex=flip(j.nums_pedersen_h_hex));
+  await reject('shield',j=>j.public_onchain_box_registers.R7_acceptance_ring_pubkeys_hex.reverse());
+  for(const key of ['R8_salted_spec_hash_hex','R9_encrypted_viewing_note_hex']){
+    await reject('shield',j=>j.public_onchain_box_registers[key]=flip(j.public_onchain_box_registers[key]));
+  }
+  await assert.rejects(verifyShield(shield,{amount_nanoerg:1,work_spec:'compute π'}));
+  await reject('split',j=>j.proof.c_outs_hex[0]=flip(j.proof.c_outs_hex[0]));
+  await reject('split',j=>j.proof.proof_sig_hex=flip(j.proof.proof_sig_hex));
+  await reject('solvency',j=>j.proof.solvency_proof_sig_hex=flip(j.proof.solvency_proof_sig_hex));
+  await reject('solvency',j=>j.proof.disclosed_aggregate_liabilities_nanoerg-=1_000_000_000);
+  await reject('solvency',j=>j.proof.individual_bill_commitments_hex.shift());
+  await reject('solvency',j=>j.proof.individual_bill_commitments_hex[0]=j.proof.individual_bill_commitments_hex[1]);
+  // A peer cannot present an honest proof as a "rejected" adversarial example.
+  await reject('split',j=>j.adversarial_inflation_transcript={tampered_proof:split.proof});
+  await reject('solvency',j=>j.ftx_off_book_omission_transcript={tampered_proof:solvency.proof});
+  await run();
+  assert.match(summary.textContent,/^NOT VERIFIED/);
+  assert.equal(summary.className,'verdict fail');
+}
+test().catch(e=>{console.error(e);process.exitCode=1;});
+"""
+    result = subprocess.run(
+        ["node", "-"], input=setup + script + "\nconst data=" + json.dumps(data) + ";\n" + checks,
+        encoding="utf-8", capture_output=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_public_acceptance_house_survives_15_consecutive_connect_clients(tmp_path: pathlib.Path) -> None:
