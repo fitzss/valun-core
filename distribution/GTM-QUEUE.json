@@ -130,23 +130,28 @@
     },
     {
       "id": "v090-btc-spv-0b-launch",
-      "status": "held_for_web_sync",
-      "hold_reason": "Hold until GTM_CONTEXT.md confirms Session 2 fixed /privacy (0 Vaults / 0.000 ERG) and updated #mainnet-live to 26 Mainnet TXs & 103/103 VM proofs.",
+      "status": "posted",
       "mainnet_funded_tx": "881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a",
       "posts": [
         {
-          "text": "A real Bitcoin Mainnet Taproot TX (5,671 sats, #978,288) just cleared an Ergo Mainnet V17 dark bank—with a 0-byte proof on both inputs.\n\nZero bridge multisig. Zero custodian. Zero oracle.\n\nvalun-core v0.9.0 is live on PyPI & MCP. 26 Mainnet TXs · 103/103 VM proofs.",
+          "text": "A real Bitcoin Mainnet Taproot TX (5,671 sats, #978,288) just cleared an Ergo Mainnet V17 dark bank—with a 0-byte proof on both inputs.\n\nZero bridge multisig. Zero custodian. Zero oracle.\n\nvalun-core v0.9.1 is live on PyPI & MCP. 27+ Mainnet TXs · 103/103 VM proofs.",
           "media": "C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-v090-zero-byte-bridge-16x9.mp4"
         },
         {
-          "text": "Verify the live cross-chain receipts yourself:\n\nBitcoin Taproot TX (#978,288):\nhttps://mempool.space/tx/8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41\n\nErgo L1 0 B SPV clear (#1,938,248, V17 lineage df41443ff8ab):\nhttps://explorer.ergoplatform.com/en/transactions/881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a"
+          "text": "Live cross-chain receipts (V17 lineage df41443ff8ab · 9+ real BTC PoW blocks on Ergo L1):\n\nBTC Taproot (#978,288):\nhttps://mempool.space/tx/8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41\n\n0 B SPV clear:\nhttps://explorer.ergoplatform.com/en/transactions/881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a\n\nTX #27 tip advance:\nhttps://explorer.ergoplatform.com/en/transactions/1a1c75dddf489cd1cb69a56891304c57f0303d38d5ebb9a0d76aa4f7fd202317"
         },
         {
-          "text": "Install v0.9.0 ($0 agent spend cap outside the model, 14 covenants):\n\nuvx valun-core setup claude\nuvx valun-core privacy demo\nuvx valun-core spv verify-btc --offline\nuvx valun-core bank batch-settle\nuvx valun-core keeper status\n\nhttps://fitzss.github.io/valun-core/"
+          "text": "Install v0.9.1 on PyPI / MCP (io.github.fitzss/valun-core · $0 agent cap):\n\nuvx valun-core setup claude\nuvx valun-core privacy demo\nuvx valun-core spv verify-btc --offline\nuvx valun-core bank batch-settle\nuvx valun-core keeper status\n\nhttps://fitzss.github.io/valun-core/"
         },
         {
-          "text": "Small operator-funded Mainnet canary (~0.0500 ERG across 8 live boxes; 0.0085 ERG across 5 treasury payouts; earlier 16/16 proofs were Ergo Testnet).\n\nLive labs & PyPI v0.9.0:\nhttps://valun-peer.fly.dev/privacy\nhttps://valun-peer.fly.dev/bank\nhttps://pypi.org/project/valun-core/0.9.0/"
+          "text": "Run in-browser secp256k1 verification on /privacy (zero wallet, zero server trust) or inspect the live canary (~0.05 ERG across live boxes; earlier 16/16 proofs were Ergo Testnet):\n\nhttps://valun-peer.fly.dev/privacy\nhttps://valun-peer.fly.dev/bank\nhttps://pypi.org/project/valun-core/0.9.1/"
         }
+      ],
+      "tweet_ids": [
+        "2132597024130249107",
+        "2132597089901097397",
+        "2132597155994980586",
+        "2132597220599816532"
       ]
     },
     {
