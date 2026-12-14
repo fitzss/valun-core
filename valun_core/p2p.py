@@ -1112,6 +1112,7 @@ class DirectPeerTransport:
         on_envelope_bytes: Callable[[bytes], tuple[int, bytes]],
         get_status: Callable[[], dict[str, Any]] | None = None,
         get_bank_status: Callable[[], dict[str, Any]] | None = None,
+        get_mainnet_status: Callable[[], dict[str, Any]] | None = None,
         on_bank_post: Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     ) -> None:
         self.host = host
@@ -1120,6 +1121,7 @@ class DirectPeerTransport:
         self._on_envelope_bytes = on_envelope_bytes
         self._get_status = get_status
         self._get_bank_status = get_bank_status
+        self._get_mainnet_status = get_mainnet_status
         self._on_bank_post = on_bank_post
         self._server: _ValunThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -1151,6 +1153,7 @@ class DirectPeerTransport:
             handle_env = self._on_envelope_bytes
             get_status = self._get_status
             get_bank_status = self._get_bank_status
+            get_mainnet_status = self._get_mainnet_status
             handle_bank_post = self._on_bank_post
 
             class _Handler(BaseHTTPRequestHandler):
@@ -1253,6 +1256,12 @@ class DirectPeerTransport:
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
+                    if path == "/bank/mainnet" and get_mainnet_status is not None:
+                        try:
+                            self._send_json(200, get_mainnet_status())
+                        except Exception as exc:
+                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        return
                     if path in ("/bank", "/bank/status") and get_bank_status is not None:
                         try:
                             bstat = get_bank_status()
@@ -1276,7 +1285,17 @@ class DirectPeerTransport:
 
                 def do_POST(self) -> None:
                     path = urllib.parse.urlsplit(self.path).path
-                    if path in ("/bank/quote/underwrite", "/bank/quote/discount", "/bank/clear/quote") and handle_bank_post is not None:
+                    if (
+                        path
+                        in (
+                            "/bank/quote/underwrite",
+                            "/bank/quote/discount",
+                            "/bank/clear/quote",
+                            "/bank/mainnet/prepare-genesis",
+                            "/bank/mainnet/broadcast",
+                        )
+                        and handle_bank_post is not None
+                    ):
                         cl_hdr = self.headers.get("Content-Length")
                         if cl_hdr is None:
                             self._send_json(411, {"ok": False, "error": "E_LENGTH_REQUIRED"})
@@ -1286,8 +1305,8 @@ class DirectPeerTransport:
                         except ValueError:
                             self._send_json(400, {"ok": False, "error": "E_BAD_LENGTH"})
                             return
-                        if length <= 0 or length > 65_536:
-                            self._send_json(413 if length > 65_536 else 400, {"ok": False, "error": "E_INVALID_BODY_SIZE"})
+                        if length <= 0 or length > 262_144:
+                            self._send_json(413 if length > 262_144 else 400, {"ok": False, "error": "E_INVALID_BODY_SIZE"})
                             return
                         raw = self.rfile.read(length)
                         try:

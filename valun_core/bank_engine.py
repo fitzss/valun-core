@@ -44,6 +44,7 @@ from .acceptance_house import PROOF_ACCEPTANCE, SpecialistHouseProfile
 from .cbor import blake2b256, check_atomic_u64, domain_hash_cbor
 from .clearing import ClearingEdge, solve_canonical_circulation
 from .discounting import v08_purchase_amount, v08_risk_1_bid_bps
+from .ergo_mainnet import ErgoMainnetClient, ErgoMainnetError
 from .ergo_tx import (
     DEFAULT_TX_FEE_NANOERG,
     ERGO_MINER_FEE_TREE_HEX,
@@ -212,6 +213,7 @@ class AutonomousBankEngine:
         owner_cold_pubkey33: bytes | None = None,
         config: BankRiskConfig | None = None,
         ergo_node_url: str | None = None,
+        mainnet_client: ErgoMainnetClient | None = None,
         get_avl_digest_hex: Callable[[], str] | None = None,
         house_profile: SpecialistHouseProfile | None = None,
     ) -> None:
@@ -231,6 +233,7 @@ class AutonomousBankEngine:
         self._get_avl_digest_hex = get_avl_digest_hex or (lambda: "00" * 32)
         self._profile = house_profile or PROOF_ACCEPTANCE
         self.chain_observer = ErgoChainObserver(ergo_node_url)
+        self.mainnet_client = mainnet_client or ErgoMainnetClient(primary_url=None, secondary_url=None, explorer_api_url=None)
 
         self._manifest = _load_bundled_json("COMPILED_MANIFEST.json")
         try:
@@ -854,15 +857,35 @@ class AutonomousBankEngine:
             ]
 
         chain = self.chain_observer.snapshot()
+        mn = self.mainnet_client.scan_live_state()
+        mn_live_vaults = [v for v in mn.get("live_vaults", []) if v.get("valid_v12_layout")]
+        mn_vault_live = len(mn_live_vaults) > 0
+        if mn_vault_live:
+            # Mirror live on-chain Mainnet V12 Vault UTXO directly when funded!
+            v0 = mn_live_vaults[0]
+            r6 = v0["risk_params_r6"]
+            r7 = v0["accounting_r7"]
+            reserve = int(v0["value_nanoerg"])
+            floor = int(r6["min_reserve_floor_nanoerg"])
+            active = int(r7["active_committed_nanoerg"])
+            max_agg = int(r6["max_aggregate_exposure_nanoerg"])
+            available = max(0, min(reserve - floor, max_agg - active))
+            solvency_bps = (reserve * 10_000) // max(1, active) if active > 0 else 100_000
+            utilization_bps = (active * 10_000) // max(1, max_agg)
+
         return {
             "ok": True,
-            "schema": "valun-autonomous-bank/1",
-            "bank_mode": "AUTONOMOUS_SMART_CONTRACT_CLEARING_BANK",
+            "schema": "valun-autonomous-bank/2",
+            "bank_mode": "LIVE_ERGO_MAINNET_CLEARING_BANK" if mn_vault_live else "AUTONOMOUS_SMART_CONTRACT_CLEARING_BANK",
             "network_honesty": {
-                "is_mainnet": False,
-                "active_chain_environment": "public-ergo-testnet",
-                "mainnet_funds_spent_nanoerg": 0,
-                "mainnet_genesis_status": "STAGED_AWAITING_OWNER_COLD_KEY_FUNDING",
+                "is_mainnet": bool(mn.get("mainnet_rpc_live")),
+                "mainnet_rpc_live": bool(mn.get("mainnet_rpc_live")),
+                "mainnet_vault_live": mn_vault_live,
+                "mainnet_height": mn.get("mainnet_height"),
+                "dual_node_verified": bool(mn.get("consensus", {}).get("dual_node_verified")),
+                "active_chain_environment": "ergo-mainnet" if mn.get("mainnet_rpc_live") else "offline",
+                "mainnet_vault_nanoerg": sum(int(v["value_nanoerg"]) for v in mn_live_vaults),
+                "mainnet_genesis_status": "LIVE_ON_MAINNET" if mn_vault_live else "READY_FOR_1CLICK_NAUTILUS_OR_NODE_FUNDING",
             },
             "keys": {
                 "bank_hot_pubkey": r["bank_hot_pubkey"],
@@ -870,6 +893,7 @@ class AutonomousBankEngine:
                 "two_key_separation_enforced_in_ergoscript": True,
             },
             "balance_sheet_nanoerg": {
+                "source": "ergo-mainnet-utxo" if mn_vault_live else "local-bank-book",
                 "reserve_equity": reserve,
                 "min_reserve_floor": floor,
                 "active_committed": active,
@@ -880,9 +904,9 @@ class AutonomousBankEngine:
                 "utilization_bps": utilization_bps,
             },
             "circuit_breaker": {
-                "state": self.circuit_breaker_state(r),
-                "cumulative_losses_nanoerg": losses,
-                "max_drawdown_cap_nanoerg": int(r["max_drawdown_cap_nanoerg"]),
+                "state": mn_live_vaults[0]["circuit_breaker_state"] if mn_vault_live else self.circuit_breaker_state(r),
+                "cumulative_losses_nanoerg": mn_live_vaults[0]["accounting_r7"]["cumulative_losses_nanoerg"] if mn_vault_live else losses,
+                "max_drawdown_cap_nanoerg": mn_live_vaults[0]["risk_params_r6"]["max_drawdown_cap_nanoerg"] if mn_vault_live else int(r["max_drawdown_cap_nanoerg"]),
                 "l1_consensus_enforced": True,
             },
             "economic_engine": {
@@ -920,10 +944,55 @@ class AutonomousBankEngine:
             },
             "avl_digest_hex": self._get_avl_digest_hex(),
             "ergo_chain": chain,
+            "mainnet": mn,
             "desks": {
                 "status": "GET /bank/status",
+                "mainnet_dashboard": "GET /bank/mainnet",
+                "prepare_mainnet_genesis": "POST /bank/mainnet/prepare-genesis",
+                "broadcast_mainnet_tx": "POST /bank/mainnet/broadcast",
                 "underwrite": "POST /bank/quote/underwrite",
                 "discount": "POST /bank/quote/discount",
                 "clearing": "POST /bank/clear/quote",
             },
         }
+
+    def mainnet_status(self, *, force: bool = False) -> dict[str, Any]:
+        """Live Ergo Mainnet dual-node consensus, UTXO balances, and invariant monitor report."""
+        snap = self.mainnet_client.scan_live_state(force=force)
+        snap["bank_hot_pubkey"] = self.bank_hot_pubkey33.hex()
+        snap["avl_digest_hex"] = self._get_avl_digest_hex()
+        return snap
+
+    def prepare_mainnet_genesis(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Build an exact EIP-12 & Ergo 6.0.8 unsigned Mainnet V12 Genesis TX from real Mainnet UTXOs."""
+        owner_addr = str(payload.get("owner_address", "")).strip()
+        if not owner_addr:
+            raise BankEngineError("owner_address (Mainnet 9... P2PK) is required", error_code="E_MISSING_OWNER_ADDRESS")
+        fund_nano = int(payload.get("vault_funding_nanoerg", 0))
+        raw_avl = bytes.fromhex(self._get_avl_digest_hex()[:64].ljust(64, "0"))
+        try:
+            return self.mainnet_client.build_mainnet_v12_genesis_tx(
+                owner_address=owner_addr,
+                bank_hot_pubkey33=self.bank_hot_pubkey33,
+                vault_funding_nanoerg=fund_nano,
+                min_reserve_floor_nanoerg=int(payload["min_reserve_floor_nanoerg"]) if payload.get("min_reserve_floor_nanoerg") is not None else None,
+                max_single_bill_cap_nanoerg=int(payload["max_single_bill_cap_nanoerg"]) if payload.get("max_single_bill_cap_nanoerg") is not None else None,
+                max_aggregate_exposure_nanoerg=int(payload["max_aggregate_exposure_nanoerg"]) if payload.get("max_aggregate_exposure_nanoerg") is not None else None,
+                min_fee_bps=int(payload.get("min_fee_bps", 50)),
+                max_drawdown_cap_nanoerg=int(payload["max_drawdown_cap_nanoerg"]) if payload.get("max_drawdown_cap_nanoerg") is not None else None,
+                avl_digest32=raw_avl,
+                provided_utxos=payload.get("utxos") if isinstance(payload.get("utxos"), list) else None,
+                creation_height=int(payload["creation_height"]) if payload.get("creation_height") is not None else None,
+            )
+        except ErgoMainnetError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+    def broadcast_mainnet_tx(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Pre-validate signed Mainnet TX via `/transactions/check` then broadcast to dual Mainnet nodes."""
+        signed_tx = payload.get("signed_tx") if isinstance(payload.get("signed_tx"), dict) else payload
+        if not isinstance(signed_tx, dict) or not signed_tx.get("inputs") or not signed_tx.get("outputs"):
+            raise BankEngineError("signed_tx must include inputs and outputs", error_code="E_INVALID_SIGNED_TX")
+        try:
+            return self.mainnet_client.broadcast_signed_tx(signed_tx)
+        except ErgoMainnetError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc

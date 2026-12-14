@@ -33,6 +33,7 @@ from .acceptance_house import AcceptanceCircuit, CircuitPolicy, PROOF_ACCEPTANCE
 from .cbor import blake2b256
 from .cli import main as audit_cli_main
 from .discounting import ClearingObservation
+from .ergo_mainnet import ErgoMainnetClient
 from .ledger import (
     ALL_KNOWN_OPS,
     AssetPolicyLimit,
@@ -866,6 +867,101 @@ def _cmd_bank(args: argparse.Namespace) -> int:
     return 1
 
 
+def _cmd_mainnet(args: argparse.Namespace) -> int:
+    bank_url = (getattr(args, "bank_url", None) or "").rstrip("/")
+    if args.mainnet_cmd == "status":
+        res = _http_json_call(f"{bank_url}/bank/mainnet") if bank_url else ErgoMainnetClient().scan_live_state(force=True)
+        if args.json:
+            print(json.dumps(res, indent=2))
+            return 0
+        cons = res.get("consensus", {})
+        tot = res.get("onchain_totals_nanoerg", {})
+        v12 = res.get("contracts", {}).get("v12_autonomous_bank_vault", {})
+        print(f"valun-core v{__version__} — Live Ergo Mainnet Consensus & V12 Watchdog")
+        print(
+            f"  Mainnet Height     : #{res.get('mainnet_height')} | "
+            f"dual_node_verified={cons.get('dual_node_verified')} (skew={cons.get('height_skew')}) | "
+            f"invariants_clean={cons.get('invariants_clean')}"
+        )
+        p2s = str(v12.get("p2s_address", "—"))
+        p2s_short = f"{p2s[:20]}...{p2s[-12:]}" if len(p2s) > 40 else p2s
+        print(
+            f"  V12 Bank Vaults    : {tot.get('v12_bank_vaults_count', 0)} box(es), "
+            f"{tot.get('v12_bank_vaults_nanoerg', 0) / 1e9:.4f} ERG | P2S: {p2s_short} (use --json for full)"
+        )
+        print(
+            f"  V09 / V03R Boxes   : V09={tot.get('v09_acceptance_vaults_count', 0)} ({tot.get('v09_acceptance_vaults_nanoerg', 0) / 1e9:.4f} ERG) | "
+            f"V03R={tot.get('v03r_reserves_count', 0)} ({tot.get('v03r_reserves_nanoerg', 0) / 1e9:.4f} ERG)"
+        )
+        print(f"  V12 Tree Blake2b   : {v12.get('ergo_tree_blake2b256', '—')}")
+        if cons.get("alerts"):
+            print(f"  ALERTS             : {', '.join(cons['alerts'])}")
+        return 0 if cons.get("invariants_clean", True) else 2
+
+    if args.mainnet_cmd == "prepare":
+        fund_nano = int(round(float(args.amount_erg) * 1_000_000_000))
+        if bank_url and not args.bank_hot_pubkey:
+            payload: dict[str, Any] = {
+                "owner_address": args.owner_address,
+                "vault_funding_nanoerg": fund_nano,
+                "min_fee_bps": int(args.min_fee_bps),
+            }
+            res = _http_json_call(f"{bank_url}/bank/mainnet/prepare-genesis", payload)
+        else:
+            if not args.bank_hot_pubkey:
+                raise SystemExit("Provide either --bank-url (default https://valun-peer.fly.dev) or --bank-hot-pubkey <66-hex>")
+            client = ErgoMainnetClient()
+            res = client.build_mainnet_v12_genesis_tx(
+                owner_address=args.owner_address,
+                bank_hot_pubkey33=bytes.fromhex(args.bank_hot_pubkey.strip()),
+                vault_funding_nanoerg=fund_nano,
+                min_fee_bps=int(args.min_fee_bps),
+            )
+        if args.out:
+            out_path = pathlib.Path(args.out)
+            out_path.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+        if args.json or not args.out:
+            print(json.dumps(res, indent=2))
+        else:
+            s = res["summary"]
+            print(f"Prepared Ergo Mainnet V12 Genesis TX -> {args.out}")
+            print(f"  Height / Vault NFT : #{res['creation_height']} | {res['bank_vault_nft_id']}")
+            print(f"  Vault Funding      : {s['vault_funding_nanoerg'] / 1e9:.4f} ERG (change {s['change_nanoerg'] / 1e9:.4f} ERG, fee {s['miner_fee_nanoerg'] / 1e9:.4f} ERG)")
+            print(f"  V12 Mainnet P2S    : {res['v12_p2s_address']}")
+            print(f"  Next step          : Sign eip12_unsigned_tx (Nautilus) or ergo_node_unsigned_tx (cold Ergo node), then run `valun mainnet broadcast --signed-tx <signed.json>`.")
+        return 0
+
+    if args.mainnet_cmd == "broadcast":
+        signed_tx = json.loads(pathlib.Path(args.signed_tx).read_text(encoding="utf-8"))
+        if bank_url:
+            res = _http_json_call(f"{bank_url}/bank/mainnet/broadcast", {"signed_tx": signed_tx})
+        else:
+            res = ErgoMainnetClient().broadcast_signed_tx(signed_tx)
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.mainnet_cmd == "watch":
+        client = ErgoMainnetClient() if not bank_url else None
+        while True:
+            res = _http_json_call(f"{bank_url}/bank/mainnet") if bank_url else client.scan_live_state(force=True)  # type: ignore[union-attr]
+            cons = res.get("consensus", {})
+            tot = res.get("onchain_totals_nanoerg", {})
+            line = {
+                "ts": int(time.time()),
+                "height": res.get("mainnet_height"),
+                "dual_node_verified": cons.get("dual_node_verified"),
+                "invariants_clean": cons.get("invariants_clean"),
+                "v12_vaults": tot.get("v12_bank_vaults_count", 0),
+                "v12_nanoerg": tot.get("v12_bank_vaults_nanoerg", 0),
+                "alerts": cons.get("alerts", []),
+            }
+            print(json.dumps(line), flush=True)
+            if args.once:
+                return 0 if cons.get("invariants_clean", True) else 2
+            time.sleep(max(5.0, float(args.interval)))
+    return 1
+
+
 def _cmd_connect(args: argparse.Namespace) -> int:
     res = run_live_connect(args.url)
     if args.json:
@@ -939,6 +1035,34 @@ def main(argv: list[str] | None = None) -> int:
     p_bdesk.add_argument("url", help="Remote bank base URL (e.g. https://valun-peer.fly.dev)")
     p_bdesk.add_argument("--json", action="store_true", help="Output structured JSON")
     p_bdesk.set_defaults(func=_cmd_bank)
+
+    p_mn = sub.add_parser("mainnet", help="Live Ergo Mainnet dual-node status, V12 genesis TX builder, broadcaster & watchdog")
+    mn_sub = p_mn.add_subparsers(dest="mainnet_cmd", required=True)
+    p_mn_st = mn_sub.add_parser("status", help="Inspect live Ergo Mainnet dual-node consensus, V12/V09/V03R UTXOs & invariants")
+    p_mn_st.add_argument("--bank-url", default=None, help="Optional remote bank URL (omit to query Ergo Mainnet nodes directly)")
+    p_mn_st.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_mn_st.set_defaults(func=_cmd_mainnet)
+
+    p_mn_prep = mn_sub.add_parser("prepare", help="Build exact EIP-12 & Ergo 6.0.8 unsigned Mainnet V12 Genesis TX from real Mainnet UTXOs")
+    p_mn_prep.add_argument("--owner-address", required=True, help="Owner cold Ergo Mainnet P2PK address (starts with 9)")
+    p_mn_prep.add_argument("--amount-erg", type=float, default=1.0, help="Vault funding in ERG (0.2 to 25.0 hard cap, default 1.0)")
+    p_mn_prep.add_argument("--min-fee-bps", type=int, default=50, help="L1 minimum underwriting fee floor in bps (default 50)")
+    p_mn_prep.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL to bind bankHotPk (default https://valun-peer.fly.dev)")
+    p_mn_prep.add_argument("--bank-hot-pubkey", default=None, help="Optional 66-hex bank hot pubkey for direct offline/direct-RPC preparation")
+    p_mn_prep.add_argument("--out", default=None, help="Optional output JSON file path for unsigned TX bundle")
+    p_mn_prep.add_argument("--json", action="store_true", help="Print full JSON to stdout")
+    p_mn_prep.set_defaults(func=_cmd_mainnet)
+
+    p_mn_br = mn_sub.add_parser("broadcast", help="Pre-validate via /transactions/check and broadcast signed Mainnet TX to dual Ergo nodes")
+    p_mn_br.add_argument("--signed-tx", required=True, help="Path to signed Ergo Mainnet transaction JSON")
+    p_mn_br.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Optional remote bank URL (pass empty string for direct dual-node broadcast)")
+    p_mn_br.set_defaults(func=_cmd_mainnet)
+
+    p_mn_w = mn_sub.add_parser("watch", help="Stream live Ergo Mainnet V12 vault & dual-node invariant watchdog JSON lines")
+    p_mn_w.add_argument("--bank-url", default=None, help="Optional remote bank URL")
+    p_mn_w.add_argument("--interval", type=float, default=20.0, help="Polling interval in seconds (default 20)")
+    p_mn_w.add_argument("--once", action="store_true", help="Run a single watchdog sweep and exit (0=clean, 2=alerts)")
+    p_mn_w.set_defaults(func=_cmd_mainnet)
 
     p_setup = sub.add_parser("setup", help="1-command safe MCP setup for Claude Code or Cursor ($0 default spend cap)")
     p_setup.add_argument("target", choices=["claude", "cursor", "print"], help="Client to configure (claude, cursor, or print)")

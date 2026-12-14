@@ -8,10 +8,34 @@ import urllib.error
 import urllib.request
 
 from valun_core.bank_engine import BankRiskConfig
-from valun_core.cbor import domain_hash_cbor
+from valun_core.cbor import blake2b256, domain_hash_cbor
+from valun_core.ergo_mainnet import (
+    ErgoMainnetClient,
+    ErgoMainnetError,
+    _B58_ALPHABET,
+    decode_mainnet_p2pk_address,
+    decode_v12_vault_box,
+)
+from valun_core.ergo_tx import p2pk_ergo_tree_hex
 from valun_core.node import ValunNode
 from valun_core.schnorr import KeyPair, schnorr_verify
 from valun_core.valun_cli import verify_bundled_contracts
+
+
+def _encode_ergo_p2pk(pubkey33: bytes, *, prefix: int = 0x01) -> str:
+    body = bytes([prefix]) + pubkey33
+    raw = body + blake2b256(body)[:4]
+    num = int.from_bytes(raw, "big")
+    chars: list[str] = []
+    while num > 0:
+        num, rem = divmod(num, 58)
+        chars.append(_B58_ALPHABET[rem])
+    for b in raw:
+        if b == 0:
+            chars.append("1")
+        else:
+            break
+    return "".join(reversed(chars))
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -178,5 +202,160 @@ def test_live_autonomous_bank_desks_signatures_revenue_and_circuit_breaker(tmp_p
             {"edges": [{"debtor": "a", "creditor": "b", "amount": 10}, {"debtor": "b", "creditor": "a", "amount": 10}]},
         )
         assert st_hc == 200
+    finally:
+        node.stop()
+
+
+def test_ergo_mainnet_p2pk_decoder_genesis_builder_watchdog_and_endpoints(tmp_path: pathlib.Path) -> None:
+    owner_kp = KeyPair.generate()
+    bank_kp = KeyPair.generate()
+    owner_mainnet_addr = _encode_ergo_p2pk(owner_kp.pubkey, prefix=0x01)
+    owner_testnet_addr = _encode_ergo_p2pk(owner_kp.pubkey, prefix=0x11)
+
+    # 1. Strict Mainnet P2PK validation (accepts Mainnet 0x01, rejects Testnet 0x11 & bad checksum)
+    assert decode_mainnet_p2pk_address(owner_mainnet_addr) == owner_kp.pubkey
+    try:
+        decode_mainnet_p2pk_address(owner_testnet_addr)
+        raise AssertionError("testnet address must be rejected")
+    except ErgoMainnetError as exc:
+        assert exc.error_code == "E_NOT_MAINNET_P2PK"
+
+    corrupted = owner_mainnet_addr[:-1] + ("1" if owner_mainnet_addr[-1] != "1" else "2")
+    try:
+        decode_mainnet_p2pk_address(corrupted)
+        raise AssertionError("corrupted checksum must be rejected")
+    except ErgoMainnetError as exc:
+        assert exc.error_code == "E_BAD_CHECKSUM"
+
+    # 2. Build real EIP-12 & Ergo 6.0.8 Mainnet V12 Genesis TX preserving non-ERG tokens & minting EIP-4 NFT
+    client = ErgoMainnetClient(primary_url=None, secondary_url=None, explorer_api_url=None)
+    existing_tok_id = "ab" * 32
+    utxo_box_id = "11" * 32
+    synthetic_utxos = [
+        {
+            "boxId": utxo_box_id,
+            "transactionId": "22" * 32,
+            "index": 0,
+            "ergoTree": p2pk_ergo_tree_hex(owner_kp.pubkey),
+            "creationHeight": 1_937_700,
+            "value": 3_000_000_000,
+            "assets": [{"tokenId": existing_tok_id, "amount": 42}],
+            "additionalRegisters": {"R4": {"serializedValue": "0e02abcd"}},
+        }
+    ]
+    tx_bundle = client.build_mainnet_v12_genesis_tx(
+        owner_address=owner_mainnet_addr,
+        bank_hot_pubkey33=bank_kp.pubkey,
+        vault_funding_nanoerg=1_000_000_000,
+        provided_utxos=synthetic_utxos,
+        creation_height=1_937_715,
+    )
+    assert tx_bundle["ok"] is True
+    assert tx_bundle["bank_vault_nft_id"] == utxo_box_id
+    assert tx_bundle["summary"]["preserved_non_erg_tokens"] == 1
+
+    # EIP-12 input registers normalized to flat hex strings
+    eip12_in0 = tx_bundle["eip12_unsigned_tx"]["inputs"][0]
+    assert eip12_in0["additionalRegisters"] == {"R4": "0e02abcd"}
+    # Output 0 is V12 vault holding EIP-4 singleton NFT == inputs[0].boxId
+    v12_out = tx_bundle["ergo_node_unsigned_tx"]["outputs"][0]
+    assert v12_out["assets"] == [{"tokenId": utxo_box_id, "amount": 1}]
+    # Output 1 is owner change box preserving ALL non-ERG tokens (zero burn!)
+    change_out = tx_bundle["ergo_node_unsigned_tx"]["outputs"][1]
+    assert change_out["assets"] == [{"tokenId": existing_tok_id, "amount": 42}]
+
+    # 3. Decode & invariant-check the generated V12 output box directly via watchdog decoder
+    fake_live_box = {
+        "boxId": "33" * 32,
+        "transactionId": "44" * 32,
+        "value": v12_out["value"],
+        "creationHeight": v12_out["creationHeight"],
+        "assets": v12_out["assets"],
+        "additionalRegisters": v12_out["additionalRegisters"],
+    }
+    dec = decode_v12_vault_box(fake_live_box, expected_r5_hex=client.expected_r5_hex)
+    assert dec["valid_v12_layout"] is True
+    assert dec["invariants_ok"] is True
+    assert dec["owner_cold_pubkey"] == owner_kp.pubkey.hex()
+    assert dec["bank_hot_pubkey"] == bank_kp.pubkey.hex()
+    assert dec["circuit_breaker_state"] == "OPEN"
+
+    # Tampered R5 covenant hash triggers watchdog alert immediately
+    bad_dec = decode_v12_vault_box(fake_live_box, expected_r5_hex="00" * 64)
+    assert bad_dec["invariants_ok"] is False
+    assert "R5_COVENANT_HASH_MISMATCH" in bad_dec["alerts"]
+
+    # 4. Enforce hard safety caps & two-key separation
+    try:
+        client.build_mainnet_v12_genesis_tx(
+            owner_address=owner_mainnet_addr,
+            bank_hot_pubkey33=owner_kp.pubkey,
+            vault_funding_nanoerg=1_000_000_000,
+            provided_utxos=synthetic_utxos,
+            creation_height=1_937_715,
+        )
+        raise AssertionError("same cold/hot key must be rejected")
+    except ErgoMainnetError as exc:
+        assert exc.error_code == "E_TWO_KEY_VIOLATION"
+
+    try:
+        client.build_mainnet_v12_genesis_tx(
+            owner_address=owner_mainnet_addr,
+            bank_hot_pubkey33=bank_kp.pubkey,
+            vault_funding_nanoerg=30_000_000_000,
+            provided_utxos=synthetic_utxos,
+            creation_height=1_937_715,
+        )
+        raise AssertionError(">25 ERG hard cap must be rejected")
+    except ErgoMainnetError as exc:
+        assert exc.error_code == "E_EXCEEDS_GENESIS_CAP"
+
+    # 5. Live HTTP endpoints on ValunNode (`/bank/mainnet`, `/bank/mainnet/prepare-genesis`, `/bank` Nautilus UI)
+    node = ValunNode(
+        peer_id="test-v12-mainnet-http",
+        db_path=tmp_path / "mn.sqlite3",
+        owner_pubkey=owner_kp.pubkey,
+        bank_keypair=bank_kp,
+        host="127.0.0.1",
+        port=0,
+        ergo_node_url="",
+        mainnet_client=client,
+        auto_start=True,
+    )
+    try:
+        base = node.endpoint_url
+        st_m, mn_resp = _http_json(f"{base}/bank/mainnet")
+        assert st_m == 200 and isinstance(mn_resp, dict)
+        assert mn_resp["bank_hot_pubkey"] == bank_kp.pubkey.hex()
+        assert "v12_autonomous_bank_vault" in mn_resp["contracts"]
+
+        st_p, prep_resp = _http_json(
+            f"{base}/bank/mainnet/prepare-genesis",
+            {
+                "owner_address": owner_mainnet_addr,
+                "vault_funding_nanoerg": 1_000_000_000,
+                "utxos": synthetic_utxos,
+                "creation_height": 1_937_715,
+            },
+        )
+        assert st_p == 200 and isinstance(prep_resp, dict) and prep_resp["ok"] is True
+        assert prep_resp["bank_vault_nft_id"] == utxo_box_id
+
+        st_bad, bad_resp = _http_json(
+            f"{base}/bank/mainnet/prepare-genesis",
+            {"owner_address": owner_testnet_addr, "vault_funding_nanoerg": 1_000_000_000},
+        )
+        assert st_bad == 400 and bad_resp["error"] == "E_NOT_MAINNET_P2PK"
+
+        st_h, html_body = _http_json(f"{base}/bank", accept="text/html")
+        assert st_h == 200 and isinstance(html_body, str)
+        assert "Connect Nautilus &amp; Deploy V12 Vault" in html_body
+        assert "explorer.ergoplatform.com/en/addresses/" in html_body
+        assert "innerHTML" not in html_body
+
+        # Keep GET / Peer Observatory lean (< 8,000 bytes)
+        st_root, obs_html = _http_json(f"{base}/", accept="text/html")
+        assert st_root == 200 and isinstance(obs_html, str)
+        assert len(obs_html.encode("utf-8")) < 8000
     finally:
         node.stop()

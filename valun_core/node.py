@@ -24,6 +24,7 @@ from .acceptance_house import (
 )
 from .avl import ScorexAvlTree
 from .bank_engine import AutonomousBankEngine, BankEngineError, BankRiskConfig
+from .ergo_mainnet import ErgoMainnetClient
 from .cbor import (
     CborError,
     blake2b256,
@@ -282,6 +283,7 @@ class ValunNode:
         house_profile: SpecialistHouseProfile | None = None,
         min_accept_bid_bps: int = DEFAULT_MIN_ACCEPT_BID_BPS,
         ergo_node_url: str | None = None,
+        mainnet_client: ErgoMainnetClient | None = None,
         bank_risk_config: BankRiskConfig | None = None,
         auto_start: bool = True,
     ) -> None:
@@ -329,6 +331,14 @@ class ValunNode:
         self._peer_card: PeerCard | None = None
 
         resolved_ergo_url = ergo_node_url if ergo_node_url is not None else os.environ.get("VALUN_ERGO_NODE_URL", "").strip() or None
+        if mainnet_client is not None:
+            resolved_mainnet = mainnet_client
+        else:
+            mp = os.environ.get("VALUN_ERGO_MAINNET_PRIMARY", "").strip() or None
+            ms = os.environ.get("VALUN_ERGO_MAINNET_SECONDARY", "").strip() or None
+            me = os.environ.get("VALUN_ERGO_MAINNET_EXPLORER", "").strip() or None
+            resolved_mainnet = ErgoMainnetClient(primary_url=mp, secondary_url=ms, explorer_api_url=me)
+
         self.bank_engine = AutonomousBankEngine(
             self.ledger._conn,
             bank_hot_pubkey33=bank_keypair.pubkey,
@@ -336,6 +346,7 @@ class ValunNode:
             owner_cold_pubkey33=owner_pubkey,
             config=bank_risk_config,
             ergo_node_url=resolved_ergo_url,
+            mainnet_client=resolved_mainnet,
             get_avl_digest_hex=lambda: self.avl_digest_hex,
             house_profile=house_profile,
         )
@@ -347,6 +358,7 @@ class ValunNode:
             on_envelope_bytes=self._on_http_envelope_bytes,
             get_status=self.get_public_status,
             get_bank_status=self.bank_engine.status,
+            get_mainnet_status=self.bank_engine.mainnet_status,
             on_bank_post=self._on_http_bank_post,
         )
         if auto_start:
@@ -445,6 +457,9 @@ class ValunNode:
                 "p2p_envelope": "/valun/p2p/envelope",
                 "bank_console": "/bank",
                 "bank_status": "/bank/status",
+                "bank_mainnet": "/bank/mainnet",
+                "bank_mainnet_prepare_genesis": "/bank/mainnet/prepare-genesis",
+                "bank_mainnet_broadcast": "/bank/mainnet/broadcast",
                 "bank_quote_underwrite": "/bank/quote/underwrite",
                 "bank_quote_discount": "/bank/quote/discount",
                 "bank_clear_quote": "/bank/clear/quote",
@@ -480,6 +495,10 @@ class ValunNode:
                 if not isinstance(edges, list):
                     raise BankEngineError("edges must be a JSON array", error_code="E_INVALID_EDGES")
                 return 200, self.bank_engine.quote_clearing(edges=edges)
+            if path == "/bank/mainnet/prepare-genesis":
+                return 200, self.bank_engine.prepare_mainnet_genesis(payload)
+            if path == "/bank/mainnet/broadcast":
+                return 200, self.bank_engine.broadcast_mainnet_tx(payload)
             return 404, {"ok": False, "error": "E_NOT_FOUND", "path": path}
         except BankEngineError as exc:
             return 400, {"ok": False, "error": exc.error_code, "message": str(exc)}
@@ -534,6 +553,7 @@ class ValunNode:
         house_profile: SpecialistHouseProfile | None = None,
         min_accept_bid_bps: int = DEFAULT_MIN_ACCEPT_BID_BPS,
         ergo_node_url: str | None = None,
+        mainnet_client: ErgoMainnetClient | None = None,
         bank_risk_config: BankRiskConfig | None = None,
         auto_start: bool = True,
     ) -> ValunNode:
