@@ -56,7 +56,23 @@ from .ergo_tx import (
     sigma_group_element,
     sigma_long,
 )
-from .schnorr import validate_pubkey
+from .schnorr import KeyPair, validate_pubkey
+from .zk_privacy import (
+    NUMS_H_HEX,
+    StealthIdentity,
+    create_selective_disclosure_audit_cert,
+    create_shielded_dark_pool_bill,
+    decrypt_with_viewing_key,
+    pedersen_commit,
+    pedersen_prove_conservation,
+    pedersen_verify_conservation,
+    prove_dark_pool_solvency,
+    ring_sign_1_of_n,
+    ring_verify_1_of_n,
+    verify_dark_pool_solvency,
+    verify_nums_h,
+    verify_selective_disclosure_audit_cert,
+)
 
 BLOCKS_PER_YEAR_ERGO = 262_800  # ~2 min/block -> 720 blocks/day * 365 days
 DEFAULT_CLEARING_TOLL_BPS = 10  # 0.10% toll on gross circular debt extinguished
@@ -248,6 +264,10 @@ class AutonomousBankEngine:
             self._v14_vm_proofs = _load_bundled_json("V14_BTC_SPV_VM_PROOFS.json")
         except Exception:
             self._v14_vm_proofs = {}
+        try:
+            self._v15_vm_proofs = _load_bundled_json("V15_ZK_PRIVACY_VM_PROOFS.json")
+        except Exception:
+            self._v15_vm_proofs = {}
         try:
             self._testnet_proofs = _load_bundled_json("ERGO_TESTNET_LIVE_PROOFS.json")
         except Exception:
@@ -960,6 +980,8 @@ class AutonomousBankEngine:
                 "v13_work_escrow_bill": self._contract_meta("v13_work_escrow_bill.es"),
                 "v13_clearing_syndicate_pool": self._contract_meta("v13_clearing_syndicate_pool.es"),
                 "v14_btc_settled_real_bill": self._contract_meta("v14_btc_settled_real_bill.es"),
+                "v15_zk_dark_pool_bill": self._contract_meta("v15_zk_dark_pool_bill.es"),
+                "v15_zk_solvency_vault": self._contract_meta("v15_zk_solvency_vault.es"),
                 "v09_acceptance_vault": self._contract_meta("v09_acceptance_vault.es"),
                 "v03r_anti_omission_reserve": self._contract_meta("v03r_anti_omission_reserve.es"),
                 "v12_vm_proofs_passed": (
@@ -980,9 +1002,16 @@ class AutonomousBankEngine:
                     else "pending"
                 ),
                 "v14_adversarial_rejections": int(self._v14_vm_proofs.get("adversarial_rejections", 0)),
+                "v15_vm_proofs_passed": (
+                    f"{self._v15_vm_proofs.get('cases_passed', 0)}/{self._v15_vm_proofs.get('cases_total', 0)}"
+                    if self._v15_vm_proofs
+                    else "pending"
+                ),
+                "v15_adversarial_rejections": int(self._v15_vm_proofs.get("adversarial_rejections", 0)),
+                "v15_nums_pedersen_h_hex": NUMS_H_HEX,
                 "total_ergo6_vm_proofs": (
-                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0)) + int(self._v14_vm_proofs.get('cases_passed', 0))}/"
-                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0)) + int(self._v14_vm_proofs.get('cases_total', 0))}"
+                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0)) + int(self._v14_vm_proofs.get('cases_passed', 0)) + int(self._v15_vm_proofs.get('cases_passed', 0))}/"
+                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0)) + int(self._v14_vm_proofs.get('cases_total', 0)) + int(self._v15_vm_proofs.get('cases_total', 0))}"
                 ),
                 "public_testnet_confirmed_txs": int(
                     self._testnet_proofs.get("summary", {}).get("confirmed_protocol_transactions", 16)
@@ -1003,6 +1032,11 @@ class AutonomousBankEngine:
                 "underwrite": "POST /bank/quote/underwrite",
                 "discount": "POST /bank/quote/discount",
                 "clearing": "POST /bank/clear/quote",
+                "privacy_lab": "GET /privacy",
+                "privacy_shield_bill": "POST /bank/privacy/shield-bill",
+                "privacy_view_decrypt": "POST /bank/privacy/view-decrypt",
+                "privacy_zk_conservation": "POST /bank/privacy/zk-conservation",
+                "privacy_zk_solvency": "POST /bank/privacy/zk-solvency",
             },
         }
 
@@ -1014,6 +1048,7 @@ class AutonomousBankEngine:
         v12_p = int(self._v12_vm_proofs.get("cases_passed", 0))
         v13_p = int(self._v13_vm_proofs.get("cases_passed", 0))
         v14_p = int(self._v14_vm_proofs.get("cases_passed", 0))
+        v15_p = int(self._v15_vm_proofs.get("cases_passed", 0))
         attestation = {
             "schema": "valun-proof-of-reserves/1",
             "attested_at": int(time.time()),
@@ -1025,7 +1060,7 @@ class AutonomousBankEngine:
             "bank_hot_pubkey": self.bank_hot_pubkey33.hex(),
             "avl_digest_hex": self._get_avl_digest_hex(),
             "onchain_totals_nanoerg": {k: int(v) for k, v in tot.items()},
-            "ergo6_vm_proofs_total": 14 + v12_p + v13_p + v14_p,
+            "ergo6_vm_proofs_total": 14 + v12_p + v13_p + v14_p + v15_p,
             "covenant_blake2b256": {
                 k: str(v.get("ergo_tree_blake2b256", ""))
                 for k, v in mn.get("contracts", {}).items()
@@ -1147,3 +1182,179 @@ class AutonomousBankEngine:
             return self.mainnet_client.broadcast_signed_tx(signed_tx)
         except ErgoMainnetError as exc:
             raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+    # ------------------------------------------------------------------
+    # V15 Zero-Knowledge Dark-Pool Clearing & Public-Solvency Desks
+    # ------------------------------------------------------------------
+
+    def privacy_shield_bill(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Mint a V15 Shielded Dark-Pool Bill (Pedersen C + DH stealth key + viewing note + 1-of-4 house ring sig)."""
+        amount = int(payload.get("amount_nanoerg", 1_000_000_000))
+        if not (1 <= amount <= 1_000_000_000_000_000):
+            raise BankEngineError("amount_nanoerg must be positive int64", error_code="E_ZK_AMOUNT")
+        spec = str(payload.get("work_spec") or "confidential-institutional-compute-settlement").strip()
+        if not spec or len(spec) > 512:
+            raise BankEngineError("work_spec must be 1..512 chars", error_code="E_ZK_SPEC")
+
+        spend_hex = str(payload.get("recipient_spend_pubkey_hex") or "").strip()
+        view_hex = str(payload.get("recipient_view_pubkey_hex") or "").strip()
+        ephemeral_vk: dict[str, str] | None = None
+        if spend_hex and view_hex:
+            spend_pk = bytes.fromhex(spend_hex)
+            view_pk = bytes.fromhex(view_hex)
+            validate_pubkey(spend_pk)
+            validate_pubkey(view_pk)
+        else:
+            demo_id = StealthIdentity.generate()
+            spend_pk = demo_id.spend_kp.pubkey
+            view_pk = demo_id.view_kp.pubkey
+            ephemeral_vk = demo_id.export_read_only_viewing_key()
+
+        # 4-member Acceptance House anonymity ring; house #2 signs via CDS 1-of-4 OR-ring (indistinguishable!)
+        ring_kps = [KeyPair.from_seed(f"valun/v15/live-house-ring/{i}".encode()) for i in range(4)]
+        ring_pks = [kp.pubkey for kp in ring_kps]
+        shielded = create_shielded_dark_pool_bill(
+            recipient_spend_pubkey33=spend_pk,
+            recipient_view_pubkey33=view_pk,
+            amount_nanoerg=amount,
+            work_spec=spec,
+            ring_pubkeys33=ring_pks,
+        )
+        c_bytes = bytes.fromhex(shielded["public_onchain_box_registers"]["R6_pedersen_commitment_hex"])
+        ring_sig = ring_sign_1_of_n(
+            signer_kp=ring_kps[2],
+            ring_pubkeys33=ring_pks,
+            message=blake2b256(b"valun/v15/ring-endorse/1:" + c_bytes),
+        )
+        ring_ok = ring_verify_1_of_n(ring_sig)
+        v15_bill_meta = self._contract_meta("v15_zk_dark_pool_bill.es")
+        return {
+            "ok": True,
+            "schema": "valun-v15-shielded-bill-response/1",
+            "nums_pedersen_h_verified": verify_nums_h(),
+            "nums_pedersen_h_hex": NUMS_H_HEX,
+            "v15_bill_covenant": v15_bill_meta,
+            "public_onchain_box_registers": shielded["public_onchain_box_registers"],
+            "public_leakage_audit": shielded["public_leakage_audit"],
+            "anonymous_1of4_house_ring_sig": {
+                "verified": ring_ok,
+                "ring_size": ring_sig["ring_size"],
+                "signer_identity_hidden": True,
+                "proof": ring_sig,
+            },
+            "demo_recipient_read_only_viewing_key": ephemeral_vk,
+            "work_spec_echo_private": spec,
+        }
+
+    def privacy_view_decrypt(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Decrypt a V15 shielded bill using ONLY the Zcash-style Read-Only Viewing Key + issue Chaum-Pedersen Audit Cert."""
+        view_sec_hex = str(payload.get("view_secret_hex") or "").strip()
+        spend_pk_hex = str(payload.get("spend_pubkey_hex") or "").strip()
+        pub_regs = payload.get("public_registers")
+        if not view_sec_hex or not spend_pk_hex or not isinstance(pub_regs, dict):
+            raise BankEngineError(
+                "view_secret_hex, spend_pubkey_hex, and public_registers are required",
+                error_code="E_ZK_VIEW_PARAMS",
+            )
+        view_sec = bytes.fromhex(view_sec_hex)
+        spend_pk = bytes.fromhex(spend_pk_hex)
+        expected_spec = payload.get("expected_work_spec")
+        dec = decrypt_with_viewing_key(
+            view_secret_bytes=view_sec,
+            spend_pubkey33=spend_pk,
+            public_registers=pub_regs,
+            expected_work_spec=str(expected_spec) if expected_spec is not None else None,
+        )
+        if not dec.get("ok"):
+            return {
+                "ok": False,
+                "error": "E_VIEWING_KEY_DECRYPT_FAILED",
+                "decrypted": dec,
+                "audit_cert_stateless_verified": False,
+            }
+        cert = create_selective_disclosure_audit_cert(
+            view_secret_bytes=view_sec,
+            spend_pubkey33=spend_pk,
+            public_registers=pub_regs,
+        )
+        cert_ok = verify_selective_disclosure_audit_cert(cert)
+        return {
+            "ok": True,
+            "schema": "valun-v15-viewing-key-audit-response/1",
+            "decrypted": dec,
+            "selective_disclosure_audit_cert": cert,
+            "audit_cert_stateless_verified": cert_ok,
+            "spend_key_required": False,
+            "master_view_key_exposed_to_auditor": False,
+        }
+
+    def privacy_zk_conservation(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Prove zero-knowledge confidential bill split (v_in == v_0 + v_1) + prove adversarial inflation is rejected."""
+        v_in = int(payload.get("v_in_nanoerg", 1_000_000_000))
+        v_out0 = int(payload.get("v_out0_nanoerg", 600_000_000))
+        v_out1 = int(payload.get("v_out1_nanoerg", v_in - v_out0))
+        if v_in <= 0 or v_out0 <= 0 or v_out1 <= 0:
+            raise BankEngineError("split amounts must be positive integers", error_code="E_ZK_SPLIT_AMOUNTS")
+        if v_out0 + v_out1 != v_in:
+            raise BankEngineError(
+                f"conservation violated: {v_out0} + {v_out1} != {v_in} (Pedersen NUMS H blocks inflation!)",
+                error_code="E_ZK_INFLATION_REJECTED",
+            )
+        _, r_in = pedersen_commit(v_in)
+        _, r0 = pedersen_commit(v_out0)
+        _, r1 = pedersen_commit(v_out1)
+        proof = pedersen_prove_conservation(v_in=v_in, r_in=r_in, outputs=[(v_out0, r0), (v_out1, r1)])
+        verified = pedersen_verify_conservation(proof)
+        # Adversarial self-test: mutate C_out0 to commit v_out0 + 100_000_000 and verify stateless rejection
+        c_inflated, _ = pedersen_commit(v_out0 + 100_000_000, r0)
+        tampered = dict(proof, c_outs_hex=[c_inflated.hex(), proof["c_outs_hex"][1]])
+        inflation_rejected = not pedersen_verify_conservation(tampered)
+        return {
+            "ok": True,
+            "schema": "valun-v15-zk-conservation-response/1",
+            "conservation_verified": verified,
+            "adversarial_inflation_attack_rejected": inflation_rejected,
+            "plaintext_amounts_in_proof": False,
+            "proof": {k: v for k, v in proof.items() if k != "delta_r_scalar_int"},
+            "ergo6_l1_cost": 329,
+        }
+
+    def privacy_zk_solvency(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Prove Dark-Pool Bank Aggregate Solvency over M hidden bills without disclosing any single client or amount."""
+        reserve = int(payload.get("reserve_nanoerg", 10_000_000_000))
+        floor = int(payload.get("min_reserve_floor_nanoerg", 2_000_000_000))
+        raw_bills = payload.get("hidden_bill_amounts_nanoerg")
+        if raw_bills is None:
+            bills_v = [1_250_000_000, 850_000_000, 2_100_000_000, 450_000_000, 1_350_000_000]
+        elif isinstance(raw_bills, list) and 1 <= len(raw_bills) <= 32:
+            bills_v = [int(x) for x in raw_bills]
+        else:
+            raise BankEngineError("hidden_bill_amounts_nanoerg must be a list of 1..32 positive ints", error_code="E_ZK_BILLS")
+        if any(v <= 0 for v in bills_v):
+            raise BankEngineError("all hidden bill amounts must be positive", error_code="E_ZK_BILLS")
+        shielded_pairs = [(v, pedersen_commit(v)[1]) for v in bills_v]
+        try:
+            proof = prove_dark_pool_solvency(
+                reserve_nanoerg=reserve,
+                min_reserve_floor_nanoerg=floor,
+                shielded_bills=shielded_pairs,
+            )
+        except ValueError as exc:
+            raise BankEngineError(str(exc), error_code="E_DARK_POOL_INSOLVENT") from exc
+        verified = verify_dark_pool_solvency(proof)
+        # Adversarial check: try claiming lower aggregate liability (hiding 1 bill off-book!) -> rejected!
+        off_book_tampered = dict(
+            proof,
+            disclosed_aggregate_liabilities_nanoerg=max(0, proof["disclosed_aggregate_liabilities_nanoerg"] - bills_v[0]),
+        )
+        off_book_rejected = not verify_dark_pool_solvency(off_book_tampered)
+        return {
+            "ok": True,
+            "schema": "valun-v15-dark-pool-solvency-response/1",
+            "solvency_verified": verified,
+            "ftx_off_book_omission_rejected": off_book_rejected,
+            "individual_clients_or_amounts_disclosed": 0,
+            "v15_vault_covenant": self._contract_meta("v15_zk_solvency_vault.es"),
+            "proof": proof,
+            "ergo6_l1_cost": 449,
+        }

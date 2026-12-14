@@ -464,6 +464,11 @@ class ValunNode:
                 "bank_quote_underwrite": "/bank/quote/underwrite",
                 "bank_quote_discount": "/bank/quote/discount",
                 "bank_clear_quote": "/bank/clear/quote",
+                "privacy_lab": "/privacy",
+                "privacy_shield_bill": "/bank/privacy/shield-bill",
+                "privacy_view_decrypt": "/bank/privacy/view-decrypt",
+                "privacy_zk_conservation": "/bank/privacy/zk-conservation",
+                "privacy_zk_solvency": "/bank/privacy/zk-solvency",
             },
         }
 
@@ -506,6 +511,14 @@ class ValunNode:
                 return 200, self.bank_engine.prepare_mainnet_btc_bill(payload)
             if path == "/bank/mainnet/broadcast":
                 return 200, self.bank_engine.broadcast_mainnet_tx(payload)
+            if path == "/bank/privacy/shield-bill":
+                return 200, self.bank_engine.privacy_shield_bill(payload)
+            if path == "/bank/privacy/view-decrypt":
+                return 200, self.bank_engine.privacy_view_decrypt(payload)
+            if path == "/bank/privacy/zk-conservation":
+                return 200, self.bank_engine.privacy_zk_conservation(payload)
+            if path == "/bank/privacy/zk-solvency":
+                return 200, self.bank_engine.privacy_zk_solvency(payload)
             return 404, {"ok": False, "error": "E_NOT_FOUND", "path": path}
         except BankEngineError as exc:
             return 400, {"ok": False, "error": exc.error_code, "message": str(exc)}

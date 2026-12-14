@@ -109,6 +109,16 @@ def sigma_coll_long(values: list[int] | tuple[int, ...]) -> str:
     return out.hex()
 
 
+def sigma_coll_group_element(pubkeys33: list[bytes] | tuple[bytes, ...]) -> str:
+    """Serialize Ergo Coll[GroupElement] constant (type code 0x13 = 0x0c + 0x07 + VLQ length + 33B points)."""
+    out = bytearray([0x13])
+    out.extend(vlq_encode(len(pubkeys33)))
+    for pk in pubkeys33:
+        validate_pubkey(pk)
+        out.extend(pk)
+    return out.hex()
+
+
 def sigma_avl_tree(
     digest33: bytes,
     *,

@@ -44,7 +44,7 @@ from .cbor import (
     domain_hash_cbor,
     jcs_encode,
 )
-from ._observatory import bank_console, observatory, prefers_html
+from ._observatory import bank_console, observatory, prefers_html, privacy_lab
 from .schnorr import KeyPair, schnorr_verify, validate_pubkey
 
 MAX_ENVELOPE_BYTES = 256 * 1024  # 256 KiB hard wire ceiling
@@ -1271,6 +1271,45 @@ class DirectPeerTransport:
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
+                    if path == "/privacy" and get_bank_status is not None:
+                        try:
+                            bstat = get_bank_status()
+                            if prefers_html(self.headers):
+                                body = privacy_lab(bstat, get_card())
+                                self.send_response(200)
+                                self._send_cors_headers()
+                                self.send_header("Content-Type", "text/html; charset=utf-8")
+                                self.send_header("Cache-Control", "no-store")
+                                self.send_header("Vary", "Accept")
+                                self.send_header("X-Content-Type-Options", "nosniff")
+                                self.send_header("Content-Length", str(len(body)))
+                                self.end_headers()
+                                self.wfile.write(body)
+                                return
+                            sc = bstat.get("smart_contracts", {})
+                            self._send_json(
+                                200,
+                                {
+                                    "ok": True,
+                                    "schema": "valun-v15-zk-privacy-status/1",
+                                    "nums_pedersen_h_hex": sc.get("v15_nums_pedersen_h_hex"),
+                                    "v15_zk_dark_pool_bill": sc.get("v15_zk_dark_pool_bill"),
+                                    "v15_zk_solvency_vault": sc.get("v15_zk_solvency_vault"),
+                                    "v15_vm_proofs_passed": sc.get("v15_vm_proofs_passed"),
+                                    "v15_adversarial_rejections": sc.get("v15_adversarial_rejections"),
+                                    "total_ergo6_vm_proofs": sc.get("total_ergo6_vm_proofs"),
+                                    "endpoints": {
+                                        "privacy_lab": "GET /privacy",
+                                        "shield_bill": "POST /bank/privacy/shield-bill",
+                                        "view_decrypt": "POST /bank/privacy/view-decrypt",
+                                        "zk_conservation": "POST /bank/privacy/zk-conservation",
+                                        "zk_solvency": "POST /bank/privacy/zk-solvency",
+                                    },
+                                },
+                            )
+                        except Exception as exc:
+                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        return
                     if path in ("/bank", "/bank/status") and get_bank_status is not None:
                         try:
                             bstat = get_bank_status()
@@ -1305,6 +1344,10 @@ class DirectPeerTransport:
                             "/bank/mainnet/prepare-real-bill",
                             "/bank/mainnet/prepare-btc-bill",
                             "/bank/mainnet/broadcast",
+                            "/bank/privacy/shield-bill",
+                            "/bank/privacy/view-decrypt",
+                            "/bank/privacy/zk-conservation",
+                            "/bank/privacy/zk-solvency",
                         )
                         and handle_bank_post is not None
                     ):

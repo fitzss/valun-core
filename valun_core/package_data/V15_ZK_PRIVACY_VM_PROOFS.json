@@ -1,0 +1,145 @@
+{
+  "schema": "valun-v15-zk-privacy-vm-proofs/1",
+  "engine": "ergo-6.0.8 (unmodified sigmastate /script/executeWithContext, treeVersion=1)",
+  "nums_pedersen_h_hex": "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53",
+  "v15_bill_ergo_tree_bytes": 768,
+  "v15_bill_p2s_address": "AzdVEqgACcHFByMg4mXcEVhxcPH93qNdoSwmDC9yx9Feu1E1KsbvFce6ju669cXkvNjLWR8u1TLN6zEhZXzye6YD5B7JLS7DbZPZ1tphwhUtgDm9dnefD9QCXs9jtK9NBBdLSZRDZoNQC89e596XJp7TiFCQp82A7q3wUm11GemaydQcxkfrQARcekk1YuXN6T6jVv7ExTfTaC8jX7LpcY1buFwYmwDi7xAgcJz3gFMG3h91WbxhBRVT4ymKQwaBEBDN6RTMP398nnbfnuAdPF2RjevHS3xY8y5CHDApVrc9X2enimePkb8wsFqNwvgtjbdgPTGHeTSoxW2sJy5HrbZcwhM1wfWjKNyTcSnKhVSsE4Zc4GcwjtsLSbcNgj9ak1DaNCs2bMFSWGjCrjb14BGF5ZVPT6Sn4khy5DX5rzqJyaSSRQC5rGFMe8WYCB6ZxFC5aGHUG8f9WjJryyNLL6tqkUD8fHaR5wPfjmJsoDwBjhZCNttspzVrfht5njyJdcfiL5erk1vrkshcUf6GJdTdDKsQd9kgNPVmwUnSMSP7LiB9mrRUVbE1H5h2ZQzsTKB3vnuMJVTrBrkdL5j7rPuhiG2PVFtzX1Ut9MW4PcjEXw1h2iq6CDmoZi71pc2Q1d5aBoSmcQaWtHrF94a5ViKKBKX68Liccf3Ep1TtSwDudPW6R6F2mytcg8HDf53Cdb7ymiLWjnpKkCPua4N3ArdxP8JoFC5U8uiCst3Ewz8kqiuYtboUkYD8o2HMnHeJsr4Z771VjvLqVjziKbpmFZcwinQkocSjUpeXV6QSVoD75WJrT9tG6QRNvSdqUDb7e8QfNPFbk5e9L7ApA2U5XaS3pMmcN8EcP4RDG9jYDeNSuNYFGcvWyyBC2xSSXmEcEcJCNeXtC26GrKAhT9TAT8DucmrDAoHXRejUS2fTjbKGuC2MN9JgQBmsQn3da2xMCT4nEY9qt5czNRVSNM8tnJWBLzUypzzSPTnWF6HiTFmHV8XvWB1Z8nT1QTFFgLM87FqTo6H6vXZCd63itwKU85xnWCvN9Fj",
+  "v15_bill_ergo_tree_blake2b256": "6703ddd706d26186ef345788b94c13d38cff04992ee546841e508b7bee291376",
+  "v15_vault_ergo_tree_bytes": 582,
+  "v15_vault_p2s_address": "AVwRk2jU1sirDwnbxwbHqtagV1dT3bLNVmrWP5vejMweVuNBwtxmRbbnEoctvE42x937cgaJN3nSpLAMzHhTgjbxRsBvZ67Hqe9aq7pCZ3DkWL9AXqRqceJovEAa3o9LHfn7Mcobqfwf8gP96pA6jjuvC8q75j9e4sBCpf5bE8jbB6vsPoxYBvBkGKYiViXqWVPf3b7BZWvCjFyZAeWq33aWSaZXKJktgqQgMAoVDa3wdatJDEaC1KPmRPCi2vehvgVLoSozrzD1ci7cXVB8AePYuVBkQGPeSKZgSwB3e5gwvc4tMHafjKWWPqJfjbUgR3ibpeaqZiqXsJAqqSxv4Q5K9HnyGVmHfiJWmLyCsjuf6WeQGzbXTsdj2wu4ouercry5VdN9AndpJCgV2NV3WaENGaAVTdTXd4HidM2Yp4MEaib1yik1c4AEtCJjc69AVBxQYtUkk8q2EefXB5wfegovwGLhP8RWNojZbhbAg3EUwvNKzftRjcHFQzdyVEiSPf5yfjyAxjY45muhyQTmTndjrAjDMGUEqRHu19GvtYJBREuS8tpWFZiYovqoHe2egsjNZTQ2NYg9MwMdE5wDG6hUg9kaMPT1x3wCHrQEyLxHpiTjGdpsYCkpyKvYr5f98wocAkRFep2cgvoN3C2caYDEApYqNC8VhkkXCNZBTKUbsm88jJuRFyrmCeBuQWJkj2STho4BDf87vaxBhsuH4UWW8qWjuSxgUdhFT79XzMSqk1CSjXT8XABWowv62Ubcxc2TsCFgAZow67HFhdisWAfRX3jjgToQK",
+  "v15_vault_ergo_tree_blake2b256": "24bb5931a82ec9b348a3b123389cb745e2dfef5863d1d2d9fcfe565412105e0e",
+  "passed": 14,
+  "total": 14,
+  "cases_passed": 14,
+  "cases_total": 14,
+  "adversarial_rejections": 7,
+  "adversarial_exploits_rejected": 7,
+  "results": [
+    {
+      "test": "v15_bill_path0_zk_confidential_split",
+      "expected": "ProveDlog(deltaR) && ProveDlog(stealthBenefPk)",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 329,
+      "sigma_result": "Compound(-106; ProveDlog(03a211f7f66c5145...),ProveDlog(03104ff95d75dbd6...))",
+      "detail": "1.0 ERG -> 0.6 + 0.4 ERG proved in 100% zero knowledge via homomorphic Pedersen equation C_in == C_out0 * C_out1 * deltaR"
+    },
+    {
+      "test": "v15_bill_adv_pedersen_inflation_attack",
+      "expected": "REJECTED (TrivialProp(False))",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 329,
+      "sigma_result": "TrivialProp(False)",
+      "detail": "Attacker attempted 1.0 -> 0.7 + 0.4 = 1.1 ERG inflation; NUMS generator H binding rejected inflation in Sigma VM"
+    },
+    {
+      "test": "v15_bill_path1_selective_pedersen_opening",
+      "expected": "ProveDlog(rBlind) && ProveDlog(stealthBenefPk)",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 349,
+      "sigma_result": "Compound(-106; ProveDlog(023ea789db0df085...),ProveDlog(03104ff95d75dbd6...))",
+      "detail": "Selectively opened C_in == H.exp(1000000000) * R_blind against 1.0 ERG L1 payout box"
+    },
+    {
+      "test": "v15_bill_adv_open_wrong_amount",
+      "expected": "REJECTED (TrivialProp(False))",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 345,
+      "sigma_result": "TrivialProp(False)",
+      "detail": "Opening 1.0 ERG Pedersen commitment as 0.5 ERG rejected by H.exp(v) * R_blind equality check"
+    },
+    {
+      "test": "v15_bill_path2_anonymous_1of4_ring_factoring",
+      "expected": "anyOf(h0..h3) && ProveDlog(stealthBenefPk)",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 297,
+      "sigma_result": "Compound(-106; Compound(-105; Compound(-105; Compound(-105; ProveDlog(03d2d462516cfa13...),ProveDlog(03f83370976250f6...)),ProveDlog(037a3db2db891a37...)),ProveDlog(03bd2b715592dd19...)),ProveDlog(03104ff95d75dbd6...))",
+      "detail": "Native Ergo Sigma 1-of-4 OR-ring (op=-105) hides which Acceptance House factored the bill while rotating stealth key"
+    },
+    {
+      "test": "v15_bill_adv_ring_tamper_pedersen",
+      "expected": "REJECTED (TrivialProp(False))",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 285,
+      "sigma_result": "TrivialProp(False)",
+      "detail": "Mutating hidden Pedersen face value R6 during ring factoring rejected in Sigma VM"
+    },
+    {
+      "test": "v15_bill_path3_chaum_pedersen_viewing_key_audit",
+      "expected": "ProveDHTuple(G, ephemR, viewPk, sharedS)",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 316,
+      "sigma_result": "ProveDHTuple(u=028934d485b8...,v=0231b1069fce...)",
+      "detail": "Native Ergo L1 Chaum-Pedersen proveDHTuple verified selective viewing-key disclosure without revealing view_sk!"
+    },
+    {
+      "test": "v15_bill_adv_audit_mutates_box",
+      "expected": "REJECTED (TrivialProp(False))",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 286,
+      "sigma_result": "TrivialProp(False)",
+      "detail": "Attempt to redirect R5 beneficiary during Path 3 viewing-key audit rejected in Sigma VM"
+    },
+    {
+      "test": "v15_vault_action0_homomorphic_blinded_underwrite",
+      "expected": "ProveDlog(deltaR) && ProveDlog(bankHotPk)",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 313,
+      "sigma_result": "Compound(-106; ProveDlog(021bb37af5cef13b...),ProveDlog(036437f8108d4ab0...))",
+      "detail": "Vault spawned pinned V15 dark-pool bill and homomorphically added C_newBill straight into R6 (zero amounts leaked!)"
+    },
+    {
+      "test": "v15_vault_adv_ftx_off_book_omission",
+      "expected": "REJECTED (TrivialProp(False))",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 313,
+      "sigma_result": "TrivialProp(False)",
+      "detail": "Dishonest bank attempted to spawn dark-pool bill without adding C_newBill to aggregate R6; rejected in Sigma VM"
+    },
+    {
+      "test": "v15_vault_adv_spoof_non_v15_bill",
+      "expected": "REJECTED (TrivialProp(False))",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 273,
+      "sigma_result": "TrivialProp(False)",
+      "detail": "Blake2b256 covenant pin rejected spoofed P2PK output disguised as V15 bill"
+    },
+    {
+      "test": "v15_vault_action1_public_zk_solvency_attest",
+      "expected": "ProveDlog(rLiabTotal) && ProveDlog(bankHotPk)",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 449,
+      "sigma_result": "Compound(-106; ProveDlog(02efc7b0ef130ced...),ProveDlog(036437f8108d4ab0...))",
+      "detail": "Publicly proved 10.0 ERG reserve >= 4.0 ERG homomorphic hidden liabilities + 2.0 ERG floor with ZERO individual bill leakage"
+    },
+    {
+      "test": "v15_vault_adv_insolvent_bank_rejected",
+      "expected": "REJECTED (TrivialProp(False))",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 274,
+      "sigma_result": "TrivialProp(False)",
+      "detail": "Insolvent bank (5.0 ERG < 4.0 ERG hidden liabilities + 2.0 ERG floor) rejected in Sigma VM"
+    },
+    {
+      "test": "v15_vault_action2_owner_cold_sovereign_control",
+      "expected": "ProveDlog(ownerColdPk)",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 112,
+      "sigma_result": "ProveDlog(03d5e84b1c96fed1...)",
+      "detail": "Owner cold-key sovereign withdrawal to plain P2PK box succeeded cleanly with zero CSE hoist failures"
+    }
+  ]
+}

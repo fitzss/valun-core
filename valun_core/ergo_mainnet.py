@@ -512,6 +512,8 @@ class ErgoMainnetClient:
         self.v13_bill_meta = c["v13_work_escrow_bill.es"]
         self.v13_pool_meta = c["v13_clearing_syndicate_pool.es"]
         self.v14_btc_bill_meta = c["v14_btc_settled_real_bill.es"]
+        self.v15_dark_bill_meta = c["v15_zk_dark_pool_bill.es"]
+        self.v15_solvency_vault_meta = c["v15_zk_solvency_vault.es"]
         self.v09_vault_meta = c["v09_acceptance_vault.es"]
         self.v03r_reserve_meta = c["v03r_anti_omission_reserve.es"]
         self.v03c_channel_meta = c["v03c_prepaid_channel.es"]
@@ -642,7 +644,7 @@ class ErgoMainnetClient:
             except Exception:
                 return []
 
-        with ThreadPoolExecutor(max_workers=10) as pool:
+        with ThreadPoolExecutor(max_workers=12) as pool:
             f_pri = pool.submit(self.fetch_node_info, self.primary_url)
             f_sec = pool.submit(self.fetch_node_info, self.secondary_url)
             f_exp = pool.submit(self.fetch_explorer_state)
@@ -650,6 +652,8 @@ class ErgoMainnetClient:
             f_v13b = pool.submit(_safe_boxes, self.v13_bill_meta["p2s_address"])
             f_v13p = pool.submit(_safe_boxes, self.v13_pool_meta["p2s_address"])
             f_v14 = pool.submit(_safe_boxes, self.v14_btc_bill_meta["p2s_address"])
+            f_v15b = pool.submit(_safe_boxes, self.v15_dark_bill_meta["p2s_address"])
+            f_v15v = pool.submit(_safe_boxes, self.v15_solvency_vault_meta["p2s_address"])
             f_v09 = pool.submit(_safe_boxes, self.v09_vault_meta["p2s_address"])
             f_v03r = pool.submit(_safe_boxes, self.v03r_reserve_meta["p2s_address"])
             f_v12c = pool.submit(_safe_boxes, self.v12_claim_meta["p2s_address"])
@@ -661,6 +665,8 @@ class ErgoMainnetClient:
             v13_bill_raw = f_v13b.result()
             v13_pool_raw = f_v13p.result()
             v14_raw = f_v14.result()
+            v15_bill_raw = f_v15b.result()
+            v15_vault_raw = f_v15v.result()
             v09_raw = f_v09.result()
             v03r_raw = f_v03r.result()
             v12_claim_raw = f_v12c.result()
@@ -704,6 +710,8 @@ class ErgoMainnetClient:
         total_v13_bills_erg = sum(int(b["value_nanoerg"]) for b in valid_v13_bills)
         total_v13_pools_erg = sum(int(p["value_nanoerg"]) for p in valid_v13_pools)
         total_v14_erg = sum(int(b["value_nanoerg"]) for b in valid_v14_bills)
+        total_v15_bills_erg = sum(int(b.get("value", 0)) for b in v15_bill_raw)
+        total_v15_vaults_erg = sum(int(b.get("value", 0)) for b in v15_vault_raw)
         total_v09_erg = sum(int(b.get("value", 0)) for b in v09_raw)
         total_v03r_erg = sum(int(b.get("value", 0)) for b in v03r_raw)
 
@@ -735,12 +743,23 @@ class ErgoMainnetClient:
                 "v13_syndicate_pools_nanoerg": total_v13_pools_erg,
                 "v14_btc_bills_count": len(valid_v14_bills),
                 "v14_btc_bills_nanoerg": total_v14_erg,
+                "v15_dark_pool_bills_count": len(v15_bill_raw),
+                "v15_dark_pool_bills_nanoerg": total_v15_bills_erg,
+                "v15_solvency_vaults_count": len(v15_vault_raw),
+                "v15_solvency_vaults_nanoerg": total_v15_vaults_erg,
                 "v09_acceptance_vaults_count": len(v09_raw),
                 "v09_acceptance_vaults_nanoerg": total_v09_erg,
                 "v03r_reserves_count": len(v03r_raw),
                 "v03r_reserves_nanoerg": total_v03r_erg,
                 "total_institutional_tvl_nanoerg": (
-                    total_v12_erg + total_v13_bills_erg + total_v13_pools_erg + total_v14_erg + total_v09_erg + total_v03r_erg
+                    total_v12_erg
+                    + total_v13_bills_erg
+                    + total_v13_pools_erg
+                    + total_v14_erg
+                    + total_v15_bills_erg
+                    + total_v15_vaults_erg
+                    + total_v09_erg
+                    + total_v03r_erg
                 ),
             },
             "live_vaults": decoded_v12,
@@ -762,6 +781,8 @@ class ErgoMainnetClient:
             ("v13_work_escrow_bill.es", "v13_work_escrow_bill"),
             ("v13_clearing_syndicate_pool.es", "v13_clearing_syndicate_pool"),
             ("v14_btc_settled_real_bill.es", "v14_btc_settled_real_bill"),
+            ("v15_zk_dark_pool_bill.es", "v15_zk_dark_pool_bill"),
+            ("v15_zk_solvency_vault.es", "v15_zk_solvency_vault"),
             ("v09_acceptance_vault.es", "v09_acceptance_vault"),
             ("v03r_anti_omission_reserve.es", "v03r_anti_omission_reserve"),
             ("v03c_prepaid_channel.es", "v03c_prepaid_channel"),

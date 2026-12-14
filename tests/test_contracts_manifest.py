@@ -18,6 +18,8 @@ EXPECTED_CONTRACTS = (
     "v13_clearing_syndicate_pool.es",
     "v13_work_escrow_bill.es",
     "v14_btc_settled_real_bill.es",
+    "v15_zk_dark_pool_bill.es",
+    "v15_zk_solvency_vault.es",
     "v19_demo1_backed_redemption.es",
     "v19_demo3_customer_order.es",
     "v19_demo3_house_guarantee.es",

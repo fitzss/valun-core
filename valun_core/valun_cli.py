@@ -45,6 +45,23 @@ from .node import ValunNode
 from .p2p import DirectPeerTransport
 from .schnorr import KeyPair
 from .work_oracle import ExecMode, ExecX86Oracle
+from .zk_privacy import (
+    NUMS_H_HEX,
+    StealthIdentity,
+    create_selective_disclosure_audit_cert,
+    create_shielded_dark_pool_bill,
+    decrypt_with_viewing_key,
+    pedersen_commit,
+    pedersen_prove_conservation,
+    pedersen_verify_conservation,
+    prove_dark_pool_solvency,
+    recover_stealth_spend_keypair,
+    ring_sign_1_of_n,
+    ring_verify_1_of_n,
+    verify_dark_pool_solvency,
+    verify_nums_h,
+    verify_selective_disclosure_audit_cert,
+)
 
 
 def _load_package_json(filename: str) -> dict[str, Any]:
@@ -369,9 +386,12 @@ def verify_bundled_contracts() -> dict[str, Any]:
     v13_bill_src = _load_package_bytes("v13_work_escrow_bill.es")
     v13_pool_src = _load_package_bytes("v13_clearing_syndicate_pool.es")
     v14_btc_src = _load_package_bytes("v14_btc_settled_real_bill.es")
+    v15_bill_src = _load_package_bytes("v15_zk_dark_pool_bill.es")
+    v15_vault_src = _load_package_bytes("v15_zk_solvency_vault.es")
     v12_vm = _load_package_json("V12_BANK_VM_PROOFS.json")
     v13_vm = _load_package_json("V13_INDUSTRIAL_VM_PROOFS.json")
     v14_vm = _load_package_json("V14_BTC_SPV_VM_PROOFS.json")
+    v15_vm = _load_package_json("V15_ZK_PRIVACY_VM_PROOFS.json")
     assert hashlib.sha256(v03r_src).hexdigest() == manifest["contracts"]["v03r_anti_omission_reserve.es"]["source_sha256"]
     assert hashlib.sha256(v03c_src).hexdigest() == manifest["contracts"]["v03c_prepaid_channel.es"]["source_sha256"]
     assert hashlib.sha256(v12_src).hexdigest() == manifest["contracts"]["v12_autonomous_bank_vault.es"]["source_sha256"]
@@ -379,6 +399,8 @@ def verify_bundled_contracts() -> dict[str, Any]:
     assert hashlib.sha256(v13_bill_src).hexdigest() == manifest["contracts"]["v13_work_escrow_bill.es"]["source_sha256"]
     assert hashlib.sha256(v13_pool_src).hexdigest() == manifest["contracts"]["v13_clearing_syndicate_pool.es"]["source_sha256"]
     assert hashlib.sha256(v14_btc_src).hexdigest() == manifest["contracts"]["v14_btc_settled_real_bill.es"]["source_sha256"]
+    assert hashlib.sha256(v15_bill_src).hexdigest() == manifest["contracts"]["v15_zk_dark_pool_bill.es"]["source_sha256"]
+    assert hashlib.sha256(v15_vault_src).hexdigest() == manifest["contracts"]["v15_zk_solvency_vault.es"]["source_sha256"]
     assert vm["cases_passed"] == vm["cases_total"] == 14
     assert v12_vm["cases_passed"] == v12_vm["cases_total"] == 12
     assert v12_vm["adversarial_rejections"] == 5
@@ -386,6 +408,8 @@ def verify_bundled_contracts() -> dict[str, Any]:
     assert v13_vm["adversarial_rejections"] == 7
     assert v14_vm["cases_passed"] == v14_vm["cases_total"] == 12
     assert v14_vm["adversarial_rejections"] == 7
+    assert v15_vm["cases_passed"] == v15_vm["cases_total"] == 14
+    assert v15_vm["adversarial_rejections"] == 7
     assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
     assert chain["summary"]["all_invariants_passed"] is True
@@ -414,7 +438,14 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v14_btc_bill_ergotree_bytes": manifest["contracts"]["v14_btc_settled_real_bill.es"]["ergo_tree_bytes"],
         "v14_btc_spv_vm_proofs_passed": f"{v14_vm['cases_passed']}/{v14_vm['cases_total']}",
         "v14_btc_spv_adversarial_rejections": v14_vm["adversarial_rejections"],
-        "total_ergo6_vm_proofs_passed": f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed'] + v14_vm['cases_passed']}/{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total'] + v14_vm['cases_total']}",
+        "v15_dark_bill_ergotree_bytes": manifest["contracts"]["v15_zk_dark_pool_bill.es"]["ergo_tree_bytes"],
+        "v15_solvency_vault_ergotree_bytes": manifest["contracts"]["v15_zk_solvency_vault.es"]["ergo_tree_bytes"],
+        "v15_zk_privacy_vm_proofs_passed": f"{v15_vm['cases_passed']}/{v15_vm['cases_total']}",
+        "v15_zk_privacy_adversarial_rejections": v15_vm["adversarial_rejections"],
+        "total_ergo6_vm_proofs_passed": (
+            f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed'] + v14_vm['cases_passed'] + v15_vm['cases_passed']}/"
+            f"{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total'] + v14_vm['cases_total'] + v15_vm['cases_total']}"
+        ),
         "vm_proofs_passed": f"{vm['cases_passed']}/{vm['cases_total']}",
         "chain_proofs_mined_txs": chain["summary"]["confirmed_protocol_transactions"],
         "chain_proofs_negative_rejected": chain["summary"]["negative_attacks_rejected"],
@@ -476,7 +507,9 @@ def _cmd_contracts(args: argparse.Namespace) -> int:
     print(f"V03R Tracker-Free Exit  : cost = {res['v03r_tracker_free_exit_cost']} (upstream basis.es trapped on omission)")
     print(f"V03R Atomic clear(i, x) : cost = {res['v03r_atomic_clear_cost']} (0 ERG moved)")
     print(f"V03C Prepaid Channel    : {res['v03c_ergotree_bytes']} B (ChannelRef33 + proveDlog(payee))")
-    print(f"Live Ergo 6.0.8 VM      : {res['vm_proofs_passed']} proofs verified")
+    print(f"V14 Bitcoin-SPV Bill    : {res['v14_btc_bill_ergotree_bytes']} B ({res['v14_btc_spv_vm_proofs_passed']} Sigma v6 VM proofs, 0B SPV proof)")
+    print(f"V15 ZK Dark-Pool Stack  : {res['v15_dark_bill_ergotree_bytes']} B Bill + {res['v15_solvency_vault_ergotree_bytes']} B Solvency Vault ({res['v15_zk_privacy_vm_proofs_passed']} VM proofs, 0 SNARKs)")
+    print(f"Live Ergo 6.0.8 VM      : {res['total_ergo6_vm_proofs_passed']} total proofs verified (base {res['vm_proofs_passed']} + V12 {res['v12_bank_vm_proofs_passed']} + V13 {res['v13_industrial_vm_proofs_passed']} + V14 {res['v14_btc_spv_vm_proofs_passed']} + V15 {res['v15_zk_privacy_vm_proofs_passed']})")
     print(f"Full-Chain PoW Proofs   : {res['chain_proofs_mined_txs']} mined txs + {res['chain_proofs_negative_rejected']} attacks rejected ({res['chain_proofs_network']})")
     print(f"Public Ergo Testnet     : {res['public_testnet_mined_txs']}/16 mined txs confirmed (heights {res['public_testnet_heights']}, third-party peer verified={res['public_testnet_peer_verified']})")
     print(f"Celaut #265/#711 Kit    : {res['celaut_golden_vectors']}/20 golden vectors verified")
@@ -1047,6 +1080,106 @@ def _cmd_mainnet(args: argparse.Namespace) -> int:
     return 1
 
 
+def run_privacy_demo() -> dict[str, Any]:
+    """Run full V15 Zero-Knowledge Dark-Pool Clearing + Viewing Key + Ring + Public Solvency proof locally (<100ms)."""
+    t0 = time.monotonic()
+    assert verify_nums_h()
+    recip = StealthIdentity.generate()
+    houses = [KeyPair.from_seed(f"valun/v15/cli-house/{i}".encode()) for i in range(4)]
+    ring_pks = [h.pubkey for h in houses]
+
+    # 1. Shielded Dark-Pool Bill (1.0 ERG hidden in Pedersen C + DH stealth + encrypted viewing note)
+    bill = create_shielded_dark_pool_bill(
+        recipient_spend_pubkey33=recip.spend_kp.pubkey,
+        recipient_view_pubkey33=recip.view_kp.pubkey,
+        amount_nanoerg=1_000_000_000,
+        work_spec="confidential-gpu-cluster-clearing-epoch-1",
+        ring_pubkeys33=ring_pks,
+    )
+    pub_regs = bill["public_onchain_box_registers"]
+    vk = recip.export_read_only_viewing_key()
+
+    # 2. Zcash-Style Read-Only Viewing Key Decryption + Chaum-Pedersen DHTuple Selective-Disclosure Audit Cert
+    dec = decrypt_with_viewing_key(
+        view_secret_bytes=bytes.fromhex(vk["view_secret_hex"]),
+        spend_pubkey33=recip.spend_kp.pubkey,
+        public_registers=pub_regs,
+        expected_work_spec="confidential-gpu-cluster-clearing-epoch-1",
+    )
+    audit_cert = create_selective_disclosure_audit_cert(
+        view_secret_bytes=bytes.fromhex(vk["view_secret_hex"]),
+        spend_pubkey33=recip.spend_kp.pubkey,
+        public_registers=pub_regs,
+    )
+    audit_ok = verify_selective_disclosure_audit_cert(audit_cert)
+    stealth_spend = recover_stealth_spend_keypair(
+        spend_secret_bytes=recip.spend_kp.secret_bytes,
+        view_secret_bytes=recip.view_kp.secret_bytes,
+        ephemeral_r33=bytes.fromhex(pub_regs["R4_ephemeral_pubkey_hex"]),
+    )
+    stealth_key_match = stealth_spend.pubkey.hex() == pub_regs["R5_stealth_one_time_pubkey_hex"]
+
+    # 3. 1-of-4 Anonymous Acceptance House Ring Signature (hides which house endorsed)
+    ring_sig = ring_sign_1_of_n(
+        signer_kp=houses[2],
+        ring_pubkeys33=ring_pks,
+        message=blake2b256(bytes.fromhex(pub_regs["R6_pedersen_commitment_hex"])),
+    )
+    ring_ok = ring_verify_1_of_n(ring_sig)
+
+    # 4. Homomorphic Pedersen Zero-Knowledge Split Conservation (1.0 -> 0.6 + 0.4 ERG) + Inflation Rejection
+    r_in = int(bill["sender_private_witness"]["blinding_r_hex"], 16)
+    _, r0 = pedersen_commit(600_000_000)
+    _, r1 = pedersen_commit(400_000_000)
+    cons_proof = pedersen_prove_conservation(v_in=1_000_000_000, r_in=r_in, outputs=[(600_000_000, r0), (400_000_000, r1)])
+    cons_ok = pedersen_verify_conservation(cons_proof)
+    c_inf, _ = pedersen_commit(700_000_000, r0)
+    inf_rejected = not pedersen_verify_conservation(dict(cons_proof, c_outs_hex=[c_inf.hex(), cons_proof["c_outs_hex"][1]]))
+
+    # 5. Dark-Pool Aggregate Solvency Proof (5 hidden bills totaling 6.0 ERG <= 10.0 ERG reserve - 2.0 ERG floor)
+    hidden_amounts = [1_250_000_000, 850_000_000, 2_100_000_000, 450_000_000, 1_350_000_000]
+    solv_proof = prove_dark_pool_solvency(
+        reserve_nanoerg=10_000_000_000,
+        min_reserve_floor_nanoerg=2_000_000_000,
+        shielded_bills=[(v, pedersen_commit(v)[1]) for v in hidden_amounts],
+    )
+    solv_ok = verify_dark_pool_solvency(solv_proof)
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+    return {
+        "ok": all([dec["ok"], audit_ok, stealth_key_match, ring_ok, cons_ok, inf_rejected, solv_ok]),
+        "version": __version__,
+        "elapsed_ms": elapsed_ms,
+        "nums_pedersen_h_hex": NUMS_H_HEX,
+        "shielded_bill_public_registers": pub_regs,
+        "viewing_key_decrypted_amount_nanoerg": dec["amount_nanoerg"],
+        "viewing_key_spec_verified": dec["work_spec_matches"],
+        "chaum_pedersen_audit_cert_verified": audit_ok,
+        "stealth_one_time_key_recovered": stealth_key_match,
+        "anonymous_1of4_ring_verified": ring_ok,
+        "zk_pedersen_split_conservation_verified": cons_ok,
+        "pedersen_inflation_attack_rejected": inf_rejected,
+        "dark_pool_solvency_verified": solv_ok,
+        "dark_pool_hidden_bills_count": len(hidden_amounts),
+        "dark_pool_solvency_ratio_bps": solv_proof["solvency_ratio_bps"],
+        "individual_clients_leaked": 0,
+    }
+
+
+def _cmd_privacy(args: argparse.Namespace) -> int:
+    res = run_privacy_demo()
+    if args.json:
+        print(json.dumps(res, indent=2))
+        return 0
+    print(f"valun-core v{res['version']} — V15 Zero-Knowledge Dark-Pool & Public-Solvency Proof ({res['elapsed_ms']} ms)")
+    print(f"  NUMS Pedersen H       : {res['nums_pedersen_h_hex']} (zero trapdoor)")
+    print(f"  1. Shielded Bill      : R5 stealth={res['shielded_bill_public_registers']['R5_stealth_one_time_pubkey_hex'][:16]}... | R6 Pedersen C={res['shielded_bill_public_registers']['R6_pedersen_commitment_hex'][:16]}... (0 amounts/IDs leaked)")
+    print(f"  2. Viewing-Key Audit  : decrypted {res['viewing_key_decrypted_amount_nanoerg']:,} nanoERG | Chaum-Pedersen DHTuple cert={res['chaum_pedersen_audit_cert_verified']} (view_sk never exposed)")
+    print(f"  3. 1-of-4 House Ring  : CDS Sigma OR-ring verified={res['anonymous_1of4_ring_verified']} (underwriting house hidden)")
+    print(f"  4. ZK Bill Split      : 1.0 -> 0.6 + 0.4 ERG conserved={res['zk_pedersen_split_conservation_verified']} | inflation attack rejected={res['pedersen_inflation_attack_rejected']}")
+    print(f"  5. Dark-Pool Solvency : {res['dark_pool_hidden_bills_count']} hidden bills proven solvent ({res['dark_pool_solvency_ratio_bps']} bps, 0 individual clients leaked)")
+    return 0
+
+
 def _cmd_connect(args: argparse.Namespace) -> int:
     res = run_live_connect(args.url)
     if args.json:
@@ -1083,6 +1216,12 @@ def main(argv: list[str] | None = None) -> int:
     p_demo = sub.add_parser("demo", help="Run live 6-node + Acceptance House free-banking proof")
     p_demo.add_argument("--json", action="store_true", help="Output structured JSON")
     p_demo.set_defaults(func=_cmd_demo)
+
+    p_priv = sub.add_parser("privacy", help="Run V15 Zero-Knowledge Dark-Pool, Viewing-Key Audit, 1-of-4 Ring & Solvency proof")
+    priv_sub = p_priv.add_subparsers(dest="privacy_cmd", required=True)
+    p_priv_demo = priv_sub.add_parser("demo", help="Execute end-to-end V15 ZK privacy & dark-pool solvency proof locally")
+    p_priv_demo.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_priv_demo.set_defaults(func=_cmd_privacy)
 
     p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 14/14 VM proofs")
     p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")

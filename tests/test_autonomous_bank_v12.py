@@ -72,7 +72,11 @@ def test_v12_contracts_vm_proofs_and_mainnet_genesis_bundle() -> None:
     assert res["v14_btc_bill_ergotree_bytes"] == 3396
     assert res["v14_btc_spv_vm_proofs_passed"] == "12/12"
     assert res["v14_btc_spv_adversarial_rejections"] == 7
-    assert res["total_ergo6_vm_proofs_passed"] == "53/53"
+    assert res["v15_dark_bill_ergotree_bytes"] == 768
+    assert res["v15_solvency_vault_ergotree_bytes"] == 582
+    assert res["v15_zk_privacy_vm_proofs_passed"] == "14/14"
+    assert res["v15_zk_privacy_adversarial_rejections"] == 7
+    assert res["total_ergo6_vm_proofs_passed"] == "67/67"
 
     genesis = json.loads((ROOT / "contracts" / "V12_MAINNET_BANK_GENESIS.json").read_text(encoding="utf-8"))
     assert genesis["status"] == "STAGED_AWAITING_OWNER_COLD_KEY_FUNDING"
@@ -465,8 +469,10 @@ def test_ergo_mainnet_p2pk_decoder_genesis_builder_watchdog_and_endpoints(tmp_pa
         # 9. Schnorr-signed Public Proof-of-Reserves (`GET /bank/reserves.json`)
         st_res, por = _http_json(f"{base}/bank/reserves.json")
         assert st_res == 200 and por["ok"] is True
-        assert por["attestation"]["ergo6_vm_proofs_total"] == 53
-        assert len(por["contracts"]) == 8
+        assert por["attestation"]["ergo6_vm_proofs_total"] == 67
+        assert len(por["contracts"]) == 10
+        assert "v15_zk_dark_pool_bill" in por["contracts"]
+        assert "v15_zk_solvency_vault" in por["contracts"]
         assert "v14_btc_settled_real_bill" in por["contracts"]
         assert "v13_work_escrow_bill" in por["contracts"]
         assert "v13_clearing_syndicate_pool" in por["contracts"]
