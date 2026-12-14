@@ -1,6 +1,11 @@
 app = "valun-peer"
 primary_region = "iad"
 
+[env]
+  VALUN_KEEPER_AUTOSWEEP = "1"
+  VALUN_KEEPER_INTERVAL_SEC = "120"
+  VALUN_KEEPER_CUSHION_NANOERG = "2000000"
+
 [http_service]
   internal_port = 8080
   force_https = true

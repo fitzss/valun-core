@@ -471,8 +471,10 @@ def test_ergo_mainnet_p2pk_decoder_genesis_builder_watchdog_and_endpoints(tmp_pa
         # 9. Schnorr-signed Public Proof-of-Reserves (`GET /bank/reserves.json`)
         st_res, por = _http_json(f"{base}/bank/reserves.json")
         assert st_res == 200 and por["ok"] is True
-        assert por["attestation"]["ergo6_vm_proofs_total"] == 83
-        assert len(por["contracts"]) == 11
+        assert por["attestation"]["ergo6_vm_proofs_total"] == 103
+        assert len(por["contracts"]) == 13
+        assert "v17_btc_spv_batch_dark_bank" in por["contracts"]
+        assert "v17_batchable_dark_pool_bill" in por["contracts"]
         assert "v15_zk_dark_pool_bill" in por["contracts"]
         assert "v15_zk_solvency_vault" in por["contracts"]
         assert "v14_btc_settled_real_bill" in por["contracts"]

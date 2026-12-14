@@ -1116,6 +1116,7 @@ class DirectPeerTransport:
         get_proof_of_reserves: Callable[[], dict[str, Any]] | None = None,
         get_treasury_status: Callable[[], dict[str, Any]] | None = None,
         get_scale_health: Callable[[], dict[str, Any]] | None = None,
+        get_keeper_status: Callable[[], dict[str, Any]] | None = None,
         on_bank_post: Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     ) -> None:
         self.host = host
@@ -1128,6 +1129,7 @@ class DirectPeerTransport:
         self._get_proof_of_reserves = get_proof_of_reserves
         self._get_treasury_status = get_treasury_status
         self._get_scale_health = get_scale_health
+        self._get_keeper_status = get_keeper_status
         self._on_bank_post = on_bank_post
         self._server: _ValunThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -1163,6 +1165,7 @@ class DirectPeerTransport:
             get_proof_of_reserves = self._get_proof_of_reserves
             get_treasury_status = self._get_treasury_status
             get_scale_health = self._get_scale_health
+            get_keeper_status = self._get_keeper_status
             handle_bank_post = self._on_bank_post
 
             class _Handler(BaseHTTPRequestHandler):
@@ -1295,6 +1298,12 @@ class DirectPeerTransport:
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
+                    if path == "/bank/keeper" and get_keeper_status is not None:
+                        try:
+                            self._send_json(200, get_keeper_status())
+                        except Exception as exc:
+                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        return
                     if path == "/privacy" and get_bank_status is not None:
                         try:
                             bstat = get_bank_status()
@@ -1363,6 +1372,12 @@ class DirectPeerTransport:
                             "/bank/mainnet/hot-sign/v16-solvency",
                             "/bank/mainnet/hot-sign/v16-settle",
                             "/bank/mainnet/hot-sign/v16-treasury-sweep",
+                            "/bank/mainnet/hot-sign/v17-genesis-commitment",
+                            "/bank/mainnet/hot-sign/v17-batch-underwrite",
+                            "/bank/mainnet/hot-sign/v17-batch-settle",
+                            "/bank/mainnet/hot-sign/v17-treasury-sweep",
+                            "/bank/mainnet/hot-sign/v15-ring-factor",
+                            "/bank/keeper/tick",
                             "/bank/mainnet/broadcast",
                             "/bank/treasury/prepare-sweep",
                             "/bank/privacy/shield-bill",

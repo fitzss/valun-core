@@ -14,10 +14,12 @@ from valun_core.ergo_sigma_prover import (
     ProtocolBoundedBankSigner,
     SigmaProverError,
     compute_tx_id,
+    prove_cand_cor_dlog_sigma,
     prove_cand_dlog_sigma,
     prove_cor_dlog_sigma,
     prove_dht_sigma,
     prove_dlog_sigma,
+    verify_cand_cor_dlog_sigma,
     verify_cand_dlog_sigma,
     verify_cor_dlog_sigma,
     verify_dlog_sigma,
@@ -329,12 +331,14 @@ def test_v16_dark_bank_full_lifecycle_and_l1_treasury_hijack_rejections(tmp_path
             with urllib.request.urlopen(req, timeout=10) as resp:
                 return json.loads(resp.read().decode("utf-8"))
 
-        # Check 82/82 Ergo 6.0.8 VM proofs in live status!
+        # Check 103/103 Ergo 6.0.8 VM proofs in live status!
         with urllib.request.urlopen(f"{base}/bank/status", timeout=10) as resp:
             st = json.loads(resp.read().decode("utf-8"))
         assert st["smart_contracts"]["v16_vm_proofs_passed"] == "16/16"
         assert st["smart_contracts"]["v16_adversarial_rejections"] == 11
-        assert st["smart_contracts"]["total_ergo6_vm_proofs"] == "83/83"
+        assert st["smart_contracts"]["v17_vm_proofs_passed"] == "20/20"
+        assert st["smart_contracts"]["v17_adversarial_rejections"] == 11
+        assert st["smart_contracts"]["total_ergo6_vm_proofs"] == "103/103"
 
         nft_hex = "c1" * 32
         gen_c = post("/bank/mainnet/hot-sign/v16-genesis-commitment", {"vault_nft_id": nft_hex})
@@ -481,3 +485,234 @@ def test_v16_dark_bank_full_lifecycle_and_l1_treasury_hijack_rejections(tmp_path
         with pytest.raises(SigmaProverError) as exc4:
             signer.sign_v16_l1_treasury_sweep(vault_box=v16_box, unsigned_tx=insolvent_tx, r_liab_scalar=r0, disclosed_total_liabilities_nanoerg=0)
         assert exc4.value.error_code == "E_INSOLVENT_SWEEP"
+
+
+def test_v17_batch_lifecycle_cor_ring_factor_and_autonomous_keeper_daemon(tmp_path: pathlib.Path) -> None:
+    from valun_core.ergo_mainnet import decode_v15_dark_bill_box, decode_v17_dark_bank_box
+    from valun_core.zk_privacy import recover_stealth_spend_keypair
+
+    hot_kp = KeyPair.from_seed(b"valun-v17-lifecycle-hot")
+    cold_kp = KeyPair.from_seed(b"valun-v17-lifecycle-cold")
+    owner_treasury_pk = bytes.fromhex(OWNER_TREASURY_PUBKEY_HEX)
+    mn = ErgoMainnetClient(primary_url=None, secondary_url=None, explorer_api_url=None)
+
+    with ValunNode(
+        peer_id="v17-keeper-test",
+        db_path=str(tmp_path / "v17.db"),
+        bank_keypair=hot_kp,
+        owner_pubkey=cold_kp.pubkey,
+        host="127.0.0.1",
+        port=0,
+        mainnet_client=mn,
+    ) as node:
+        base = node.endpoint_url
+
+        def post(path: str, body: dict) -> dict:
+            req = urllib.request.Request(
+                f"{base}{path}",
+                data=json.dumps(body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        # 1. V17 Genesis Commitment & Vault Box (7.5M reserve, minFloor=2M, sweepBuffer=3M)
+        nft_hex = "d7" * 32
+        gen_c = post("/bank/mainnet/hot-sign/v17-genesis-commitment", {"vault_nft_id": nft_hex})
+        assert gen_c["ok"] is True and len(gen_c["c_liab_0_hex"]) == 66
+        c0 = bytes.fromhex(gen_c["c_liab_0_hex"])
+        v17_tree = mn.v17_dark_bank_meta["ergo_tree_hex"]
+        r7_hashes = bytes.fromhex(mn.v17_batch_bill_meta["ergo_tree_blake2b256"]) + bytes.fromhex(mn.v14_btc_bill_meta["ergo_tree_blake2b256"])
+        v17_regs = {
+            "R4": sigma_coll_byte(cold_kp.pubkey + hot_kp.pubkey + owner_treasury_pk),
+            "R5": sigma_coll_long([2_000_000, 3_000_000, 100, 0, 0, 0]),
+            "R6": sigma_group_element(c0),
+            "R7": sigma_coll_byte(r7_hashes),
+            "R8": sigma_coll_byte(b"\x00" * 32),
+        }
+        v17_box = {
+            "boxId": compute_ergo_box_id(
+                value=7_500_000, ergo_tree_hex=v17_tree, creation_height=1_938_200,
+                assets=[{"tokenId": nft_hex, "amount": 1}], registers=v17_regs, tx_id_hex="61" * 32, index=0,
+            ).hex(),
+            "value": 7_500_000,
+            "ergoTree": v17_tree,
+            "assets": [{"tokenId": nft_hex, "amount": 1}],
+            "creationHeight": 1_938_200,
+            "additionalRegisters": v17_regs,
+        }
+        dec0 = decode_v17_dark_bank_box(
+            v17_box,
+            expected_v17_bill_hash=mn.v17_batch_bill_meta["ergo_tree_blake2b256"],
+            expected_v14_bill_hash=mn.v14_btc_bill_meta["ergo_tree_blake2b256"],
+        )
+        assert dec0["valid_v17_dark_bank"] is True and dec0["invariants_ok"] is True and dec0["owner_treasury_pinned"] is True
+
+        # 2. V17 Action 0: K=2 Multi-Bill Atomic Batch Blinded Underwrite (0 vault outflow!)
+        bearer_a = StealthIdentity.generate()
+        bearer_b = StealthIdentity.generate()
+        sponsor_box = {
+            "boxId": "62" * 32,
+            "value": 4_000_000,
+            "ergoTree": p2pk_ergo_tree_hex(cold_kp.pubkey),
+            "assets": [],
+            "creationHeight": 1_938_200,
+            "additionalRegisters": {},
+        }
+        uw = post(
+            "/bank/mainnet/hot-sign/v17-batch-underwrite",
+            {
+                "vault_box": v17_box,
+                "sponsor_utxos": [sponsor_box],
+                "bills": [
+                    {
+                        "hidden_face_nanoerg": 1_000_000,
+                        "bill_collateral_nanoerg": 1_500_000,
+                        "recipient_spend_pubkey_hex": bearer_a.spend_kp.pubkey.hex(),
+                        "recipient_view_pubkey_hex": bearer_a.view_kp.pubkey.hex(),
+                        "work_spec": "v17-batch-bill-a",
+                    },
+                    {
+                        "hidden_face_nanoerg": 1_500_000,
+                        "bill_collateral_nanoerg": 1_500_000,
+                        "recipient_spend_pubkey_hex": bearer_b.spend_kp.pubkey.hex(),
+                        "recipient_view_pubkey_hex": bearer_b.view_kp.pubkey.hex(),
+                        "work_spec": "v17-batch-bill-b",
+                    },
+                ],
+                "creation_height": 1_938_201,
+            },
+        )
+        assert uw["ok"] is True and uw["batch_size"] == 2 and uw["active_bills_after"] == 2
+        assert uw["new_vault_box"]["value"] == 7_500_000
+        assert len(uw["new_bill_boxes"]) == 2
+        assert len(bytes.fromhex(uw["sigma_proof"]["proof_bytes_hex"])) == 88
+
+        # 3. V15Path2CORRingFactorer: consensus-exact 256B CAND(COR(4), ProveDlog(stealthPk)) proof!
+        bill_a, bill_b = uw["new_bill_boxes"]
+        ephem_a = bytes.fromhex(bill_a["additionalRegisters"]["R4"])[2:]
+        stealth_kp_a = recover_stealth_spend_keypair(
+            spend_secret_bytes=bearer_a.spend_kp.secret_bytes,
+            view_secret_bytes=bearer_a.view_kp.secret_bytes,
+            ephemeral_r33=ephem_a,
+        )
+        ring_unsigned_tx = {
+            "inputs": [{"boxId": bill_a["boxId"], "extension": {"0": sigma_byte(2)}}],
+            "dataInputs": [],
+            "outputs": [
+                {
+                    "value": 1_500_000,
+                    "ergoTree": bill_a["ergoTree"],
+                    "assets": [],
+                    "creationHeight": 1_938_202,
+                    "additionalRegisters": {
+                        **bill_a["additionalRegisters"],
+                        "R5": sigma_group_element(hot_kp.pubkey),
+                    },
+                }
+            ],
+        }
+        rf = post(
+            "/bank/mainnet/hot-sign/v15-ring-factor",
+            {
+                "bill_box": bill_a,
+                "unsigned_tx": ring_unsigned_tx,
+                "bearer_stealth_secret_hex": stealth_kp_a.secret_bytes.hex(),
+            },
+        )
+        assert rf["ok"] is True and rf["proof_bytes_len"] == 256
+        from valun_core.ergo_sigma_prover import tx_bytes_to_sign
+
+        assert verify_cand_cor_dlog_sigma(
+            [
+                KeyPair.from_seed(b"valun/v15/live-house-ring/0").pubkey,
+                KeyPair.from_seed(b"valun/v15/live-house-ring/1").pubkey,
+                hot_kp.pubkey,
+                KeyPair.from_seed(b"valun/v15/live-house-ring/3").pubkey,
+            ],
+            stealth_kp_a.pubkey,
+            tx_bytes_to_sign(ring_unsigned_tx),
+            bytes.fromhex(rf["sigma_proof"]["proof_bytes_hex"]),
+        ) is True
+
+        # 4. V17 Action 3: K=2 Multi-Bill Atomic Batch Settlement & Capital Recycling (7.5M -> 9.5M, active 2 -> 0!)
+        settled_items = []
+        for bbox, bearer in ((bill_a, bearer_a), (bill_b, bearer_b)):
+            pub_regs = {
+                "R4_ephemeral_pubkey_hex": bytes.fromhex(bbox["additionalRegisters"]["R4"])[2:].hex(),
+                "R5_stealth_one_time_pubkey_hex": bytes.fromhex(bbox["additionalRegisters"]["R5"])[1:].hex(),
+                "R6_pedersen_commitment_hex": bytes.fromhex(bbox["additionalRegisters"]["R6"])[1:].hex(),
+                "R8_salted_spec_hash_hex": bytes.fromhex(bbox["additionalRegisters"]["R8"])[2:].hex(),
+                "R9_encrypted_viewing_note_hex": bytes.fromhex(bbox["additionalRegisters"]["R9"])[2:].hex(),
+            }
+            dec_b = decrypt_with_viewing_key(
+                view_secret_bytes=bearer.view_kp.secret_bytes,
+                spend_pubkey33=bearer.spend_kp.pubkey,
+                public_registers=pub_regs,
+            )
+            assert dec_b["belongs_to_viewing_key"] is True
+            settled_items.append({
+                "bill_box": bbox,
+                "settled_face_nanoerg": dec_b["amount_nanoerg"],
+                "bill_blinding_r_hex": dec_b["blinding_r_hex"],
+            })
+        stl = post(
+            "/bank/mainnet/hot-sign/v17-batch-settle",
+            {"vault_box": uw["new_vault_box"], "settled_bills": settled_items, "creation_height": 1_938_202},
+        )
+        assert stl["ok"] is True and stl["batch_size"] == 2
+        assert stl["active_bills_after"] == 0 and stl["total_bills_settled_after"] == 2
+        assert stl["compounded_net_gain_nanoerg"] == 2_000_000
+        assert stl["new_vault_box"]["value"] == 9_500_000
+        # Stateless restart recovery: active_bills==0 re-anchored R6 directly to C_liab_0!
+        assert stl["new_vault_box"]["additionalRegisters"]["R6"] == sigma_group_element(c0)
+
+        # 5. AutonomousBankKeeper: fail-closed on degraded quorum + detects 2 ring-factorable bills + dry-run sweep!
+        dec_compounded = decode_v17_dark_bank_box(
+            stl["new_vault_box"],
+            expected_v17_bill_hash=mn.v17_batch_bill_meta["ergo_tree_blake2b256"],
+            expected_v14_bill_hash=mn.v14_btc_bill_meta["ergo_tree_blake2b256"],
+        )
+        dec_bills = [decode_v15_dark_bill_box(bill_a), decode_v15_dark_bill_box(bill_b)]
+
+        degraded_tick = node.keeper.run_tick(
+            allow_broadcast=False,
+            snapshot_override={
+                "mainnet_height": 1_938_203,
+                "consensus": {"sources_reachable": 1, "invariants_clean": True},
+                "live_v17_dark_banks": [dec_compounded],
+                "live_v17_dark_bills": dec_bills,
+            },
+        )
+        assert degraded_tick["action_taken"] == "CIRCUIT_BREAKER_HOLD_QUORUM_OR_INVARIANT"
+
+        ready_tick = node.keeper.run_tick(
+            allow_broadcast=False,
+            bypass_cooldown=True,
+            override_cushion_nanoerg=2_000_000,
+            snapshot_override={
+                "mainnet_height": 1_938_203,
+                "consensus": {"sources_reachable": 3, "invariants_clean": True},
+                "live_v17_dark_banks": [dec_compounded],
+                "live_v17_dark_bills": dec_bills,
+            },
+        )
+        assert ready_tick["action_taken"] == "SWEEP_READY_DRY_RUN"
+        assert ready_tick["ring_factorable_bills"] == 2
+        assert ready_tick["sweep_detail"]["eligible_sweep_nanoerg"] == 1_500_000
+
+        # 6. V17 Action 4 L1-Enforced Surplus Sweep (9.5M -> 7.0M + 1.5M to Fitz + 1.0M fee) + GET /bank/keeper
+        sw17 = post(
+            "/bank/mainnet/hot-sign/v17-treasury-sweep",
+            {"vault_box": stl["new_vault_box"], "sweep_nanoerg": 1_500_000, "creation_height": 1_938_203},
+        )
+        assert sw17["ok"] is True and sw17["fully_signed"] is True
+        assert sw17["swept_to_owner_treasury_nanoerg"] == 1_500_000
+        assert sw17["post_sweep_vault_reserve_nanoerg"] == 7_000_000
+        assert sw17["signed_tx"]["outputs"][1]["ergoTree"] == OWNER_TREASURY_ERGO_TREE_HEX
+
+        with urllib.request.urlopen(f"{base}/bank/keeper", timeout=10) as resp:
+            kstat = json.loads(resp.read().decode("utf-8"))
+        assert kstat["ok"] is True and kstat["ticks_completed"] >= 2
+        assert kstat["owner_treasury_address"] == OWNER_TREASURY_ADDRESS

@@ -637,6 +637,80 @@ def decode_v16_dark_bank_box(
     return out
 
 
+def decode_v17_dark_bank_box(
+    box: dict[str, Any],
+    *,
+    expected_v17_bill_hash: str,
+    expected_v14_bill_hash: str,
+    expected_owner_treasury_pubkey_hex: str = "0310da9d25cd26bdc18da3be5d3b6e4eae1ce3eab0f53d7eace08c7c889133e9c8",
+) -> dict[str, Any]:
+    """Decode & invariant-check a live Ergo Mainnet V17 BTC-SPV & Multi-Bill Batch Dark-Pool Clearing Bank UTXO."""
+    regs = box.get("additionalRegisters") or {}
+    tokens = list(box.get("assets") or [])
+    alerts: list[str] = []
+    out: dict[str, Any] = {
+        "box_id": box.get("boxId"),
+        "tx_id": box.get("transactionId"),
+        "value_nanoerg": int(box.get("value", 0)),
+        "assets": tokens,
+        "creation_height": int(box.get("creationHeight", 0)),
+        "explorer_tx_url": f"{ERGO_EXPLORER_WEB}/transactions/{box.get('transactionId', '')}",
+        "valid_v17_dark_bank": False,
+        "invariants_ok": False,
+        "alerts": alerts,
+    }
+    try:
+        r4, r5, r6, r7, r8 = (_reg_hex(regs, f"R{i}") for i in range(4, 9))
+        if not all([r4, r5, r6, r7, r8]) or len(tokens) < 1:
+            raise ValueError("missing vault NFT or R4..R8")
+        keys99 = decode_sigma_coll_byte(r4)  # type: ignore[arg-type]
+        meta6 = decode_sigma_coll_long(r5)  # type: ignore[arg-type]
+        c_liab = decode_sigma_group_element(r6)  # type: ignore[arg-type]
+        pins64 = decode_sigma_coll_byte(r7)  # type: ignore[arg-type]
+        avl32 = decode_sigma_coll_byte(r8)  # type: ignore[arg-type]
+        if len(keys99) != 99 or len(meta6) != 6 or len(pins64) != 64 or len(avl32) != 32:
+            raise ValueError("unexpected V17 dark bank register sizes")
+        cold_pk, hot_pk, treas_pk = keys99[:33], keys99[33:66], keys99[66:99]
+        validate_pubkey(cold_pk)
+        validate_pubkey(hot_pk)
+        validate_pubkey(treas_pk)
+        min_floor, sweep_buffer, max_bills, active_bills, total_settled, btc_spv_settled = meta6
+        expected_pins = expected_v17_bill_hash + expected_v14_bill_hash
+        if cold_pk == hot_pk:
+            alerts.append("TWO_KEY_SEPARATION_VIOLATED")
+        if int(tokens[0].get("amount", 0)) != 1:
+            alerts.append("VAULT_NFT_NOT_SINGLETON")
+        if pins64.hex() != expected_pins:
+            alerts.append("R7_DUAL_BILL_PINS_MISMATCH")
+        if treas_pk.hex() != expected_owner_treasury_pubkey_hex:
+            alerts.append("R4_OWNER_TREASURY_MISMATCH")
+        if int(box.get("value", 0)) < min_floor:
+            alerts.append("BELOW_MIN_RESERVE_FLOOR")
+        if active_bills < 0 or active_bills > max_bills or total_settled < 0 or btc_spv_settled < 0:
+            alerts.append("V17_COUNTERS_OUT_OF_RANGE")
+        out.update({
+            "valid_v17_dark_bank": True,
+            "invariants_ok": len(alerts) == 0,
+            "vault_nft_id": str(tokens[0]["tokenId"]),
+            "owner_cold_pubkey": cold_pk.hex(),
+            "bank_hot_pubkey": hot_pk.hex(),
+            "owner_treasury_pubkey": treas_pk.hex(),
+            "owner_treasury_pinned": treas_pk.hex() == expected_owner_treasury_pubkey_hex,
+            "min_reserve_floor_nanoerg": min_floor,
+            "sweep_buffer_floor_nanoerg": sweep_buffer,
+            "max_active_bills": max_bills,
+            "active_bill_count": active_bills,
+            "total_bills_settled": total_settled,
+            "btc_spv_settled_count": btc_spv_settled,
+            "c_liab_hex": c_liab.hex(),
+            "dual_pins_match": pins64.hex() == expected_pins,
+            "avl_digest_r8": avl32.hex(),
+        })
+    except Exception as exc:
+        alerts.append(f"DECODE_ERROR:{exc}")
+    return out
+
+
 def decode_v14_btc_bill_box(box: dict[str, Any]) -> dict[str, Any]:
     """Decode a live Ergo Mainnet V14 Bitcoin-Settled Free-Banking Real Bill UTXO (`R4..R9`)."""
     regs = box.get("additionalRegisters") or {}
@@ -722,6 +796,8 @@ class ErgoMainnetClient:
         self.v15_dark_bill_meta = c["v15_zk_dark_pool_bill.es"]
         self.v15_solvency_vault_meta = c["v15_zk_solvency_vault.es"]
         self.v16_dark_bank_meta = c["v16_dark_pool_clearing_bank.es"]
+        self.v17_dark_bank_meta = c["v17_btc_spv_batch_dark_bank.es"]
+        self.v17_batch_bill_meta = c["v17_batchable_dark_pool_bill.es"]
         self.v09_vault_meta = c["v09_acceptance_vault.es"]
         self.v03r_reserve_meta = c["v03r_anti_omission_reserve.es"]
         self.v03c_channel_meta = c["v03c_prepaid_channel.es"]
@@ -857,7 +933,7 @@ class ErgoMainnetClient:
             except Exception:
                 return []
 
-        with ThreadPoolExecutor(max_workers=13) as pool:
+        with ThreadPoolExecutor(max_workers=15) as pool:
             f_pri = pool.submit(self.fetch_node_info, self.primary_url)
             f_sec = pool.submit(self.fetch_node_info, self.secondary_url)
             f_exp = pool.submit(self.fetch_explorer_state)
@@ -868,6 +944,8 @@ class ErgoMainnetClient:
             f_v15b = pool.submit(_safe_boxes, self.v15_dark_bill_meta["p2s_address"])
             f_v15v = pool.submit(_safe_boxes, self.v15_solvency_vault_meta["p2s_address"])
             f_v16 = pool.submit(_safe_boxes, self.v16_dark_bank_meta["p2s_address"])
+            f_v17v = pool.submit(_safe_boxes, self.v17_dark_bank_meta["p2s_address"])
+            f_v17b = pool.submit(_safe_boxes, self.v17_batch_bill_meta["p2s_address"])
             f_v09 = pool.submit(_safe_boxes, self.v09_vault_meta["p2s_address"])
             f_v03r = pool.submit(_safe_boxes, self.v03r_reserve_meta["p2s_address"])
             f_v12c = pool.submit(_safe_boxes, self.v12_claim_meta["p2s_address"])
@@ -882,6 +960,8 @@ class ErgoMainnetClient:
             v15_bill_raw = f_v15b.result()
             v15_vault_raw = f_v15v.result()
             v16_bank_raw = f_v16.result()
+            v17_bank_raw = f_v17v.result()
+            v17_bill_raw = f_v17b.result()
             v09_raw = f_v09.result()
             v03r_raw = f_v03r.result()
             v12_claim_raw = f_v12c.result()
@@ -929,6 +1009,17 @@ class ErgoMainnetClient:
             for b in v16_bank_raw
         ]
         valid_v16_banks = [v for v in decoded_v16_banks if v.get("valid_v16_dark_bank")]
+        decoded_v17_banks = [
+            decode_v17_dark_bank_box(
+                b,
+                expected_v17_bill_hash=self.v17_batch_bill_meta["ergo_tree_blake2b256"],
+                expected_v14_bill_hash=self.v14_btc_bill_meta["ergo_tree_blake2b256"],
+            )
+            for b in v17_bank_raw
+        ]
+        valid_v17_banks = [v for v in decoded_v17_banks if v.get("valid_v17_dark_bank")]
+        decoded_v17_bills = [decode_v15_dark_bill_box(b) for b in v17_bill_raw]
+        valid_v17_bills = [b for b in decoded_v17_bills if b.get("valid_v15_bill")]
         for v in decoded_v12:
             for a in v.get("alerts", []):
                 alerts.append(f"V12_BOX_{str(v.get('box_id', ''))[:8]}:{a}")
@@ -938,6 +1029,9 @@ class ErgoMainnetClient:
         for v in decoded_v16_banks:
             for a in v.get("alerts", []):
                 alerts.append(f"V16_BANK_{str(v.get('box_id', ''))[:8]}:{a}")
+        for v in decoded_v17_banks:
+            for a in v.get("alerts", []):
+                alerts.append(f"V17_BANK_{str(v.get('box_id', ''))[:8]}:{a}")
 
         total_v12_erg = sum(int(v["value_nanoerg"]) for v in valid_v12)
         total_v13_bills_erg = sum(int(b["value_nanoerg"]) for b in valid_v13_bills)
@@ -946,6 +1040,8 @@ class ErgoMainnetClient:
         total_v15_bills_erg = sum(int(b["value_nanoerg"]) for b in valid_v15_bills)
         total_v15_vaults_erg = sum(int(v["value_nanoerg"]) for v in valid_v15_vaults)
         total_v16_banks_erg = sum(int(v["value_nanoerg"]) for v in valid_v16_banks)
+        total_v17_banks_erg = sum(int(v["value_nanoerg"]) for v in valid_v17_banks)
+        total_v17_bills_erg = sum(int(b["value_nanoerg"]) for b in valid_v17_bills)
         total_v09_erg = sum(int(b.get("value", 0)) for b in v09_raw)
         total_v03r_erg = sum(int(b.get("value", 0)) for b in v03r_raw)
 
@@ -955,7 +1051,7 @@ class ErgoMainnetClient:
             "network": "mainnet",
             "is_mainnet": True,
             "mainnet_rpc_live": len(valid_sources) > 0,
-            "mainnet_vault_live": len(valid_v12) > 0 or len(valid_v16_banks) > 0,
+            "mainnet_vault_live": len(valid_v12) > 0 or len(valid_v16_banks) > 0 or len(valid_v17_banks) > 0,
             "mainnet_height": best_height,
             "consensus": {
                 "dual_node_verified": dual_ok,
@@ -983,6 +1079,10 @@ class ErgoMainnetClient:
                 "v15_solvency_vaults_nanoerg": total_v15_vaults_erg,
                 "v16_dark_banks_count": len(valid_v16_banks),
                 "v16_dark_banks_nanoerg": total_v16_banks_erg,
+                "v17_dark_banks_count": len(valid_v17_banks),
+                "v17_dark_banks_nanoerg": total_v17_banks_erg,
+                "v17_batch_bills_count": len(valid_v17_bills),
+                "v17_batch_bills_nanoerg": total_v17_bills_erg,
                 "v09_acceptance_vaults_count": len(v09_raw),
                 "v09_acceptance_vaults_nanoerg": total_v09_erg,
                 "v03r_reserves_count": len(v03r_raw),
@@ -995,6 +1095,8 @@ class ErgoMainnetClient:
                     + total_v15_bills_erg
                     + total_v15_vaults_erg
                     + total_v16_banks_erg
+                    + total_v17_banks_erg
+                    + total_v17_bills_erg
                     + total_v09_erg
                     + total_v03r_erg
                 ),
@@ -1006,6 +1108,8 @@ class ErgoMainnetClient:
             "live_v15_solvency_vaults": decoded_v15_vaults,
             "live_v15_dark_bills": decoded_v15_bills,
             "live_v16_dark_banks": decoded_v16_banks,
+            "live_v17_dark_banks": decoded_v17_banks,
+            "live_v17_dark_bills": decoded_v17_bills,
             "contracts": self._contract_directory(),
             "checked_at": int(time.time()),
         }
@@ -1024,6 +1128,8 @@ class ErgoMainnetClient:
             ("v15_zk_dark_pool_bill.es", "v15_zk_dark_pool_bill"),
             ("v15_zk_solvency_vault.es", "v15_zk_solvency_vault"),
             ("v16_dark_pool_clearing_bank.es", "v16_dark_pool_clearing_bank"),
+            ("v17_btc_spv_batch_dark_bank.es", "v17_btc_spv_batch_dark_bank"),
+            ("v17_batchable_dark_pool_bill.es", "v17_batchable_dark_pool_bill"),
             ("v09_acceptance_vault.es", "v09_acceptance_vault"),
             ("v03r_anti_omission_reserve.es", "v03r_anti_omission_reserve"),
             ("v03c_prepaid_channel.es", "v03c_prepaid_channel"),

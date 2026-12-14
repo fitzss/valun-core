@@ -1,0 +1,72 @@
+{
+  "schema": "valun-v17-mainnet-batch-and-keeper-proofs/1",
+  "network": "ergo-mainnet",
+  "v17_dark_bank_p2s_address": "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",
+  "v17_dark_bank_ergo_tree_bytes": 1477,
+  "v17_dark_bank_ergo_tree_blake2b256": "ad71a0a4f655977ff42cc8b06dca79828b019fc531185b1c79c5167b68d332da",
+  "v17_batchable_bill_p2s_address": "fzYs1zqsniMNHuZCRLPRBMNXyq3uSeLDA7FY7rgpioFJmKtx1n66qT9QtVgc9M1Yxr8jYkvD2f6VGUTYgCJthueGMN2vdV9DRzmPo8CPqC5SGQswS9w8cJmnecwsKmJrTJRiojXjhQ73C1U9GgpekwLL8n41tzTWE681ieBPV65o76URJY6nZnipSQyhQwZeLjofdnFiPFKMsfJDx8ZQ5zgCJM1jJaR2Bh8izDNre8N724MY9YzuhYRLUHTTBNokYZk57EDyG1nQhwnKVTqUFbPnD4Lx1LLb7zK4t4B4UkV37anrpkbt9WFZV6RE3nTGok8j66CAmJ5XmBuJNY6BYJNCCpiVebLLP1tMELrUJLFV8ubxazUrSmUP7r59dgGbkpeCQNp2MPqrejG6QwcgvWY6wTJWKnimYpRTztbjCCwjvqdmL27RK4Fe2ym84BiPDyb29w4DnhAZVEk2CZBnGWg5cR1h2Kqn4jC8A8ud4NWFNfmPdpVVQfbnVzQLPKSqJwYrFkAiK4oK6WsrtKN7P4EazdnTY5DXJEC7hVZPyUv5ci9EM9Zg6ad1Cac18M4FKo1fJKyxGTvjdU98GrmwBKZSUKKQeyetSmRzqHGK19osz33TVMJE6MHoTBKLAX6LeGh8aoFJbBRM3s4wUMa5Jv1GKMnUhV6f8rEXVxshcfZcBFQh1sfzxZXznj3hJZdhZWRX3YvWkfFLZdfjhEJAoU7Uj161Ler9cc8XmMiY2axNWeBsALDpEM4pfMGskZR4Q3UXze48oQPMjwa7eCoXTJ6YoGS3srdzqrD3MAsAtzLFD4ELWW3YX3ML1AZaj6NBaXHEZTf5ZqfBjGTKpDT5nSujREPPrZAijpNjAPJgXcuGe4RiEionQbkVhYFNshg1Dx7rej7pU4LSyvKwgxPt8PHerxZHJ44Kk38BrZD8jQYz8FDGkcYDE1AfVF4akmZMkWpj2Nr6PxapBRPdnA1T5tXed14TuWqFtB8H8EzwvBSUUVcb23n79fed7wyMTCUi6qUbje8bvnYZVgzXE3zsjzrmcikqnZ49hG1Ptynwa6Z3V6Dwgd5XxhsyrxPdMxKRCuz2KAUWA",
+  "v17_batchable_bill_ergo_tree_bytes": 799,
+  "v17_batchable_bill_ergo_tree_blake2b256": "0f696fe3afdc0b1926c5fae16110d52fd3e5d3189efc9a2bf82da1b952938e84",
+  "vault_nft_id": "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16",
+  "bank_hot_pubkey": "033d1c517e718c20f6492cf6e33812fb4dc5fb360cbdfc28ef3e5b768c75098eb8",
+  "owner_treasury_address": "9gbECjw7whGSfskdZyaHN42Qh7JMs3muXUozg6BW4kNXGR2Ghe4",
+  "inclusion_height": 1938201,
+  "final_live_v17_vault_box_id": "7153532d44d5498e883c780fd5bfb7f6c430adc12eb5f2649d893b0472faf1b6",
+  "final_live_v17_vault_reserve_nanoerg": 7000000,
+  "final_active_hidden_bills": 0,
+  "final_total_bills_settled": 2,
+  "v15_path2_cor_ring_factorer_256b_verified": true,
+  "confirmed_v17_txs": {
+    "tx19_v161_to_v17_sovereign_upgrade": {
+      "tx_id": "88b8374d9ba8b245f5e615377054d3dbe70d7d0d8fafe415fa430728346a95f2",
+      "inclusion_height": 1938199,
+      "block_id": "ab6ba5e73d0f39db2eb446d8ace8c1f8e6b5c6f3a290e4ec3f93f60408977514",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/88b8374d9ba8b245f5e615377054d3dbe70d7d0d8fafe415fa430728346a95f2",
+      "v17_genesis_box_id": "fc3b81a980150531cd555119fddc05b14d9fbae4bdef82c4a1c5efc9b55a5f4d",
+      "v17_initial_reserve_nanoerg": 7500000,
+      "restored_hot_float_nanoerg": 4000000
+    },
+    "tx20_v17_action0_k2_batch_underwrite": {
+      "tx_id": "ae3fcd38be4dd5521162dbc69b469086d283424db9fd0a125284d1c30e3dafbd",
+      "inclusion_height": 1938199,
+      "block_id": "ab6ba5e73d0f39db2eb446d8ace8c1f8e6b5c6f3a290e4ec3f93f60408977514",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/ae3fcd38be4dd5521162dbc69b469086d283424db9fd0a125284d1c30e3dafbd",
+      "signed_by": "Fly.io bankHotPk 88B CAND (IN0, 0 vault outflow) + WSL Hot Float P2PK (IN1)",
+      "batch_size": 2,
+      "spawned_v17_bill_box_ids": [
+        "1d48653c1a93448e5beef4cadfa2260a5db29ce0996a40c9560c695b965e1f0e",
+        "f2b64aba03384e0b5b0d2c166ef051b268e756c10a70e172ed88bb72cd8a21aa"
+      ],
+      "v16_range64_roots": [
+        "bba6b0e381fc33934ac1b1fb911db8a9f13b3d142ee4f0539cbe0cb913930fb8",
+        "33c747fe180006d791d05cba5a80349d1072445be1f6a61c6b25c0152ec39775"
+      ],
+      "active_bills_after": 2
+    },
+    "tx21_v17_action3_k2_batch_settle_recycle": {
+      "tx_id": "2efa7aded06a47c2fec12432c0213e24c3a9da865922da7f0e03141e38ae638a",
+      "inclusion_height": 1938199,
+      "block_id": "ab6ba5e73d0f39db2eb446d8ace8c1f8e6b5c6f3a290e4ec3f93f60408977514",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/2efa7aded06a47c2fec12432c0213e24c3a9da865922da7f0e03141e38ae638a",
+      "signed_by": "Fly.io V17 Action 3 88B CAND (IN0) + Bearer A Path 1 88B CAND (IN1) + Bearer B Path 1 88B CAND (IN2)",
+      "batch_size": 2,
+      "compounded_net_gain_nanoerg": 2000000,
+      "compounded_vault_reserve_nanoerg": 9500000,
+      "active_bills_after": 0,
+      "total_bills_settled_after": 2,
+      "stateless_r6_reanchored_to_c0": true
+    },
+    "tx22_autonomous_flyio_keeper_v17_action4_sweep": {
+      "tx_id": "2f3533f9b457261d4b58e0a25439aca9410ffac5df72c5afa97f2d5861a4f55b",
+      "inclusion_height": 1938201,
+      "block_id": "2d13d0d4eae9d2831eca8ced8f838d22d222b2468d889dd28b6f23ec9402d439",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/2f3533f9b457261d4b58e0a25439aca9410ffac5df72c5afa97f2d5861a4f55b",
+      "signed_by": "Autonomous Fly.io V17Action4SweepKeeper (autonomous_keeper_tick, 88B CAND, ZERO cold key!)",
+      "owner_treasury_address": "9gbECjw7whGSfskdZyaHN42Qh7JMs3muXUozg6BW4kNXGR2Ghe4",
+      "swept_to_owner_nanoerg": 1500000,
+      "post_sweep_vault_nanoerg": 7000000,
+      "new_vault_box_id": "7153532d44d5498e883c780fd5bfb7f6c430adc12eb5f2649d893b0472faf1b6"
+    }
+  },
+  "recorded_at": 1797273746
+}

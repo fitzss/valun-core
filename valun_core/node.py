@@ -26,6 +26,7 @@ from .avl import ScorexAvlTree
 from .bank_engine import AutonomousBankEngine, BankEngineError, BankRiskConfig
 from .ergo_mainnet import ErgoMainnetClient
 from .ergo_sigma_prover import ProtocolBoundedBankSigner
+from .keeper import AutonomousBankKeeper
 from .cbor import (
     CborError,
     blake2b256,
@@ -361,6 +362,9 @@ class ValunNode:
             v15_bill_ergo_tree_hex=resolved_mainnet.v15_dark_bill_meta["ergo_tree_hex"],
             v12_vault_ergo_tree_hex=resolved_mainnet.v12_vault_meta["ergo_tree_hex"],
             v16_vault_ergo_tree_hex=resolved_mainnet.v16_dark_bank_meta["ergo_tree_hex"],
+            v17_vault_ergo_tree_hex=resolved_mainnet.v17_dark_bank_meta["ergo_tree_hex"],
+            v17_bill_ergo_tree_hex=resolved_mainnet.v17_batch_bill_meta["ergo_tree_hex"],
+            v14_bill_ergo_tree_hex=resolved_mainnet.v14_btc_bill_meta["ergo_tree_hex"],
         )
 
         self.bank_engine = AutonomousBankEngine(
@@ -377,6 +381,12 @@ class ValunNode:
             hot_signer=hot_signer,
         )
 
+        self.keeper = AutonomousBankKeeper(
+            self.ledger._conn,
+            db_lock=self.ledger._lock,
+            bank_engine=self.bank_engine,
+        )
+
         self.transport = DirectPeerTransport(
             host=self.host,
             port=self._requested_port,
@@ -388,6 +398,7 @@ class ValunNode:
             get_proof_of_reserves=self.bank_engine.proof_of_reserves,
             get_treasury_status=self.bank_engine.treasury_status,
             get_scale_health=self.bank_engine.scale_health,
+            get_keeper_status=self.keeper.status,
             on_bank_post=self._on_http_bank_post,
         )
         if auto_start:
@@ -503,6 +514,13 @@ class ValunNode:
                 "bank_mainnet_hot_sign_v16_solvency": "/bank/mainnet/hot-sign/v16-solvency",
                 "bank_mainnet_hot_sign_v16_settle": "/bank/mainnet/hot-sign/v16-settle",
                 "bank_mainnet_hot_sign_v16_treasury_sweep": "/bank/mainnet/hot-sign/v16-treasury-sweep",
+                "bank_mainnet_hot_sign_v17_genesis_commitment": "/bank/mainnet/hot-sign/v17-genesis-commitment",
+                "bank_mainnet_hot_sign_v17_batch_underwrite": "/bank/mainnet/hot-sign/v17-batch-underwrite",
+                "bank_mainnet_hot_sign_v17_batch_settle": "/bank/mainnet/hot-sign/v17-batch-settle",
+                "bank_mainnet_hot_sign_v17_treasury_sweep": "/bank/mainnet/hot-sign/v17-treasury-sweep",
+                "bank_mainnet_hot_sign_v15_ring_factor": "/bank/mainnet/hot-sign/v15-ring-factor",
+                "bank_keeper": "/bank/keeper",
+                "bank_keeper_tick": "/bank/keeper/tick",
                 "bank_mainnet_broadcast": "/bank/mainnet/broadcast",
                 "bank_quote_underwrite": "/bank/quote/underwrite",
                 "bank_quote_discount": "/bank/quote/discount",
@@ -578,6 +596,24 @@ class ValunNode:
                 return 200, self.bank_engine.hot_sign_v16_settle(payload)
             if path == "/bank/mainnet/hot-sign/v16-treasury-sweep":
                 return 200, self.bank_engine.hot_sign_v16_treasury_sweep(payload)
+            if path == "/bank/mainnet/hot-sign/v17-genesis-commitment":
+                return 200, self.bank_engine.v17_genesis_commitment(payload)
+            if path == "/bank/mainnet/hot-sign/v17-batch-underwrite":
+                return 200, self.bank_engine.hot_sign_v17_batch_underwrite(payload)
+            if path == "/bank/mainnet/hot-sign/v17-batch-settle":
+                return 200, self.bank_engine.hot_sign_v17_batch_settle(payload)
+            if path == "/bank/mainnet/hot-sign/v17-treasury-sweep":
+                return 200, self.bank_engine.hot_sign_v17_treasury_sweep(payload)
+            if path == "/bank/mainnet/hot-sign/v15-ring-factor":
+                return 200, self.bank_engine.hot_sign_v15_ring_factor(payload)
+            if path == "/bank/keeper/tick":
+                self.bank_engine._require_operator_token_on_live(payload, "Autonomous Keeper Manual Tick")
+                return 200, self.keeper.run_tick(
+                    force_scan=True,
+                    allow_broadcast=payload.get("allow_broadcast"),
+                    bypass_cooldown=bool(payload.get("bypass_cooldown", False)),
+                    override_cushion_nanoerg=int(payload["cushion_nanoerg"]) if payload.get("cushion_nanoerg") is not None else None,
+                )
             if path == "/bank/mainnet/broadcast":
                 return 200, self.bank_engine.broadcast_mainnet_tx(payload)
             if path == "/bank/treasury/prepare-sweep":
@@ -611,9 +647,11 @@ class ValunNode:
             created_at=_now_sec(),
         ).sign_with(self._transport_sign)
         self._peer_card = card
+        self.keeper.start()
         return card
 
     def stop(self) -> None:
+        self.keeper.stop()
         self.transport.stop()
         try:
             self.ledger.close()

@@ -483,6 +483,155 @@ def verify_cor_dlog_sigma(ring_pubkeys33: Sequence[bytes], message: bytes, proof
         return False
 
 
+def prove_cand_cor_dlog_sigma(
+    real_index: int,
+    real_ring_secret32: bytes,
+    ring_pubkeys33: Sequence[bytes],
+    co_secret32: bytes,
+    message: bytes,
+) -> bytes:
+    """Produce a consensus-exact `(24 + (k-1)*56 + 32 + 32)`-byte Ergo L1
+    `CAND(COR(ProveDlog(pk_0), ..., ProveDlog(pk_{k-1})), ProveDlog(coPk))` Sigma proof
+    (exact 256B spending proof for V15 / V17 Path 2 Anonymous 1-of-4 House Ring Factoring!).
+    """
+    k = len(ring_pubkeys33)
+    if k < 2 or not (0 <= real_index < k):
+        raise SigmaProverError("invalid COR ring parameters", error_code="E_BAD_COR")
+    if len(real_ring_secret32) != 32 or len(co_secret32) != 32:
+        raise SigmaProverError("secrets must be 32 bytes", error_code="E_BAD_SECRET")
+    x_real = int.from_bytes(real_ring_secret32, "big")
+    x_co = int.from_bytes(co_secret32, "big")
+    if not (1 <= x_real < N) or not (1 <= x_co < N):
+        raise SigmaProverError("secret scalar out of secp256k1 range", error_code="E_BAD_SECRET")
+    for pk in ring_pubkeys33:
+        validate_pubkey(pk)
+    if encode_point(_point_mul(x_real, G)) != ring_pubkeys33[real_index]:
+        raise SigmaProverError("real_ring_secret32 does not match ring_pubkeys33[real_index]", error_code="E_COR_KEY_MISMATCH")
+    co_pk33 = encode_point(_point_mul(x_co, G))
+
+    r_real = _rand_scalar()
+    a_real33 = encode_point(_point_mul(r_real, G))
+    r_co = _rand_scalar()
+    a_co33 = encode_point(_point_mul(r_co, G))
+
+    e_list: list[bytes] = [b""] * k
+    z_list: list[int] = [0] * k
+    cor_leaves: list[bytes] = [b""] * k
+    for idx, pk33 in enumerate(ring_pubkeys33):
+        if idx == real_index:
+            cor_leaves[idx] = _fs_leaf(_ergo_prop_prove_dlog(pk33), a_real33)
+        else:
+            e_sim = os.urandom(SOUNDNESS_BYTES)
+            z_sim = _rand_scalar()
+            epk = _point_mul(int.from_bytes(e_sim, "big"), decode_point(pk33))
+            if epk is None:
+                raise SigmaProverError("degenerate ring point", error_code="E_BAD_COR")
+            a_sim = _point_add(_point_mul(z_sim, G), (epk[0], (-epk[1]) % P))
+            if a_sim is None:
+                raise SigmaProverError("degenerate ring commitment", error_code="E_BAD_COR")
+            e_list[idx] = e_sim
+            z_list[idx] = z_sim
+            cor_leaves[idx] = _fs_leaf(_ergo_prop_prove_dlog(pk33), encode_point(a_sim))
+
+    # ErgoScript `h0 || h1 || ... || h_{k-1}` reduces to left-associative binary COR:
+    #   COR(...COR(COR(h0, h1), h2)..., h_{k-1})
+    cor_node = cor_leaves[0]
+    for leaf_b in cor_leaves[1:]:
+        cor_node = _fs_cor([cor_node, leaf_b])
+    co_leaf = _fs_leaf(_ergo_prop_prove_dlog(co_pk33), a_co33)
+    fs_root = _fs_cand([cor_node, co_leaf])
+    e_root = blake2b256(fs_root + message)[:SOUNDNESS_BYTES]
+
+    other_es = [e_list[i] for i in range(k) if i != real_index]
+    e_real = _xor_bytes24([e_root, *other_es])
+    z_real = (r_real + int.from_bytes(e_real, "big") * x_real) % N
+    e_list[real_index] = e_real
+    z_list[real_index] = z_real
+    z_co = (r_co + int.from_bytes(e_root, "big") * x_co) % N
+
+    # Exact Ergo SigSerializer positional layout for CAND(nested_left_COR(k), ProveDlog):
+    #   e_root (24B) || prefix_xor[k-2] || ... || prefix_xor[0] || z_0 || ... || z_{k-1} || z_co
+    # Verified bit-exact against real Ergo Mainnet TX 5369c643... & Rust ergo-lib!
+    out = bytearray(e_root)
+    prefix_xors: list[bytes] = []
+    acc = bytearray(SOUNDNESS_BYTES)
+    for idx in range(k - 1):
+        for b_i in range(SOUNDNESS_BYTES):
+            acc[b_i] ^= e_list[idx][b_i]
+        prefix_xors.append(bytes(acc))
+    for px in reversed(prefix_xors):
+        out.extend(px)
+    for z_i in z_list:
+        out.extend(z_i.to_bytes(32, "big"))
+    out.extend(z_co.to_bytes(32, "big"))
+    return bytes(out)
+
+
+def verify_cand_cor_dlog_sigma(
+    ring_pubkeys33: Sequence[bytes],
+    co_pubkey33: bytes,
+    message: bytes,
+    proof: bytes,
+) -> bool:
+    """Statelessly verify a consensus-exact Ergo L1 `CAND(nested_left_COR(k), ProveDlog(coPk))` proof."""
+    try:
+        k = len(ring_pubkeys33)
+        expected_len = SOUNDNESS_BYTES * k + 32 * (k + 1)
+        if k < 2 or len(proof) != expected_len:
+            return False
+        validate_pubkey(co_pubkey33)
+        pos = 0
+        e_root = proof[pos : pos + SOUNDNESS_BYTES]
+        pos += SOUNDNESS_BYTES
+        # Read outer-to-inner left-subtree challenges: pref[k-2], ..., pref[0]
+        outer_to_inner: list[bytes] = []
+        for _ in range(k - 1):
+            outer_to_inner.append(proof[pos : pos + SOUNDNESS_BYTES])
+            pos += SOUNDNESS_BYTES
+        pref = list(reversed(outer_to_inner))  # pref[0] = e_0, pref[1] = e_0^e_1, ...
+        e_list: list[bytes] = [pref[0]]
+        for idx in range(1, k - 1):
+            e_list.append(_xor_bytes24([pref[idx], pref[idx - 1]]))
+        e_list.append(_xor_bytes24([e_root, pref[k - 2]]))
+
+        z_list: list[int] = []
+        for _ in range(k):
+            z_i = int.from_bytes(proof[pos : pos + 32], "big")
+            pos += 32
+            if z_i >= N:
+                return False
+            z_list.append(z_i)
+        z_co = int.from_bytes(proof[pos : pos + 32], "big")
+        if z_co >= N:
+            return False
+
+        cor_leaves: list[bytes] = []
+        for pk33, e_i, z_i in zip(ring_pubkeys33, e_list, z_list):
+            validate_pubkey(pk33)
+            epk = _point_mul(int.from_bytes(e_i, "big"), decode_point(pk33))
+            if epk is None:
+                return False
+            a_pt = _point_add(_point_mul(z_i, G), (epk[0], (-epk[1]) % P))
+            if a_pt is None:
+                return False
+            cor_leaves.append(_fs_leaf(_ergo_prop_prove_dlog(pk33), encode_point(a_pt)))
+
+        epk_co = _point_mul(int.from_bytes(e_root, "big"), decode_point(co_pubkey33))
+        if epk_co is None:
+            return False
+        a_co = _point_add(_point_mul(z_co, G), (epk_co[0], (-epk_co[1]) % P))
+        if a_co is None:
+            return False
+        cor_node = cor_leaves[0]
+        for leaf_b in cor_leaves[1:]:
+            cor_node = _fs_cor([cor_node, leaf_b])
+        fs_root = _fs_cand([cor_node, _fs_leaf(_ergo_prop_prove_dlog(co_pubkey33), encode_point(a_co))])
+        expected_root = blake2b256(fs_root + message)[:SOUNDNESS_BYTES]
+        return hmac.compare_digest(expected_root, e_root)
+    except Exception:
+        return False
+
+
 # ---------------------------------------------------------------------------
 # 3. Protocol-Bounded Non-Custodial `bankHotPk` Ergo L1 Operational Signer
 # ---------------------------------------------------------------------------
@@ -515,6 +664,9 @@ class ProtocolBoundedBankSigner:
         v15_bill_ergo_tree_hex: str,
         v12_vault_ergo_tree_hex: str,
         v16_vault_ergo_tree_hex: str | None = None,
+        v17_vault_ergo_tree_hex: str | None = None,
+        v17_bill_ergo_tree_hex: str | None = None,
+        v14_bill_ergo_tree_hex: str | None = None,
         owner_treasury_pubkey33: bytes | None = None,
     ) -> None:
         if len(bank_hot_secret32) != 32:
@@ -530,6 +682,12 @@ class ProtocolBoundedBankSigner:
         self.v15_bill_hash32 = blake2b256(bytes.fromhex(self.v15_bill_tree))
         self.v12_vault_tree = v12_vault_ergo_tree_hex.lower()
         self.v16_vault_tree = v16_vault_ergo_tree_hex.lower() if v16_vault_ergo_tree_hex else None
+        self.v17_vault_tree = v17_vault_ergo_tree_hex.lower() if v17_vault_ergo_tree_hex else None
+        self.v17_bill_tree = v17_bill_ergo_tree_hex.lower() if v17_bill_ergo_tree_hex else None
+        self.v17_bill_hash32 = blake2b256(bytes.fromhex(self.v17_bill_tree)) if self.v17_bill_tree else None
+        self.v14_bill_tree = v14_bill_ergo_tree_hex.lower() if v14_bill_ergo_tree_hex else None
+        self.v14_bill_hash32 = blake2b256(bytes.fromhex(self.v14_bill_tree)) if self.v14_bill_tree else None
+        self.v17_dual_pins64 = (self.v17_bill_hash32 + self.v14_bill_hash32) if (self.v17_bill_hash32 and self.v14_bill_hash32) else None
         treasury_pk = bytes.fromhex(OWNER_TREASURY_PUBKEY_HEX) if owner_treasury_pubkey33 is None else bytes(owner_treasury_pubkey33)
         validate_pubkey(treasury_pk)
         self.owner_treasury_pubkey33 = treasury_pk
@@ -1086,4 +1244,311 @@ class ProtocolBoundedBankSigner:
             "extension": dict(ext),
             "swept_to_owner_treasury_nanoerg": int(out1["value"]),
             "post_sweep_vault_reserve_nanoerg": int(out0["value"]),
+        }
+
+    # ------------------------------------------------------------------
+    # V17 Multi-Bill Batch Dark-Pool Clearing Bank & COR Ring Signers
+    # ------------------------------------------------------------------
+
+    def _assert_v17_vault_input(self, vault_box: dict[str, Any]) -> tuple[bytes, list[int], bytes, bytes, bytes]:
+        if not self.v17_vault_tree or not self.v17_dual_pins64:
+            raise SigmaProverError("V17 Batch Dark-Pool Clearing Bank not configured on signer", error_code="E_V17_NOT_CONFIGURED")
+        if str(vault_box.get("ergoTree", "")).lower() != self.v17_vault_tree:
+            raise SigmaProverError("input box is not a canonical V17 Batch Dark-Pool Clearing Bank Vault", error_code="E_NOT_V17_VAULT")
+        regs = _normalize_registers(vault_box.get("additionalRegisters"))
+        keys99 = decode_sigma_coll_byte(regs["R4"].hex())
+        if len(keys99) != 99 or keys99[33:66] != self.bank_hot_pubkey33 or keys99[66:99] != self.owner_treasury_pubkey33:
+            raise SigmaProverError("V17 Vault R4 keys mismatch (bankHotPk or ownerTreasuryPk)", error_code="E_BAD_V17_R4")
+        meta6 = decode_sigma_coll_long(regs["R5"].hex())
+        if len(meta6) != 6:
+            raise SigmaProverError("V17 Vault R5 must have 6 longs", error_code="E_BAD_V17_R5")
+        c_liab33 = decode_sigma_group_element(regs["R6"].hex())
+        r7_pins64 = decode_sigma_coll_byte(regs["R7"].hex())
+        if r7_pins64 != self.v17_dual_pins64:
+            raise SigmaProverError("V17 Vault R7 dual bill pin (V17||V14) mismatch", error_code="E_BAD_V17_R7")
+        r8_avl32 = decode_sigma_coll_byte(regs["R8"].hex())
+        if len(r8_avl32) != 32:
+            raise SigmaProverError("V17 Vault R8 AVL+ digest must be 32 bytes", error_code="E_BAD_V17_R8")
+        return keys99, meta6, c_liab33, r7_pins64, r8_avl32
+
+    def _assert_v17_self_out_common(
+        self,
+        *,
+        vault_box: dict[str, Any],
+        out0: dict[str, Any],
+        keys99: bytes,
+        min_floor: int,
+        sweep_buffer: int,
+        max_bills: int,
+        r7_pins64: bytes,
+    ) -> tuple[list[int], bytes, bytes]:
+        if str(out0["ergoTree"]).lower() != self.v17_vault_tree:
+            raise SigmaProverError("OUTPUTS(0) must preserve V17 Vault script", error_code="E_VAULT_SCRIPT_TAMPER")
+        if _norm_assets(out0) != _norm_assets(vault_box):
+            raise SigmaProverError("OUTPUTS(0) must preserve V17 Vault singleton NFT", error_code="E_NFT_TAMPER")
+        if int(out0["value"]) < min_floor:
+            raise SigmaProverError("OUTPUTS(0) breaches V17 minReserveFloor", error_code="E_FLOOR_BREACH")
+        o0_regs = _normalize_registers(out0.get("additionalRegisters"))
+        if decode_sigma_coll_byte(o0_regs["R4"].hex()) != keys99:
+            raise SigmaProverError("OUTPUTS(0) R4 immutable keys tampered", error_code="E_R4_TAMPER")
+        if decode_sigma_coll_byte(o0_regs["R7"].hex()) != r7_pins64:
+            raise SigmaProverError("OUTPUTS(0) R7 dual bill pins tampered", error_code="E_R7_TAMPER")
+        out_avl32 = decode_sigma_coll_byte(o0_regs["R8"].hex())
+        if len(out_avl32) != 32:
+            raise SigmaProverError("OUTPUTS(0) R8 AVL+ digest must be 32 bytes", error_code="E_BAD_R8")
+        out_meta = decode_sigma_coll_long(o0_regs["R5"].hex())
+        if len(out_meta) != 6 or out_meta[:3] != [min_floor, sweep_buffer, max_bills]:
+            raise SigmaProverError("OUTPUTS(0) R5 immutable floor/buffer/maxBills tampered", error_code="E_R5_TAMPER")
+        out_liab33 = decode_sigma_group_element(o0_regs["R6"].hex())
+        return out_meta, out_liab33, out_avl32
+
+    def sign_v17_batch_underwrite(
+        self,
+        *,
+        vault_box: dict[str, Any],
+        unsigned_tx: dict[str, Any],
+        delta_r_scalar: int,
+    ) -> dict[str, Any]:
+        """Protocol-bounded V17 Action 0 signer: underwrites K >= 1 pinned V17 Batchable Bills in ONE TX (0 vault outflow)."""
+        keys99, meta6, c_liab_in33, r7_pins64, _ = self._assert_v17_vault_input(vault_box)
+        min_floor, sweep_buffer, max_bills, active_bills, total_settled, btc_settled = meta6
+        dr = int(delta_r_scalar) % N
+        if not (1 <= dr < N):
+            raise SigmaProverError("delta_r_scalar must be non-zero mod N", error_code="E_BAD_DELTA_R")
+        dr_pt33 = encode_point(_point_mul(dr, G))
+
+        in0 = unsigned_tx["inputs"][0]
+        if str(in0["boxId"]) != str(vault_box["boxId"]):
+            raise SigmaProverError("INPUTS(0) must be the V17 Clearing Bank Vault", error_code="E_VAULT_NOT_INPUT0")
+        ext = in0.get("extension") or {}
+        if ext.get("0") != sigma_byte(0) or ext.get("1") != ("07" + dr_pt33.hex()):
+            raise SigmaProverError("V17 Action 0 extension #0/#1 mismatch", error_code="E_BAD_ACTION_EXT")
+
+        outs = unsigned_tx["outputs"]
+        out0 = outs[0]
+        if int(out0["value"]) < int(vault_box["value"]):
+            raise SigmaProverError("V17 Action 0 forbids ANY vault ERG outflow", error_code="E_OUTFLOW_FORBIDDEN")
+        out_meta, c_liab_out33, _ = self._assert_v17_self_out_common(
+            vault_box=vault_box, out0=out0, keys99=keys99,
+            min_floor=min_floor, sweep_buffer=sweep_buffer, max_bills=max_bills, r7_pins64=r7_pins64,
+        )
+        batch_bills = [o for o in outs if blake2b256(bytes.fromhex(str(o["ergoTree"]))) == self.v17_bill_hash32]
+        k = len(batch_bills)
+        if k < 1 or active_bills + k > max_bills:
+            raise SigmaProverError(f"invalid V17 batch underwrite bill count K={k}", error_code="E_BAD_BATCH_COUNT")
+        if out_meta[3] != active_bills + k or out_meta[4] != total_settled or out_meta[5] != btc_settled:
+            raise SigmaProverError("V17 Action 0 R5 counter invariant violated", error_code="E_R5_TAMPER")
+
+        acc_pt = decode_point(c_liab_in33)
+        for b in batch_bills:
+            b_regs = _normalize_registers(b.get("additionalRegisters"))
+            acc_pt = _point_add(acc_pt, decode_point(decode_sigma_group_element(b_regs["R6"].hex())))
+        acc_pt = _point_add(acc_pt, decode_point(dr_pt33))
+        if acc_pt is None or encode_point(acc_pt) != c_liab_out33:
+            raise SigmaProverError("V17 batch homomorphic check C_liab_out == fold(C_liab, bills) * deltaR failed", error_code="E_HOMOMORPHIC_MISMATCH")
+
+        msg = tx_bytes_to_sign(unsigned_tx)
+        proof88 = prove_cand_dlog_sigma([dr.to_bytes(32, "big"), self._hot_sk32], msg)
+        assert verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88)
+        return {
+            "tx_id": blake2b256(msg).hex(),
+            "input_index": 0,
+            "action": 0,
+            "batch_size": k,
+            "sigma_tree": "CAND(ProveDlog(deltaR), ProveDlog(bankHotPk))",
+            "proof_bytes_hex": proof88.hex(),
+            "extension": dict(ext),
+        }
+
+    def sign_v17_batch_settlement(
+        self,
+        *,
+        vault_box: dict[str, Any],
+        settled_bill_boxes: Sequence[dict[str, Any]],
+        unsigned_tx: dict[str, Any],
+        delta_r_scalar: int,
+    ) -> dict[str, Any]:
+        """Protocol-bounded V17 Action 3 signer: atomically retires K >= 1 pinned V17 Batchable Bills in ONE TX."""
+        keys99, meta6, c_liab_in33, r7_pins64, _ = self._assert_v17_vault_input(vault_box)
+        min_floor, sweep_buffer, max_bills, active_bills, total_settled, btc_settled = meta6
+        k = len(settled_bill_boxes)
+        if k < 1 or active_bills < k:
+            raise SigmaProverError(f"invalid V17 batch settlement count K={k} vs active={active_bills}", error_code="E_BAD_BATCH_COUNT")
+        dr = int(delta_r_scalar) % N
+        if not (1 <= dr < N):
+            raise SigmaProverError("delta_r_scalar must be non-zero mod N", error_code="E_BAD_DELTA_R")
+        dr_pt33 = encode_point(_point_mul(dr, G))
+
+        inputs = unsigned_tx["inputs"]
+        vault_idx = next((i for i, inp in enumerate(inputs) if str(inp["boxId"]) == str(vault_box["boxId"])), -1)
+        if vault_idx < 0:
+            raise SigmaProverError("V17 Vault box missing from TX inputs", error_code="E_VAULT_NOT_IN_INPUTS")
+        in_ids = {str(inp["boxId"]) for inp in inputs}
+        for b in settled_bill_boxes:
+            if str(b["boxId"]) not in in_ids:
+                raise SigmaProverError("settled V17 bill missing from TX inputs", error_code="E_BILL_NOT_IN_INPUTS")
+            if blake2b256(bytes.fromhex(str(b["ergoTree"]))) != self.v17_bill_hash32:
+                raise SigmaProverError("settled input is not a pinned V17 Batchable Bill", error_code="E_NOT_V17_BILL")
+
+        ext = inputs[vault_idx].get("extension") or {}
+        if ext.get("0") != sigma_byte(3) or ext.get("1") != ("07" + dr_pt33.hex()):
+            raise SigmaProverError("V17 Action 3 extension #0/#1 mismatch", error_code="E_BAD_ACTION_EXT")
+
+        out0 = unsigned_tx["outputs"][0]
+        if int(out0["value"]) < int(vault_box["value"]):
+            raise SigmaProverError("V17 Action 3 forbids vault ERG outflow", error_code="E_OUTFLOW_FORBIDDEN")
+        out_meta, c_liab_out33, _ = self._assert_v17_self_out_common(
+            vault_box=vault_box, out0=out0, keys99=keys99,
+            min_floor=min_floor, sweep_buffer=sweep_buffer, max_bills=max_bills, r7_pins64=r7_pins64,
+        )
+        if out_meta[3] != active_bills - k or out_meta[4] != total_settled + k or out_meta[5] != btc_settled:
+            raise SigmaProverError("V17 Action 3 R5 batch counter transition violated", error_code="E_R5_TAMPER")
+
+        acc_pt = decode_point(c_liab_out33)
+        for b in settled_bill_boxes:
+            b_regs = _normalize_registers(b.get("additionalRegisters"))
+            acc_pt = _point_add(acc_pt, decode_point(decode_sigma_group_element(b_regs["R6"].hex())))
+        acc_pt = _point_add(acc_pt, decode_point(dr_pt33))
+        if acc_pt is None or encode_point(acc_pt) != c_liab_in33:
+            raise SigmaProverError("V17 batch homomorphic subtraction C_liab_in == fold(outLiab, bills) * deltaR failed", error_code="E_HOMOMORPHIC_MISMATCH")
+
+        msg = tx_bytes_to_sign(unsigned_tx)
+        proof88 = prove_cand_dlog_sigma([dr.to_bytes(32, "big"), self._hot_sk32], msg)
+        assert verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88)
+        return {
+            "tx_id": blake2b256(msg).hex(),
+            "input_index": vault_idx,
+            "action": 3,
+            "batch_size": k,
+            "sigma_tree": "CAND(ProveDlog(deltaR), ProveDlog(bankHotPk))",
+            "proof_bytes_hex": proof88.hex(),
+            "extension": dict(ext),
+        }
+
+    def sign_v17_l1_treasury_sweep(
+        self,
+        *,
+        vault_box: dict[str, Any],
+        unsigned_tx: dict[str, Any],
+        r_liab_scalar: int,
+        disclosed_total_liabilities_nanoerg: int,
+    ) -> dict[str, Any]:
+        """Protocol-bounded V17 Action 4 signer: sweeps surplus STRICTLY to immutable OWNER_TREASURY_ADDRESS."""
+        keys99, meta6, c_liab33, r7_pins64, _ = self._assert_v17_vault_input(vault_box)
+        min_floor, sweep_buffer, max_bills, active_bills, total_settled, btc_settled = meta6
+        r_liab = int(r_liab_scalar) % N
+        total_liab = int(disclosed_total_liabilities_nanoerg)
+        if not (1 <= r_liab < N) or total_liab < 0:
+            raise SigmaProverError("invalid r_liab_scalar or disclosed liabilities", error_code="E_BAD_SOLVENCY_PARAMS")
+        r_liab_pt33 = encode_point(_point_mul(r_liab, G))
+        lhs = _point_add(_point_mul(total_liab, H_POINT) if total_liab > 0 else None, _point_mul(r_liab, G))
+        if lhs is None or encode_point(lhs) != c_liab33:
+            raise SigmaProverError("C_liab != L*H + r_liab*G", error_code="E_SOLVENCY_OPENING_MISMATCH")
+
+        in0 = unsigned_tx["inputs"][0]
+        if str(in0["boxId"]) != str(vault_box["boxId"]):
+            raise SigmaProverError("INPUTS(0) must be the V17 Clearing Bank Vault", error_code="E_VAULT_NOT_INPUT0")
+        ext = in0.get("extension") or {}
+        if ext.get("0") != sigma_byte(4) or ext.get("1") != ("07" + r_liab_pt33.hex()) or ext.get("2") != sigma_long(total_liab):
+            raise SigmaProverError("V17 Action 4 extension #0/#1/#2 mismatch", error_code="E_BAD_ACTION_EXT")
+
+        outs = unsigned_tx["outputs"]
+        if len(outs) < 2 or len(outs) > 3:
+            raise SigmaProverError("V17 Action 4 allows ONLY [Vault, OwnerTreasury, (MinerFee)] outputs", error_code="E_UNAUTHORIZED_OUTPUT")
+        out0, out1 = outs[0], outs[1]
+        out_meta, out_liab33, _ = self._assert_v17_self_out_common(
+            vault_box=vault_box, out0=out0, keys99=keys99,
+            min_floor=min_floor, sweep_buffer=sweep_buffer, max_bills=max_bills, r7_pins64=r7_pins64,
+        )
+        if out_meta[3] != active_bills or out_meta[4] != total_settled or out_meta[5] != btc_settled or out_liab33 != c_liab33:
+            raise SigmaProverError("V17 Action 4 must preserve counters and C_liab", error_code="E_R5_R6_TAMPER")
+        min_post_sweep = min_floor + sweep_buffer + total_liab
+        if int(out0["value"]) < min_post_sweep:
+            raise SigmaProverError(f"V17 Action 4 sweep breaches floor+buffer+liab ({out0['value']} < {min_post_sweep})", error_code="E_INSOLVENT_SWEEP")
+        if str(out1["ergoTree"]).lower() != self.owner_treasury_ergo_tree_hex:
+            raise SigmaProverError("V17 Action 4 OUTPUTS(1) MUST be locked to immutable OWNER_TREASURY_ADDRESS", error_code="E_TREASURY_HIJACK_BLOCKED")
+        if int(out1["value"]) < 1_000_000:
+            raise SigmaProverError("V17 Action 4 treasury payout must be >= 1,000,000 nanoERG", error_code="E_DUST_SWEEP")
+        if len(outs) == 3:
+            out2 = outs[2]
+            if str(out2["ergoTree"]).lower() != ERGO_MINER_FEE_TREE_HEX.lower():
+                raise SigmaProverError("V17 Action 4 OUTPUTS(2) MUST be canonical Ergo miner fee script", error_code="E_ROGUE_THIRD_OUTPUT")
+            if int(out2["value"]) > 5_000_000:
+                raise SigmaProverError("V17 Action 4 miner fee exceeds 0.005 ERG L1 cap", error_code="E_EXCESSIVE_MINER_FEE")
+
+        msg = tx_bytes_to_sign(unsigned_tx)
+        proof88 = prove_cand_dlog_sigma([r_liab.to_bytes(32, "big"), self._hot_sk32], msg)
+        assert verify_cand_dlog_sigma([r_liab_pt33, self.bank_hot_pubkey33], msg, proof88)
+        return {
+            "tx_id": blake2b256(msg).hex(),
+            "input_index": 0,
+            "action": 4,
+            "sigma_tree": "CAND(ProveDlog(rLiabPoint), ProveDlog(bankHotPk))",
+            "proof_bytes_hex": proof88.hex(),
+            "extension": dict(ext),
+            "swept_to_owner_treasury_nanoerg": int(out1["value"]),
+            "post_sweep_vault_reserve_nanoerg": int(out0["value"]),
+        }
+
+    def sign_v15_path2_cor_ring_factor(
+        self,
+        *,
+        bill_box: dict[str, Any],
+        unsigned_tx: dict[str, Any],
+        bearer_stealth_secret32: bytes,
+    ) -> dict[str, Any]:
+        """Autonomous `V15Path2CORRingFactorer`: verifies V15/V17 Path 2 factoring invariants, locates
+        `bankHotPk` inside the 4-member Acceptance House ring `R7`, and emits a consensus-exact 256B
+        `CAND(COR(house0..3), ProveDlog(stealthPk))` proof hiding WHICH of the 4 houses endorsed!
+        """
+        tree_low = str(bill_box.get("ergoTree", "")).lower()
+        allowed = {self.v15_bill_tree}
+        if self.v17_bill_tree:
+            allowed.add(self.v17_bill_tree)
+        if tree_low not in allowed:
+            raise SigmaProverError("bill_box is not a canonical V15 or V17 Dark-Pool Bill", error_code="E_NOT_DARK_BILL")
+
+        from .ergo_mainnet import decode_sigma_coll_group_element
+
+        b_regs = _normalize_registers(bill_box.get("additionalRegisters"))
+        ring_pks = decode_sigma_coll_group_element(b_regs["R7"].hex())
+        if len(ring_pks) != 4:
+            raise SigmaProverError("dark bill R7 ring must contain exactly 4 Acceptance Houses", error_code="E_BAD_RING_SIZE")
+        try:
+            real_idx = ring_pks.index(self.bank_hot_pubkey33)
+        except ValueError as exc:
+            raise SigmaProverError("this node's bankHotPk is not a member of bill R7 house ring", error_code="E_NOT_IN_RING") from exc
+
+        stealth_in = decode_sigma_group_element(b_regs["R5"].hex())
+        pedersen_in = decode_sigma_group_element(b_regs["R6"].hex())
+        salted_in = decode_sigma_coll_byte(b_regs["R8"].hex())
+
+        in0 = unsigned_tx["inputs"][0]
+        if str(in0["boxId"]) != str(bill_box["boxId"]):
+            raise SigmaProverError("INPUTS(0) must be the factored Dark-Pool Bill", error_code="E_BILL_NOT_INPUT0")
+        ext = in0.get("extension") or {}
+        if ext.get("0") != sigma_byte(2):
+            raise SigmaProverError("Path 2 anonymous ring factoring requires extension #0 == 0202", error_code="E_BAD_ACTION")
+
+        out0 = unsigned_tx["outputs"][0]
+        if str(out0["ergoTree"]).lower() != tree_low or int(out0["value"]) < int(bill_box["value"]):
+            raise SigmaProverError("Path 2 OUTPUTS(0) must preserve bill script and value", error_code="E_BILL_TAMPER")
+        o0_regs = _normalize_registers(out0.get("additionalRegisters"))
+        if decode_sigma_group_element(o0_regs["R5"].hex()) == stealth_in:
+            raise SigmaProverError("Path 2 factoring must rotate stealth R5 to new holder", error_code="E_STEALTH_NOT_ROTATED")
+        if decode_sigma_group_element(o0_regs["R6"].hex()) != pedersen_in or decode_sigma_coll_byte(o0_regs["R8"].hex()) != salted_in:
+            raise SigmaProverError("Path 2 factoring must preserve Pedersen C (R6) and salted spec (R8)", error_code="E_COMMITMENT_TAMPER")
+
+        msg = tx_bytes_to_sign(unsigned_tx)
+        proof256 = prove_cand_cor_dlog_sigma(real_idx, self._hot_sk32, ring_pks, bearer_stealth_secret32, msg)
+        assert verify_cand_cor_dlog_sigma(ring_pks, stealth_in, msg, proof256)
+        return {
+            "tx_id": blake2b256(msg).hex(),
+            "input_index": 0,
+            "action": 2,
+            "ring_size": 4,
+            "anonymity_set": "1-of-4 Acceptance Houses (signer index cryptographically hidden on-chain)",
+            "sigma_tree": "CAND(COR(ProveDlog(h0), ProveDlog(h1), ProveDlog(h2), ProveDlog(h3)), ProveDlog(stealthPk))",
+            "proof_bytes_hex": proof256.hex(),
+            "extension": dict(ext),
         }
