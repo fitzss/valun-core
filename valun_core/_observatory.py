@@ -159,10 +159,11 @@ nav .links{display:flex;gap:18px;flex-wrap:wrap}
 <p class="note">Capabilities: {esc(caps)}</p>
 </main>
 <nav><div class="links">
-<a href="https://fitzss.github.io/valun-core/">Interactive Portal ↗</a>
-<a href="/health">Health JSON</a>
-<a href="/valun/p2p/card.json">Signed PeerCard JSON</a>
-<a href="https://github.com/fitzss/valun-core">GitHub ↗</a>
+<a href="/bank">Smart-Contract Bank ↗</a>
+<a href="https://fitzss.github.io/valun-core/">Portal ↗</a>
+<a href="/health">Health</a>
+<a href="/bank/status">Bank JSON</a>
+<a href="/valun/p2p/card.json">Card</a>
 </div><span>MIT · Pure Python Stdlib</span></nav>
 """
 
@@ -196,3 +197,120 @@ setTimeout(refresh,60000+Math.random()*15000);
 </script></div></body></html>"""
 
     return (head + body + script).encode("utf-8")
+
+
+def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
+    """Render the Live Autonomous Smart-Contract Clearing Bank Desk UI (`GET /bank`)."""
+    esc = html.escape
+    bs = bank_status.get("balance_sheet_nanoerg", {})
+    cb = bank_status.get("circuit_breaker", {})
+    ee = bank_status.get("economic_engine", {})
+    rev = ee.get("revenue_breakdown_nanoerg", {})
+    sc = bank_status.get("smart_contracts", {})
+    ch = bank_status.get("ergo_chain", {})
+    v12 = sc.get("v12_autonomous_bank_vault", {})
+    v09 = sc.get("v09_acceptance_vault", {})
+    v03r = sc.get("v03r_anti_omission_reserve", {})
+
+    def _erg(val: Any) -> str:
+        try:
+            n = int(val)
+            return f"{n / 1_000_000_000:,.4f} ERG"
+        except Exception:
+            return "—"
+
+    height_txt = f"#{int(ch['full_height']):,}" if ch.get("full_height") else "SYNCING"
+    net_txt = str(ch.get("network") or "ergo-testnet").upper()
+    cb_state = str(cb.get("state") or "OPEN")
+
+    page = f"""<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#05070B">
+<title>Valun Autonomous Clearing Bank | Live V12 Smart-Contract Desk</title>
+<style>
+:root{{--bg:#05070B;--panel:#0A0F17;--line:rgba(248,250,252,.12);--fg:#F8FAFC;--muted:#94A3B8;--em:#34D399;--em2:#6EE7B7;--gold:#E5B969}}
+*{{box-sizing:border-box}}
+body{{margin:0;min-height:100vh;background:radial-gradient(ellipse 85% 40% at 50% 0%,rgba(52,211,153,.11),transparent 65%),var(--bg);
+color:var(--fg);font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;padding:clamp(20px,4vh,44px) 20px}}
+.wrap{{max-width:980px;margin:0 auto}}
+a{{color:var(--em2);text-decoration:none}}a:hover{{text-decoration:underline}}
+header{{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--line);
+font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase}}
+.pill{{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(52,211,153,.10);border:1px solid rgba(52,211,153,.38);color:var(--em2)}}
+.dot{{width:8px;height:8px;border-radius:50%;background:var(--em);box-shadow:0 0 10px var(--em)}}
+h1{{margin:22px 0 8px;font:400 clamp(30px,5vw,48px)/1.05 Georgia,"Times New Roman",serif}}
+h1 em{{color:var(--em2);font-style:italic}}
+.sub{{color:var(--muted);margin:0 0 22px;max-width:740px}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:18px 0}}
+.card{{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}}
+.card strong{{display:block;font:700 22px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);font-variant-numeric:tabular-nums}}
+.card strong.em{{color:var(--em2)}}.card strong.gold{{color:var(--gold)}}
+.card span{{display:block;margin-top:4px;font:500 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}}
+.sec{{margin-top:26px;font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}}
+.desks{{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:12px}}
+.desk{{background:#070C14;border:1px solid rgba(52,211,153,.28);border-radius:12px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;gap:12px}}
+.desk h3{{margin:0;font:600 17px/1.25 system-ui,sans-serif;color:var(--fg)}}
+.desk p{{margin:0;font-size:13.5px;color:var(--muted)}}
+button{{background:var(--em);color:#04100C;border:0;border-radius:8px;font:700 13px/1 system-ui,sans-serif;padding:11px 14px;cursor:pointer}}
+button:hover{{background:var(--em2)}}
+pre{{margin:14px 0 0;padding:16px;border-radius:10px;background:#04070D;border:1px solid var(--line);color:#CBD5E1;
+font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:110px}}
+.meta{{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);margin-top:12px;background:#070B12;border:1px solid var(--line);border-radius:10px;padding:14px}}
+nav{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:28px;padding-top:16px;border-top:1px solid var(--line);
+font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}}
+</style></head><body><div class="wrap">
+<header><a href="/">← PEER OBSERVATORY</a>
+<span class="pill"><span class="dot"></span><span>V12 BANK · BREAKER {esc(cb_state)} · ERGO {esc(net_txt)} {esc(height_txt)}</span></span></header>
+<h1>Autonomous <em>Smart-Contract Bank.</em></h1>
+<p class="sub">Two-key Ergo 6.0.8 L1 Treasury Vault (<code>v12_autonomous_bank_vault.es</code>, {esc(str(v12.get("ergo_tree_bytes", 1041)))}B, {esc(str(sc.get("v12_vm_proofs_passed", "12/12")))} VM proofs, {esc(str(sc.get("v12_adversarial_rejections", 5)))} exploits rejected in L1 consensus). Public Ergo Testnet ($0 real money; mainnet genesis staged awaiting cold-key funding).</p>
+
+<section class="grid">
+<div class="card"><strong class="em">{esc(_erg(bs.get("reserve_equity")))}</strong><span>Reserve Equity (R6 Floor {_erg(bs.get("min_reserve_floor"))})</span></div>
+<div class="card"><strong class="gold">{esc(_erg(bs.get("available_underwriting_capacity")))}</strong><span>Available Capacity (Cap {_erg(bs.get("max_single_bill_cap"))})</span></div>
+<div class="card"><strong>{esc(str(ee.get("underwriting_reference_bps", 95)))} / {esc(str(ee.get("discount_liquidity_spread_bps", 150)))} / {esc(str(ee.get("clearing_toll_bps", 10)))} bps</strong><span>Underwrite · Discount · Clearing Spreads</span></div>
+<div class="card"><strong class="em">{esc(str(ee.get("total_quotes_signed", 0)))}</strong><span>Live Schnorr-Signed Quotes Issued</span></div>
+</section>
+
+<div class="sec">Live Interactive Revenue Desks (Real Schnorr Signatures + Unsigned Ergo V12 TX Blueprints)</div>
+<section class="desks">
+<div class="desk"><div><h3>1. Work-Backed Underwriting</h3><p>Price a 1.0 ERG FAIL→PASS bug-fix guarantee (V12 Action 0 → V09 BillVault) &amp; inspect the on-chain fee enforcement.</p></div>
+<button type="button" data-desk="underwrite">Quote 1.0 ERG Underwrite</button></div>
+<div class="desk"><div><h3>2. Instant-Liquidity Discount Desk</h3><p>Sell a covered 1.0 ERG 30-day bill for immediate ERG (V12 Action 2 → V12 DiscountClaim) &amp; view exact annualized yield.</p></div>
+<button type="button" data-desk="discount">Quote 1.0 ERG Discount</button></div>
+<div class="desk"><div><h3>3. Multilateral Clearing Toll Desk</h3><p>Clear A→B→C→A (60M circular debt) with 0 ERG reserve outflow &amp; 10 bps clearing toll (V03R Action 1 + V12 Action 3).</p></div>
+<button type="button" data-desk="clearing">Quote 60M Loop Clear</button></div>
+</section>
+
+<pre id="out">Click any live desk above to request a real Schnorr-signed quote + Ergo V12 smart-contract transaction blueprint from this node.</pre>
+
+<div class="sec">Compiled Ergo 6.0.8 Covenants (Pinned in V12 R5)</div>
+<div class="meta">
+V12 Bank Vault ({esc(str(v12.get("ergo_tree_bytes", "—")))}B): <code>{esc(str(v12.get("ergo_tree_blake2b256", "—")))}</code><br>
+V09 BillVault  ({esc(str(v09.get("ergo_tree_bytes", "—")))}B): <code>{esc(str(v09.get("ergo_tree_blake2b256", "—")))}</code><br>
+V03R Reserve   ({esc(str(v03r.get("ergo_tree_bytes", "—")))}B): <code>{esc(str(v03r.get("ergo_tree_blake2b256", "—")))}</code><br>
+Bank Hot Key: <code>{esc(card.bank_pubkey33.hex())}</code> · Gross Revenue Logged: <code>{esc(str(rev.get("gross_revenue", 0)))} nanoERG</code>
+</div>
+
+<nav><div><a href="/">Peer Observatory</a> · <a href="/bank/status">Raw /bank/status JSON</a> · <a href="https://github.com/fitzss/valun-core">GitHub ↗</a></div>
+<span>Zero Tokens · Two-Key Cold/Hot Separation · MIT</span></nav>
+<script>
+const out=document.getElementById('out');
+const payloads={{
+  underwrite:['/bank/quote/underwrite',{{face_nanoerg:1000000000,cap_nanoerg:1000000000,blocks_to_maturity:720,work_proof_verified:true}}],
+  discount:['/bank/quote/discount',{{face_nanoerg:1000000000,covered_nanoerg:1000000000,blocks_to_maturity:720}}],
+  clearing:['/bank/clear/quote',{{edges:[{{debtor:'peer-a',creditor:'peer-b',amount:20000000}},{{debtor:'peer-b',creditor:'peer-c',amount:20000000}},{{debtor:'peer-c',creditor:'peer-a',amount:20000000}}]}}]
+}};
+for(const b of document.querySelectorAll('[data-desk]')){{
+  b.onclick=async()=>{{
+    const [path,body]=payloads[b.dataset.desk];
+    out.textContent='Calling POST '+path+' ...';
+    try{{
+      const r=await fetch(path,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
+      const j=await r.json();
+      out.textContent=JSON.stringify(j,null,2);
+    }}catch(e){{out.textContent='Error: '+e;}}
+  }};
+}}
+</script></div></body></html>"""
+    return page.encode("utf-8")

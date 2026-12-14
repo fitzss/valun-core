@@ -13,6 +13,8 @@ EXPECTED_CONTRACTS = (
     "v03c_prepaid_channel.es",
     "v03r_anti_omission_reserve.es",
     "v09_acceptance_vault.es",
+    "v12_autonomous_bank_vault.es",
+    "v12_discount_claim.es",
     "v19_demo1_backed_redemption.es",
     "v19_demo3_customer_order.es",
     "v19_demo3_house_guarantee.es",

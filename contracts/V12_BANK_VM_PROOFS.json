@@ -1,0 +1,107 @@
+{
+  "schema": "valun-v12-bank-vm-proofs/1",
+  "compiler": "ergo-6.0.8 (sigmastate offline /script/p2sAddress)",
+  "cases_total": 12,
+  "cases_passed": 12,
+  "adversarial_rejections": 5,
+  "v12_vault_ergo_tree_bytes": 1041,
+  "v12_claim_ergo_tree_bytes": 67,
+  "cases": [
+    {
+      "case": "v12_action0_underwrite_v09_and_collect_fee",
+      "category": "happy_path",
+      "passed": true,
+      "cost": 369,
+      "sigma_result": "{\"op\": -51, \"h\": \"03c30bf317c49d6e97b3b321e89f2795abc66c55184fffce5b0c45c206bf4b7def\"}",
+      "description": "Underwrites 1.0 ERG V09 BillVault and enforces 95 bps fee compounding into R7(1)."
+    },
+    {
+      "case": "v12_attack_hot_key_divert_to_p2pk_rejected",
+      "category": "adversarial_rejection",
+      "passed": true,
+      "cost": 275,
+      "sigma_result": "TrivialProp(False)",
+      "description": "Compromised hot key cannot divert vault ERG to non-V09 P2PK output (R5 tree hash check rejects)."
+    },
+    {
+      "case": "v12_attack_exceed_single_bill_cap_rejected",
+      "category": "adversarial_rejection",
+      "passed": true,
+      "cost": 320,
+      "sigma_result": "TrivialProp(False)",
+      "description": "L1 consensus rejects single bill cap above R6(1) maxSingleBillCap."
+    },
+    {
+      "case": "v12_attack_sub_floor_fee_waiver_rejected",
+      "category": "adversarial_rejection",
+      "passed": true,
+      "cost": 333,
+      "sigma_result": "TrivialProp(False)",
+      "description": "L1 consensus rejects fee below ceil(C * minFeeBps / 10000)."
+    },
+    {
+      "case": "v12_attack_breach_min_reserve_floor_rejected",
+      "category": "adversarial_rejection",
+      "passed": true,
+      "cost": 263,
+      "sigma_result": "TrivialProp(False)",
+      "description": "L1 consensus rejects transition breaching R6(0) minReserveFloor."
+    },
+    {
+      "case": "v12_action1_settle_and_compound_profit",
+      "category": "happy_path",
+      "passed": true,
+      "cost": 347,
+      "sigma_result": "{\"op\": -51, \"h\": \"03c30bf317c49d6e97b3b321e89f2795abc66c55184fffce5b0c45c206bf4b7def\"}",
+      "description": "Recycles 1.0 ERG principal + compounds 25M profit into Bank Vault and increments totalDealsSettled."
+    },
+    {
+      "case": "v12_action2_secondary_discount_desk_purchase",
+      "category": "happy_path",
+      "passed": true,
+      "cost": 391,
+      "sigma_result": "{\"op\": -51, \"h\": \"03c30bf317c49d6e97b3b321e89f2795abc66c55184fffce5b0c45c206bf4b7def\"}",
+      "description": "Secondary discount purchase locks V12 DiscountClaim bound to bankHotPk with 250 bps spread >= 50 bps floor."
+    },
+    {
+      "case": "v12_attack_circuit_breaker_halts_new_risk",
+      "category": "adversarial_rejection",
+      "passed": true,
+      "cost": 334,
+      "sigma_result": "TrivialProp(False)",
+      "description": "On-chain drawdown circuit breaker (R7(2) >= R6(4)) cryptographically halts new underwriting/discounting."
+    },
+    {
+      "case": "v12_action1_runoff_allowed_when_breaker_halted",
+      "category": "happy_path",
+      "passed": true,
+      "cost": 347,
+      "sigma_result": "{\"op\": -51, \"h\": \"03c30bf317c49d6e97b3b321e89f2795abc66c55184fffce5b0c45c206bf4b7def\"}",
+      "description": "Existing bills still settle cleanly back into reserves during circuit-breaker runoff."
+    },
+    {
+      "case": "v12_action3_clearing_toll_and_avl_anchor",
+      "category": "happy_path",
+      "passed": true,
+      "cost": 302,
+      "sigma_result": "{\"op\": -51, \"h\": \"03c30bf317c49d6e97b3b321e89f2795abc66c55184fffce5b0c45c206bf4b7def\"}",
+      "description": "Deposits 10 bps multilateral clearing toll directly into Bank Vault and commits fresh 32B AVL+ digest in R8."
+    },
+    {
+      "case": "v12_action4_owner_cold_key_only_control",
+      "category": "happy_path",
+      "passed": true,
+      "cost": 113,
+      "sigma_result": "{\"op\": -51, \"h\": \"03052e971ee4c853974b4f7fb6ab11e87e49c1e990c67ff8dad2e8567ade4f7f45\"}",
+      "description": "Action 4 treasury sweep resolves exclusively to ProveDlog(ownerColdPk); bankHotPk cannot execute it."
+    },
+    {
+      "case": "v12_discount_claim_permissionless_maturity_repay",
+      "category": "happy_path",
+      "passed": true,
+      "cost": 53,
+      "sigma_result": "TrivialProp(True)",
+      "description": "Issuer can permissionlessly repay full faceF directly to bankHotPk at/before maturityHeight."
+    }
+  ]
+}

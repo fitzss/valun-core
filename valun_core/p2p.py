@@ -44,7 +44,7 @@ from .cbor import (
     domain_hash_cbor,
     jcs_encode,
 )
-from ._observatory import observatory, prefers_html
+from ._observatory import bank_console, observatory, prefers_html
 from .schnorr import KeyPair, schnorr_verify, validate_pubkey
 
 MAX_ENVELOPE_BYTES = 256 * 1024  # 256 KiB hard wire ceiling
@@ -1111,12 +1111,16 @@ class DirectPeerTransport:
         get_peer_card: Callable[[], PeerCard],
         on_envelope_bytes: Callable[[bytes], tuple[int, bytes]],
         get_status: Callable[[], dict[str, Any]] | None = None,
+        get_bank_status: Callable[[], dict[str, Any]] | None = None,
+        on_bank_post: Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     ) -> None:
         self.host = host
         self._requested_port = int(port)
         self._get_peer_card = get_peer_card
         self._on_envelope_bytes = on_envelope_bytes
         self._get_status = get_status
+        self._get_bank_status = get_bank_status
+        self._on_bank_post = on_bank_post
         self._server: _ValunThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._actual_port: int | None = None
@@ -1146,6 +1150,8 @@ class DirectPeerTransport:
             get_card = self._get_peer_card
             handle_env = self._on_envelope_bytes
             get_status = self._get_status
+            get_bank_status = self._get_bank_status
+            handle_bank_post = self._on_bank_post
 
             class _Handler(BaseHTTPRequestHandler):
                 protocol_version = "HTTP/1.1"
@@ -1247,10 +1253,56 @@ class DirectPeerTransport:
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
+                    if path in ("/bank", "/bank/status") and get_bank_status is not None:
+                        try:
+                            bstat = get_bank_status()
+                            if path == "/bank" and prefers_html(self.headers):
+                                body = bank_console(bstat, get_card())
+                                self.send_response(200)
+                                self._send_cors_headers()
+                                self.send_header("Content-Type", "text/html; charset=utf-8")
+                                self.send_header("Cache-Control", "no-store")
+                                self.send_header("Vary", "Accept")
+                                self.send_header("X-Content-Type-Options", "nosniff")
+                                self.send_header("Content-Length", str(len(body)))
+                                self.end_headers()
+                                self.wfile.write(body)
+                                return
+                            self._send_json(200, bstat)
+                        except Exception as exc:
+                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        return
                     self._send_cbor(404, cbor_encode({"error": "E_NOT_FOUND", "path": path}))
 
                 def do_POST(self) -> None:
                     path = urllib.parse.urlsplit(self.path).path
+                    if path in ("/bank/quote/underwrite", "/bank/quote/discount", "/bank/clear/quote") and handle_bank_post is not None:
+                        cl_hdr = self.headers.get("Content-Length")
+                        if cl_hdr is None:
+                            self._send_json(411, {"ok": False, "error": "E_LENGTH_REQUIRED"})
+                            return
+                        try:
+                            length = int(cl_hdr)
+                        except ValueError:
+                            self._send_json(400, {"ok": False, "error": "E_BAD_LENGTH"})
+                            return
+                        if length <= 0 or length > 65_536:
+                            self._send_json(413 if length > 65_536 else 400, {"ok": False, "error": "E_INVALID_BODY_SIZE"})
+                            return
+                        raw = self.rfile.read(length)
+                        try:
+                            req_obj = json.loads(raw.decode("utf-8"))
+                            if not isinstance(req_obj, dict):
+                                raise ValueError("JSON body must be an object")
+                        except Exception as exc:
+                            self._send_json(400, {"ok": False, "error": "E_INVALID_JSON", "message": str(exc)})
+                            return
+                        try:
+                            st, resp_obj = handle_bank_post(path, req_obj)
+                            self._send_json(st, resp_obj)
+                        except Exception as exc:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL", "message": str(exc)})
+                        return
                     if path != "/valun/p2p/envelope":
                         self._send_cbor(404, cbor_encode({"error": "E_NOT_FOUND", "path": path}))
                         return

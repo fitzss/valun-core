@@ -9,6 +9,7 @@ manually exchanged Schnorr-signed `PeerCard`s.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -22,6 +23,7 @@ from .acceptance_house import (
     SpecialistHouseProfile,
 )
 from .avl import ScorexAvlTree
+from .bank_engine import AutonomousBankEngine, BankEngineError, BankRiskConfig
 from .cbor import (
     CborError,
     blake2b256,
@@ -279,6 +281,8 @@ class ValunNode:
         acceptance_circuit: AcceptanceCircuit | None = None,
         house_profile: SpecialistHouseProfile | None = None,
         min_accept_bid_bps: int = DEFAULT_MIN_ACCEPT_BID_BPS,
+        ergo_node_url: str | None = None,
+        bank_risk_config: BankRiskConfig | None = None,
         auto_start: bool = True,
     ) -> None:
         validate_pubkey(owner_pubkey)
@@ -324,12 +328,26 @@ class ValunNode:
         self._inbound_lock = threading.RLock()
         self._peer_card: PeerCard | None = None
 
+        resolved_ergo_url = ergo_node_url if ergo_node_url is not None else os.environ.get("VALUN_ERGO_NODE_URL", "").strip() or None
+        self.bank_engine = AutonomousBankEngine(
+            self.ledger._conn,
+            bank_hot_pubkey33=bank_keypair.pubkey,
+            sign_fn=self._transport_sign,
+            owner_cold_pubkey33=owner_pubkey,
+            config=bank_risk_config,
+            ergo_node_url=resolved_ergo_url,
+            get_avl_digest_hex=lambda: self.avl_digest_hex,
+            house_profile=house_profile,
+        )
+
         self.transport = DirectPeerTransport(
             host=self.host,
             port=self._requested_port,
             get_peer_card=self.get_peer_card,
             on_envelope_bytes=self._on_http_envelope_bytes,
             get_status=self.get_public_status,
+            get_bank_status=self.bank_engine.status,
+            on_bank_post=self._on_http_bank_post,
         )
         if auto_start:
             self.start()
@@ -425,8 +443,48 @@ class ValunNode:
                 "peer_card_cbor": "/valun/p2p/card",
                 "peer_card_json": "/valun/p2p/card.json",
                 "p2p_envelope": "/valun/p2p/envelope",
+                "bank_console": "/bank",
+                "bank_status": "/bank/status",
+                "bank_quote_underwrite": "/bank/quote/underwrite",
+                "bank_quote_discount": "/bank/quote/discount",
+                "bank_clear_quote": "/bank/clear/quote",
             },
         }
+
+    def _on_http_bank_post(self, path: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """Dispatch live Autonomous Smart-Contract Bank REST desk requests."""
+        try:
+            if path == "/bank/quote/underwrite":
+                res = self.bank_engine.quote_underwrite(
+                    face_nanoerg=int(payload.get("face_nanoerg", 0)),
+                    cap_nanoerg=int(payload["cap_nanoerg"]) if payload.get("cap_nanoerg") is not None else None,
+                    blocks_to_maturity=int(payload.get("blocks_to_maturity", 720)),
+                    work_proof_verified=bool(payload.get("work_proof_verified", True)),
+                    issuer_pubkey_hex=payload.get("issuer_pubkey_hex"),
+                    bearer_pubkey_hex=payload.get("bearer_pubkey_hex"),
+                )
+                return 200, res
+            if path == "/bank/quote/discount":
+                res = self.bank_engine.quote_discount(
+                    face_nanoerg=int(payload.get("face_nanoerg", 0)),
+                    covered_nanoerg=int(payload.get("covered_nanoerg", 0)),
+                    blocks_to_maturity=int(payload.get("blocks_to_maturity", 720)),
+                    issuer_paid_history=int(payload.get("issuer_paid_history", 0)),
+                    issuer_due_history=int(payload.get("issuer_due_history", 0)),
+                    issuer_pubkey_hex=payload.get("issuer_pubkey_hex"),
+                    bill_id_hex=payload.get("bill_id_hex"),
+                )
+                return 200, res
+            if path == "/bank/clear/quote":
+                edges = payload.get("edges")
+                if not isinstance(edges, list):
+                    raise BankEngineError("edges must be a JSON array", error_code="E_INVALID_EDGES")
+                return 200, self.bank_engine.quote_clearing(edges=edges)
+            return 404, {"ok": False, "error": "E_NOT_FOUND", "path": path}
+        except BankEngineError as exc:
+            return 400, {"ok": False, "error": exc.error_code, "message": str(exc)}
+        except (ValueError, TypeError) as exc:
+            return 400, {"ok": False, "error": "E_INVALID_PARAMS", "message": str(exc)}
 
     def start(self) -> PeerCard:
         url = self.transport.start()
@@ -475,6 +533,8 @@ class ValunNode:
         acceptance_circuit: AcceptanceCircuit | None = None,
         house_profile: SpecialistHouseProfile | None = None,
         min_accept_bid_bps: int = DEFAULT_MIN_ACCEPT_BID_BPS,
+        ergo_node_url: str | None = None,
+        bank_risk_config: BankRiskConfig | None = None,
         auto_start: bool = True,
     ) -> ValunNode:
         """Reopen an existing node strictly from its SQLite WAL DB on disk (crash-restart durability)."""

@@ -363,9 +363,16 @@ def verify_bundled_contracts() -> dict[str, Any]:
 
     v03r_src = _load_package_bytes("v03r_anti_omission_reserve.es")
     v03c_src = _load_package_bytes("v03c_prepaid_channel.es")
+    v12_src = _load_package_bytes("v12_autonomous_bank_vault.es")
+    v12_claim_src = _load_package_bytes("v12_discount_claim.es")
+    v12_vm = _load_package_json("V12_BANK_VM_PROOFS.json")
     assert hashlib.sha256(v03r_src).hexdigest() == manifest["contracts"]["v03r_anti_omission_reserve.es"]["source_sha256"]
     assert hashlib.sha256(v03c_src).hexdigest() == manifest["contracts"]["v03c_prepaid_channel.es"]["source_sha256"]
+    assert hashlib.sha256(v12_src).hexdigest() == manifest["contracts"]["v12_autonomous_bank_vault.es"]["source_sha256"]
+    assert hashlib.sha256(v12_claim_src).hexdigest() == manifest["contracts"]["v12_discount_claim.es"]["source_sha256"]
     assert vm["cases_passed"] == vm["cases_total"] == 14
+    assert v12_vm["cases_passed"] == v12_vm["cases_total"] == 12
+    assert v12_vm["adversarial_rejections"] == 5
     assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
     assert chain["summary"]["all_invariants_passed"] is True
@@ -383,6 +390,10 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v03r_ergotree_bytes": manifest["contracts"]["v03r_anti_omission_reserve.es"]["ergo_tree_bytes"],
         "v03r_k16_box_bytes": manifest["contracts"]["v03r_anti_omission_reserve.es"]["v03r_worst_case_k16_box_bytes"],
         "v03c_ergotree_bytes": manifest["contracts"]["v03c_prepaid_channel.es"]["ergo_tree_bytes"],
+        "v12_bank_vault_ergotree_bytes": manifest["contracts"]["v12_autonomous_bank_vault.es"]["ergo_tree_bytes"],
+        "v12_discount_claim_ergotree_bytes": manifest["contracts"]["v12_discount_claim.es"]["ergo_tree_bytes"],
+        "v12_bank_vm_proofs_passed": f"{v12_vm['cases_passed']}/{v12_vm['cases_total']}",
+        "v12_bank_adversarial_rejections": v12_vm["adversarial_rejections"],
         "vm_proofs_passed": f"{vm['cases_passed']}/{vm['cases_total']}",
         "chain_proofs_mined_txs": chain["summary"]["confirmed_protocol_transactions"],
         "chain_proofs_negative_rejected": chain["summary"]["negative_attacks_rejected"],
@@ -516,6 +527,7 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
         public_url=getattr(args, "public_url", None),
         acceptance_circuit=circuit,
         house_profile=PROOF_ACCEPTANCE if is_house else None,
+        ergo_node_url=getattr(args, "ergo_node_url", None),
         auto_start=True,
     )
     mandate = _make_signed_mandate(
@@ -803,6 +815,57 @@ def _cmd_setup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _http_json_call(url: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    import urllib.request
+
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _cmd_bank(args: argparse.Namespace) -> int:
+    base = args.url.rstrip("/")
+    if args.bank_cmd == "status":
+        res = _http_json_call(f"{base}/bank/status")
+        print(json.dumps(res, indent=2))
+        return 0
+    if args.bank_cmd == "desk":
+        status = _http_json_call(f"{base}/bank/status")
+        uw = _http_json_call(
+            f"{base}/bank/quote/underwrite",
+            {"face_nanoerg": 1_000_000_000, "cap_nanoerg": 1_000_000_000, "blocks_to_maturity": 720, "work_proof_verified": True},
+        )
+        disc = _http_json_call(
+            f"{base}/bank/quote/discount",
+            {"face_nanoerg": 1_000_000_000, "covered_nanoerg": 1_000_000_000, "blocks_to_maturity": 720},
+        )
+        clr = _http_json_call(
+            f"{base}/bank/clear/quote",
+            {
+                "edges": [
+                    {"debtor": "peer-a", "creditor": "peer-b", "amount": 20_000_000},
+                    {"debtor": "peer-b", "creditor": "peer-c", "amount": 20_000_000},
+                    {"debtor": "peer-c", "creditor": "peer-a", "amount": 20_000_000},
+                ]
+            },
+        )
+        out = {"ok": True, "bank_status": status, "underwrite_quote": uw, "discount_quote": disc, "clearing_quote": clr}
+        if args.json:
+            print(json.dumps(out, indent=2))
+            return 0
+        print(f"valun-core v{__version__} — Live Autonomous Smart-Contract Bank Desk @ {base}")
+        print(f"  Ergo Chain         : {status['ergo_chain'].get('network')} height={status['ergo_chain'].get('full_height')} (breaker={status['circuit_breaker']['state']})")
+        print(f"  1. Underwrite Desk : 1.0 ERG work-backed -> {uw['quote']['fee_bps']} bps fee ({uw['quote']['fee_nanoerg']:,} nanoERG) | V12 Action 0")
+        print(f"  2. Discount Desk   : 1.0 ERG covered -> {disc['quote']['executable_bid_bps']} bps instant payout ({disc['quote']['bank_spread_nanoerg']:,} spread, {disc['quote']['annualized_yield_bps']} bps APY)")
+        print(f"  3. Clearing Desk   : 60M loop -> {clr['quote']['extinguished_nanoerg']:,} cleared, 0 ERG outflow, {clr['quote']['clearing_toll_nanoerg']:,} nanoERG toll ({clr['quote']['clearing_toll_bps']} bps)")
+        return 0
+    return 1
+
+
 def _cmd_connect(args: argparse.Namespace) -> int:
     res = run_live_connect(args.url)
     if args.json:
@@ -851,6 +914,7 @@ def main(argv: list[str] | None = None) -> int:
     p_start.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1)")
     p_start.add_argument("--port", type=int, default=0, help="Bind port (0 = ephemeral)")
     p_start.add_argument("--public-url", default=None, help="Advertised external URL for PeerCard (e.g. https://...)")
+    p_start.add_argument("--ergo-node-url", default=None, help="Optional Ergo REST node URL for live chain sync (e.g. http://176.9.15.237:9052)")
     p_start.add_argument("--acceptance-house", action="store_true", help="Enable competing FIFO-INTERVAL-1 Acceptance House role")
     p_start.add_argument("--db", default="valun_node.db", help="SQLite WAL ledger file path")
     p_start.add_argument("--seed", default=None, help="Optional 64-hex deterministic seed (dev/test only)")
@@ -865,6 +929,16 @@ def main(argv: list[str] | None = None) -> int:
     p_connect.add_argument("url", help="Remote peer base URL (http:// or https://)")
     p_connect.add_argument("--json", action="store_true", help="Output structured JSON")
     p_connect.set_defaults(func=_cmd_connect)
+
+    p_bank = sub.add_parser("bank", help="Inspect or query a live Valun V12 Autonomous Smart-Contract Bank")
+    bank_sub = p_bank.add_subparsers(dest="bank_cmd", required=True)
+    p_bstat = bank_sub.add_parser("status", help="Fetch live /bank/status balance sheet, covenants & chain height")
+    p_bstat.add_argument("url", help="Remote bank base URL (e.g. https://valun-peer.fly.dev)")
+    p_bstat.set_defaults(func=_cmd_bank)
+    p_bdesk = bank_sub.add_parser("desk", help="Run all 3 live revenue desks (Underwrite, Discount, Clearing) against a remote bank")
+    p_bdesk.add_argument("url", help="Remote bank base URL (e.g. https://valun-peer.fly.dev)")
+    p_bdesk.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_bdesk.set_defaults(func=_cmd_bank)
 
     p_setup = sub.add_parser("setup", help="1-command safe MCP setup for Claude Code or Cursor ($0 default spend cap)")
     p_setup.add_argument("target", choices=["claude", "cursor", "print"], help="Client to configure (claude, cursor, or print)")

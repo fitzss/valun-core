@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "valun-core"
-version = "0.2.3"
+version = "0.3.0"
 description = "State-Independent Digital Free Banking & Anti-Omission Ergo Covenants for AI Agents and Borderless Humans"
 readme = "README.md"
 license = { text = "MIT" }
