@@ -147,7 +147,7 @@ class ErgoChainObserver:
         self.node_url = node_url.rstrip("/") if node_url else None
         self._ttl = float(cache_ttl_sec)
         self._lock = threading.Lock()
-        self._last_fetch: float = 0.0
+        self._last_fetch: float = -1e9
         self._cached: dict[str, Any] = {
             "configured": bool(self.node_url),
             "reachable": False,
