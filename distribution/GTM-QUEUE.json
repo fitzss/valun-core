@@ -94,7 +94,7 @@
       "mainnet_funded_tx": "f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa",
       "posts": [
         {
-          "text": "Nine Ergo Mainnet transactions. Live capture from today.\n\n- 6 active UTXOs · 0.0730 ERG canary locked (3/3 quorum)\n- L1 proveDHTuple audit, 1-of-4 ring, Pedersen split (0.100 -> 0.060 + 0.040 hidden)\n- V16 64-bit range proof in 225ms · negative wrap blocked",
+          "text": "Nine Ergo Mainnet transactions, captured live today.\n\n- 0.07 ERG real-money canary, 3/3 quorum\n- L1 proveDHTuple audit, 1-of-4 ring, Pedersen split (0.100 -> 0.060 + 0.040 hidden)\n- 64-bit range proof · negative wrap blocked",
           "media": "C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-mainnet-live-demo-16x9.mp4"
         },
         {
@@ -102,22 +102,6 @@
         },
         {
           "text": "Run the 64-bit range proof and peer check locally:\n\nuvx valun-core privacy range64\nuvx valun-core connect https://valun-peer.fly.dev\n\n9-TX ledger & treasury receipts:\nhttps://valun-peer.fly.dev/bank/scale/health\nhttps://valun-peer.fly.dev/bank/treasury"
-        }
-      ]
-    },
-    {
-      "id": "blank-column-scifi-film",
-      "status": "scheduled",
-      "scheduled_at": "2026-12-14T17:00:00-05:00",
-      "timezone": "America/New_York",
-      "mainnet_funded_tx": "f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa",
-      "posts": [
-        {
-          "text": "THE BLANK COLUMN (1:19)\n\n04:11 at an automated freight depot.\nAn unlisted hull sits in Bay 3 with 0.00 on account, and the night clerk keeps leaving the left column of the ledger empty.\n\nSound on.",
-          "media": "C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-blank-column-16x9.mp4"
-        },
-        {
-          "text": "The four lines on the pocket verifier aren’t fiction: hidden liabilities, provable reserves >= total + floor, omitted-book rejection, and read-only viewing keys—live on Ergo Mainnet.\n\nTry the live proofs (zero wallet):\nhttps://valun-peer.fly.dev/privacy\nhttps://fitzss.github.io/valun-core/"
         }
       ]
     },

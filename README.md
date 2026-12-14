@@ -19,6 +19,8 @@
 
 <p align="center"><strong>67 / 67</strong> offline Ergo 6.0.8 Sigma VM proofs &nbsp;·&nbsp; <strong>0 / 10,000</strong> local spending-limit escapes &nbsp;·&nbsp; Python 3.12+ stdlib &nbsp;·&nbsp; MIT</p>
 
+> **Live capital scope:** Small operator-funded Ergo Mainnet canary (~0.07 real ERG; zero external deposits). The earlier 16/16 clearing proofs below were on public Ergo Testnet (`$0` real money).
+
 <p align="center">
   <a href="https://valun-peer.fly.dev/privacy"><strong>V15 ZK Dark-Pool Lab ↗</strong></a> &nbsp;·&nbsp;
   <a href="https://valun-peer.fly.dev/bank"><strong>Mainnet Bank Console ↗</strong></a> &nbsp;·&nbsp;
@@ -63,9 +65,9 @@ A new ledger starts at **`$0`**; raising it requires your explicit owner signatu
 
 ---
 
-## Live Ergo Mainnet Proofs (Blocks `#1,937,802` & `#1,937,813`)
+## Live Ergo Mainnet Proofs (Canary Genesis &amp; Autonomous Transitions)
 
-The operator supplied all **`0.0700 ERG`** locked in the [four canary contracts](https://github.com/fitzss/valun-core/blob/main/contracts/ERGO_MAINNET_LIVE_PROOFS.json) (**zero external deposits**). The [Owner Treasury dust test](https://github.com/fitzss/valun-core/blob/main/contracts/TREASURY_PAYOUT_LOG.jsonl) was a separate payout from the operating wallet.
+Small operator-funded Ergo Mainnet canary (**~0.07 real ERG** locked across live contracts; **zero external deposits**). The earlier 16/16 clearing proofs in the section below were run on public Ergo Testnet (`$0` real money). Genesis locked `0.0700 ERG` across the [four canary contracts](https://github.com/fitzss/valun-core/blob/main/contracts/ERGO_MAINNET_LIVE_PROOFS.json), followed by the [Owner Treasury dust test](https://github.com/fitzss/valun-core/blob/main/contracts/TREASURY_PAYOUT_LOG.jsonl) and live L1 ZK / autonomous transitions ([`V15_MAINNET_ZK_TRANSITIONS.json`](https://github.com/fitzss/valun-core/blob/main/contracts/V15_MAINNET_ZK_TRANSITIONS.json), [`BANK_HOT_MAINNET_OPS.json`](https://github.com/fitzss/valun-core/blob/main/contracts/BANK_HOT_MAINNET_OPS.json)).
 
 | Block | Contract or transfer | Amount | Transaction | What the receipt shows |
 |---|---|---:|---|---|

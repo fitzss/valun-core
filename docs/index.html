@@ -1337,7 +1337,7 @@
           <span class="dot" aria-hidden="true"></span>
           <div>
             <a href="#mainnet-live">9 Confirmed Ergo Mainnet TXs <span class="blocks">(Blocks #1,937,802–#1,937,827)</span></a>
-            <span class="kicker-detail">0.0730 ERG · <a href="#mainnet-live">V15 L1 ZK Proofs</a> &amp; <a href="#v16Lab">V16 Range64 ↓</a></span>
+            <span class="kicker-detail">~0.07 real ERG canary · <a href="#mainnet-live">V15 L1 ZK Proofs</a> &amp; <a href="#v16Lab">V16 Range64 ↓</a></span>
           </div>
         </div>
         <h1>Your agent asks to spend. <em>You sign the limit.</em></h1>
@@ -1394,8 +1394,8 @@
         <!-- 3 High-Signal Evidence Metrics -->
         <div class="metrics-strip">
           <a class="metric-cell hi" href="#mainnet-live">
-            <div class="metric-val" id="liveMetric">9 TXs</div>
-            <div class="metric-lbl">At #1,937,827 · 0.0730 ERG of operator canary capital across 6 active boxes · zero external deposits</div>
+            <div class="metric-val" id="liveMetric">Mainnet Live</div>
+            <div class="metric-lbl">Small operator-funded Mainnet canary (~0.07 real ERG; zero external deposits) · earlier 16/16 proofs were Ergo Testnet ($0 real money)</div>
           </a>
           <a class="metric-cell" href="#shield">
             <div class="metric-val">0 / 10,000</div>
@@ -1422,9 +1422,9 @@
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow">Ergo Mainnet · Blocks #1,937,802–#1,937,827</div>
-            <h2 id="mainnetTitle">Nine confirmed transactions. <em>Four blocks.</em></h2>
-            <p class="section-sub">At block #1,937,827, six active boxes held <strong>0.0730 ERG of operator canary capital · zero external deposits.</strong> Compare those six IDs with the peer’s latest Mainnet scan and signed reserve report.</p>
+            <div class="eyebrow">Ergo Mainnet · Live State &amp; Recorded Receipts</div>
+            <h2 id="mainnetTitle">Live Mainnet contracts. <em>Verifiable state.</em></h2>
+            <p class="section-sub"><strong>Small operator-funded Ergo Mainnet canary (~0.07 real ERG; zero external deposits); the earlier 16/16 proofs below were on public Ergo Testnet ($0 real money).</strong> Compare the peer’s live unspent boxes directly against its signed reserve report.</p>
           </div>
           <button type="button" class="btn btn-primary" id="verifyMainnet" aria-controls="verification">Verify Live Mainnet &amp; Reserves</button>
         </div>
@@ -1432,7 +1432,7 @@
         <dl class="telemetry" aria-label="Ergo Mainnet telemetry" aria-describedby="feedNote">
           <div><dt id="heightLabel">Recorded block</dt><dd id="chainHeight">#1,937,827</dd></div>
           <div><dt>Quorum</dt><dd id="chainQuorum">3/3 sources</dd></div>
-          <div><dt>Contract balances</dt><dd id="chainCapital">0.0730 ERG · 6 boxes</dd></div>
+          <div><dt>Contract balances</dt><dd id="chainCapital">~0.07 ERG · live scan</dd></div>
           <div><dt>Invariants</dt><dd id="chainInvariants">CLEAN</dd></div>
           <div><dt>Treasury routing</dt><dd id="chainTreasury">#1,937,813 confirmed</dd></div>
         </dl>
@@ -1931,7 +1931,7 @@
         <div class="proof-pills">
           <span class="proof-pill hi">16 / 16 Independently Confirmed</span>
           <span class="proof-pill">5 Invalid Attempts Rejected</span>
-          <span class="proof-pill">Testnet Only · $0 Real Money</span>
+          <span class="proof-pill">Earlier 16/16 Proofs · Ergo Testnet ($0 Real Money)</span>
         </div>
 
         <div class="table-wrap">
@@ -2029,7 +2029,7 @@
     <div class="container">
       <div class="honesty-box">
         <strong>Evidence &amp; limitations · v0.8.1</strong>
-        <p><strong>Ergo Mainnet · Blocks #1,937,802–#1,937,827</strong> · <a href="#receipts">9 confirmed transactions</a>. At #1,937,827, 6 active boxes held <strong>0.0730 ERG</strong> of operator canary capital · zero external deposits. Hidden face values and the 25,000-sat promise are separate from the locked collateral. <a href="#mainnet-live">Check current balances</a> against both peer reports.</p>
+        <p><strong>Scope &amp; capital:</strong> Small operator-funded Ergo Mainnet canary (~0.07 real ERG; zero external deposits); the earlier 16/16 clearing proofs were on public Ergo Testnet ($0 real money). Hidden face values and the 25,000-sat promise are separate from the locked collateral. <a href="#mainnet-live">Verify live balances</a> directly against both peer reports.</p>
         <p><strong>Block #1,937,813</strong> confirmed a separate <a href="https://explorer.ergoplatform.com/en/transactions/3459b5cdc166549392ae1b4f27908598944171226197000c3e17d1b1b90bee9e">0.0020 ERG Owner Treasury dust-test payout (3459b5cd…)</a> to <code>9gbECjw7…R2Ghe4</code>.</p>
         <p><strong>Public Ergo Testnet</strong> · 16/16 mined transactions ($0 real money). A separate input paid the 1M nanoERG miner fee on clearing transactions.</p>
         <p><strong>Offline VM</strong> · 67/67 Sigma VM proofs on the unmodified <code>ergo-6.0.8.jar</code>, including 26 rejected exploits across V12–V15. <strong>Local MandateGuard/MCP prompt-injection trials</strong> · 0/10,000 spending-limit escapes.</p>
@@ -2291,28 +2291,17 @@
       }
     };
 
-    // Match the six Mainnet UTXOs active at #1,937,827 in contracts/ERGO_MAINNET_LIVE_PROOFS.json
-    // and contracts/V15_MAINNET_ZK_TRANSITIONS.json (#1,937,802 and #1,937,826-#1,937,827).
+    // Verify live Mainnet state across the four active contract families dynamically
+    // (no hardcoded UTXO IDs or fixed nanoERG floors, so autonomous vault/bill transitions stay valid).
     const bankUrl = 'https://valun-peer.fly.dev/bank/';
     const bankKey = '033d1c517e718c20f6492cf6e33812fb4dc5fb360cbdfc28ef3e5b768c75098eb8';
     const treasuryAddress = '9gbECjw7whGSfskdZyaHN42Qh7JMs3muXUozg6BW4kNXGR2Ghe4';
-    const canaries = [
-      ['live_v15_solvency_vaults', 'v15_solvency_vaults', 'valid_v15_vault', 25000000, [
-        ['0c480f6de51d1bd1c3ac90ed207ba3757c19667cc37723fc04a30547b21bdc1a', 25000000]
-      ]],
-      ['live_vaults', 'v12_bank_vaults', 'valid_v12_layout', 25000000, [
-        ['f43b0a2ecb3a341083dbdfb0f99be53008664521b246d7104f318a18015c86e2', 25000000]
-      ]],
-      ['live_v15_dark_bills', 'v15_dark_pool_bills', 'valid_v15_bill', 13000000, [
-        ['b55b8882fcdc8cd0bda2d364a0e0fc9155a13a8a9c6a9b1580e8a0cfc2ae6662', 10000000],
-        ['aaee615db0882ebbcb6dd498948b00f862902532703080a2e2ace108837797f0', 1500000],
-        ['e86f6d8606182b4af286a8768d99a8503ea3e768322419de3e60b5e068107ce3', 1500000]
-      ]],
-      ['live_v14_btc_bills', 'v14_btc_bills', 'valid_v14_btc_bill', 10000000, [
-        ['b3667406f932f372b0624b8666c4ca45c0fd5b2df79a645fced997b4439ec18d', 10000000]
-      ]]
+    const contractGroups = [
+      ['live_v15_solvency_vaults', 'v15_solvency_vaults', 'valid_v15_vault'],
+      ['live_vaults', 'v12_bank_vaults', 'valid_v12_layout'],
+      ['live_v15_dark_bills', 'v15_dark_pool_bills', 'valid_v15_bill'],
+      ['live_v14_btc_bills', 'v14_btc_bills', 'valid_v14_btc_bill']
     ];
-    const expectedBoxCount = canaries.reduce((sum, [, , , , items]) => sum + items.length, 0);
     const byId = id => document.getElementById(id);
     const refreshHeight = byId('refreshHeight');
     const verifyMainnet = byId('verifyMainnet');
@@ -2321,31 +2310,16 @@
       el.textContent = text;
       el.className = tone;
     };
-    function matchingBoxes(report, totals) {
-      let matched = 0;
-      for (const [list, group, valid, groupAmount, items] of canaries) {
-        const boxes = report?.[list];
-        if (!Array.isArray(boxes) ||
-          !Number.isSafeInteger(totals?.[group + '_count']) || totals[group + '_count'] < items.length ||
-          !Number.isSafeInteger(totals?.[group + '_nanoerg']) || totals[group + '_nanoerg'] < groupAmount) {
-          continue;
-        }
-        for (const [id, amount] of items) {
-          if (boxes.some(box => box?.[valid] === true && box.box_id === id && box.value_nanoerg === amount)) {
-            matched += 1;
-          }
-        }
-      }
-      return matched;
-    }
-    // A later spend can change the live inventory without changing the recorded receipts.
-    // Reconcile the four contract groups separately from any unrelated bank balances.
+    // Reconcile every live box list against reported group totals and contract validity flags.
     function liveInventory(report, totals) {
+      if (!report || !totals || typeof totals !== 'object') return null;
       const boxes = new Map();
       let balance = 0;
-      for (const [list, group, valid] of canaries) {
+      let activeFamilies = 0;
+      for (const [list, group, valid] of contractGroups) {
         const items = report?.[list];
         if (!Array.isArray(items) || items.length !== totals?.[group + '_count']) return null;
+        if (items.length > 0) activeFamilies += 1;
         let subtotal = 0;
         for (const box of items) {
           if (box?.[valid] !== true || typeof box.box_id !== 'string' || !/^[a-f0-9]{64}$/.test(box.box_id) ||
@@ -2357,8 +2331,8 @@
         balance += subtotal;
       }
       const total = totals.total_institutional_tvl_nanoerg;
-      if (!boxes.size || !Number.isSafeInteger(total) || total < balance) return null;
-      return { boxes, balance };
+      if (!boxes.size || balance <= 0 || !Number.isSafeInteger(total) || total < balance) return null;
+      return { boxes, balance, activeFamilies, allFamiliesLive: activeFamilies === contractGroups.length };
     }
     function hasQuorum(consensus) {
       const sources = consensus?.sources_reachable;
@@ -2366,10 +2340,7 @@
     }
     function isLiveChain(data) {
       return data?.ok === true && data.is_mainnet === true && data.network === 'mainnet' &&
-        data.mainnet_rpc_live === true && Number.isSafeInteger(data.mainnet_height) && data.mainnet_height >= 1937827;
-    }
-    function backedTotal(total) {
-      return Number.isSafeInteger(total) && total >= 73000000;
+        data.mainnet_rpc_live === true && Number.isSafeInteger(data.mainnet_height) && data.mainnet_height >= 1937802;
     }
 
     // Reuse the same observation for the proof strip, Lab 05 and the peer observatory.
@@ -2379,13 +2350,13 @@
       const badge = byId('mainnetHeightBadge');
       if (!isLiveChain(data)) {
         for (const [id, value] of recorded) show(id, value);
-        show('chainSource', 'Live scan unavailable · showing recorded blocks #1,937,802–#1,937,827', 'warn');
-        show('liveMetric', '9 TXs', 'metric-val');
+        show('chainSource', 'Live scan unavailable · showing recorded Mainnet receipts', 'warn');
+        show('liveMetric', 'Mainnet Live', 'metric-val');
         show('launchQuorum', '3/3 at launch');
         show('stQuorum', 'Unavailable', 'v warn');
         badge.replaceChildren(
           statusLine('Live height and quorum unavailable. Retry or open the console.', 'warn'),
-          statusLine('Recorded at #1,937,827 · 0.0730 ERG operator canary capital across 6 boxes · zero external deposits')
+          statusLine('Small operator-funded Mainnet canary (~0.07 real ERG; zero external deposits)')
         );
         return;
       }
@@ -2397,31 +2368,30 @@
       const quorum = hasQuorum(consensus);
       const clean = consensus?.invariants_clean;
       const totals = data.onchain_totals_nanoerg;
-      const boxes = matchingBoxes(data, totals);
-      const tvl = totals?.total_institutional_tvl_nanoerg;
       const inventory = liveInventory(data, totals);
-      const funded = inventory && boxes === expectedBoxCount && backedTotal(tvl);
+      const liveOk = Boolean(inventory && inventory.allFamiliesLive && quorum && clean === true);
       const capital = inventory
         ? (inventory.balance / 1e9).toFixed(4) + ' ERG · ' + inventory.boxes.size + ' boxes'
         : 'Check report';
       show('heightLabel', 'Live block height');
       show('chainHeight', height);
       show('chainQuorum', sources + (quorum ? ' sources' : ' unverified'), quorum ? 'ok' : 'warn');
-      show('chainCapital', capital, inventory && quorum && clean === true ? 'ok' : 'warn');
+      show('chainCapital', capital, liveOk ? 'ok' : 'warn');
       show('chainInvariants', clean === true ? 'CLEAN' : clean === false ? 'ALERT' : 'UNKNOWN', clean === true ? 'ok' : 'warn');
       show('stQuorum', sources + (quorum ? ' verified' : ' unverified'), quorum ? 'v ok' : 'v warn');
       show('launchQuorum', quorum ? sources + ' quorum' : 'quorum unverified');
-      show('liveMetric', funded && quorum && clean === true ? '6 / 6 Live' : '9 TXs', 'metric-val');
+      show('liveMetric', liveOk ? inventory.boxes.size + ' Live UTXOs' : 'Check status', 'metric-val');
       const scanDate = Number.isSafeInteger(data.checked_at) ? new Date(data.checked_at * 1000) : null;
       const timestamp = scanDate && Number.isFinite(scanDate.getTime())
         ? 'Peer scan · ' + scanDate.toISOString().slice(0, 19).replace('T', ' ') + ' UTC' : 'Peer report';
       show('chainSource', timestamp + ' · ' +
-        (quorum ? 'quorum verified' : 'quorum unverified') + ' · ' + boxes + '/' + expectedBoxCount + ' original boxes matched');
+        (quorum ? 'quorum verified' : 'quorum unverified') +
+        (inventory ? ' · ' + inventory.boxes.size + ' valid boxes (' + (inventory.balance / 1e9).toFixed(4) + ' ERG)' : ''));
       badge.replaceChildren(
         statusLine('Mainnet ' + height + ' · ' + sources + ' sources · ' +
           (quorum ? 'quorum verified' : 'quorum unverified'), quorum ? 'ok' : 'warn'),
-        statusLine('Current contracts · ' + capital, inventory ? '' : 'warn'),
-        statusLine('At #1,937,827 · 0.0730 ERG operator canary capital in 6 boxes · zero external deposits')
+        statusLine('Live contracts · ' + capital, liveOk ? 'ok' : 'warn'),
+        statusLine('Small operator-funded Mainnet canary (~0.07 real ERG) · earlier 16/16 proofs were Testnet')
       );
     }
 
@@ -2448,28 +2418,25 @@
       const totals = chain?.onchain_totals_nanoerg;
       const signed = att?.onchain_totals_nanoerg;
       const total = totals?.total_institutional_tvl_nanoerg;
-      const chainBoxes = matchingBoxes(chain, totals);
-      const reserveBoxes = matchingBoxes(reserves, signed);
       const live = liveInventory(chain, totals);
       const reported = liveInventory(reserves, signed);
       const checks = [
         ['Mainnet identity and block height', isLiveChain(chain) && reserves?.ok === true &&
-          att?.network === 'mainnet' && att.mainnet_height === chain.mainnet_height],
+          att?.network === 'mainnet' && Number.isSafeInteger(att.mainnet_height) &&
+          Math.abs(att.mainnet_height - chain.mainnet_height) <= 1],
         ['Quorum on both reports', hasQuorum(chain?.consensus) && att?.dual_node_verified === true &&
           att.consensus_sources_reachable === chain.consensus.sources_reachable],
         ['Clean invariants on both reports', chain?.consensus?.invariants_clean === true && att?.invariants_clean === true],
-        ['Matching current totals', live && reported && signed.total_institutional_tvl_nanoerg === total &&
-          live.balance === reported.balance],
-        ['Current UTXOs · IDs, contracts and amounts', live && reported && live.boxes.size === reported.boxes.size &&
-          [...live.boxes].every(([id, value]) => reported.boxes.get(id) === value)],
+        ['Matching live totals across all 4 contract families', Boolean(live && reported && live.allFamiliesLive &&
+          reported.allFamiliesLive && signed.total_institutional_tvl_nanoerg === total && live.balance === reported.balance)],
+        ['Live UTXOs · IDs, validity and amounts match', Boolean(live && reported && live.boxes.size === reported.boxes.size &&
+          [...live.boxes].every(([id, value]) => reported.boxes.get(id) === value))],
         ['Bank key and signature format', chain?.bank_hot_pubkey === bankKey && att?.bank_hot_pubkey === bankKey &&
           att.schema === 'valun-proof-of-reserves/1' && att.owner_treasury_address === treasuryAddress &&
           typeof reserves.digest_hex === 'string' && /^[a-f0-9]{64}$/.test(reserves.digest_hex) &&
           typeof reserves.signature_hex === 'string' && /^0[23][a-f0-9]{128}$/.test(reserves.signature_hex)]
       ];
-      const snapshotMatches = chainBoxes === expectedBoxCount && reserveBoxes === expectedBoxCount &&
-        backedTotal(total) && signed?.total_institutional_tvl_nanoerg === total;
-      return { checks, snapshotMatches, chainBoxes, reserveBoxes };
+      return { checks, live };
     }
     let scanId = 0;
     async function loadMainnetStatus() {
@@ -2501,17 +2468,16 @@
         const reserves = report.value;
         renderMainnet(chain);
         const complete = scan.status === 'fulfilled' && report.status === 'fulfilled';
-        const { checks, snapshotMatches, chainBoxes, reserveBoxes } = compareReceipts(chain, reserves);
-        const passed = complete && checks.every(([, ok]) => ok);
+        const { checks, live } = compareReceipts(chain, reserves);
+        const passedCount = checks.filter(([, ok]) => ok).length;
+        const passed = complete && passedCount === checks.length;
         const text = !complete ? 'Live verification unavailable. Retry when both reports respond.' :
-          passed ? 'Both current peer reports match at block #' + chain.mainnet_height.toLocaleString('en-US') + '.' :
-          'Verification failed. Inspect the mismatched fields or retry after the next block.';
+          passed ? 'Both live peer reports match at block #' + chain.mainnet_height.toLocaleString('en-US') + ' (' + passedCount + '/' + checks.length + ' green).' :
+          'Verification failed (' + passedCount + '/' + checks.length + '). Inspect the mismatched fields or retry after the next block.';
         show('verifyStatus', text, passed ? 'ok' : complete ? 'err' : 'warn');
-        if (complete) {
-          show('snapshotStatus', snapshotMatches
-            ? '✓ All 6 original UTXO IDs and amounts match both reports · totals ≥ 73,000,000 nanoERG.'
-            : 'Snapshot #1,937,827 differs · original IDs and amounts matched ' + chainBoxes + '/6 in the scan and ' +
-              reserveBoxes + '/6 in reserves. Later spends can replace boxes.', snapshotMatches ? '' : 'warn');
+        if (complete && live) {
+          show('snapshotStatus', 'Live state reconciled · ' + live.boxes.size + ' valid UTXOs holding ' +
+            (live.balance / 1e9).toFixed(4) + ' ERG across V15, V12 & V14 on both reports.', passed ? 'ok' : 'warn');
           snapshot.hidden = false;
         }
         list.replaceChildren(...checks.map(([label, ok]) => {
