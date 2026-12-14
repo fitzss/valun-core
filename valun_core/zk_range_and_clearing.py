@@ -656,23 +656,27 @@ def prove_zk_dark_pool_clearing(
             })
 
     # Aggregate extinguished volume opening proof: sum(C_cancel) == V_extinguished*H + total_cancel_r*G
-    if total_cancel_r == 0:
-        raise RuntimeError("degenerate zero sum blinding")
-    agg_kp = KeyPair.from_secret(total_cancel_r.to_bytes(32, "big"))
-    all_c_cancel = [bytes.fromhex(ep["c_cancel_hex"]) for ep in edge_proofs]
-    agg_msg = blake2b256(
-        b"valun/v16/agg-extinguished/1"
-        + extinguished_total.to_bytes(8, "big")
-        + b"".join(all_c_cancel)
-        + agg_kp.pubkey
-    )
-    agg_sig = agg_kp.sign(agg_msg)
+    # T3-03: Bind immutable OWNER_TREASURY_ADDRESS & toll into aggregate Fiat-Shamir message!
+    from .treasury import OWNER_TREASURY_ADDRESS
 
     toll_nanoerg = ((extinguished_total * int(toll_bps)) + 9999) // 10_000 if extinguished_total > 0 else 0
     treasury_split = compute_settlement_fee_split(
         toll_nanoerg,
         current_hot_float_nanoerg=current_hot_float_nanoerg,
     )
+    if total_cancel_r == 0:
+        raise RuntimeError("degenerate zero sum blinding")
+    agg_kp = KeyPair.from_secret(total_cancel_r.to_bytes(32, "big"))
+    all_c_cancel = [bytes.fromhex(ep["c_cancel_hex"]) for ep in edge_proofs]
+    agg_msg = blake2b256(
+        b"valun/v16/agg-extinguished/2"
+        + extinguished_total.to_bytes(8, "big")
+        + toll_nanoerg.to_bytes(8, "big")
+        + OWNER_TREASURY_ADDRESS.encode("ascii")
+        + b"".join(all_c_cancel)
+        + agg_kp.pubkey
+    )
+    agg_sig = agg_kp.sign(agg_msg)
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     return {
@@ -698,18 +702,32 @@ def prove_zk_dark_pool_clearing(
 
 
 def verify_zk_dark_pool_clearing(proof: dict[str, Any]) -> dict[str, Any]:
-    """Statelessly verify a V16 Confidential Multilateral Dark-Pool Clearing proof."""
+    """Statelessly verify a V16 Confidential Multilateral Dark-Pool Clearing proof (T3-03 hardened)."""
+    from .treasury import OWNER_TREASURY_ADDRESS
+
     t0 = time.perf_counter()
     try:
         bit_length = int(proof["bit_length"])
+        if not (1 <= bit_length <= 64):
+            return {"valid": False, "reason": "invalid_bit_length"}
+        if str(proof.get("nums_h_hex", "")).lower() != NUMS_H_HEX:
+            return {"valid": False, "reason": "nums_h_mismatch"}
         edges = proof["edges"]
         nodes = proof["node_conservation_proofs"]
+        if not isinstance(edges, list) or not (1 <= len(edges) <= 24):
+            return {"valid": False, "reason": "invalid_edges_count"}
         extinguished = int(proof["disclosed_aggregate_extinguished_nanoerg"])
+        if extinguished < 0:
+            return {"valid": False, "reason": "negative_extinguished"}
         toll_bps = int(proof["clearing_toll_bps"])
         toll_nanoerg = int(proof["clearing_toll_nanoerg"])
         expected_toll = ((extinguished * toll_bps) + 9999) // 10_000 if extinguished > 0 else 0
         if toll_nanoerg != expected_toll:
             return {"valid": False, "reason": "clearing_toll_mismatch"}
+        # T3-03: Strictly verify treasury_routing pins immutable OWNER_TREASURY_ADDRESS!
+        tr = proof.get("treasury_routing")
+        if not isinstance(tr, dict) or str(tr.get("owner_treasury_address", "")) != OWNER_TREASURY_ADDRESS:
+            return {"valid": False, "reason": "owner_treasury_routing_mismatch"}
 
         node_in_j: dict[str, JacPoint] = {}
         node_out_j: dict[str, JacPoint] = {}
@@ -719,6 +737,11 @@ def verify_zk_dark_pool_clearing(proof: dict[str, Any]) -> dict[str, Any]:
         all_c_cancel: list[bytes] = []
 
         for ep in edges:
+            dh = str(ep["debtor_hash"])
+            ch = str(ep["creditor_hash"])
+            # T3-03: Block self-loop volume inflation (A -> A)!
+            if not dh or not ch or dh == ch:
+                return {"valid": False, "reason": f"self_loop_edge_rejected_{ep.get('edge_index')}"}
             c_gross_b = bytes.fromhex(str(ep["c_gross_hex"]))
             c_cancel_b = bytes.fromhex(str(ep["c_cancel_hex"]))
             c_res_b = bytes.fromhex(str(ep["c_residual_hex"]))
@@ -728,6 +751,10 @@ def verify_zk_dark_pool_clearing(proof: dict[str, Any]) -> dict[str, Any]:
                 return {"valid": False, "reason": "cancel_range_commitment_mismatch"}
             if rp_r.get("commitment_hex") != ep["c_residual_hex"] or int(rp_r.get("bit_length", 0)) != bit_length:
                 return {"valid": False, "reason": "residual_range_commitment_mismatch"}
+            if str(rp_c.get("nums_h_hex", "")).lower() != NUMS_H_HEX or str(rp_c.get("context_tag_hex", "")).lower() != RANGE64_DOMAIN.hex():
+                return {"valid": False, "reason": "cancel_range_domain_or_h_mismatch"}
+            if str(rp_r.get("nums_h_hex", "")).lower() != NUMS_H_HEX or str(rp_r.get("context_tag_hex", "")).lower() != RANGE64_DOMAIN.hex():
+                return {"valid": False, "reason": "residual_range_domain_or_h_mismatch"}
             if not verify_pedersen_range64(rp_c):
                 return {"valid": False, "reason": f"invalid_cancel_range_proof_edge_{ep.get('edge_index')}"}
             if not verify_pedersen_range64(rp_r):
@@ -746,8 +773,6 @@ def verify_zk_dark_pool_clearing(proof: dict[str, Any]) -> dict[str, Any]:
             ):
                 return {"valid": False, "reason": f"invalid_edge_decomp_edge_{ep.get('edge_index')}"}
 
-            dh = str(ep["debtor_hash"])
-            ch = str(ep["creditor_hash"])
             node_out_j[dh] = _j_add(node_out_j.get(dh), c_cancel_j)
             node_in_j[ch] = _j_add(node_in_j.get(ch), c_cancel_j)
             node_out_bytes.setdefault(dh, []).append(c_cancel_b)
@@ -786,8 +811,10 @@ def verify_zk_dark_pool_clearing(proof: dict[str, Any]) -> dict[str, Any]:
         if _from_jac(sum_cancel_j) != _from_jac(expected_sum_j):
             return {"valid": False, "reason": "aggregate_extinguished_commitment_mismatch"}
         agg_msg = blake2b256(
-            b"valun/v16/agg-extinguished/1"
+            b"valun/v16/agg-extinguished/2"
             + extinguished.to_bytes(8, "big")
+            + toll_nanoerg.to_bytes(8, "big")
+            + OWNER_TREASURY_ADDRESS.encode("ascii")
             + b"".join(all_c_cancel)
             + r_sum_b
         )

@@ -401,6 +401,7 @@ class ValunNode:
             get_avl_digest_hex=lambda: self.avl_digest_hex,
             house_profile=house_profile,
             hot_signer=hot_signer,
+            db_lock=self.ledger._lock,
         )
 
         self.keeper = AutonomousBankKeeper(

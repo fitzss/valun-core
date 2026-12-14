@@ -110,8 +110,11 @@ scorex {{
                 try:
                     code, info = http_json("GET", "/info")
                     if code == 200 and isinstance(info, dict):
+                        node_version = str(info.get("appVersion") or "").strip()
+                        if node_version != "6.0.8":
+                            print(f"ERROR: expected Ergo appVersion 6.0.8, got {node_version!r}", file=sys.stderr)
+                            return 1
                         ready = True
-                        node_version = info.get("appVersion", "6.0.8")
                         print(f"Ergo offline compiler ready: appVersion={node_version}")
                         break
                 except Exception:

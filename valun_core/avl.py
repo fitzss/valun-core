@@ -77,6 +77,16 @@ class AvlLookupProof:
         """Verify proof against a 33-byte Scorex AVL+ digest (root_label || height)."""
         if len(expected_digest33) != 33 or len(self.query_key) != KEY_LENGTH:
             return False
+        if not (0 <= int(self.tree_height) < 256):
+            return False
+        if len(self.leaf_key) != KEY_LENGTH or len(self.leaf_next_key) != KEY_LENGTH:
+            return False
+        if self.query_key == NEG_INF_KEY or self.query_key == POS_INF_KEY:
+            return False
+        if not (self.leaf_key < self.leaf_next_key):
+            return False
+        if self.leaf_key == POS_INF_KEY or self.leaf_next_key == NEG_INF_KEY:
+            return False
         if self.found:
             if self.leaf_key != self.query_key:
                 return False
@@ -95,7 +105,7 @@ class AvlLookupProof:
                 cur = blake2b256(b"\x01" + bytes([bal_u8]) + sib + cur)
             else:
                 return False
-        return cur + bytes([self.tree_height & 0xFF]) == expected_digest33
+        return cur + bytes([int(self.tree_height)]) == expected_digest33
 
 
 class ScorexAvlTree:

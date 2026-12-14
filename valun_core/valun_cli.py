@@ -419,16 +419,16 @@ def verify_bundled_contracts() -> dict[str, Any]:
     assert v12_vm["adversarial_rejections"] == 5
     assert v13_vm["cases_passed"] == v13_vm["cases_total"] == 15
     assert v13_vm["adversarial_rejections"] == 7
-    assert v14_vm["cases_passed"] == v14_vm["cases_total"] == 12
-    assert v14_vm["adversarial_rejections"] == 7
+    assert v14_vm["cases_passed"] == v14_vm["cases_total"] == 19
+    assert v14_vm["adversarial_rejections"] == 12
     assert v14b_vm["cases_passed"] == v14b_vm["cases_total"] == 14
     assert v14b_vm["adversarial_rejections"] == 9
-    assert v15_vm["cases_passed"] == v15_vm["cases_total"] == 14
-    assert v15_vm["adversarial_rejections"] == 7
-    assert v16_vm["cases_passed"] == v16_vm["cases_total"] == 16
-    assert v16_vm["adversarial_rejections"] == 11
-    assert v17_vm["cases_passed"] == v17_vm["cases_total"] == 20
-    assert v17_vm["adversarial_rejections"] == 11
+    assert v15_vm["cases_passed"] == v15_vm["cases_total"] == 15
+    assert v15_vm["adversarial_rejections"] == 8
+    assert v16_vm["cases_passed"] == v16_vm["cases_total"] == 19
+    assert v16_vm["adversarial_rejections"] == 14
+    assert v17_vm["cases_passed"] == v17_vm["cases_total"] == 30
+    assert v17_vm["adversarial_rejections"] == 19
     assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
     assert chain["summary"]["all_invariants_passed"] is True
@@ -1919,7 +1919,7 @@ def main(argv: list[str] | None = None) -> int:
     p_priv_dc.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_dc.set_defaults(func=_cmd_privacy)
 
-    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 117/117 VM proofs")
+    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 138/138 VM proofs")
     p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")
     p_contracts.set_defaults(func=_cmd_contracts)
 
@@ -2159,7 +2159,11 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("manifest", help="Print active vs disabled denomination manifest (USE disabled)")
 
-    args = parser.parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] == "mcp":
+        return int(mcp_main(raw_argv[1:]) or 0)
+
+    args = parser.parse_args(raw_argv)
     if args.cmd == "mcp":
         return int(mcp_main(args.mcp_args) or 0)
     if args.cmd == "audit":

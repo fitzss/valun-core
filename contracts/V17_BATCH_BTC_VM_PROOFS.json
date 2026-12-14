@@ -1,162 +1,232 @@
 {
-  "schema": "valun-v17-batch-btc-vm-proofs/1",
+  "schema": "valun-v17-batch-btc-vm-proofs/2",
   "compiler": "ergo-6.0.8 (/script/executeWithContext)",
   "contracts": {
     "v17_btc_spv_batch_dark_bank": {
-      "ergo_tree_bytes": 1477,
-      "ergo_tree_blake2b256": "ad71a0a4f655977ff42cc8b06dca79828b019fc531185b1c79c5167b68d332da",
-      "p2s_address": "Um8ika1Ab8hg1gorTTMK9ULqsnXoueTMtDUoR5Nd6GRsyceKMC7AKmiAyYPChWvvaoCYBtRdx8oUy6Ar4TwXRQP9GVLX4bUdvvvWXDcpz2phMuQa1wntijWjPDGwRbN1isnfkj8cstiMJ8D86QRzcqcDqDiVG2Pa2RVXfrFhhGxuFLRGwQGZxht6ji7eo73dSC3Zg96KoJkNBu5UMJF98mkfugzhB1zhbrJf6FrQyV7FskfWWXRNNrnqXeN8nN75cBtkhzQp4nPmU5Sr5faUquRCtkRh4Ggbs2xpMwqxvSqjkexXHHcdKV9nHHn7DadfQi9epTA2xVAKUYPjyZynvB5fXLhsx2pjeRRmJqQKS13i3M3Zah8Wsp9hPDAbfa8LR3qqeNLn55w4vQtXRRKBKLbPK7advw1DWxiJzVcP5fNaXqiqVRhfvx461xuEKMNte6YK2cYLRKHNVYxZ8H7WpXGZcgG7N9EgjTkfrm86Ev3JDpGS6useyCBbV7ziAWgAP3BmXptnRUBX3fGap8swpMXZcTGNMoaPoQT6wchntcSBCF3v7hHv4dRn7fQ9P1nrN8xVGfhpQV2q1TxEJ6SHCnbXupCQjtdrS2a1tUdhmgJSXkjek3o6nMtRQLdL8EM5RWwZ6vgbVaPWxnm8AZdDe3P71ir2BuDsvwFTchtSBHvDrVFfttCfFDsQRNKVSJ1BJgzT2EpgsM6NE8ausYvSqtp9o2MuqBF26SGQHzej742j3uYuxDqK1o89WQFLN9kkacK3WkpF6nGABVBqWCoSQrEX2aGiT2FEyDGVQXZ3ZCCk4564rmH9fFdHgNkw8e7L7yRDKqCkacT66JHMhQMnhnprVN66yg4EN5eAvaHQcZqpGCyqjSFCZETN5BkS6tTFwzmBsprgfu5bRo26sfuc9JsPyTpaxBxg8u91kDfrxZwwkV7vMvsPnAKrRoMZEWeVtb74Be1zeewaEqWyrdqf7YtxDoUxKDf6CJPJmTdhiU2GNCbN7iQX62FJLy4v69UN2qi1VF9QS38rxMJz78msig7AfPKXUp2GWLmJaPfcUZegZ5aKvbmBY76dEg2MQvzZ7Bf4J9Fe7jghA8zNsbvfzueeZ7kpLibFCBR4uqsmuRG7Q4eBmWdXxSZuttLn3GnrS9L3UTb6LmcPAVHaE99wnmje2xpwdExjKGHzhGDdeeKBVEuDu4HRKHAbH7nCt2mdEPNmwhKWGvipSDVyz3mbfV85vgXSLkCWgUGbXQRktH1xcCT13uZvsuc9TLoBBtPQNdQ2cuTRPCXtz1rckrtW7LWQzihDSZcGyK2uGMo6fuexFqcqQDt24RT5L4qYNxE67xny27TdfUSDhwq65UePtJai1E6ajGuRaWK5R4tAsEg6KkhfM5UAJ5u8Zvu2yJ2wrsESGommW77QPGiQWEiK2ex71kj2FhR58gPK3Cxkf77aN5SvsmWFrobbLdZUMa42PRvgsVjvsuFBfFgTSHn3M55LU6N8UiejGGsPX8fZfnZKwLKW7oJvLA9RrbmtgWJc6XVxy9L4u1fsAnvUu31utu8KSNVozFh9gSbV8p5zYAK2eHnrSHPQNLDrZRMci1X85JxqsLpoBJgvzbGMj1CBSqVyXJWPJNgxeqKb6abaJooTJ4GKLfPoS9TXDXAmwGmZzDMVcryTTXr6t5i4kn9yivs85Zk1ntjoLRNWxvsm2XrMeaxufW3koRfv77Yy4itPrijKZbiqfvfRR5XtvjyqADQVC1kE3cuvxoXso9dvhsrc9XAFvRHG1F6Tmi2nnoPeN2eP7PW5tWUnRE24m9cfxEuiVy5d3YHkTNBH5mG5S37KcuEYfnu9QjQZ6ECckXK8w4yme8eHRNVKdy5kDrJp3hrBuRz2R5TtapvoixskhY17envLwywz2HmnqzkwY2KFKncKPiwWzkjftU4mA5LKVHCLzxw84EcutKtderiYDPDUCaZmAjf8Ff9x8UgeEXtTEKZx26R1Rhej8DvLvUxGzZaPcBH8wkU5tCP4vE2"
+      "ergo_tree_bytes": 2627,
+      "ergo_tree_blake2b256": "091ff6895652c04bb5d1b6dcc3c0ec4e5f41e26a64c0d42b3fa1f2580725e30c",
+      "p2s_address": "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"
     },
     "v17_batchable_dark_pool_bill": {
-      "ergo_tree_bytes": 799,
-      "ergo_tree_blake2b256": "0f696fe3afdc0b1926c5fae16110d52fd3e5d3189efc9a2bf82da1b952938e84",
-      "p2s_address": "fzYs1zqsniMNHuZCRLPRBMNXyq3uSeLDA7FY7rgpioFJmKtx1n66qT9QtVgc9M1Yxr8jYkvD2f6VGUTYgCJthueGMN2vdV9DRzmPo8CPqC5SGQswS9w8cJmnecwsKmJrTJRiojXjhQ73C1U9GgpekwLL8n41tzTWE681ieBPV65o76URJY6nZnipSQyhQwZeLjofdnFiPFKMsfJDx8ZQ5zgCJM1jJaR2Bh8izDNre8N724MY9YzuhYRLUHTTBNokYZk57EDyG1nQhwnKVTqUFbPnD4Lx1LLb7zK4t4B4UkV37anrpkbt9WFZV6RE3nTGok8j66CAmJ5XmBuJNY6BYJNCCpiVebLLP1tMELrUJLFV8ubxazUrSmUP7r59dgGbkpeCQNp2MPqrejG6QwcgvWY6wTJWKnimYpRTztbjCCwjvqdmL27RK4Fe2ym84BiPDyb29w4DnhAZVEk2CZBnGWg5cR1h2Kqn4jC8A8ud4NWFNfmPdpVVQfbnVzQLPKSqJwYrFkAiK4oK6WsrtKN7P4EazdnTY5DXJEC7hVZPyUv5ci9EM9Zg6ad1Cac18M4FKo1fJKyxGTvjdU98GrmwBKZSUKKQeyetSmRzqHGK19osz33TVMJE6MHoTBKLAX6LeGh8aoFJbBRM3s4wUMa5Jv1GKMnUhV6f8rEXVxshcfZcBFQh1sfzxZXznj3hJZdhZWRX3YvWkfFLZdfjhEJAoU7Uj161Ler9cc8XmMiY2axNWeBsALDpEM4pfMGskZR4Q3UXze48oQPMjwa7eCoXTJ6YoGS3srdzqrD3MAsAtzLFD4ELWW3YX3ML1AZaj6NBaXHEZTf5ZqfBjGTKpDT5nSujREPPrZAijpNjAPJgXcuGe4RiEionQbkVhYFNshg1Dx7rej7pU4LSyvKwgxPt8PHerxZHJ44Kk38BrZD8jQYz8FDGkcYDE1AfVF4akmZMkWpj2Nr6PxapBRPdnA1T5tXed14TuWqFtB8H8EzwvBSUUVcb23n79fed7wyMTCUi6qUbje8bvnYZVgzXE3zsjzrmcikqnZ49hG1Ptynwa6Z3V6Dwgd5XxhsyrxPdMxKRCuz2KAUWA"
+      "ergo_tree_bytes": 1413,
+      "ergo_tree_blake2b256": "b960e25ecb2e8a84d067739a1d40fede7af48464270e125e02ef521138270285",
+      "p2s_address": "6RVF7FZH9kjRhkkVUuULHDJvDMohNa4hs64uQZekzp38NJeT6dYrMh9BDug7g2U7kXFZ7EyUF38jRbshKC4c1iiQAQP6TqLcjoYyeuCt4E2bqRhf6VbHfEE2pjmTPt7VdqZhS6ifp35ceTasXULVP3jtTbu4wr4ZxxK1si18kaLwmFj5z7btAfnWPa2txMPHewgXHJhxZa1Vx57cpTRVufAdEVKmqzULHNpxmhDhc4H5jv7PMM8vBnBqYMxLs5gPv4dzRhSp51LCuBaAkmy5tprgkH2GSxzsXn3BoXH7sdcidM34CuBNZNyXtMTWYJPSaPPhh6Trm7oHVGkXhNrNPj4yHyyLWJozRHQnPuvNYCAtHuapnKVfKYins31XK6tcwJnM7gbxEH7h6EwjCEZY5pjVCPD4NVkAYUXm8twgNq5JoJrVaQ5Mp6GpY46oucgSwzcTtL9yJSGLQDpb2NJJsAmcYUM3hRUf3fnFgGNy95fY1JQHQQTLKn5YcZewHfqh15XxDmBkJuo3LqYMepnPTyFMkWbPGYR3m3odwZrtzACUUXhwUB1Swg7TzasnrcehC3NZzNQKfkpABxoQRAtvDZPT3yX17P47wU8hg97TGG5Ab4qUBocZTu64414PD6ASmnAqyqdk6GsHiKBof4EaZnq9aSaKVhDKLCg4XMKE7pap7tDLSVWDndnoBAF8Xpm7kcPDaJPCPFsR4pLf4KBNLER3JG7Z7qQh9n4rnPZjScJdeTWPftgRG8YP5zrQSpNyqbsZk5Yn8GjS1t3gyo3BpDFP1RhtAgnvpYGQSv94YYg5RvyVQRZHMfnRjDjwymxkrN5NHpCTDQjpCeJtcX1HeZYq6Xiht45uo5ub5jYQDD388mtCLuhojgRZ7NpE2opgdoG7PBV79Rkdaeu3DLeUjp6R1jYqYPLnwU7sQp6ftA9sQcadBZLjcd73neMRtTQLEDt13zNjMyXCi3xu7RJLCSmzpLnMK1iGHH7kH3XpwBeyZckb4VwypUCJPgZqh5aSxH5tGBkba1p5WHcRrDz6eKtka4tACmFh4PZqkhBx9vquQ9cRVHzvZeZfEagn6SwYrfbVfBKaYrQiSEpRxQbzxNnYWNkRy33JGLMyLen2JryrD1gD573kQ2a4ySMwzyVqH3oGpQM1PrdgqCP2X3R5pLsEfo1vdDZzmMyySxXn6NUNsSnFWLb3XfyQUoEENtTVCBtWBoMDvxPyqdfH5ZPgNqonyKCY8rug8pyVPEJw48TWLkgCJQW4Hy1mdZDd7U5sPXUWzFP1n2jSXkrBbtje9NMM1W55QfFM6LjufbUunHsnfDTN7HZGnsVTgJRRuUPVhy2nnubgDe5jsGpx53CxeAsPCtxzhYc9cza2Ecr4UkndcSGNavq1DZgVZeNRPf73ZfPLHacbj5s5nTvVV6CG2kEvqwzTqZwehc1HLjLkwgfhiCVxeytxqRyhNMV7vvhq3Vbe2w5EepVnK83MVwzoG9NZidSRftRtFcCiPW8653794BtYwV3ooGnc7cwEWnYYyKRkWsCHNLwWzbDMtFNqtUWk4DjW9L94fDbXViDncFsHfxCS1MmDmn43QYAfaZ2N8LUJH4jhxPZZrhfDZ7v2FE4JYCzGAKyPSv3Yd1hhGGDNkP2YWbzSQGbzdoC8k5jvp1EmXZedr1TBnzwb1P4YhpZwDhLTU4N7cG25iaqyWZ33Vz4HtbC3knnHJGEpr4NgJg7QQuX9Ran9BUdXnRx2LaBrtgcEp3RHzBwMN8SCTobxtvFrQ4H5Rvx3wdhqBotp4sVkeZh75mh9NHgWpzMSZtZjQ7YwiCT2F27UjMno5ZazdMBty3XkQFKuB83Uk4e8urGPFdUr95PBYeL38RggowsNPxxW8CHWeSmfA4Lk59CyDenFSM3FzUzu9zMVZGMY2hwCxwCXHqnScYMv"
     }
   },
   "btc_mainnet_spv_bridge_block": 980061,
   "btc_mainnet_spv_bridge_tx_id": "e6e78b761482471dec8db1cfebae108be4aace8217cf99bd7ae408bac73db923",
-  "cases_total": 20,
-  "cases_passed": 20,
-  "adversarial_rejections": 11,
+  "cases_total": 30,
+  "cases_passed": 30,
+  "adversarial_rejections": 19,
   "results": [
     {
-      "name": "v17_action0_batch2_blinded_underwrite",
+      "name": "v17_action0_batch2_auth_and_range24",
       "expect_ok": true,
       "passed": true,
-      "cost": 514,
+      "cost": 3527,
       "sigma_result": "CAND(2)"
     },
     {
       "name": "adv1_action0_batch_offbook_omission_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 514,
+      "cost": 1402,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "adv2_action0_batch_vault_drain_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 445,
+      "cost": 1329,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv3_t1_03_action0_negative_wrap_erasure_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 918,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "v17_action1_public_zk_solvency_over_batch2",
       "expect_ok": true,
       "passed": true,
-      "cost": 535,
+      "cost": 637,
       "sigma_result": "CAND(2)"
     },
     {
-      "name": "adv3_action1_insolvent_rejected",
+      "name": "adv4_action1_insolvent_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 380,
+      "cost": 478,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "v17_action2_owner_cold_sovereign_control",
       "expect_ok": true,
       "passed": true,
-      "cost": 179,
+      "cost": 213,
       "sigma_result": "ProveDlog(02942646c0b0...)"
     },
     {
-      "name": "v17_action3_batch2_atomic_settle_bank_input0",
+      "name": "v17_action3_batch2_authenticated_settle_bank",
       "expect_ok": true,
       "passed": true,
-      "cost": 530,
+      "cost": 797,
       "sigma_result": "CAND(2)"
     },
     {
-      "name": "v17_bill_path1_batch_member_A_input1_scala_safe",
+      "name": "v17_bill_path1_dedicated_payout_A_out1",
       "expect_ok": true,
       "passed": true,
-      "cost": 263,
+      "cost": 314,
       "sigma_result": "CAND(2)"
     },
     {
-      "name": "v17_bill_path1_batch_member_B_input2_scala_safe",
+      "name": "v17_bill_path1_dedicated_payout_B_out2",
       "expect_ok": true,
       "passed": true,
-      "cost": 263,
+      "cost": 314,
       "sigma_result": "CAND(2)"
     },
     {
-      "name": "adv4_action3_batch_forged_liability_erasure",
+      "name": "adv5_t1_03_action3_unauth_dummy_bill_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 530,
+      "cost": 665,
       "sigma_result": "TrivialProp(False)"
     },
     {
-      "name": "adv5_action3_batch_vault_drain_rejected",
+      "name": "adv6_t1_03_bill_path1_bank_vault_out0_spoof_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 459,
+      "cost": 135,
       "sigma_result": "TrivialProp(False)"
     },
     {
-      "name": "v17_action4_autonomous_l1_treasury_sweep",
+      "name": "adv7_t1_03_bill_path1_cross_bill_payout_reuse_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 152,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv8_action3_batch_forged_liability_erasure",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 797,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv9_action3_batch_vault_drain_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 721,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "v17_action4_hardened_l1_treasury_sweep",
       "expect_ok": true,
       "passed": true,
-      "cost": 593,
+      "cost": 724,
       "sigma_result": "CAND(2)"
     },
     {
-      "name": "adv6_action4_attacker_redirect_rejected",
+      "name": "adv10_action4_attacker_redirect_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 432,
+      "cost": 544,
       "sigma_result": "TrivialProp(False)"
     },
     {
-      "name": "adv7_action4_rogue_third_output_rejected",
+      "name": "adv11_action4_rogue_third_output_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 420,
+      "cost": 518,
       "sigma_result": "TrivialProp(False)"
     },
     {
-      "name": "adv8_action4_excessive_fee_burn_rejected",
+      "name": "adv12_t1_04_action4_83pct_miner_fee_siphon_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 423,
+      "cost": 529,
       "sigma_result": "TrivialProp(False)"
     },
     {
-      "name": "adv9_action4_insolvent_sweep_rejected",
+      "name": "adv13_t1_04_action4_cooldown_violation_rejected",
       "expect_ok": false,
-      "passed": true,
-      "cost": 443,
-      "sigma_result": "TrivialProp(False)"
-    },
-    {
-      "name": "v17_action5_v14_btc_spv_bridge_bank_input1_0B",
-      "expect_ok": true,
       "passed": true,
       "cost": 568,
-      "sigma_result": "TrivialProp(True)"
-    },
-    {
-      "name": "v14_path1_real_btc_980061_spv_bridge_input0_0B",
-      "expect_ok": true,
-      "passed": true,
-      "cost": 4566,
-      "sigma_result": "TrivialProp(True)"
-    },
-    {
-      "name": "adv10_action5_fake_btc_relay_nft_rejected",
-      "expect_ok": false,
-      "passed": true,
-      "cost": 500,
       "sigma_result": "TrivialProp(False)"
     },
     {
-      "name": "adv11_action5_collateral_diverted_from_owner_rejected",
+      "name": "adv14_action4_insolvent_sweep_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 514,
+      "cost": 560,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "v17_action5_hardened_v14_btc_spv_bridge_bank",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 732,
+      "sigma_result": "ProveDlog(02ca7e5a7334...)"
+    },
+    {
+      "name": "v14_path1_hardened_opreturn_btc_spv_bridge_in0",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 12699,
+      "sigma_result": "TrivialProp(True)"
+    },
+    {
+      "name": "adv15_t1_05_action5_fake_relay_nft_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 651,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv16_t1_05_action5_zero_inflow_dos_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 683,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv17_t1_05_action5_expired_v14_path2_spoof_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 606,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv18_action5_collateral_diverted_from_owner_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 672,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "v17_action6_cosigned_bill_split_bank_input0",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 729,
+      "sigma_result": "CAND(2)"
+    },
+    {
+      "name": "v17_bill_path0_cosigned_split_range24_input1",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 3272,
+      "sigma_result": "CAND(2)"
+    },
+    {
+      "name": "adv19_t1_06_bill_path0_standalone_split_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 229,
       "sigma_result": "TrivialProp(False)"
     }
   ]

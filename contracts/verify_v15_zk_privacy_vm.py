@@ -41,6 +41,11 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from contracts._vm_proof_helpers import (
+    assert_fixture_balanced,
+    assert_sigma_prop_exact,
+    build_l1_range24_bit_commitments,
+)
 from valun_core.cbor import blake2b256
 from valun_core.ergo_tx import (
     make_ergo_box,
@@ -287,6 +292,8 @@ def run_suite() -> dict:
         index=1,
         tx_id_hex="bb" * 32,
     )
+    bits_split0 = build_l1_range24_bit_commitments(600_000_000, r0)
+    bits_split1 = build_l1_range24_bit_commitments(400_000_000, r1)
     ctx1 = make_ergo_like_context(
         height=height,
         boxes_to_spend=[self_bill_box],
@@ -294,18 +301,56 @@ def run_suite() -> dict:
         extension={
             "0": sigma_byte(0),
             "1": sigma_group_element(delta_kp_split.pubkey),
+            "4": sigma_coll_group_element(bits_split0 + bits_split1),
         },
     )
+    assert_fixture_balanced(ctx1)
     st1, r1_res = exec_v1(bill_src, ctx1)
     v1_val, _, _ = fmt_res(st1, r1_res)
-    dlogs1 = find_dlog_pubkeys(v1_val)
     record(
         "v15_bill_path0_zk_confidential_split",
-        "ProveDlog(deltaR) && ProveDlog(stealthBenefPk)",
+        "48x COR(2) native L1 range proofs && ProveDlog(deltaR) && ProveDlog(stealthBenefPk)",
         st1,
         r1_res,
-        st1 == 200 and delta_kp_split.pubkey.hex() in dlogs1 and stealth_pk_in.hex() in dlogs1,
-        "1.0 ERG -> 0.6 + 0.4 ERG proved in 100% zero knowledge via homomorphic Pedersen equation C_in == C_out0 * C_out1 * deltaR",
+        st1 == 200
+        and assert_sigma_prop_exact(
+            v1_val,
+            required_dlogs={delta_kp_split.pubkey.hex(), stealth_pk_in.hex()},
+            min_cor_count=48,
+        ),
+        "1.0 ERG -> 0.6 + 0.4 ERG proved in 100% zero knowledge via Pedersen conservation + 48 native L1 COR bit-range proofs",
+    )
+
+    # T1-06 Adversarial: Negative-wrap split (v0=1.5 ERG, v1=-0.5 ERG mod N) passing naive Pedersen sum -> REJECTED by L1 range proof!
+    from valun_core.zk_range_and_clearing import fast_pedersen_commit
+
+    c_wrap0, r_wrap0 = fast_pedersen_commit(1_500_000_000)
+    c_wrap1, r_wrap1 = fast_pedersen_commit((N - 500_000_000) % N)
+    dr_wrap = (r_in - r_wrap0 - r_wrap1) % N
+    dr_wrap_kp = KeyPair.from_secret(dr_wrap.to_bytes(32, "big"))
+    out_w0 = dict(out_split0, additionalRegisters=dict(out_split0["additionalRegisters"], R6=sigma_group_element(c_wrap0)))
+    out_w1 = dict(out_split1, additionalRegisters=dict(out_split1["additionalRegisters"], R6=sigma_group_element(c_wrap1)))
+    bits_w0 = build_l1_range24_bit_commitments(1_500_000_000, r_wrap0)
+    bits_w1_fake = build_l1_range24_bit_commitments(500_000_000, r_wrap1)
+    ctx_wrap = make_ergo_like_context(
+        height=height,
+        boxes_to_spend=[self_bill_box],
+        outputs=[out_w0, out_w1],
+        extension={
+            "0": sigma_byte(0),
+            "1": sigma_group_element(dr_wrap_kp.pubkey),
+            "4": sigma_coll_group_element(bits_w0 + bits_w1_fake),
+        },
+    )
+    st_w, r_w = exec_v1(bill_src, ctx_wrap)
+    vw_val, _, _ = fmt_res(st_w, r_w)
+    record(
+        "v15_bill_adv_t1_06_negative_wrap_split_rejected",
+        "REJECTED (TrivialProp(False))",
+        st_w,
+        r_w,
+        st_w == 200 and vw_val.get("condition") is False,
+        "T1-06 negative-wrap split (1.5 ERG + (-0.5 ERG mod N)) rejected by native L1 24-bit Pedersen range proof!",
     )
 
     # ------------------------------------------------------------------
@@ -796,9 +841,8 @@ scorex {{
         )
         proc = subprocess.Popen(
             ["java", "-Xmx1G", "-jar", str(ERGO_JAR), "--mainnet", "-c", str(conf_path)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
         try:
             deadline = time.monotonic() + 45.0

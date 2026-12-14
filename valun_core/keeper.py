@@ -104,6 +104,7 @@ class AutonomousBankKeeper:
         self.max_single_sweep_nanoerg = int(max_single_sweep_nanoerg)
 
         self._lock = threading.RLock()
+        self._tick_lock = threading.Lock()
         self._stop_evt = threading.Event()
         self._thread: threading.Thread | None = None
         self._running = False
@@ -248,6 +249,35 @@ class AutonomousBankKeeper:
         btc_tip_override: int | None = None,
     ) -> dict[str, Any]:
         """Run one deterministic Watchdog + `V17Action4SweepKeeper` + `V15Path2CORRingFactorer` + `BitcoinHeaderRelayTipAdvancer` cycle."""
+        if not self._tick_lock.acquire(blocking=False):
+            return {
+                "ok": True,
+                "tick_at": int(time.time()),
+                "action_taken": "TICK_ALREADY_IN_PROGRESS",
+                "invariants_clean": True,
+            }
+        try:
+            return self._run_tick_locked(
+                force_scan=force_scan,
+                allow_broadcast=allow_broadcast,
+                bypass_cooldown=bypass_cooldown,
+                override_cushion_nanoerg=override_cushion_nanoerg,
+                snapshot_override=snapshot_override,
+                btc_tip_override=btc_tip_override,
+            )
+        finally:
+            self._tick_lock.release()
+
+    def _run_tick_locked(
+        self,
+        *,
+        force_scan: bool = True,
+        allow_broadcast: bool | None = None,
+        bypass_cooldown: bool = False,
+        override_cushion_nanoerg: int | None = None,
+        snapshot_override: dict[str, Any] | None = None,
+        btc_tip_override: int | None = None,
+    ) -> dict[str, Any]:
         now_ts = int(time.time())
         snap = snapshot_override if snapshot_override is not None else self._bank.mainnet_client.scan_live_state(force=force_scan)
         cons = snap.get("consensus", {})
@@ -311,10 +341,12 @@ class AutonomousBankKeeper:
                     "advance_proof_bytes": 0,
                 }
             )
-            # Optional autonomous 0B-proof tip advance if explicitly armed with sponsor secret env
+            # Optional autonomous 0B-proof tip advance if explicitly armed with sponsor secret env (honors allow_broadcast!)
+            relay_allow_bcast = self.auto_relay_advance_enabled if allow_broadcast is None else bool(allow_broadcast)
             sponsor_sk_hex = os.environ.get("VALUN_RELAY_SPONSOR_SECRET_HEX", "").strip()
             if (
                 self.auto_relay_advance_enabled
+                and relay_allow_bcast
                 and invariants_clean
                 and sources_ok >= 2
                 and lag is not None
@@ -323,11 +355,18 @@ class AutonomousBankKeeper:
                 and str(r0.get("box_id")) not in self._last_advanced_relay_box_ids
             ):
                 try:
+                    from .ergo_mainnet import encode_mainnet_p2pk_address
+                    from .schnorr import KeyPair
+
+                    sponsor_kp = KeyPair.from_secret(bytes.fromhex(sponsor_sk_hex))
+                    sponsor_addr = encode_mainnet_p2pk_address(sponsor_kp.pubkey)
                     adv = self._bank.prepare_mainnet_relay_advance(
                         {
                             "batch_size": min(6, lag),
                             "relay_nft_id": r0.get("relay_nft_id"),
+                            "sponsor_address": sponsor_addr,
                             "auto_sponsor_secret_hex": sponsor_sk_hex,
+                            "operator_token": os.environ.get("VALUN_OPERATOR_TOKEN", "").strip(),
                             "auto_broadcast": True,
                         }
                     )
@@ -338,7 +377,7 @@ class AutonomousBankKeeper:
                         relay_status["autonomous_advance_tx_id"] = adv["tx_id"]
                         relay_status["autonomous_advanced_to_btc_height"] = adv["to_btc_height"]
                 except Exception as exc:
-                    relay_status["autonomous_advance_note"] = str(exc)
+                    relay_status["autonomous_advance_note"] = type(exc).__name__
 
         # V15Path2CORRingFactorer: discover live dark-pool bills whose 1-of-4 R7 ring includes our bankHotPk
         ring_factorable: list[dict[str, Any]] = []

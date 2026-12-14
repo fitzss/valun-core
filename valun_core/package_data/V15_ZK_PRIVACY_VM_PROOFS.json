@@ -2,34 +2,43 @@
   "schema": "valun-v15-zk-privacy-vm-proofs/1",
   "engine": "ergo-6.0.8 (unmodified sigmastate /script/executeWithContext, treeVersion=1)",
   "nums_pedersen_h_hex": "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53",
-  "v15_bill_ergo_tree_bytes": 768,
-  "v15_bill_p2s_address": "AzdVEqgACcHFByMg4mXcEVhxcPH93qNdoSwmDC9yx9Feu1E1KsbvFce6ju669cXkvNjLWR8u1TLN6zEhZXzye6YD5B7JLS7DbZPZ1tphwhUtgDm9dnefD9QCXs9jtK9NBBdLSZRDZoNQC89e596XJp7TiFCQp82A7q3wUm11GemaydQcxkfrQARcekk1YuXN6T6jVv7ExTfTaC8jX7LpcY1buFwYmwDi7xAgcJz3gFMG3h91WbxhBRVT4ymKQwaBEBDN6RTMP398nnbfnuAdPF2RjevHS3xY8y5CHDApVrc9X2enimePkb8wsFqNwvgtjbdgPTGHeTSoxW2sJy5HrbZcwhM1wfWjKNyTcSnKhVSsE4Zc4GcwjtsLSbcNgj9ak1DaNCs2bMFSWGjCrjb14BGF5ZVPT6Sn4khy5DX5rzqJyaSSRQC5rGFMe8WYCB6ZxFC5aGHUG8f9WjJryyNLL6tqkUD8fHaR5wPfjmJsoDwBjhZCNttspzVrfht5njyJdcfiL5erk1vrkshcUf6GJdTdDKsQd9kgNPVmwUnSMSP7LiB9mrRUVbE1H5h2ZQzsTKB3vnuMJVTrBrkdL5j7rPuhiG2PVFtzX1Ut9MW4PcjEXw1h2iq6CDmoZi71pc2Q1d5aBoSmcQaWtHrF94a5ViKKBKX68Liccf3Ep1TtSwDudPW6R6F2mytcg8HDf53Cdb7ymiLWjnpKkCPua4N3ArdxP8JoFC5U8uiCst3Ewz8kqiuYtboUkYD8o2HMnHeJsr4Z771VjvLqVjziKbpmFZcwinQkocSjUpeXV6QSVoD75WJrT9tG6QRNvSdqUDb7e8QfNPFbk5e9L7ApA2U5XaS3pMmcN8EcP4RDG9jYDeNSuNYFGcvWyyBC2xSSXmEcEcJCNeXtC26GrKAhT9TAT8DucmrDAoHXRejUS2fTjbKGuC2MN9JgQBmsQn3da2xMCT4nEY9qt5czNRVSNM8tnJWBLzUypzzSPTnWF6HiTFmHV8XvWB1Z8nT1QTFFgLM87FqTo6H6vXZCd63itwKU85xnWCvN9Fj",
-  "v15_bill_ergo_tree_blake2b256": "6703ddd706d26186ef345788b94c13d38cff04992ee546841e508b7bee291376",
+  "v15_bill_ergo_tree_bytes": 1016,
+  "v15_bill_p2s_address": "3mAHzxe5MAqoQQkbHVG7fx4HUg3tWp6pQzD8BfiGX9DWcB2GgpYUXRLcVxCex2qqL2AHHfRgvnbHsMyt4B4QiJpxEMaXdb7S2PTrHRFSZstkvQ2GWE365LoNKpa66xXULdgbTkfti2EKLZMHn83qEvLfATx38UGQD71Hnqm93NCgYGsjppFE3kGqNZwn3dodB6seAN7SAXH7UfY7gU3RyogPC8RFyexH8DDX8YPu62Sxtxc7js9qYPRfQWJNufkovJg7MHPAUntVf5A4H5GroxF3RpaH7nwd5yKU9mCV5QfmCyutfRjZJ9BWKQSzZf5Gs7E1QNmMSQTACMuxGmUMEPXjKGVR5w312snw2ggDNjuV9uJhhGGeUf27SekbUvys67B1ebLDK2yMVLpmasdesphP9Mc8pBnrSDbyMQYd1E45XX3ahNuuKGzdMUo1NhVVePQfG9jCUJ32dMc75k7nCgeUMN8GEvYSY7vpHNPmDT8DP2QEDQbqneWJztVbHx4A2WSV9ss9QYuCyyo83agfdVsrNf9cEBzL7gEpRgKVmrPrkf8gDzXvQ1smWhp2KQLbBzQf1r5zNFguhWaiKGa1DPoUhuhCNcHNktR4t9dHUJ98HEyBfcrQ4RTsuWdYXxeNSPpevdThdRWaYKAhcxyz7B8MdCerS2Uvr8JHF6q51hvmYSMCdRVtXMXR1GR593gCdT96ghPpipfECB46RbwALRgtk4Hmws8aTKxU3iDuKFHWap2bt4425RfrsyfvYqt8AGeAFc3UYa3YVsEd4oM5BJmqgcmRALu99TMBTPkvVCnkWyP77mBqTxKs7QXqJWPCp4YWdDXXwT6Hy7maBrjfANhd9gUDxj866inohF74vEiPtrV24UxjaTNLFveKaxg4pZkxFKwjRnA3AxKpD7zjTXg5gao4hYmgx8gvfnMN7v3owhW5hT2oqt3YBxJckr5jNrtdvMSqHovq78U52JorqwjVD2yjhJwp3Ex7jd9Yx2VBGYf1y3oKVXGpwhuHD3Re7Qh3XrvUN8VHGRakWrjbrB1fc6QLsR7vFnncPUPXLMY56aFhznp3qZ79rSn5bVV8Mhc6KCguR39JH4ovLAp3YNn1d8u1HLTKmNsCokVRzr3cUhwwDFTtKUPX8u4NfyHFFpaA8rbWsu1xFhkNcQqePrqwWktei3ot3ZWWT2R7S2feSE1RJ9cBHSEQqSrPsVG2yjQ9reZDVnvLKz7XCNx9Z4WnC5TrZw8vNRq2C8r4hNeosyMDwNxJJJZiJYCqMECSKvx5fdDUrHHq4exnjiBP4JZFmwYVT1k6FaZvoiMrLHzHJHv4CKpVtHfqF1kCWrjsDcE1MFMCAVXshtYiciBjMFuv1nmBiF9GkMuy7PZvewNi7cp8fz",
+  "v15_bill_ergo_tree_blake2b256": "39153404b948b5ad694592f0d4ffc0b346393e50691f5813469444aa7002f27b",
   "v15_vault_ergo_tree_bytes": 582,
   "v15_vault_p2s_address": "AVwRk2jU1sirDwnbxwbHqtagV1dT3bLNVmrWP5vejMweVuNBwtxmRbbnEoctvE42x937cgaJN3nSpLAMzHhTgjbxRsBvZ67Hqe9aq7pCZ3DkWL9AXqRqceJovEAa3o9LHfn7Mcobqfwf8gP96pA6jjuvC8q75j9e4sBCpf5bE8jbB6vsPoxYBvBkGKYiViXqWVPf3b7BZWvCjFyZAeWq33aWSaZXKJktgqQgMAoVDa3wdatJDEaC1KPmRPCi2vehvgVLoSozrzD1ci7cXVB8AePYuVBkQGPeSKZgSwB3e5gwvc4tMHafjKWWPqJfjbUgR3ibpeaqZiqXsJAqqSxv4Q5K9HnyGVmHfiJWmLyCsjuf6WeQGzbXTsdj2wu4ouercry5VdN9AndpJCgV2NV3WaENGaAVTdTXd4HidM2Yp4MEaib1yik1c4AEtCJjc69AVBxQYtUkk8q2EefXB5wfegovwGLhP8RWNojZbhbAg3EUwvNKzftRjcHFQzdyVEiSPf5yfjyAxjY45muhyQTmTndjrAjDMGUEqRHu19GvtYJBREuS8tpWFZiYovqoHe2egsjNZTQ2NYg9MwMdE5wDG6hUg9kaMPT1x3wCHrQEyLxHpiTjGdpsYCkpyKvYr5f98wocAkRFep2cgvoN3C2caYDEApYqNC8VhkkXCNZBTKUbsm88jJuRFyrmCeBuQWJkj2STho4BDf87vaxBhsuH4UWW8qWjuSxgUdhFT79XzMSqk1CSjXT8XABWowv62Ubcxc2TsCFgAZow67HFhdisWAfRX3jjgToQK",
   "v15_vault_ergo_tree_blake2b256": "24bb5931a82ec9b348a3b123389cb745e2dfef5863d1d2d9fcfe565412105e0e",
-  "passed": 14,
-  "total": 14,
-  "cases_passed": 14,
-  "cases_total": 14,
-  "adversarial_rejections": 7,
-  "adversarial_exploits_rejected": 7,
+  "passed": 15,
+  "total": 15,
+  "cases_passed": 15,
+  "cases_total": 15,
+  "adversarial_rejections": 8,
+  "adversarial_exploits_rejected": 8,
   "results": [
     {
       "test": "v15_bill_path0_zk_confidential_split",
-      "expected": "ProveDlog(deltaR) && ProveDlog(stealthBenefPk)",
+      "expected": "48x COR(2) native L1 range proofs && ProveDlog(deltaR) && ProveDlog(stealthBenefPk)",
       "passed": true,
       "http_status": 200,
-      "sigma_cost": 329,
-      "sigma_result": "Compound(-106; ProveDlog(03a211f7f66c5145...),ProveDlog(03104ff95d75dbd6...))",
-      "detail": "1.0 ERG -> 0.6 + 0.4 ERG proved in 100% zero knowledge via homomorphic Pedersen equation C_in == C_out0 * C_out1 * deltaR"
+      "sigma_cost": 3131,
+      "sigma_result": "Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-106; Compound(-105; ProveDlog(02f58cf339dfa3dd...),ProveDlog(0218a173645748c9...)),Compound(-105; ProveDlog(021879ce04c005d8...),ProveDlog(022723636ff951f7...))),Compound(-105; ProveDlog(03b6123d88483ba2...),ProveDlog(0399a680902f8a1b...))),Compound(-105; ProveDlog(034f2af7edc2c215...),ProveDlog(021dbedb8554dbfa...))),Compound(-105; ProveDlog(03d37f4806ac8f6f...),ProveDlog(02dbeda1a704db30...))),Compound(-105; ProveDlog(02949ed44fc09c49...),ProveDlog(033b9f9274e80efb...))),Compound(-105; ProveDlog(039198832fb4fb9a...),ProveDlog(03decdad2a159f4a...))),Compound(-105; ProveDlog(034308b75c30929e...),ProveDlog(03700ebb83d22f12...))),Compound(-105; ProveDlog(027ebadfab63624a...),ProveDlog(038fbf5d54b03f89...))),Compound(-105; ProveDlog(0387685b67de466f...),ProveDlog(02a05d40cfbe1ab1...))),Compound(-105; ProveDlog(02ec9adc6330a2c9...),ProveDlog(02403cfcfeaf5f81...))),Compound(-105; ProveDlog(0282f531c936f33c...),ProveDlog(02b2a6aede1cbd78...))),Compound(-105; ProveDlog(0314c0247fa87577...),ProveDlog(038634758c6aa264...))),Compound(-105; ProveDlog(02d08541291d2a72...),ProveDlog(024c038ca9a56d89...))),Compound(-105; ProveDlog(027786bb3c886b6c...),ProveDlog(02428dff42c783cd...))),Compound(-105; ProveDlog(0359314606c9189a...),ProveDlog(02261ad235670405...))),Compound(-105; ProveDlog(02ccbbedddcfc903...),ProveDlog(02357edef17f4943...))),Compound(-105; ProveDlog(038065e479b7a946...),ProveDlog(02801bf649bea89f...))),Compound(-105; ProveDlog(023730325f12bf83...),ProveDlog(02367398501f97a9...))),Compound(-105; ProveDlog(026c6c157b761a8e...),ProveDlog(039140914368e39a...))),Compound(-105; ProveDlog(025288e7d3e4b1ec...),ProveDlog(027669b1ab84997c...))),Compound(-105; ProveDlog(020a6ef8f7172dac...),ProveDlog(02235b2ab521069e...))),Compound(-105; ProveDlog(03e3243be7dd9408...),ProveDlog(0209747f83e4d9d4...))),Compound(-105; ProveDlog(030883a3e2babb25...),ProveDlog(0282f07c508a5933...))),Compound(-105; ProveDlog(03d84c514b313d8b...),ProveDlog(03e72a8298ea2293...))),Compound(-105; ProveDlog(0272f358b17c7c96...),ProveDlog(02e9b6bf277abeda...))),Compound(-105; ProveDlog(021291dc570894ca...),ProveDlog(02f89430227a2473...))),Compound(-105; ProveDlog(0364f4045fc308ff...),ProveDlog(0381f95633210885...))),Compound(-105; ProveDlog(02b0ef4f5cd71967...),ProveDlog(030b59d5898bff76...))),Compound(-105; ProveDlog(03141c0efd25ceec...),ProveDlog(03e650ed8fbc4003...))),Compound(-105; ProveDlog(0216756bf3aefd1a...),ProveDlog(027526ab2b0e0b0c...))),Compound(-105; ProveDlog(030aea9c1fe06a79...),ProveDlog(03236a683dcb4134...))),Compound(-105; ProveDlog(02933b8ba0e113e7...),ProveDlog(039eb8def2a1c85c...))),Compound(-105; ProveDlog(02c92970341d88d7...),ProveDlog(02dc45fe60f8c244...))),Compound(-105; ProveDlog(03305dfc256d5cbd...),ProveDlog(03181137d1a1bcb6...))),Compound(-105; ProveDlog(03cc5883b26ff294...),ProveDlog(02005ae90be9f0c2...))),Compound(-105; ProveDlog(03089ed03c92d833...),ProveDlog(02d7e897d0370d8b...))),Compound(-105; ProveDlog(02d7b5fceef2d253...),ProveDlog(0375a74cb63d161d...))),Compound(-105; ProveDlog(03185abf4bf3e173...),ProveDlog(02f0be4ef115c18e...))),Compound(-105; ProveDlog(033197ce828ab1a1...),ProveDlog(03e0ff868a29b9c7...))),Compound(-105; ProveDlog(03ca08c38012b7d0...),ProveDlog(022c20f2f2b63b2c...))),Compound(-105; ProveDlog(02b779a220c273cc...),ProveDlog(03dae079187977d6...))),Compound(-105; ProveDlog(028d5fefb1504b0e...),ProveDlog(0230092e065268a3...))),Compound(-105; ProveDlog(02b625bf4124dda5...),ProveDlog(037a72762360baf1...))),Compound(-105; ProveDlog(02f77377a7608695...),ProveDlog(0289c9d331faa65e...))),Compound(-105; ProveDlog(036616b5779a9675...),ProveDlog(0389f104081f4d13...))),Compound(-105; ProveDlog(030af7ea00180d10...),ProveDlog(02aa1b2b9e603b6e...))),Compound(-105; ProveDlog(033ac2d8f7095125...),ProveDlog(03ba1d0a0936c60c...))),ProveDlog(02f46a66fc1fbfd7...)),ProveDlog(03cac376a4ad3e3f...))",
+      "detail": "1.0 ERG -> 0.6 + 0.4 ERG proved in 100% zero knowledge via Pedersen conservation + 48 native L1 COR bit-range proofs"
+    },
+    {
+      "test": "v15_bill_adv_t1_06_negative_wrap_split_rejected",
+      "expected": "REJECTED (TrivialProp(False))",
+      "passed": true,
+      "http_status": 200,
+      "sigma_cost": 898,
+      "sigma_result": "TrivialProp(False)",
+      "detail": "T1-06 negative-wrap split (1.5 ERG + (-0.5 ERG mod N)) rejected by native L1 24-bit Pedersen range proof!"
     },
     {
       "test": "v15_bill_adv_pedersen_inflation_attack",
       "expected": "REJECTED (TrivialProp(False))",
       "passed": true,
       "http_status": 200,
-      "sigma_cost": 329,
+      "sigma_cost": 231,
       "sigma_result": "TrivialProp(False)",
       "detail": "Attacker attempted 1.0 -> 0.7 + 0.4 = 1.1 ERG inflation; NUMS generator H binding rejected inflation in Sigma VM"
     },
@@ -38,8 +47,8 @@
       "expected": "ProveDlog(rBlind) && ProveDlog(stealthBenefPk)",
       "passed": true,
       "http_status": 200,
-      "sigma_cost": 349,
-      "sigma_result": "Compound(-106; ProveDlog(023ea789db0df085...),ProveDlog(03104ff95d75dbd6...))",
+      "sigma_cost": 358,
+      "sigma_result": "Compound(-106; ProveDlog(036898e98b1303d9...),ProveDlog(03cac376a4ad3e3f...))",
       "detail": "Selectively opened C_in == H.exp(1000000000) * R_blind against 1.0 ERG L1 payout box"
     },
     {
@@ -47,7 +56,7 @@
       "expected": "REJECTED (TrivialProp(False))",
       "passed": true,
       "http_status": 200,
-      "sigma_cost": 345,
+      "sigma_cost": 354,
       "sigma_result": "TrivialProp(False)",
       "detail": "Opening 1.0 ERG Pedersen commitment as 0.5 ERG rejected by H.exp(v) * R_blind equality check"
     },
@@ -56,8 +65,8 @@
       "expected": "anyOf(h0..h3) && ProveDlog(stealthBenefPk)",
       "passed": true,
       "http_status": 200,
-      "sigma_cost": 297,
-      "sigma_result": "Compound(-106; Compound(-105; Compound(-105; Compound(-105; ProveDlog(03d2d462516cfa13...),ProveDlog(03f83370976250f6...)),ProveDlog(037a3db2db891a37...)),ProveDlog(03bd2b715592dd19...)),ProveDlog(03104ff95d75dbd6...))",
+      "sigma_cost": 301,
+      "sigma_result": "Compound(-106; Compound(-105; Compound(-105; Compound(-105; ProveDlog(03d2d462516cfa13...),ProveDlog(03f83370976250f6...)),ProveDlog(037a3db2db891a37...)),ProveDlog(03bd2b715592dd19...)),ProveDlog(03cac376a4ad3e3f...))",
       "detail": "Native Ergo Sigma 1-of-4 OR-ring (op=-105) hides which Acceptance House factored the bill while rotating stealth key"
     },
     {
@@ -65,7 +74,7 @@
       "expected": "REJECTED (TrivialProp(False))",
       "passed": true,
       "http_status": 200,
-      "sigma_cost": 285,
+      "sigma_cost": 289,
       "sigma_result": "TrivialProp(False)",
       "detail": "Mutating hidden Pedersen face value R6 during ring factoring rejected in Sigma VM"
     },
@@ -74,8 +83,8 @@
       "expected": "ProveDHTuple(G, ephemR, viewPk, sharedS)",
       "passed": true,
       "http_status": 200,
-      "sigma_cost": 316,
-      "sigma_result": "ProveDHTuple(u=028934d485b8...,v=0231b1069fce...)",
+      "sigma_cost": 320,
+      "sigma_result": "ProveDHTuple(u=028934d485b8...,v=03d4cdcfc049...)",
       "detail": "Native Ergo L1 Chaum-Pedersen proveDHTuple verified selective viewing-key disclosure without revealing view_sk!"
     },
     {
@@ -83,7 +92,7 @@
       "expected": "REJECTED (TrivialProp(False))",
       "passed": true,
       "http_status": 200,
-      "sigma_cost": 286,
+      "sigma_cost": 290,
       "sigma_result": "TrivialProp(False)",
       "detail": "Attempt to redirect R5 beneficiary during Path 3 viewing-key audit rejected in Sigma VM"
     },
@@ -92,7 +101,7 @@
       "expected": "ProveDlog(deltaR) && ProveDlog(bankHotPk)",
       "passed": true,
       "http_status": 200,
-      "sigma_cost": 313,
+      "sigma_cost": 314,
       "sigma_result": "Compound(-106; ProveDlog(021bb37af5cef13b...),ProveDlog(036437f8108d4ab0...))",
       "detail": "Vault spawned pinned V15 dark-pool bill and homomorphically added C_newBill straight into R6 (zero amounts leaked!)"
     },
@@ -101,7 +110,7 @@
       "expected": "REJECTED (TrivialProp(False))",
       "passed": true,
       "http_status": 200,
-      "sigma_cost": 313,
+      "sigma_cost": 314,
       "sigma_result": "TrivialProp(False)",
       "detail": "Dishonest bank attempted to spawn dark-pool bill without adding C_newBill to aggregate R6; rejected in Sigma VM"
     },
@@ -120,7 +129,7 @@
       "passed": true,
       "http_status": 200,
       "sigma_cost": 449,
-      "sigma_result": "Compound(-106; ProveDlog(02efc7b0ef130ced...),ProveDlog(036437f8108d4ab0...))",
+      "sigma_result": "Compound(-106; ProveDlog(023cfee3e87dd7dd...),ProveDlog(036437f8108d4ab0...))",
       "detail": "Publicly proved 10.0 ERG reserve >= 4.0 ERG homomorphic hidden liabilities + 2.0 ERG floor with ZERO individual bill leakage"
     },
     {

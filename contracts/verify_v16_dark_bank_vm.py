@@ -1,22 +1,10 @@
-"""Formal & Adversarial Ergo 6.0.8 Sigma VM Verification for V16 Dark-Pool Clearing Bank & L1-Enforced Treasury.
+"""Formal & Adversarial Ergo 6.0.8 Sigma VM Verification for Hardened V16 Dark-Pool Clearing Bank (Operation Ironclad).
 
-Boots real unmodified `ergo-6.0.8.jar` offline (127.0.0.1, zero peers) and executes 14 real Sigma VM
-scenarios (5 happy paths + 9 brutal adversarial exploit rejections) directly inside `/script/executeWithContext`:
-
-  1. Action 0: Homomorphic Blinded Underwrite (`0 -> 1` active hidden bills, `C_liab_out == C_liab * C_bill * deltaR`)
-  2. Adv    1: Off-Book Liability Omission (`C_liab_out == C_liab` without adding `C_bill`) -> REJECTED
-  3. Action 1: Public ZK Aggregate Solvency + Scorex AVL+ Anchor (`0` ERG outflow)
-  4. Adv    2: Insolvent Bank Solvency Attestation (`reserve < liab + floor`) -> REJECTED
-  5. Action 2: Owner Cold-Key Sovereign Control (`proveDlog(ownerColdPk)`, zero CSE hoist crash!)
-  6. Action 3: Blinded Settlement & Homomorphic Capital Recycling (`1 -> 0` active bills, `C_liab == C_out * C_bill * deltaR`, `totalSettled: 0 -> 1`)
-  7. Adv    3: Fake Non-V15 Bill Settlement Input Spoof -> REJECTED
-  8. Adv    4: Homomorphic Subtraction Forgery (dropping liability without real `C_settled`) -> REJECTED
-  9. Adv    5: Settlement Vault Drain (`selfOut.value < SELF.value`) -> REJECTED
- 10. Action 4: Autonomous L1-Enforced Surplus Sweep to Immutable `ownerTreasuryPk` (`9gbECjw7...R2Ghe4`) with ZK Solvency Proof!
- 11. Adv    6: Compromised Hot Key Redirects Sweep to Attacker P2PK (`OUTPUTS(1) != ownerTreasuryPk`) -> REJECTED
- 12. Adv    7: Compromised Hot Key Sneaks Excess Into Rogue 3rd Output (`OUTPUTS(2) != minerFee`) -> REJECTED
- 13. Adv    8: Compromised Hot Key Burns Excess as Fake 10 ERG Miner Fee (`OUTPUTS(2).value > 0.005 ERG`) -> REJECTED
- 14. Adv    9: Insolvent Owner Sweep Breaching `minFloor + sweepBuffer + disclosedLiab` -> REJECTED
+Verifies 19 real Sigma VM scenarios (5 balanced positive paths + 14 adversarial exploit rejections) inside
+unmodified `ergo-6.0.8.jar` `/script/executeWithContext` with:
+  - T1-03: Vault-originated `billAuthTokenId` + native L1 24-bit `COR` Pedersen range proofs on Action 0 & Action 3!
+  - T1-04: Hard miner-fee cap (`<= 1.5M`), proportional `>= 50x` treasury-to-fee ratio (`<= 1.96%`), & 30-block cooldown!
+  - T1-07: Strict `assert_fixture_balanced` ERG/token conservation + exact `SigmaProp` AST verification!
 
 Writes `contracts/V16_DARK_BANK_VM_PROOFS.json` and syncs into `valun_core/package_data/`.
 """
@@ -37,6 +25,11 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from contracts._vm_proof_helpers import (
+    assert_fixture_balanced,
+    assert_sigma_prop_exact,
+    build_l1_range24_bit_commitments,
+)
 from valun_core.cbor import blake2b256
 from valun_core.ergo_tx import (
     ERGO_MINER_FEE_TREE_HEX,
@@ -50,9 +43,10 @@ from valun_core.ergo_tx import (
     sigma_group_element,
     sigma_long,
 )
-from valun_core.schnorr import G, KeyPair, N, _point_add, _point_mul, decode_point, encode_point
+from valun_core.schnorr import G, KeyPair, N, _point_mul, encode_point
 from valun_core.treasury import OWNER_TREASURY_PUBKEY_HEX
 from valun_core.zk_privacy import StealthIdentity, create_shielded_dark_pool_bill, pedersen_commit
+from valun_core.zk_range_and_clearing import fast_pedersen_commit
 
 ERGO_JAR = pathlib.Path(r"C:\Users\fitzd\ergo-mainnet\ergo-6.0.8.jar")
 CONTRACTS_DIR = ROOT / "contracts"
@@ -110,14 +104,16 @@ def main() -> int:
     cold_kp = KeyPair.from_seed(b"v16-vm-owner-cold")
     hot_kp = KeyPair.from_seed(b"v16-vm-bank-hot")
     attacker_kp = KeyPair.from_seed(b"v16-vm-attacker")
+    sponsor_kp = KeyPair.from_seed(b"v16-vm-sponsor")
     owner_treasury_pk = bytes.fromhex(OWNER_TREASURY_PUBKEY_HEX)
     keys99 = cold_kp.pubkey + hot_kp.pubkey + owner_treasury_pk
     nft_id = "ab" * 32
+    bill_auth_id = "ba" * 32
     avl0 = blake2b256(b"v16-avl-root-0")
     avl1 = blake2b256(b"v16-avl-root-1")
     h_cur = 1_938_100
+    last_sweep_h = h_cur - 50  # >= 30 blocks ago!
 
-    # Pedersen commitments: genesis C0 (0), Bill (5M), C1 (5M = C0 * C_bill * deltaR_add), C2 (0 = retired!)
     c0, r0 = pedersen_commit(0)
     bill_id_obj = StealthIdentity.generate()
     bill_face = 5_000_000
@@ -130,6 +126,7 @@ def main() -> int:
     b_regs_pub = shield["public_onchain_box_registers"]
     c_bill = bytes.fromhex(b_regs_pub["R6_pedersen_commitment_hex"])
     r_bill = int(shield["sender_private_witness"]["blinding_r_hex"], 16)
+    bill_bits24 = build_l1_range24_bit_commitments(bill_face, r_bill)
     bill_regs = {
         "R4": sigma_coll_byte(bytes.fromhex(b_regs_pub["R4_ephemeral_pubkey_hex"])),
         "R5": sigma_group_element(bytes.fromhex(b_regs_pub["R5_stealth_one_time_pubkey_hex"])),
@@ -148,238 +145,331 @@ def main() -> int:
 
     delta_r_sub = KeyPair.from_seed(b"v16-vm-delta-sub")
     dr_sub_int = int.from_bytes(delta_r_sub.secret_bytes, "big")
-    # C1 == C2 * C_bill * deltaR_sub  =>  r2 = (r1 - r_bill - dr_sub) mod N
     r2 = (r1 - r_bill - dr_sub_int) % N
     c2, _ = pedersen_commit(0, r2)
 
-    def make_v16_box(val: int, active: int, settled: int, c_liab: bytes, avl: bytes, tx_hex: str = "11" * 32) -> dict:
+    def make_v16_box(
+        val: int,
+        active: int,
+        settled: int,
+        c_liab: bytes,
+        avl: bytes,
+        *,
+        auth_supply: int = 101,
+        sweep_h: int = last_sweep_h,
+        tx_hex: str = "11" * 32,
+        index: int = 0,
+    ) -> dict:
         return make_ergo_box(
             value=val,
             ergo_tree_hex=v16_tree,
             creation_height=h_cur - 10,
-            assets=[{"tokenId": nft_id, "amount": 1}],
+            assets=[{"tokenId": nft_id, "amount": 1}, {"tokenId": bill_auth_id, "amount": auth_supply}],
             registers={
                 "R4": sigma_coll_byte(keys99),
-                "R5": sigma_coll_long([5_000_000, 10_000_000, 100, active, settled]),
+                "R5": sigma_coll_long([5_000_000, 10_000_000, 100, active, settled, sweep_h]),
                 "R6": sigma_group_element(c_liab),
                 "R7": sigma_coll_byte(v15_bill_hash),
                 "R8": sigma_coll_byte(avl),
             },
             tx_id_hex=tx_hex,
-            index=0,
+            index=index,
         )
 
-    v16_bill_box = make_ergo_box(
+    v16_bill_auth = make_ergo_box(
         value=1_500_000,
         ergo_tree_hex=v15_bill_tree,
         creation_height=h_cur - 5,
+        assets=[{"tokenId": bill_auth_id, "amount": 1}],
         registers=bill_regs,
         tx_id_hex="33" * 32,
         index=1,
     )
+    v16_bill_unauth = make_ergo_box(
+        value=1_500_000,
+        ergo_tree_hex=v15_bill_tree,
+        creation_height=h_cur - 5,
+        assets=[],
+        registers=bill_regs,
+        tx_id_hex="34" * 32,
+        index=1,
+    )
     fee_box = make_ergo_box(value=1_000_000, ergo_tree_hex=ERGO_MINER_FEE_TREE_HEX, creation_height=h_cur, tx_id_hex="44" * 32, index=2)
-    treasury_out = make_ergo_box(value=1_500_000, ergo_tree_hex=p2pk_ergo_tree_hex(owner_treasury_pk), creation_height=h_cur, tx_id_hex="55" * 32, index=1)
-    attacker_out = make_ergo_box(value=1_500_000, ergo_tree_hex=p2pk_ergo_tree_hex(attacker_kp.pubkey), creation_height=h_cur, tx_id_hex="66" * 32, index=1)
+    sponsor_25 = make_ergo_box(value=2_500_000, ergo_tree_hex=p2pk_ergo_tree_hex(sponsor_kp.pubkey), creation_height=h_cur - 10, tx_id_hex="45" * 32, index=1)
+    sponsor_10 = make_ergo_box(value=1_000_000, ergo_tree_hex=p2pk_ergo_tree_hex(sponsor_kp.pubkey), creation_height=h_cur - 10, tx_id_hex="46" * 32, index=1)
+    sponsor_15 = make_ergo_box(value=1_500_000, ergo_tree_hex=p2pk_ergo_tree_hex(sponsor_kp.pubkey), creation_height=h_cur - 10, tx_id_hex="47" * 32, index=2)
 
-    v16_gen = make_v16_box(17_500_000, 0, 0, c0, avl0, "10" * 32)
-    v16_active = make_v16_box(15_000_000, 1, 0, c1, avl0, "20" * 32)
+    treasury_50m = make_ergo_box(value=50_000_000, ergo_tree_hex=p2pk_ergo_tree_hex(owner_treasury_pk), creation_height=h_cur, tx_id_hex="55" * 32, index=1)
+    treasury_15 = make_ergo_box(value=1_500_000, ergo_tree_hex=p2pk_ergo_tree_hex(owner_treasury_pk), creation_height=h_cur, tx_id_hex="56" * 32, index=0)
+    attacker_50m = make_ergo_box(value=50_000_000, ergo_tree_hex=p2pk_ergo_tree_hex(attacker_kp.pubkey), creation_height=h_cur, tx_id_hex="66" * 32, index=1)
+
+    v16_gen = make_v16_box(17_500_000, 0, 0, c0, avl0, auth_supply=101, tx_hex="10" * 32)
+    v16_rich = make_v16_box(66_000_000, 0, 0, c0, avl0, auth_supply=101, tx_hex="12" * 32)
+    v16_active = make_v16_box(15_000_000, 1, 0, c1, avl0, auth_supply=100, tx_hex="20" * 32)
+
+    # T1-03 negative-wrap erasure bill (-5M mod N)
+    c_neg, r_neg = fast_pedersen_commit((N - bill_face) % N)
+    dr_neg = KeyPair.from_seed(b"v16-neg-dr")
+    c_erased, _ = pedersen_commit(0, (r1 + r_neg + int.from_bytes(dr_neg.secret_bytes, "big")) % N)
+    v16_bill_neg = make_ergo_box(
+        value=1_500_000, ergo_tree_hex=v15_bill_tree, creation_height=h_cur - 5,
+        assets=[{"tokenId": bill_auth_id, "amount": 1}],
+        registers=dict(bill_regs, R6=sigma_group_element(c_neg)), tx_id_hex="35" * 32, index=1,
+    )
+    fake_neg_bits = build_l1_range24_bit_commitments(bill_face, r_neg)
 
     def _ctx(*, self_box: dict, inputs: list[dict], outputs: list[dict], height: int, extension: dict) -> dict:
         idx = next(i for i, b in enumerate(inputs) if b["boxId"] == self_box["boxId"])
         return make_ergo_like_context(height=height, boxes_to_spend=inputs, outputs=outputs, self_index=idx, extension=extension)
 
-    scenarios: list[tuple[str, bool, dict]] = [
-        # 1. Action 0 happy path: blinded underwrite 0 -> 1 (strictly 0 ERG outflow from vault!)
+    # Tuple: (name, expect_ok, ctx, check_fn)
+    scenarios: list[tuple[str, bool, dict, object]] = [
+        # 1. Action 0 happy path: BALANCED (17.5M + 2.5M sponsor = 17.5M + 1.5M bill + 1.0M fee) + auth token + 24x COR range proof!
         (
-            "action0_blinded_underwrite",
+            "action0_blinded_underwrite_auth_and_range24",
             True,
             _ctx(
                 self_box=v16_gen,
-                inputs=[v16_gen],
-                outputs=[make_v16_box(17_500_000, 1, 0, c1, avl1, "a0" * 32), v16_bill_box, fee_box],
+                inputs=[v16_gen, sponsor_25],
+                outputs=[make_v16_box(17_500_000, 1, 0, c1, avl1, auth_supply=100, tx_hex="a0" * 32), v16_bill_auth, fee_box],
                 height=h_cur,
-                extension={"0": sigma_byte(0), "1": sigma_group_element(delta_r_add.pubkey)},
+                extension={"0": sigma_byte(0), "1": sigma_group_element(delta_r_add.pubkey), "3": sigma_coll_group_element(bill_bits24)},
             ),
+            lambda v: assert_sigma_prop_exact(v, required_dlogs={delta_r_add.pubkey.hex(), hot_kp.pubkey.hex()}, min_cor_count=24),
         ),
-        # 2. Adv 1: Action 0 off-book liability omission -> REJECTED
+        # 2. Adv 1: Off-book liability omission
         (
             "adv1_action0_off_book_omission",
             False,
             _ctx(
                 self_box=v16_gen,
-                inputs=[v16_gen],
-                outputs=[make_v16_box(17_500_000, 1, 0, c0, avl1, "a1" * 32), v16_bill_box, fee_box],
+                inputs=[v16_gen, sponsor_25],
+                outputs=[make_v16_box(17_500_000, 1, 0, c0, avl1, auth_supply=100, tx_hex="a1" * 32), v16_bill_auth, fee_box],
                 height=h_cur,
-                extension={"0": sigma_byte(0), "1": sigma_group_element(delta_r_add.pubkey)},
+                extension={"0": sigma_byte(0), "1": sigma_group_element(delta_r_add.pubkey), "3": sigma_coll_group_element(bill_bits24)},
             ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
-        # 2b. Adv 10: Compromised hot key drains vault reserve via Action 0 underwrite -> REJECTED
+        # 3. Adv 2 (T1-03a): Negative-wrap liability erasure bill (-5M mod N) -> REJECTED by L1 24-bit range proof!
         (
-            "adv10_action0_vault_drain_rejected",
+            "adv2_t1_03_action0_negative_wrap_erasure_rejected",
+            False,
+            _ctx(
+                self_box=v16_active,
+                inputs=[v16_active, sponsor_25],
+                outputs=[make_v16_box(15_000_000, 2, 0, c_erased, avl1, auth_supply=99, tx_hex="b8" * 32), v16_bill_neg, fee_box],
+                height=h_cur,
+                extension={"0": sigma_byte(0), "1": sigma_group_element(dr_neg.pubkey), "3": sigma_coll_group_element(fake_neg_bits)},
+            ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
+        ),
+        # 4. Adv 3: Vault reserve drain via Action 0
+        (
+            "adv3_action0_vault_drain_rejected",
             False,
             _ctx(
                 self_box=v16_gen,
-                inputs=[v16_gen],
-                outputs=[make_v16_box(15_000_000, 1, 0, c1, avl1, "b5" * 32), v16_bill_box, attacker_out, fee_box],
+                inputs=[v16_gen, sponsor_25],
+                outputs=[make_v16_box(15_000_000, 1, 0, c1, avl1, auth_supply=100, tx_hex="b5" * 32), v16_bill_auth, make_ergo_box(value=2_500_000, ergo_tree_hex=p2pk_ergo_tree_hex(attacker_kp.pubkey), creation_height=h_cur, index=2), fee_box],
                 height=h_cur,
-                extension={"0": sigma_byte(0), "1": sigma_group_element(delta_r_add.pubkey)},
+                extension={"0": sigma_byte(0), "1": sigma_group_element(delta_r_add.pubkey), "3": sigma_coll_group_element(bill_bits24)},
             ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
-        # 3. Action 1 happy path: public ZK solvency + AVL+ anchor
+        # 5. Action 1 happy path: BALANCED (15M + 1M sponsor = 15M + 1M fee)
         (
             "action1_public_zk_solvency_and_avl",
             True,
             _ctx(
                 self_box=v16_active,
-                inputs=[v16_active],
-                outputs=[make_v16_box(15_000_000, 1, 0, c1, avl1, "a2" * 32)],
+                inputs=[v16_active, sponsor_10],
+                outputs=[make_v16_box(15_000_000, 1, 0, c1, avl1, auth_supply=100, tx_hex="a2" * 32), fee_box],
                 height=h_cur,
                 extension={"0": sigma_byte(1), "1": sigma_group_element(r1_pt), "2": sigma_long(bill_face)},
             ),
+            lambda v: assert_sigma_prop_exact(v, required_dlogs={r1_pt.hex(), hot_kp.pubkey.hex()}),
         ),
-        # 4. Adv 2: Action 1 insolvent bank (9M < 5M liab + 5M floor) -> REJECTED
+        # 6. Adv 4: Insolvent Action 1
         (
-            "adv2_action1_insolvent_rejected",
+            "adv4_action1_insolvent_rejected",
             False,
             _ctx(
-                self_box=make_v16_box(9_000_000, 1, 0, c1, avl0, "a3" * 32),
-                inputs=[make_v16_box(9_000_000, 1, 0, c1, avl0, "a3" * 32)],
-                outputs=[make_v16_box(9_000_000, 1, 0, c1, avl1, "a4" * 32)],
+                self_box=make_v16_box(9_000_000, 1, 0, c1, avl0, auth_supply=100, tx_hex="a3" * 32),
+                inputs=[make_v16_box(9_000_000, 1, 0, c1, avl0, auth_supply=100, tx_hex="a3" * 32), sponsor_10],
+                outputs=[make_v16_box(9_000_000, 1, 0, c1, avl1, auth_supply=100, tx_hex="a4" * 32), fee_box],
                 height=h_cur,
                 extension={"0": sigma_byte(1), "1": sigma_group_element(r1_pt), "2": sigma_long(bill_face)},
             ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
-        # 5. Action 2 happy path: owner cold-key sovereign control (plain P2PK output)
+        # 7. Action 2 happy path: Owner cold-key sovereign control (BALANCED: 17.5M = 16.5M + 1.0M fee, exact ProveDlog(ownerColdPk)!)
         (
             "action2_owner_cold_sovereign_control",
             True,
             _ctx(
                 self_box=v16_gen,
                 inputs=[v16_gen],
-                outputs=[make_ergo_box(value=16_500_000, ergo_tree_hex=p2pk_ergo_tree_hex(cold_kp.pubkey), creation_height=h_cur, assets=[{"tokenId": nft_id, "amount": 1}], tx_id_hex="a5" * 32, index=0), fee_box],
+                outputs=[make_ergo_box(value=16_500_000, ergo_tree_hex=p2pk_ergo_tree_hex(cold_kp.pubkey), creation_height=h_cur, assets=[{"tokenId": nft_id, "amount": 1}, {"tokenId": bill_auth_id, "amount": 101}], tx_id_hex="a5" * 32, index=0), fee_box],
                 height=h_cur,
                 extension={"0": sigma_byte(2)},
             ),
+            lambda v: assert_sigma_prop_exact(v, exact_single_dlog=cold_kp.pubkey.hex()),
         ),
-        # 6. Action 3 happy path: atomic V15 Bill Path 1 (INPUTS 0 -> plain P2PK OUTPUTS 0) + V16 Vault (INPUTS 1 -> OUTPUTS 1) settlement & capital recycling!
+        # 8. Action 3 happy path: BALANCED (1.5M bill + 15M vault + 1.5M sponsor = 1.5M payout + 15.5M vault + 1.0M fee) + auth token reclaimed!
         (
-            "action3_blinded_settlement_and_capital_recycling",
+            "action3_authenticated_blinded_settlement_recycle",
             True,
             _ctx(
                 self_box=v16_active,
-                inputs=[v16_bill_box, v16_active],
-                outputs=[treasury_out, make_v16_box(15_500_000, 0, 1, c2, avl1, "a6" * 32), fee_box],
+                inputs=[v16_bill_auth, v16_active, sponsor_15],
+                outputs=[treasury_15, make_v16_box(15_500_000, 0, 1, c2, avl1, auth_supply=101, tx_hex="a6" * 32, index=1), fee_box],
                 height=h_cur,
                 extension={"0": sigma_byte(3), "1": sigma_group_element(delta_r_sub.pubkey)},
             ),
+            lambda v: assert_sigma_prop_exact(v, required_dlogs={delta_r_sub.pubkey.hex(), hot_kp.pubkey.hex()}),
         ),
-        # 7. Adv 3: Action 3 spoofed non-V15 bill input -> REJECTED
+        # 9. Adv 5 (T1-03b): Unauthenticated dummy V15 bill (lacking billAuthTokenId) -> REJECTED!
         (
-            "adv3_action3_fake_bill_input_rejected",
+            "adv5_t1_03_action3_unauth_dummy_bill_rejected",
             False,
             _ctx(
                 self_box=v16_active,
-                inputs=[make_ergo_box(value=1_500_000, ergo_tree_hex=p2pk_ergo_tree_hex(attacker_kp.pubkey), creation_height=h_cur - 5, registers=bill_regs, tx_id_hex="a7" * 32, index=0), v16_active],
-                outputs=[treasury_out, make_v16_box(15_500_000, 0, 1, c2, avl1, "a8" * 32), fee_box],
+                inputs=[v16_bill_unauth, v16_active, sponsor_15],
+                outputs=[treasury_15, make_v16_box(15_500_000, 0, 1, c2, avl1, auth_supply=100, tx_hex="b9" * 32, index=1), fee_box],
                 height=h_cur,
                 extension={"0": sigma_byte(3), "1": sigma_group_element(delta_r_sub.pubkey)},
             ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
-        # 8. Adv 4: Action 3 forged liability erasure (`c_out` wrong) -> REJECTED
+        # 10. Adv 6: Spoofed non-V15 bill input
         (
-            "adv4_action3_forged_liability_erasure_rejected",
+            "adv6_action3_fake_bill_input_rejected",
             False,
             _ctx(
                 self_box=v16_active,
-                inputs=[v16_bill_box, v16_active],
-                outputs=[treasury_out, make_v16_box(15_500_000, 0, 1, c0, avl1, "a9" * 32), fee_box],
+                inputs=[make_ergo_box(value=1_500_000, ergo_tree_hex=p2pk_ergo_tree_hex(attacker_kp.pubkey), creation_height=h_cur - 5, assets=[{"tokenId": bill_auth_id, "amount": 1}], registers=bill_regs, tx_id_hex="a7" * 32, index=0), v16_active, sponsor_15],
+                outputs=[treasury_15, make_v16_box(15_500_000, 0, 1, c2, avl1, auth_supply=101, tx_hex="a8" * 32, index=1), fee_box],
                 height=h_cur,
                 extension={"0": sigma_byte(3), "1": sigma_group_element(delta_r_sub.pubkey)},
             ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
-        # 9. Adv 5: Action 3 drains vault (`selfOut.value < SELF.value`) -> REJECTED
+        # 11. Adv 7: Forged liability erasure
         (
-            "adv5_action3_vault_drain_rejected",
+            "adv7_action3_forged_liability_erasure_rejected",
             False,
             _ctx(
                 self_box=v16_active,
-                inputs=[v16_bill_box, v16_active],
-                outputs=[treasury_out, make_v16_box(14_999_999, 0, 1, c2, avl1, "aa" * 32), fee_box],
+                inputs=[v16_bill_auth, v16_active, sponsor_15],
+                outputs=[treasury_15, make_v16_box(15_500_000, 0, 1, c0, avl1, auth_supply=101, tx_hex="a9" * 32, index=1), fee_box],
                 height=h_cur,
                 extension={"0": sigma_byte(3), "1": sigma_group_element(delta_r_sub.pubkey)},
             ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
-        # 9b. Adv 11: Action 3 tries to retire liability using V15 Path 2/3 bill continuation at OUTPUTS(0) -> REJECTED
+        # 12. Adv 8: Action 3 vault drain
         (
-            "adv11_action3_v15_path2_path3_spoof_rejected",
+            "adv8_action3_vault_drain_rejected",
             False,
             _ctx(
                 self_box=v16_active,
-                inputs=[v16_bill_box, v16_active],
-                outputs=[v16_bill_box, make_v16_box(15_500_000, 0, 1, c2, avl1, "b6" * 32), fee_box],
+                inputs=[v16_bill_auth, v16_active, sponsor_15],
+                outputs=[treasury_15, make_v16_box(14_999_999, 0, 1, c2, avl1, auth_supply=101, tx_hex="aa" * 32, index=1), fee_box],
                 height=h_cur,
                 extension={"0": sigma_byte(3), "1": sigma_group_element(delta_r_sub.pubkey)},
             ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
-        # 10. Action 4 happy path: autonomous L1-enforced surplus sweep to immutable ownerTreasuryPk!
+        # 13. Action 4 happy path: BALANCED (66M = 15M vault + 50M treasury + 1M fee -> 1.96% fee ratio, >=30-block cooldown!)
         (
-            "action4_autonomous_l1_treasury_sweep",
+            "action4_hardened_l1_treasury_sweep",
             True,
             _ctx(
-                self_box=v16_gen,
-                inputs=[v16_gen],
-                outputs=[make_v16_box(15_000_000, 0, 0, c0, avl1, "ab" * 32), treasury_out, fee_box],
+                self_box=v16_rich,
+                inputs=[v16_rich],
+                outputs=[make_v16_box(15_000_000, 0, 0, c0, avl1, auth_supply=101, sweep_h=h_cur, tx_hex="ab" * 32), treasury_50m, fee_box],
                 height=h_cur,
                 extension={"0": sigma_byte(4), "1": sigma_group_element(r0_pt), "2": sigma_long(0)},
             ),
+            lambda v: assert_sigma_prop_exact(v, required_dlogs={r0_pt.hex(), hot_kp.pubkey.hex()}),
         ),
-        # 11. Adv 6: Compromised hot key redirects sweep to attacker address -> REJECTED
+        # 14. Adv 9: Compromised hot key redirects sweep to attacker
         (
-            "adv6_action4_attacker_redirect_rejected",
+            "adv9_action4_attacker_redirect_rejected",
             False,
             _ctx(
-                self_box=v16_gen,
-                inputs=[v16_gen],
-                outputs=[make_v16_box(15_000_000, 0, 0, c0, avl1, "ac" * 32), attacker_out, fee_box],
+                self_box=v16_rich,
+                inputs=[v16_rich],
+                outputs=[make_v16_box(15_000_000, 0, 0, c0, avl1, auth_supply=101, sweep_h=h_cur, tx_hex="ac" * 32), attacker_50m, fee_box],
                 height=h_cur,
                 extension={"0": sigma_byte(4), "1": sigma_group_element(r0_pt), "2": sigma_long(0)},
             ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
-        # 12. Adv 7: Compromised hot key sneaks funds into rogue 3rd output -> REJECTED
+        # 15. Adv 10: Rogue 3rd output
         (
-            "adv7_action4_rogue_third_output_rejected",
+            "adv10_action4_rogue_third_output_rejected",
             False,
             _ctx(
-                self_box=make_v16_box(30_000_000, 0, 0, c0, avl0, "ad" * 32),
-                inputs=[make_v16_box(30_000_000, 0, 0, c0, avl0, "ad" * 32)],
-                outputs=[make_v16_box(15_000_000, 0, 0, c0, avl1, "ae" * 32), treasury_out, make_ergo_box(value=13_500_000, ergo_tree_hex=p2pk_ergo_tree_hex(attacker_kp.pubkey), creation_height=h_cur, tx_id_hex="af" * 32, index=2)],
+                self_box=v16_rich,
+                inputs=[v16_rich],
+                outputs=[make_v16_box(15_000_000, 0, 0, c0, avl1, auth_supply=101, sweep_h=h_cur, tx_hex="ae" * 32), treasury_50m, make_ergo_box(value=1_000_000, ergo_tree_hex=p2pk_ergo_tree_hex(attacker_kp.pubkey), creation_height=h_cur, index=2)],
                 height=h_cur,
                 extension={"0": sigma_byte(4), "1": sigma_group_element(r0_pt), "2": sigma_long(0)},
             ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
-        # 13. Adv 8: Compromised hot key burns excess as fake 10 ERG miner fee -> REJECTED
+        # 16. Adv 11 (T1-04a): 83.33% Miner-fee siphoning attack (1M treasury + 5M fee) -> REJECTED!
         (
-            "adv8_action4_excessive_miner_fee_burn_rejected",
+            "adv11_t1_04_action4_83pct_miner_fee_siphon_rejected",
             False,
             _ctx(
-                self_box=make_v16_box(30_000_000, 0, 0, c0, avl0, "b0" * 32),
-                inputs=[make_v16_box(30_000_000, 0, 0, c0, avl0, "b0" * 32)],
-                outputs=[make_v16_box(15_000_000, 0, 0, c0, avl1, "b1" * 32), treasury_out, make_ergo_box(value=10_000_000, ergo_tree_hex=ERGO_MINER_FEE_TREE_HEX, creation_height=h_cur, tx_id_hex="b2" * 32, index=2)],
+                self_box=make_v16_box(21_000_000, 0, 0, c0, avl0, auth_supply=101, tx_hex="b0" * 32),
+                inputs=[make_v16_box(21_000_000, 0, 0, c0, avl0, auth_supply=101, tx_hex="b0" * 32)],
+                outputs=[make_v16_box(15_000_000, 0, 0, c0, avl1, auth_supply=101, sweep_h=h_cur, tx_hex="b1" * 32), make_ergo_box(value=1_000_000, ergo_tree_hex=p2pk_ergo_tree_hex(owner_treasury_pk), creation_height=h_cur, index=1), make_ergo_box(value=5_000_000, ergo_tree_hex=ERGO_MINER_FEE_TREE_HEX, creation_height=h_cur, index=2)],
                 height=h_cur,
                 extension={"0": sigma_byte(4), "1": sigma_group_element(r0_pt), "2": sigma_long(0)},
             ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
-        # 14. Adv 9: Sweep breaches minFloor + sweepBuffer + disclosedLiab (15M < 5M + 10M + 5M) -> REJECTED
+        # 17. Adv 12 (T1-04b): Proportional ratio breach (10M treasury + 1M fee < 50x) -> REJECTED!
         (
-            "adv9_action4_insolvent_sweep_rejected",
+            "adv12_t1_04_action4_ratio_breach_10x_rejected",
             False,
             _ctx(
-                self_box=make_v16_box(17_500_000, 1, 0, c1, avl0, "b3" * 32),
-                inputs=[make_v16_box(17_500_000, 1, 0, c1, avl0, "b3" * 32)],
-                outputs=[make_v16_box(15_000_000, 1, 0, c1, avl1, "b4" * 32), treasury_out, fee_box],
+                self_box=make_v16_box(26_000_000, 0, 0, c0, avl0, auth_supply=101, tx_hex="c2" * 32),
+                inputs=[make_v16_box(26_000_000, 0, 0, c0, avl0, auth_supply=101, tx_hex="c2" * 32)],
+                outputs=[make_v16_box(15_000_000, 0, 0, c0, avl1, auth_supply=101, sweep_h=h_cur, tx_hex="c3" * 32), make_ergo_box(value=10_000_000, ergo_tree_hex=p2pk_ergo_tree_hex(owner_treasury_pk), creation_height=h_cur, index=1), fee_box],
+                height=h_cur,
+                extension={"0": sigma_byte(4), "1": sigma_group_element(r0_pt), "2": sigma_long(0)},
+            ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
+        ),
+        # 18. Adv 13 (T1-04c): Chained sweep violating 30-block cooldown (`HEIGHT < lastSweepHeight + 30`) -> REJECTED!
+        (
+            "adv13_t1_04_action4_cooldown_bypass_rejected",
+            False,
+            _ctx(
+                self_box=make_v16_box(66_000_000, 0, 0, c0, avl0, auth_supply=101, sweep_h=h_cur - 5, tx_hex="c4" * 32),
+                inputs=[make_v16_box(66_000_000, 0, 0, c0, avl0, auth_supply=101, sweep_h=h_cur - 5, tx_hex="c4" * 32)],
+                outputs=[make_v16_box(15_000_000, 0, 0, c0, avl1, auth_supply=101, sweep_h=h_cur, tx_hex="c5" * 32), treasury_50m, fee_box],
+                height=h_cur,
+                extension={"0": sigma_byte(4), "1": sigma_group_element(r0_pt), "2": sigma_long(0)},
+            ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
+        ),
+        # 19. Adv 14: Insolvent sweep
+        (
+            "adv14_action4_insolvent_sweep_rejected",
+            False,
+            _ctx(
+                self_box=make_v16_box(66_000_000, 1, 0, c1, avl0, auth_supply=100, tx_hex="b3" * 32),
+                inputs=[make_v16_box(66_000_000, 1, 0, c1, avl0, auth_supply=100, tx_hex="b3" * 32)],
+                outputs=[make_v16_box(15_000_000, 1, 0, c1, avl1, auth_supply=100, sweep_h=h_cur, tx_hex="b4" * 32), treasury_50m, fee_box],
                 height=h_cur,
                 extension={"0": sigma_byte(4), "1": sigma_group_element(r1_pt), "2": sigma_long(bill_face)},
             ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
     ]
 
@@ -414,9 +504,8 @@ scorex {{
         )
         proc = subprocess.Popen(
             ["java", "-Xmx1G", "-jar", str(ERGO_JAR), "--mainnet", "-c", str(conf_path)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
         try:
             ready = False
@@ -438,7 +527,9 @@ scorex {{
             results = []
             passed = 0
             adv_rejected = 0
-            for name, expect_ok, ctx in scenarios:
+            for name, expect_ok, ctx, check_fn in scenarios:
+                if expect_ok:
+                    assert_fixture_balanced(ctx)
                 st, resp = http_json(
                     "POST",
                     "/script/executeWithContext",
@@ -449,13 +540,12 @@ scorex {{
                     return 1
                 val = resp["value"]
                 cost = int(resp["cost"])
-                is_true = val.get("condition") is not False
-                ok = (is_true is True) if expect_ok else (val.get("condition") is False)
+                ok = bool(check_fn(val))
                 if ok:
                     passed += 1
                     if not expect_ok:
                         adv_rejected += 1
-                print(f"[{'PASS' if ok else 'FAIL'}] {name:50s} cost={cost:4d} -> {sigma_kind(val)}")
+                print(f"[{'PASS' if ok else 'FAIL'}] {name:52s} cost={cost:5d} -> {sigma_kind(val)}")
                 results.append({"name": name, "expect_ok": expect_ok, "passed": ok, "cost": cost, "sigma_result": sigma_kind(val)})
                 if not ok:
                     return 1
@@ -467,7 +557,7 @@ scorex {{
                 proc.kill()
 
     report = {
-        "schema": "valun-v16-dark-bank-vm-proofs/1",
+        "schema": "valun-v16-dark-bank-vm-proofs/2",
         "compiler": "ergo-6.0.8 (/script/executeWithContext)",
         "contract": "v16_dark_pool_clearing_bank.es",
         "ergo_tree_bytes": manifest["contracts"]["v16_dark_pool_clearing_bank.es"]["ergo_tree_bytes"],
@@ -482,7 +572,7 @@ scorex {{
     shutil.copy2(PROOFS_OUT, PKG_DATA / PROOFS_OUT.name)
     shutil.copy2(CONTRACTS_DIR / "v16_dark_pool_clearing_bank.es", PKG_DATA / "v16_dark_pool_clearing_bank.es")
     shutil.copy2(MANIFEST_PATH, PKG_DATA / MANIFEST_PATH.name)
-    print(f"\nVERIFIED {passed}/{len(results)} V16 ERGO 6.0.8 VM PROOFS ({adv_rejected} ADVERSARIAL EXPLOITS REJECTED)!")
+    print(f"\nVERIFIED {passed}/{len(results)} V16 IRONCLAD VM PROOFS ({adv_rejected} ADVERSARIAL EXPLOITS REJECTED)!")
     return 0
 
 

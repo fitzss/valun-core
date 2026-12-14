@@ -397,8 +397,29 @@ def test_fp01_through_fp05_stateless_fault_proofs() -> None:
         )
     ).verdict == FaultVerdict.INDETERMINATE
 
-    payload = blake2b256(b"claim-500")
-    sig = trk.sign(payload)
+    from valun_core.fault_proofs import encode_redemption_claim_payload, redemption_claim_signing_digest
+
+    # T3-02: Unbound arbitrary historical signature MUST NOT frame an honest tracker!
+    unbound_payload = blake2b256(b"claim-500")
+    unbound_sig = trk.sign(unbound_payload)
+    assert verify_fault(
+        FP05DeadlineOrRedemptionProof(
+            mode="FALSE_REDEMPTION",
+            tracker_pubkey=trk.pubkey,
+            claimed_redemption_atoms=500,
+            verified_onchain_payout_atoms=300,
+            redemption_claim_sig=unbound_sig,
+            redemption_claim_payload=unbound_payload,
+        )
+    ).verdict == FaultVerdict.INVALID
+
+    # Properly domain-bound canonical CBOR RedemptionClaim validly proves misconduct
+    payload = encode_redemption_claim_payload(
+        tracker_pubkey=trk.pubkey,
+        redemption_id=blake2b256(b"redemption-1"),
+        claimed_redemption_atoms=500,
+    )
+    sig = trk.sign(redemption_claim_signing_digest(payload))
     assert verify_fault(
         FP05DeadlineOrRedemptionProof(
             mode="FALSE_REDEMPTION",

@@ -1176,6 +1176,26 @@ class DirectPeerTransport:
             get_batch_pool_status = self._get_batch_pool_status
             get_bounty_status = self._get_bounty_status
             handle_bank_post = self._on_bank_post
+            concurrency_sem = threading.BoundedSemaphore(12)
+            rate_lock = threading.Lock()
+            rate_hits: dict[str, list[float]] = {}
+
+            def _check_heavy_rate_limit(client_ip: str, path: str) -> bool:
+                if not (path.startswith("/bank/mainnet/") or path.startswith("/bank/privacy/zk-dark-clear")):
+                    return True
+                if client_ip in ("127.0.0.1", "::1"):
+                    return True
+                now_m = time.monotonic()
+                with rate_lock:
+                    bucket = [t for t in rate_hits.get(client_ip, []) if now_m - t < 60.0]
+                    if len(bucket) >= 30:
+                        rate_hits[client_ip] = bucket
+                        return False
+                    bucket.append(now_m)
+                    rate_hits[client_ip] = bucket
+                    if len(rate_hits) > 1024:
+                        rate_hits.clear()
+                    return True
 
             class _Handler(BaseHTTPRequestHandler):
                 protocol_version = "HTTP/1.1"
@@ -1283,47 +1303,90 @@ class DirectPeerTransport:
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
+                    if path == "/openapi.json":
+                        from . import __version__ as _pkg_ver
+
+                        spec = {
+                            "openapi": "3.1.0",
+                            "info": {
+                                "title": "Valun Core Autonomous Clearing Bank & P2P API",
+                                "version": _pkg_ver,
+                                "description": (
+                                    "REST + CBOR API for Valun Core v0.9.3: live Ergo Mainnet V12-V17 vaults, "
+                                    "zero-knowledge dark-pool range/solvency proofs, Bitcoin-SPV header relay, "
+                                    "V14B gasless tip-bounty, and signed Proof-of-Reserves."
+                                ),
+                                "license": {"name": "MIT", "url": "https://github.com/fitzss/valun-core/blob/main/LICENSE"},
+                            },
+                            "servers": [{"url": "/", "description": "This sovereign Valun peer"}],
+                            "paths": {
+                                "/health": {"get": {"summary": "Node health, PeerCard pubkey & live AVL+ root", "responses": {"200": {"description": "OK"}}}},
+                                "/openapi.json": {"get": {"summary": "OpenAPI 3.1.0 machine-readable schema", "responses": {"200": {"description": "OpenAPI schema"}}}},
+                                "/valun/p2p/card.json": {"get": {"summary": "Schnorr-signed PeerCard (JSON)", "responses": {"200": {"description": "PeerCard JSON"}}}},
+                                "/valun/p2p/card": {"get": {"summary": "Schnorr-signed PeerCard (canonical CBOR)", "responses": {"200": {"description": "PeerCard CBOR"}}}},
+                                "/bank/status": {"get": {"summary": "Autonomous bank status, covenants & live Ergo Mainnet height", "responses": {"200": {"description": "Bank status"}}}},
+                                "/bank/mainnet": {"get": {"summary": "Dual-node Ergo Mainnet UTXO scan, TVL & invariant watchdog", "responses": {"200": {"description": "Mainnet snapshot"}}}},
+                                "/bank/reserves.json": {"get": {"summary": "Schnorr-signed Proof-of-Reserves attestation", "responses": {"200": {"description": "Signed PoR"}}}},
+                                "/bank/treasury": {"get": {"summary": "Immutable Owner Treasury routing & payout log", "responses": {"200": {"description": "Treasury status"}}}},
+                                "/bank/keeper": {"get": {"summary": "AutonomousBankKeeper & BitcoinHeaderRelay status", "responses": {"200": {"description": "Keeper telemetry"}}}},
+                                "/bank/mainnet/bounty": {"get": {"summary": "V14B 0-signature gasless Bitcoin PoW relay tip-bounty vaults", "responses": {"200": {"description": "Bounty vaults"}}}},
+                                "/bank/mainnet/batch-pool": {"get": {"summary": "Multi-peer V17 dark-pool batch clearing queue status", "responses": {"200": {"description": "Batch pool status"}}}},
+                                "/bank/quote/underwrite": {"post": {"summary": "Quote work-backed underwriting fee + V12 Action 0 blueprint", "responses": {"200": {"description": "Signed quote"}}}},
+                                "/bank/quote/discount": {"post": {"summary": "Quote secondary discount desk bid + V12 Action 2 blueprint", "responses": {"200": {"description": "Signed quote"}}}},
+                                "/bank/clear/quote": {"post": {"summary": "Solve multilateral circulation clearing + toll quote", "responses": {"200": {"description": "Clearing quote"}}}},
+                                "/bank/privacy/zk-conservation": {"post": {"summary": "Verify V15 Pedersen split conservation + adversarial inflation check", "responses": {"200": {"description": "ZK conservation receipt"}}}},
+                                "/bank/privacy/zk-solvency": {"post": {"summary": "Generate V15/V16 range-proven dark-pool solvency proof", "responses": {"200": {"description": "ZK solvency receipt"}}}},
+                                "/bank/privacy/zk-range-proof": {"post": {"summary": "Generate & verify 64-bit CDS Sigma Pedersen range proof", "responses": {"200": {"description": "Range64 receipt"}}}},
+                                "/bank/privacy/zk-dark-clear": {"post": {"summary": "Confidential multilateral dark-pool clearing proof", "responses": {"200": {"description": "Dark-clear receipt"}}}},
+                                "/bank/mainnet/relay/advance": {"post": {"summary": "Build 0B-proof BitcoinHeaderRelay PoW batch-append TX", "responses": {"200": {"description": "Unsigned/EIP-12 TX"}}}},
+                                "/bank/mainnet/spv-clear": {"post": {"summary": "Build V14 <-> V17 Action 5 Bitcoin-SPV clearing TX", "responses": {"200": {"description": "Unsigned/EIP-12 TX"}}}},
+                                "/bank/mainnet/bounty/claim": {"post": {"summary": "Build 0-signature gasless V14B relay tip-bounty claim TX", "responses": {"200": {"description": "Ready TX"}}}},
+                                "/bank/mainnet/spv-catchup-plan": {"post": {"summary": "Compose chained multi-hop Bitcoin-SPV catchup TX plan", "responses": {"200": {"description": "Chained hops"}}}},
+                            },
+                        }
+                        self._send_json(200, spec)
+                        return
                     if path == "/bank/mainnet" and get_mainnet_status is not None:
                         try:
                             self._send_json(200, get_mainnet_status())
-                        except Exception as exc:
-                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
                         return
                     if path == "/bank/reserves.json" and get_proof_of_reserves is not None:
                         try:
                             self._send_json(200, get_proof_of_reserves())
-                        except Exception as exc:
-                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
                         return
                     if path == "/bank/treasury" and get_treasury_status is not None:
                         try:
                             self._send_json(200, get_treasury_status())
-                        except Exception as exc:
-                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
                         return
                     if path == "/bank/scale/health" and get_scale_health is not None:
                         try:
                             self._send_json(200, get_scale_health())
-                        except Exception as exc:
-                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
                         return
                     if path == "/bank/keeper" and get_keeper_status is not None:
                         try:
                             self._send_json(200, get_keeper_status())
-                        except Exception as exc:
-                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
                         return
                     if path == "/bank/mainnet/batch-pool" and get_batch_pool_status is not None:
                         try:
                             self._send_json(200, get_batch_pool_status())
-                        except Exception as exc:
-                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
                         return
                     if path == "/bank/mainnet/bounty" and get_bounty_status is not None:
                         try:
                             self._send_json(200, get_bounty_status())
-                        except Exception as exc:
-                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
                         return
                     if path == "/privacy" and get_bank_status is not None:
                         try:
@@ -1376,7 +1439,27 @@ class DirectPeerTransport:
                     self._send_cbor(404, cbor_encode({"error": "E_NOT_FOUND", "path": path}))
 
                 def do_POST(self) -> None:
+                    if not concurrency_sem.acquire(blocking=False):
+                        self._send_json(503, {"ok": False, "error": "E_SERVER_BUSY"})
+                        return
+                    try:
+                        self._do_post_inner()
+                    finally:
+                        concurrency_sem.release()
+
+                def _do_post_inner(self) -> None:
+                    if self.headers.get("Transfer-Encoding") is not None:
+                        self._send_json(400, {"ok": False, "error": "E_TRANSFER_ENCODING_UNSUPPORTED"})
+                        return
+                    cl_all = self.headers.get_all("Content-Length") or []
+                    if len(cl_all) > 1:
+                        self._send_json(400, {"ok": False, "error": "E_DUPLICATE_CONTENT_LENGTH"})
+                        return
                     path = urllib.parse.urlsplit(self.path).path
+                    client_ip = str((self.client_address or ("", 0))[0])
+                    if not _check_heavy_rate_limit(client_ip, path):
+                        self._send_json(429, {"ok": False, "error": "E_RATE_LIMITED"})
+                        return
                     if (
                         path
                         in (
@@ -1445,8 +1528,8 @@ class DirectPeerTransport:
                         try:
                             st, resp_obj = handle_bank_post(path, req_obj)
                             self._send_json(st, resp_obj)
-                        except Exception as exc:
-                            self._send_json(500, {"ok": False, "error": "E_INTERNAL", "message": str(exc)})
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL"})
                         return
                     if path != "/valun/p2p/envelope":
                         self._send_cbor(404, cbor_encode({"error": "E_NOT_FOUND", "path": path}))

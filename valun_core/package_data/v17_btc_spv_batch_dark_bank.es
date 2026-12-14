@@ -1,51 +1,58 @@
 {
-  // Valun V17: Multi-Bill Batch Dark-Pool Clearing Bank, On-Chain V14 Bitcoin-SPV Clearing Bridge
+  // Valun V17 (v2 Ironclad): Multi-Bill Batch Dark-Pool Clearing Bank, Hardened V14 Bitcoin-SPV Clearing Bridge
   // & Immutable L1-Enforced Owner Treasury Covenant (Unmodified Ergo 6.0.8 L1 Sigma Protocol!)
   //
-  // Combines FOUR institutional banking breakthroughs in a single L1 eUTXO covenant:
-  //   - Action 0 (MULTI-BILL BATCH BLINDED UNDERWRITE): Underwrites K >= 1 pinned V17 Batchable Dark-Pool
-  //     Bills atomically in ONE TX, homomorphically folding ALL K Pedersen commitments into R6 = C_liab
-  //     via `.fold(cLiab, acc * b.R6)` (`0` ERG outflow from vault!).
-  //   - Action 1 (PUBLIC ZK SOLVENCY + SCOREX AVL+ ANCHOR): Proves 100%+ aggregate solvency over all hidden
-  //     dark-pool liabilities + minFloor while anchoring the 32B Scorex AVL+ digest in R8 (`0` ERG outflow).
-  //   - Action 2 (OWNER COLD-KEY SOVEREIGN CUSTODY): Sovereign cold custody (`proveDlog(ownerColdPk)`).
-  //   - Action 3 (MULTI-BILL BATCH BLINDED SETTLEMENT & HOMOMORPHIC CAPITAL RECYCLING): Atomically retires
-  //     K >= 1 settled pinned V17 Batchable Dark-Pool Bills in ONE TX, homomorphically subtracting ALL K
-  //     commitments from R6 (`cLiab == fold(outLiab, b.R6) * deltaR`), decrementing activeBills by K,
-  //     incrementing totalSettled by K, and compounding realized collateral directly into OUTPUTS(0)!
-  //   - Action 4 (AUTONOMOUS L1-ENFORCED SURPLUS SWEEP TO IMMUTABLE OWNER TREASURY): Allows `bankHotPk`
-  //     (and Fly.io `V17Action4SweepKeeper` daemon!) to autonomously sweep realized excess profits STRICTLY
-  //     to `ownerTreasuryPk` pinned in R4[66..99] while proving `selfOut.value >= minFloor + sweepBuffer + L`,
-  //     with <= 3 outputs (`[Vault, OwnerTreasury, MinerFee <= 0.005 ERG]`). Even a 100%-compromised hot key
-  //     CANNOT redirect 1 nanoERG to any other address!
-  //   - Action 5 (PERMISSIONLESS ON-CHAIN V14 <-> V17 BITCOIN-SPV CLEARING BRIDGE): Any Bitcoin SPV relayer
-  //     with a valid real Bitcoin Mainnet SPV proof against `BitcoinHeaderRelay` (`CONTEXT.dataInputs(0)`)
-  //     can atomically settle a pinned `v14_btc_settled_real_bill.es` box directly into this V17 Clearing Bank
-  //     Vault with a 0-byte permissionless proof — strictly net-positive ERG inflow (`>= +0.001 ERG` compounded
-  //     into vault!), incrementing both `totalSettled` and `btcSpvSettledCount`!
+  // Hardened against Operation Ironclad findings T1-03, T1-04, T1-05, & T1-06:
+  //   - T1-03 (Vault-Originated Bill Auth + Native L1 24-Bit ZK Range Proofs):
+  //       * SELF.tokens(0) = (vaultNftId, 1L), SELF.tokens(1) = (billAuthTokenId, supply >= 1L).
+  //       * Action 0 dispenses 1 `billAuthTokenId` into EACH of the K spawned V17 bills AND verifies native
+  //         Ergo L1 24-bit `allZK` Pedersen range proofs (`var #3`, K*24 GroupElements, unit = 100,000 nanoERG)
+  //         for EVERY spawned bill (0 <= v < 1,677.7215 ERG; negative-wrap erasure is impossible on-chain!).
+  //       * Action 3 ONLY settles V17 bills carrying `(billAuthTokenId, 1L)` and reclaims ALL K tokens back
+  //         into `selfOut.tokens(1)` (`+k`) — unauthenticated dummy bills are unconditionally rejected!
+  //   - T1-04 (Anti-Miner-Fee Siphoning + On-Chain 30-Block Cooldown):
+  //       * Action 4 enforces `out2.value <= 1,500,000L`, `out1.value >= out2.value * 50L` (miner fee <= 1.96%,
+  //         reducing max diversion from 83.33% to <2%), `out1.tokens.size == 0 && out2.tokens.size == 0`,
+  //         and a 30-block (~1h) cooldown via `R5(6) = lastSweepHeight` (`HEIGHT >= lastSweepHeight + 30L`).
+  //   - T1-05 (Pinned Canonical Relay NFT + Anti-DoS Fee Inflow + Hot-Key Authorization on Action 5):
+  //       * `R7` (96B) pins `v17BillHash(32B) || v14BillHash(32B) || canonicalRelayNftId(32B)` immutably!
+  //       * Action 5 verifies `relayBox.tokens(0)._1 == canonicalRelayNftId && v14RelayId == canonicalRelayNftId`,
+  //         excludes expired Path 2 default claims (`v14MaturityH > HEIGHT`), requires strict positive reserve
+  //         growth `selfOut.value >= SELF.value + 1,000,000L`, AND requires `proveDlog(bankHotPk)`!
+  //   - T1-06 (Action 6 Co-Signed Bill Split):
+  //       * Atomically co-signs `v17_batchable_dark_pool_bill.es` Path 0 splits (`1 -> 2` authenticated bills),
+  //         dispensing `-1` `billAuthTokenId`, incrementing `activeBills + 1`, and keeping `C_liab` synchronized!
   //
   // Box Layout:
-  //   tokens(0): (vaultNftId, 1L) — singleton Clearing Bank identity NFT
+  //   tokens(0): (vaultNftId, 1L)          — singleton Clearing Bank identity NFT
+  //   tokens(1): (billAuthTokenId, supply) — vault-originated bill authentication token pool (>= 1L sentinel)
   //   R4: Coll[Byte] (99B) — ownerColdPk33 || bankHotPk33 || ownerTreasuryPk33 (immutable!)
-  //   R5: Coll[Long] (6)   — [minFloor, sweepBuffer, maxActiveBills, activeBills, totalSettled, btcSpvSettled]
+  //   R5: Coll[Long] (7)   — [minFloor, sweepBuffer, maxActiveBills, activeBills, totalSettled, btcSpvSettled, lastSweepHeight]
   //   R6: GroupElement     — C_liab = L_total*H + r_liab*G (homomorphic aggregate hidden liabilities)
-  //   R7: Coll[Byte] (64B) — blake2b256(v17_batchable_bill) (32B) || blake2b256(v14_btc_spv_bill) (32B)
+  //   R7: Coll[Byte] (96B) — v17BillHash(32B) || v14BillHash(32B) || canonicalRelayNftId(32B)
   //   R8: Coll[Byte] (32B) — latest Scorex AVL+ bank book digest
   //
   // Context Variables:
-  //   #0: Byte         — action (0=batch_underwrite, 1=solvency+avl, 2=owner_cold, 3=batch_settle, 4=treasury_sweep, 5=v14_btc_spv_bridge)
-  //   #1: GroupElement — deltaR (0, 3) | rLiabPoint (1, 4)
-  //   #2: Long         — disclosedTotalLiabilities (1, 4)
+  //   #0: Byte               — action (0=batch_underwrite, 1=solvency+avl, 2=owner_cold, 3=batch_settle,
+  //                                    4=treasury_sweep, 5=v14_btc_spv_bridge, 6=co_signed_bill_split)
+  //   #1: GroupElement       — deltaR (0, 3, 6) | rLiabPoint (1, 4)
+  //   #2: Long               — disclosedTotalLiabilities (1, 4)
+  //   #3: Coll[GroupElement] — K * 24 MSB-first bit commitments (action 0 native L1 range proofs!)
 
-  val pedersenH    = decodePoint(fromBase16("024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53"))
-  val minerFeeHash = fromBase16("e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375")
-  val action       = getVar[Byte](0).getOrElse((-1).toByte)
+  val pedersenH     = decodePoint(fromBase16("024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53"))
+  val negHu         = decodePoint(fromBase16("0369419fdf4bb8846fd3a8f3b1774f0be089e0a3067b14d38471c80ad1b8a5d434"))
+  val minerFeeHash  = fromBase16("e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375")
+  val sweepCooldown = 30L
+  val action        = getVar[Byte](0).getOrElse((-1).toByte)
 
   val keys            = SELF.R4[Coll[Byte]].get
   val ownerColdPk     = decodePoint(keys.slice(0, 33))
   val bankHotPk       = decodePoint(keys.slice(33, 66))
   val ownerTreasuryPk = decodePoint(keys.slice(66, 99))
+  val hasTwoTokens    = SELF.tokens.size == 2 && SELF.tokens(0)._2 == 1L && SELF.tokens(1)._2 >= 1L
   val vaultNftId      = SELF.tokens(0)._1
+  val billAuthId      = if (hasTwoTokens) SELF.tokens(1)._1 else vaultNftId
+  val authSupplyIn    = if (hasTwoTokens) SELF.tokens(1)._2 else 0L
 
   val uniqueVaultInput = INPUTS.filter({ (in: Box) =>
     in.tokens.size > 0 && in.tokens(0)._1 == vaultNftId
@@ -55,18 +62,20 @@
     // Action 2: Owner Cold-Key Sovereign Custody (deposit, upgrade, emergency exit)
     sigmaProp(uniqueVaultInput && keys.size == 99) && proveDlog(ownerColdPk)
   } else {
-    val meta          = SELF.R5[Coll[Long]].get
-    val minFloor      = meta(0)
-    val sweepBuffer   = meta(1)
-    val maxBills      = meta(2)
-    val activeBills   = meta(3)
-    val totalSettled  = meta(4)
-    val btcSpvSettled = meta(5)
-    val cLiab         = SELF.R6[GroupElement].get
-    val billPins      = SELF.R7[Coll[Byte]].get
-    val v17BillHash   = billPins.slice(0, 32)
-    val v14BillHash   = billPins.slice(32, 64)
-    val selfR8        = SELF.R8[Coll[Byte]].get
+    val meta            = SELF.R5[Coll[Long]].get
+    val minFloor        = meta(0)
+    val sweepBuffer     = meta(1)
+    val maxBills        = meta(2)
+    val activeBills     = meta(3)
+    val totalSettled    = meta(4)
+    val btcSpvSettled   = meta(5)
+    val lastSweepHeight = meta(6)
+    val cLiab           = SELF.R6[GroupElement].get
+    val billPins        = SELF.R7[Coll[Byte]].get
+    val v17BillHash     = billPins.slice(0, 32)
+    val v14BillHash     = billPins.slice(32, 64)
+    val canonicalRelay  = billPins.slice(64, 96)
+    val selfR8          = SELF.R8[Coll[Byte]].get
 
     val selfOut    = if (action == 5.toByte && OUTPUTS.size >= 2) OUTPUTS(1) else OUTPUTS(0)
     val outR4      = selfOut.R4[Coll[Byte]].getOrElse(Coll[Byte]())
@@ -81,17 +90,24 @@
     val var2Opt    = getVar[Long](2)
     val var2Long   = var2Opt.getOrElse(-1L)
 
+    val selfTokensBaseOk =
+      hasTwoTokens &&
+      selfOut.tokens.size == 2 &&
+      selfOut.tokens(0) == SELF.tokens(0) &&
+      selfOut.tokens(1)._1 == billAuthId &&
+      selfOut.tokens(1)._2 >= 1L
+
     val selfPreserved =
       uniqueVaultInput &&
+      selfTokensBaseOk &&
       keys.size == 99 &&
-      meta.size == 6 &&
-      billPins.size == 64 &&
+      meta.size == 7 &&
+      billPins.size == 96 &&
       selfOut.propositionBytes == SELF.propositionBytes &&
-      selfOut.tokens == SELF.tokens &&
       outR4 == keys &&
       outR7 == billPins &&
       outR8.size == 32 &&
-      outMeta.size == 6 &&
+      outMeta.size == 7 &&
       outMeta(0) == minFloor &&
       outMeta(1) == sweepBuffer &&
       outMeta(2) == maxBills &&
@@ -99,32 +115,61 @@
       selfOut.value >= minFloor
 
     if (action == 0.toByte) {
-      // Action 0: Multi-Bill Batch Blinded Underwriting (`K >= 1` pinned V17 bills in ONE TX, 0 vault outflow!)
+      // Action 0: Multi-Bill Batch Blinded Underwriting with Auth Tokens + Native 24-Bit L1 Range Proofs (T1-03!)
       val batchOutBills = OUTPUTS.filter({ (o: Box) => blake2b256(o.propositionBytes) == v17BillHash })
       val k             = batchOutBills.size.toLong
       val allHaveR6     = batchOutBills.forall({ (b: Box) => b.R6[GroupElement].isDefined })
+      val allAuthTok    = batchOutBills.forall({ (b: Box) =>
+        b.tokens.size == 1 && b.tokens(0)._1 == billAuthId && b.tokens(0)._2 == 1L
+      })
       val foldedOut     = batchOutBills.fold(cLiab, { (acc: GroupElement, b: Box) =>
         acc.multiply(b.R6[GroupElement].getOrElse(groupGenerator))
       })
+
+      val rangeBitsOpt = getVar[Coll[GroupElement]](3)
+      val rangeBits    = rangeBitsOpt.getOrElse(Coll[GroupElement]())
+      val bitsSizeOk   = rangeBitsOpt.isDefined && batchOutBills.size >= 1 && batchOutBills.size <= 8 && rangeBits.size == batchOutBills.size * 24
+      val allRangedOk  = if (bitsSizeOk) {
+        batchOutBills.indices.forall({ (idx: Int) =>
+          val bSlice = rangeBits.slice(idx * 24, (idx + 1) * 24)
+          val recon  = bSlice.slice(1, 24).fold(bSlice(0), { (acc: GroupElement, ci: GroupElement) =>
+            acc.multiply(acc).multiply(ci)
+          })
+          recon == batchOutBills(idx).R6[GroupElement].getOrElse(groupGenerator)
+        })
+      } else false
 
       val batchUnderwriteOk =
         selfPreserved &&
         var1Opt.isDefined &&
         k >= 1L &&
         allHaveR6 &&
+        allAuthTok &&
+        bitsSizeOk &&
+        allRangedOk &&
+        selfOut.tokens(1)._2 == authSupplyIn - k &&
         activeBills + k <= maxBills &&
         selfOut.value >= SELF.value &&
         outMeta(3) == activeBills + k &&
         outMeta(4) == totalSettled &&
         outMeta(5) == btcSpvSettled &&
+        outMeta(6) == lastSweepHeight &&
         outLiab == foldedOut.multiply(var1Pt)
 
-      sigmaProp(batchUnderwriteOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
+      if (batchUnderwriteOk) {
+        val bitRangeZk = rangeBits.fold(sigmaProp(true), { (acc: SigmaProp, ci: GroupElement) =>
+          acc && (proveDlog(ci) || proveDlog(ci.multiply(negHu)))
+        })
+        bitRangeZk && proveDlog(var1Pt) && proveDlog(bankHotPk)
+      } else {
+        sigmaProp(false)
+      }
     } else if (action == 1.toByte) {
       // Action 1: Public ZK Aggregate Solvency Attestation + Scorex AVL+ Book Anchor (0 vault outflow)
       val safeLiab = if (var2Long >= 0L) var2Long else 0L
       val solvencyOk =
         selfPreserved &&
+        selfOut.tokens == SELF.tokens &&
         var1Opt.isDefined &&
         var2Opt.isDefined &&
         var2Long >= 0L &&
@@ -133,18 +178,23 @@
         outMeta(3) == activeBills &&
         outMeta(4) == totalSettled &&
         outMeta(5) == btcSpvSettled &&
+        outMeta(6) == lastSweepHeight &&
         outLiab == cLiab &&
         cLiab == pedersenH.exp(safeLiab.toBigInt).multiply(var1Pt)
 
       sigmaProp(solvencyOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
     } else if (action == 3.toByte) {
-      // Action 3: Multi-Bill Atomic Batch Blinded Settlement & Homomorphic Capital Recycling (`K >= 1` bills!)
-      // Because OUTPUTS(0) is the V17 Vault (not a V17 Bill), all K bills MUST execute Path 1 (true bearer
-      // selective opening) — 100% mutually exclusive with Path 0/2/3!
-      val batchInBills = INPUTS.filter({ (in: Box) => blake2b256(in.propositionBytes) == v17BillHash })
-      val k            = batchInBills.size.toLong
-      val allHaveR6    = batchInBills.forall({ (b: Box) => b.R6[GroupElement].isDefined })
-      val foldedIn     = batchInBills.fold(outLiab, { (acc: GroupElement, b: Box) =>
+      // Action 3: Authenticated Multi-Bill Atomic Batch Blinded Settlement & Capital Recycling (T1-03!)
+      val batchInBills = INPUTS.filter({ (in: Box) =>
+        blake2b256(in.propositionBytes) == v17BillHash &&
+        in.tokens.size == 1 &&
+        in.tokens(0)._1 == billAuthId &&
+        in.tokens(0)._2 == 1L
+      })
+      val allV17In = INPUTS.filter({ (in: Box) => blake2b256(in.propositionBytes) == v17BillHash })
+      val k         = batchInBills.size.toLong
+      val allHaveR6 = batchInBills.forall({ (b: Box) => b.R6[GroupElement].isDefined })
+      val foldedIn  = batchInBills.fold(outLiab, { (acc: GroupElement, b: Box) =>
         acc.multiply(b.R6[GroupElement].getOrElse(groupGenerator))
       })
 
@@ -152,26 +202,36 @@
         selfPreserved &&
         var1Opt.isDefined &&
         k >= 1L &&
+        batchInBills.size == allV17In.size &&
         allHaveR6 &&
+        selfOut.tokens(1)._2 == authSupplyIn + k &&
         activeBills >= k &&
         selfOut.value >= SELF.value &&
         outMeta(3) == activeBills - k &&
         outMeta(4) == totalSettled + k &&
         outMeta(5) == btcSpvSettled &&
+        outMeta(6) == lastSweepHeight &&
         cLiab == foldedIn.multiply(var1Pt)
 
       sigmaProp(batchSettleOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
     } else if (action == 4.toByte) {
-      // Action 4: Autonomous L1-Enforced Surplus Sweep STRICTLY to Immutable `ownerTreasuryPk` (R4[66..99])!
+      // Action 4: Hardened L1-Enforced Surplus Sweep (T1-04: <=1.96% miner fee ratio + 30-block cooldown!)
       val safeLiab  = if (var2Long >= 0L) var2Long else 0L
       val hasOut1   = OUTPUTS.size >= 2
       val out1      = if (hasOut1) OUTPUTS(1) else selfOut
       val hasOut2   = OUTPUTS.size >= 3
       val out2      = if (hasOut2) OUTPUTS(2) else selfOut
-      val out2FeeOk = if (hasOut2) (blake2b256(out2.propositionBytes) == minerFeeHash && out2.value <= 5000000L) else true
+      val out2FeeOk = if (hasOut2) (
+        blake2b256(out2.propositionBytes) == minerFeeHash &&
+        out2.tokens.size == 0 &&
+        out2.value > 0L &&
+        out2.value <= 1500000L &&
+        out1.value >= out2.value * 50L
+      ) else true
 
       val sweepOk =
         selfPreserved &&
+        selfOut.tokens == SELF.tokens &&
         var1Opt.isDefined &&
         var2Opt.isDefined &&
         var2Long >= 0L &&
@@ -179,44 +239,95 @@
         OUTPUTS.size <= 3 &&
         out2FeeOk &&
         out1.propositionBytes == proveDlog(ownerTreasuryPk).propBytes &&
+        out1.tokens.size == 0 &&
         out1.value >= 1000000L &&
         selfOut.value >= minFloor + sweepBuffer + var2Long &&
+        HEIGHT.toLong >= lastSweepHeight + sweepCooldown &&
         outMeta(3) == activeBills &&
         outMeta(4) == totalSettled &&
         outMeta(5) == btcSpvSettled &&
+        outMeta(6) == HEIGHT.toLong &&
         outLiab == cLiab &&
         cLiab == pedersenH.exp(safeLiab.toBigInt).multiply(var1Pt)
 
       sigmaProp(sweepOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
     } else if (action == 5.toByte) {
-      // Action 5: Permissionless On-Chain V14 <-> V17 Bitcoin-SPV Clearing Bridge Settlement!
-      // Composes atomically with UNMODIFIED `v14_btc_settled_real_bill.es` (`INPUTS(0)`, 0B proof) +
-      // `BitcoinHeaderRelay` (`CONTEXT.dataInputs(0)`):
-      //   - OUTPUTS(0): 100% of V14 unlocked collateral (ERG + rsBTC/USE tokens) locked STRICTLY to
-      //     immutable `ownerTreasuryPk` (`R4[66..99]`), satisfying V14's `out0.tokens == SELF.tokens`!
-      //   - OUTPUTS(1): Continued V17 Clearing Bank Vault (`selfOut.value >= SELF.value`, `totalSettled + 1`,
-      //     `btcSpvSettled + 1`), verified with a 0-byte permissionless L1 bridge proof!
+      // Action 5: Hardened V14 <-> V17 Bitcoin-SPV Clearing Bridge Settlement (T1-05!)
+      //   - Pins canonicalRelayNftId immutably in R7[64..96]
+      //   - Excludes expired Path 2 default claims (v14MaturityH > HEIGHT)
+      //   - Requires strict positive ERG fee inflow (`selfOut.value >= SELF.value + 1,000,000L`)
+      //   - Requires `proveDlog(bankHotPk)` eliminating permissionless box-mutation DoS & Path 3 forgery!
       val v14InBills  = INPUTS.filter({ (in: Box) => blake2b256(in.propositionBytes) == v14BillHash })
       val hasV14      = v14InBills.size == 1 && OUTPUTS.size >= 2
       val v14Box      = if (hasV14) v14InBills(0) else SELF
+      val v14Terms    = if (hasV14) v14Box.R5[Coll[Long]].getOrElse(Coll[Long]()) else Coll[Long]()
+      val v14UnexpOk  = v14Terms.size == 5 && HEIGHT.toLong < v14Terms(3)
       val v14RelayId  = if (hasV14) v14Box.R8[Coll[Byte]].getOrElse(Coll[Byte]()) else Coll[Byte]()
       val hasRelayDi  = CONTEXT.dataInputs.size >= 1 && CONTEXT.dataInputs(0).tokens.size >= 1
-      val relayMatch  = hasRelayDi && (CONTEXT.dataInputs(0).tokens(0)._1 == v14RelayId) && (v14RelayId.size == 32)
+      val relayMatch  =
+        hasRelayDi &&
+        v14RelayId == canonicalRelay &&
+        CONTEXT.dataInputs(0).tokens(0)._1 == canonicalRelay &&
+        CONTEXT.dataInputs(0).tokens(0)._2 == 1L
       val out0ToOwner = OUTPUTS(0).propositionBytes == proveDlog(ownerTreasuryPk).propBytes && OUTPUTS(0).value >= v14Box.value
 
       val btcBridgeOk =
         selfPreserved &&
+        selfOut.tokens == SELF.tokens &&
         hasV14 &&
+        v14UnexpOk &&
         relayMatch &&
         out0ToOwner &&
-        selfOut.value >= SELF.value &&
+        selfOut.value >= SELF.value + 1000000L &&
         outMeta(3) == activeBills &&
         outMeta(4) == totalSettled + 1L &&
         outMeta(5) == btcSpvSettled + 1L &&
+        outMeta(6) == lastSweepHeight &&
         outLiab == cLiab &&
         outR8 == selfR8
 
-      sigmaProp(btcBridgeOk)
+      sigmaProp(btcBridgeOk) && proveDlog(bankHotPk)
+    } else if (action == 6.toByte) {
+      // Action 6: Co-Signed V17 Bill Split (`1 -> 2` authenticated bills, keeping activeBills & C_liab synced! T1-06!)
+      val hasSplitIo = INPUTS.size >= 2 && OUTPUTS.size >= 3
+      val inBill     = if (hasSplitIo) INPUTS(1) else SELF
+      val child0     = if (hasSplitIo) OUTPUTS(1) else selfOut
+      val child1     = if (hasSplitIo) OUTPUTS(2) else selfOut
+      val splitAuthOk =
+        hasSplitIo &&
+        blake2b256(inBill.propositionBytes) == v17BillHash &&
+        inBill.tokens.size == 1 &&
+        inBill.tokens(0)._1 == billAuthId &&
+        inBill.tokens(0)._2 == 1L &&
+        blake2b256(child0.propositionBytes) == v17BillHash &&
+        blake2b256(child1.propositionBytes) == v17BillHash &&
+        child0.tokens == inBill.tokens &&
+        child1.tokens == inBill.tokens &&
+        selfOut.tokens(1)._2 == authSupplyIn - 1L
+
+      val inC    = inBill.R6[GroupElement].getOrElse(groupGenerator)
+      val c0     = child0.R6[GroupElement].getOrElse(groupGenerator)
+      val c1     = child1.R6[GroupElement].getOrElse(groupGenerator)
+      val homOk  =
+        inBill.R6[GroupElement].isDefined &&
+        child0.R6[GroupElement].isDefined &&
+        child1.R6[GroupElement].isDefined &&
+        inC == c0.multiply(c1).multiply(var1Pt) &&
+        cLiab == outLiab.multiply(var1Pt)
+
+      val coSplitOk =
+        selfPreserved &&
+        var1Opt.isDefined &&
+        splitAuthOk &&
+        homOk &&
+        activeBills + 1L <= maxBills &&
+        selfOut.value >= SELF.value &&
+        outMeta(3) == activeBills + 1L &&
+        outMeta(4) == totalSettled &&
+        outMeta(5) == btcSpvSettled &&
+        outMeta(6) == lastSweepHeight
+
+      sigmaProp(coSplitOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
     } else {
       sigmaProp(false)
     }

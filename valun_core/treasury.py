@@ -67,11 +67,20 @@ MIN_POST_DUST_FLOAT_NANOERG: Final[int] = 5_000_000  # 0.0050 ERG min liquid flo
 OWNER_FEE_SPLIT_BPS: Final[int] = 7000
 FLOAT_REPLENISH_BPS: Final[int] = 3000
 
-# Sovereign / Vault NFTs that MUST NEVER be selected or swept from hot wallet
+# Sovereign / Vault NFTs that MUST NEVER be selected or swept from hot wallet (T4-07)
 PROTECTED_TOKEN_IDS: Final[frozenset[str]] = frozenset({
     "84a9d858fb4625e263b4ae9a74a0ad3ce53a07b30ee42ed2d30ad86992c7f343",  # Fitz Mainnet Tracker Singleton NFT
-    "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16",  # Live Mainnet V15 ZK Solvency Vault NFT
+    "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16",  # Live Mainnet V15/V16/V17 Dark Bank Singleton NFT
     "b1f74927ce57608fb525e1a7d4152c4c13584875dca5d469ccc374ef7f612b9c",  # Live Mainnet V12 Autonomous Bank Vault NFT
+    "18ebfc4778bddb89f8abcd180fb3c1d355bffb69ce0c9509f5b4d6c8a8d00e1f",  # Live Mainnet BitcoinHeaderRelay Singleton NFT
+})
+
+# Explicit allowlist of verified valuable mainnet collateral tokens eligible to trigger standalone
+# reward-token sweeps (T4-07: blocks worthless dust spam-token hot-float fee drain!)
+SWEEPABLE_REWARD_TOKEN_IDS: Final[frozenset[str]] = frozenset({
+    "7a51950e5f548549ec1aa63ffdc38279505b11e7e803d01bcf8347e0123c88b0",  # rsBTC
+    "a55b8735ed1a99e46c2c89f8994aacdf4b1109bdcf682f1e5b34479c6e392669",  # USE
+    "03faf2cb329f2e90d6d23b58d91bbb6c046aa143261cc21f52fbe2824bfcbf04",  # SigUSD
 })
 
 PAYOUT_LOG_SCHEMA: Final[str] = "valun-treasury-payout-entry/1"
@@ -487,8 +496,12 @@ def plan_treasury_sweep(
             sweep_tokens=reward_tokens,
         )
 
-    # Case 2: Non-protected accrued reward tokens exist & hot float remains >= floor after 0.001 ERG token box + fee
-    if sweep_reward_tokens and reward_tokens and max_sweepable_erg >= MIN_CHANGE_BOX_NANOERG:
+    # Case 2 (T4-07): ONLY allowlisted valuable collateral tokens (rsBTC/USE/SigUSD) may trigger
+    # a standalone reward-token sweep — arbitrary dust spam tokens NEVER bleed the operating float!
+    allowlisted_reward_tokens = {
+        tid: amt for tid, amt in reward_tokens.items() if tid.lower() in SWEEPABLE_REWARD_TOKEN_IDS
+    }
+    if sweep_reward_tokens and allowlisted_reward_tokens and max_sweepable_erg >= MIN_CHANGE_BOX_NANOERG:
         sweep_erg = MIN_CHANGE_BOX_NANOERG
         retained = liquid_erg - sweep_erg - fee_nanoerg
         return SweepPlan(

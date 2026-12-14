@@ -35,7 +35,7 @@ FIXTURE_PATH = REPO_ROOT / "contracts" / "btc_mainnet_978288_fitz_taproot_spv.js
 
 
 def test_pure_python_btc_spv_batch_avl_and_adversarial_tamper_rejection() -> None:
-    assert __version__ == "0.9.2"
+    assert __version__ == "0.9.3"
     raw = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
     ver = verify_and_build_ergo_spv_proofs(raw)
     assert ver["verified"] is True
@@ -433,8 +433,19 @@ def test_v091_cold_audit_receipts_relay_advancer_and_multi_peer_batch_pool(tmp_p
             "/bank/mainnet/batch-pool/build",
             {"v17_vault_box": v17_batch_vault, "creation_height": 1_938_270, "consume_queue": True},
         )
+        from valun_core.schnorr import encode_point as _enc_pt
+
         assert built["ok"] is True and built["batch_size_k"] == 2 and built["unique_peers"] == 2
-        assert built["c_liab_after_hex"] == c0.hex()  # Exact homomorphic cancellation back to C_liab_0!
+        # T4-04 hardened Action 3: C_liab_cur == C_liab_after + C_1 + C_2 + deltaR  =>  C_liab_after + deltaR == C_0!
+        recombined_c0 = _enc_pt(
+            _point_add(
+                decode_point(bytes.fromhex(built["c_liab_after_hex"])),
+                decode_point(bytes.fromhex(built["delta_r_point_hex"])),
+            )
+        )
+        assert recombined_c0 == c0
+        assert "1" in built["unsigned_tx"]["inputs"][0]["extension"]
+        assert "1" in built["unsigned_tx"]["inputs"][1]["extension"] and "2" in built["unsigned_tx"]["inputs"][1]["extension"]
         assert built["compounded_net_gain_nanoerg"] == 2_000_000
         assert built["post_batch_vault_reserve_nanoerg"] == 9_000_000
         assert built["active_bills_after"] == 0 and built["total_bills_settled_after"] == 5

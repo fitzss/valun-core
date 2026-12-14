@@ -48,12 +48,16 @@ from .cbor import blake2b256, check_atomic_u64, domain_hash_cbor
 from .clearing import ClearingEdge, solve_canonical_circulation
 from .discounting import v08_purchase_amount, v08_risk_1_bid_bps
 from .ergo_mainnet import (
+    CANONICAL_MAINNET_DARK_BANK_NFT_ID,
+    CANONICAL_MAINNET_RELAY_NFT_ID,
+    CANONICAL_MAINNET_V12_VAULT_NFT_ID,
     ErgoMainnetClient,
     ErgoMainnetError,
     decode_mainnet_p2pk_address,
     decode_sigma_coll_byte,
     decode_sigma_coll_long,
     decode_sigma_group_element,
+    encode_mainnet_p2pk_address,
 )
 from .ergo_sigma_prover import ProtocolBoundedBankSigner, SigmaProverError, compute_tx_id
 from .mainnet_scale import get_scale_health
@@ -117,6 +121,9 @@ BLOCKS_PER_YEAR_ERGO = 262_800  # ~2 min/block -> 720 blocks/day * 365 days
 DEFAULT_CLEARING_TOLL_BPS = 10  # 0.10% toll on gross circular debt extinguished
 DEFAULT_LIQUIDITY_SPREAD_BPS = 150  # 1.50% instant-liquidity convenience spread on covered bills
 DEFAULT_MIN_FEE_BPS = 50  # 0.50% L1 consensus floor (R6(3))
+MAX_RELAY_NETWORK_FETCH_HEADERS = 64  # T4-03: strict DoS cap on uncached upstream Bitcoin header fetches per request
+MAX_QUEUED_BATCH_INTENTS = 32  # T4-04: cap active multi-peer queued intents
+BATCH_INTENT_TTL_SEC = 3600  # T4-04: auto-expire stale queued intents after 1h
 
 BANK_ENGINE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS bank_vault_config (
@@ -184,6 +191,13 @@ CREATE TABLE IF NOT EXISTS v17_batch_pool_intents (
     bill_box_json TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'QUEUED',
     created_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS btc_relay_headers_cache (
+    relay_nft_id TEXT NOT NULL,
+    btc_height INTEGER NOT NULL,
+    header_hex TEXT NOT NULL,
+    PRIMARY KEY (relay_nft_id, btc_height)
 ) STRICT;
 """
 
@@ -297,10 +311,11 @@ class AutonomousBankEngine:
         get_avl_digest_hex: Callable[[], str] | None = None,
         house_profile: SpecialistHouseProfile | None = None,
         hot_signer: ProtocolBoundedBankSigner | None = None,
+        db_lock: threading.RLock | None = None,
     ) -> None:
         validate_pubkey(bank_hot_pubkey33)
         self._conn = conn
-        self._lock = threading.RLock()
+        self._lock = db_lock if db_lock is not None else threading.RLock()
         self.bank_hot_pubkey33 = bytes(bank_hot_pubkey33)
         self._sign_fn = sign_fn
         self._derive_blinding_fn = derive_blinding_fn
@@ -470,6 +485,17 @@ class AutonomousBankEngine:
                 error_code="E_INSUFFICIENT_RESERVE",
             )
 
+    def _live_reference_height(self) -> int:
+        """Prefer live Ergo Mainnet height over legacy testnet chain_observer (fixes stale 696315 in bank desk)."""
+        try:
+            mn = self.mainnet_client.scan_live_state()
+            if mn.get("is_mainnet") and isinstance(mn.get("mainnet_height"), int) and int(mn["mainnet_height"]) > 0:
+                return int(mn["mainnet_height"])
+        except Exception:
+            pass
+        chain = self.chain_observer.snapshot()
+        return int(chain.get("full_height") or 1_938_000)
+
     def _contract_meta(self, key: str) -> dict[str, Any]:
         c = self._manifest["contracts"][key]
         return {
@@ -529,8 +555,7 @@ class AutonomousBankEngine:
             # Annualized return on locked reserve capital (exact integer bps)
             annualized_yield_bps = (fee_nanoerg * 10_000 * BLOCKS_PER_YEAR_ERGO) // max(1, cap * int(blocks_to_maturity))
 
-            chain = self.chain_observer.snapshot()
-            ref_height = int(chain.get("full_height") or 696_300)
+            ref_height = self._live_reference_height()
             maturity_height = ref_height + int(blocks_to_maturity)
             grace_end_height = maturity_height + 72
 
@@ -679,8 +704,7 @@ class AutonomousBankEngine:
             # Annualized yield on deployed ERG capital (exact integer bps)
             apy_bps = (spread_nanoerg * 10_000 * BLOCKS_PER_YEAR_ERGO) // max(1, purchase_price * int(blocks_to_maturity))
 
-            chain = self.chain_observer.snapshot()
-            ref_height = int(chain.get("full_height") or 696_300)
+            ref_height = self._live_reference_height()
             maturity_height = ref_height + int(blocks_to_maturity)
 
             issuer_pk = bytes.fromhex(issuer_pubkey_hex) if issuer_pubkey_hex else self.bank_hot_pubkey33
@@ -1196,6 +1220,19 @@ class AutonomousBankEngine:
         v15_p = int(self._v15_vm_proofs.get("cases_passed", 0))
         v16_p = int(self._v16_vm_proofs.get("cases_passed", 0))
         v17_p = int(self._v17_vm_proofs.get("cases_passed", 0))
+        total_vm_passed = 14 + v12_p + v13_p + v14_p + v14b_p + v15_p + v16_p + v17_p
+        total_adv_rej = sum(
+            int(doc.get("adversarial_rejections", 0))
+            for doc in (
+                self._v12_vm_proofs,
+                self._v13_vm_proofs,
+                self._v14_vm_proofs,
+                self._v14b_vm_proofs,
+                self._v15_vm_proofs,
+                self._v16_vm_proofs,
+                self._v17_vm_proofs,
+            )
+        )
         attestation = {
             "schema": "valun-proof-of-reserves/1",
             "attested_at": int(time.time()),
@@ -1208,7 +1245,9 @@ class AutonomousBankEngine:
             "owner_treasury_address": OWNER_TREASURY_ADDRESS,
             "avl_digest_hex": self._get_avl_digest_hex(),
             "onchain_totals_nanoerg": {k: int(v) for k, v in tot.items()},
-            "ergo6_vm_proofs_total": 14 + v12_p + v13_p + v14_p + v14b_p + v15_p + v16_p + v17_p,
+            "ergo6_vm_proofs_total": total_vm_passed,
+            "ergo6_vm_proofs_passed": total_vm_passed,
+            "adversarial_rejections": total_adv_rej,
             "covenant_blake2b256": {
                 k: str(v.get("ergo_tree_blake2b256", ""))
                 for k, v in mn.get("contracts", {}).items()
@@ -1643,10 +1682,12 @@ class AutonomousBankEngine:
             raise BankEngineError(str(exc), error_code="E_DARK_POOL_INSOLVENT") from exc
         verified = verify_dark_pool_solvency(proof)
         # Adversarial checks:
-        # 1) FTX-style liability understatement (claiming lower aggregate liability while keeping committed C_i unchanged)
+        # 1) FTX-style liability understatement using a FIXED synthetic delta (T3-04: never leak bills_v[0]!)
+        total_liab_disclosed = int(proof["disclosed_aggregate_liabilities_nanoerg"])
+        synthetic_delta = min(1_000_000, max(1, total_liab_disclosed // 2))
         off_book_tampered = dict(
             proof,
-            disclosed_aggregate_liabilities_nanoerg=max(0, proof["disclosed_aggregate_liabilities_nanoerg"] - bills_v[0]),
+            disclosed_aggregate_liabilities_nanoerg=max(0, total_liab_disclosed - synthetic_delta),
         )
         off_book_accepted = bool(verify_dark_pool_solvency(off_book_tampered))
         off_book_rejected = not off_book_accepted
@@ -1678,9 +1719,10 @@ class AutonomousBankEngine:
             },
             "ftx_off_book_omission_transcript": {
                 "attack_type": "ftx_off_book_liability_understatement",
-                "honest_disclosed_liabilities_nanoerg": proof["disclosed_aggregate_liabilities_nanoerg"],
+                "honest_disclosed_liabilities_nanoerg": total_liab_disclosed,
                 "forged_disclosed_liabilities_nanoerg": off_book_tampered["disclosed_aggregate_liabilities_nanoerg"],
-                "omitted_liability_delta_nanoerg": bills_v[0],
+                "synthetic_understatement_delta_nanoerg": synthetic_delta,
+                "omitted_liability_delta_nanoerg": synthetic_delta,
                 "tampered_proof": off_book_tampered,
                 "verifier_accepted": off_book_accepted,
                 "rejected": off_book_rejected,
@@ -1872,12 +1914,29 @@ class AutonomousBankEngine:
         p2s_address: str,
         provided_vault_box: dict[str, Any] | None,
         vault_box_id: str | None,
+        expected_nft_id: str | None = None,
     ) -> dict[str, Any]:
         if provided_vault_box is not None:
             return provided_vault_box
-        boxes = self.mainnet_client.fetch_unspent_boxes(p2s_address, limit=25)
+        boxes: list[dict[str, Any]] = []
+        if expected_nft_id:
+            try:
+                boxes = self.mainnet_client.fetch_unspent_boxes_by_token_id(expected_nft_id, limit=10)
+            except Exception:
+                boxes = []
+        if not boxes:
+            boxes = self.mainnet_client.fetch_unspent_boxes(p2s_address, limit=25)
         for b in boxes:
             if vault_box_id and str(b.get("boxId")) != vault_box_id:
+                continue
+            # T4-02: strictly require singleton NFT lineage so unsolicited 0.001 ERG dust UTXOs never hijack vault selection!
+            assets = b.get("assets") or []
+            if not assets:
+                continue
+            if expected_nft_id and not any(
+                str(a.get("tokenId", "")).lower() == expected_nft_id.lower() and int(a.get("amount", 0)) == 1
+                for a in assets
+            ):
                 continue
             regs = self._normalize_box_regs(b.get("additionalRegisters"))
             r4_hex = regs.get("R4")
@@ -1890,7 +1949,7 @@ class AutonomousBankEngine:
             if len(keys66) in (66, 99) and keys66[33:66] == self.bank_hot_pubkey33:
                 return b
         raise BankEngineError(
-            "no unspent live Mainnet vault box matching this node's bankHotPk found",
+            "no unspent live Mainnet vault box matching this node's bankHotPk and singleton NFT found",
             error_code="E_VAULT_NOT_FOUND",
         )
 
@@ -1900,11 +1959,13 @@ class AutonomousBankEngine:
         Produces exact 88-byte `CAND(ProveDlog(deltaR), ProveDlog(bankHotPk))` proof on INPUTS(0) and
         a statelessly verified V16 64-bit ZK Range Proof on the spawned V15 Shielded Dark-Pool Bill!
         """
+        self._require_operator_token_on_live(payload, "V15 Action 0 Blinded Underwrite")
         signer = self._require_hot_signer()
         vault_box = self._select_live_vault_box(
             p2s_address=self.mainnet_client.v15_solvency_vault_meta["p2s_address"],
             provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
             vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+            expected_nft_id=CANONICAL_MAINNET_DARK_BANK_NFT_ID,
         )
         v_regs = self._normalize_box_regs(vault_box.get("additionalRegisters"))
         meta = decode_sigma_coll_long(v_regs["R5"])
@@ -2170,11 +2231,13 @@ class AutonomousBankEngine:
 
         Produces exact 88-byte `CAND(ProveDlog(rLiabPoint), ProveDlog(bankHotPk))` proof on INPUTS(0).
         """
+        self._require_operator_token_on_live(payload, "V15 Action 1 Solvency Attestation")
         signer = self._require_hot_signer()
         vault_box = self._select_live_vault_box(
             p2s_address=self.mainnet_client.v15_solvency_vault_meta["p2s_address"],
             provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
             vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+            expected_nft_id=CANONICAL_MAINNET_DARK_BANK_NFT_ID,
         )
         v_regs = self._normalize_box_regs(vault_box.get("additionalRegisters"))
         meta = decode_sigma_coll_long(v_regs["R5"])
@@ -2308,11 +2371,13 @@ class AutonomousBankEngine:
         Enforces ZERO vault outflow (`selfOut.value >= SELF.value + toll`) and automatically attaches
         an atomic `OWNER_TREASURY_ADDRESS` fee-split output whenever `gross_toll >= 2_000_000 nanoERG`!
         """
+        self._require_operator_token_on_live(payload, "V12 Action 3 Clearing Toll Anchor")
         signer = self._require_hot_signer()
         vault_box = self._select_live_vault_box(
             p2s_address=self.mainnet_client.v12_vault_meta["p2s_address"],
             provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
             vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+            expected_nft_id=CANONICAL_MAINNET_V12_VAULT_NFT_ID,
         )
         v_regs = self._normalize_box_regs(vault_box.get("additionalRegisters"))
         r7_acct = decode_sigma_coll_long(v_regs["R7"])
@@ -2441,6 +2506,12 @@ class AutonomousBankEngine:
     # ------------------------------------------------------------------
 
     def _require_operator_token_on_live(self, payload: dict[str, Any], op_label: str) -> None:
+        # T4-01: Public preview instances fail CLOSED on all hot-signing and live state-mutating routes.
+        if os.environ.get("VALUN_PUBLIC_PREVIEW_ONLY", "").strip().lower() in ("1", "true", "yes"):
+            raise BankEngineError(
+                f"{op_label} is disabled on public read-only preview peers (VALUN_PUBLIC_PREVIEW_ONLY=1)",
+                error_code="E_PUBLIC_PREVIEW_ONLY",
+            )
         expected_tok = os.environ.get("VALUN_OPERATOR_TOKEN", "").strip()
         provided_tok = str(payload.get("operator_token") or "").strip()
         is_live_mainnet_node = bool(self.mainnet_client.primary_url or self.mainnet_client.secondary_url)
@@ -2480,11 +2551,13 @@ class AutonomousBankEngine:
 
     def hot_sign_v16_underwrite(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Autonomously sign V16 Action 0 (`BLINDED UNDERWRITE`, ZERO vault ERG outflow) + V16 64-bit ZK Range Proof."""
+        self._require_operator_token_on_live(payload, "V16 Action 0 Blinded Underwrite")
         signer = self._require_hot_signer()
         vault_box = self._select_live_vault_box(
             p2s_address=self.mainnet_client.v16_dark_bank_meta["p2s_address"],
             provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
             vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+            expected_nft_id=CANONICAL_MAINNET_DARK_BANK_NFT_ID,
         )
         v_regs = self._normalize_box_regs(vault_box.get("additionalRegisters"))
         meta = decode_sigma_coll_long(v_regs["R5"])
@@ -2684,11 +2757,13 @@ class AutonomousBankEngine:
 
     def hot_sign_v16_solvency(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Autonomously sign V16 Action 1 (`PUBLIC ZK SOLVENCY + SCOREX AVL+ ANCHOR`, ZERO vault outflow)."""
+        self._require_operator_token_on_live(payload, "V16 Action 1 Solvency Attestation")
         signer = self._require_hot_signer()
         vault_box = self._select_live_vault_box(
             p2s_address=self.mainnet_client.v16_dark_bank_meta["p2s_address"],
             provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
             vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+            expected_nft_id=CANONICAL_MAINNET_DARK_BANK_NFT_ID,
         )
         v_regs = self._normalize_box_regs(vault_box.get("additionalRegisters"))
         meta = decode_sigma_coll_long(v_regs["R5"])
@@ -2795,11 +2870,13 @@ class AutonomousBankEngine:
           - `OUTPUTS(0)` = Compounded V16 Vault (`selfOut.value = vault_val + bill_val - fee >= vault_val`, `active - 1`, `settled + 1`)
           - `OUTPUTS(1)` = Canonical Ergo Miner Fee (`1,000,000 nanoERG`)
         """
+        self._require_operator_token_on_live(payload, "V16 Action 3 Blinded Settlement")
         signer = self._require_hot_signer()
         vault_box = self._select_live_vault_box(
             p2s_address=self.mainnet_client.v16_dark_bank_meta["p2s_address"],
             provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
             vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+            expected_nft_id=CANONICAL_MAINNET_DARK_BANK_NFT_ID,
         )
         settled_bill_box = payload.get("settled_bill_box")
         if not isinstance(settled_bill_box, dict):
@@ -2880,12 +2957,23 @@ class AutonomousBankEngine:
             new_vault_val += extra_surplus
 
         # Homomorphic subtraction: C_liab_in == C_liab_out * C_bill * deltaR  =>  r_liab_out = (r_liab_in - r_bill - deltaR) mod N
-        delta_r = self._derive_scalar(b"valun/v16/action3-delta-r/1", bytes.fromhex(str(settled_bill_box["boxId"])))
-        r_liab_out = (r_liab_in - r_bill - delta_r) % N
-        if r_liab_out == 0:
-            delta_r = (delta_r + 1) % N or 1
-            r_liab_out = (r_liab_in - r_bill - delta_r) % N
+        # T1-08: When active_bills - 1 == 0 and new_total_liab == 0, re-anchor r_liab_out to deterministic r0_genesis!
         new_total_liab = total_liab_in - settled_face
+        if active_bills - 1 == 0 and new_total_liab == 0:
+            r0_genesis = self._derive_scalar(b"valun/v16/vault-genesis-r0/1", bytes.fromhex(nft_id_hex))
+            cand_delta = (r_liab_in - r_bill - r0_genesis) % N
+            if cand_delta != 0:
+                delta_r = cand_delta
+                r_liab_out = r0_genesis
+            else:
+                delta_r = self._derive_scalar(b"valun/v16/action3-delta-r/1", bytes.fromhex(str(settled_bill_box["boxId"])))
+                r_liab_out = (r_liab_in - r_bill - delta_r) % N
+        else:
+            delta_r = self._derive_scalar(b"valun/v16/action3-delta-r/1", bytes.fromhex(str(settled_bill_box["boxId"])))
+            r_liab_out = (r_liab_in - r_bill - delta_r) % N
+            if r_liab_out == 0:
+                delta_r = (delta_r + 1) % N or 1
+                r_liab_out = (r_liab_in - r_bill - delta_r) % N
         c_liab_out33, _ = pedersen_commit(new_total_liab, r_liab_out)
         delta_r_pt33 = encode_point(_point_mul(delta_r, G))
         r_bill_pt33 = encode_point(_point_mul(r_bill, G))
@@ -2991,6 +3079,7 @@ class AutonomousBankEngine:
             p2s_address=self.mainnet_client.v16_dark_bank_meta["p2s_address"],
             provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
             vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+            expected_nft_id=CANONICAL_MAINNET_DARK_BANK_NFT_ID,
         )
         v_regs = self._normalize_box_regs(vault_box.get("additionalRegisters"))
         meta = decode_sigma_coll_long(v_regs["R5"])
@@ -3133,11 +3222,13 @@ class AutonomousBankEngine:
 
     def hot_sign_v17_batch_underwrite(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Autonomously sign V17 Action 0 (`MULTI-BILL BATCH BLINDED UNDERWRITE`, K >= 1 bills in ONE TX, 0 vault outflow)."""
+        self._require_operator_token_on_live(payload, "V17 Action 0 Batch Underwrite")
         signer = self._require_hot_signer()
         vault_box = self._select_live_vault_box(
             p2s_address=self.mainnet_client.v17_dark_bank_meta["p2s_address"],
             provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
             vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+            expected_nft_id=CANONICAL_MAINNET_DARK_BANK_NFT_ID,
         )
         v_regs = self._normalize_box_regs(vault_box.get("additionalRegisters"))
         meta6 = decode_sigma_coll_long(v_regs["R5"])
@@ -3341,11 +3432,13 @@ class AutonomousBankEngine:
 
     def hot_sign_v17_batch_settle(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Autonomously sign V17 Action 3 (`MULTI-BILL ATOMIC BATCH SETTLEMENT & CAPITAL RECYCLING`, K >= 1 bills in ONE TX!)."""
+        self._require_operator_token_on_live(payload, "V17 Action 3 Batch Settlement")
         signer = self._require_hot_signer()
         vault_box = self._select_live_vault_box(
             p2s_address=self.mainnet_client.v17_dark_bank_meta["p2s_address"],
             provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
             vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+            expected_nft_id=CANONICAL_MAINNET_DARK_BANK_NFT_ID,
         )
         raw_settled = payload.get("settled_bills")
         if not isinstance(raw_settled, list) or not (1 <= len(raw_settled) <= 16):
@@ -3496,6 +3589,7 @@ class AutonomousBankEngine:
             p2s_address=self.mainnet_client.v17_dark_bank_meta["p2s_address"],
             provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
             vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+            expected_nft_id=CANONICAL_MAINNET_DARK_BANK_NFT_ID,
         )
         v_regs = self._normalize_box_regs(vault_box.get("additionalRegisters"))
         meta6 = decode_sigma_coll_long(v_regs["R5"])
@@ -3589,6 +3683,7 @@ class AutonomousBankEngine:
         """`V15Path2CORRingFactorer`: autonomously produce a consensus-exact 256B Ergo L1
         `CAND(COR(4), ProveDlog(stealthPk))` anonymous 1-of-4 Acceptance House ring factoring proof!
         """
+        self._require_operator_token_on_live(payload, "V15 Path 2 COR Ring Factor")
         signer = self._require_hot_signer()
         bill_box = payload.get("bill_box")
         unsigned_tx = payload.get("unsigned_tx")
@@ -3611,6 +3706,57 @@ class AutonomousBankEngine:
             "proof_bytes_len": len(bytes.fromhex(sig_res["proof_bytes_hex"])),
         }
 
+    def _validate_relay_anchor_bounds(
+        self,
+        *,
+        payload: dict[str, Any],
+        anchor_height: int,
+        init_cum_work: int,
+        cur_tip: int,
+        cached: dict[int, bytes],
+        allow_net: bool,
+    ) -> None:
+        """T4-03: Prevent unauthenticated relay anchor override & unbounded upstream Mempool fetch OOM DoS."""
+        from .btc_spv import CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT, CANONICAL_MAINNET_RELAY_INIT_CUM_WORK
+
+        preview_only = os.environ.get("VALUN_PUBLIC_PREVIEW_ONLY", "").strip().lower() in ("1", "true", "yes")
+        is_live = bool(self.mainnet_client.primary_url or self.mainnet_client.secondary_url)
+        custom_anchor = (
+            anchor_height != CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT
+            or init_cum_work != CANONICAL_MAINNET_RELAY_INIT_CUM_WORK
+        )
+        if custom_anchor and (preview_only or is_live):
+            raise BankEngineError(
+                "custom anchor_height/init_cum_work is locked to canonical mainnet relay anchor on live peers",
+                error_code="E_RELAY_ANCHOR_LOCKED",
+            )
+        if anchor_height < 0 or cur_tip < anchor_height:
+            raise BankEngineError("invalid relay anchor_height relative to relay tip", error_code="E_RELAY_ANCHOR_LOCKED")
+        if allow_net:
+            uncached_count = sum(1 for h in range(anchor_height, cur_tip + 1) if h not in cached)
+            if uncached_count > MAX_RELAY_NETWORK_FETCH_HEADERS:
+                raise BankEngineError(
+                    f"uncached Bitcoin header fetch window ({uncached_count}) exceeds DoS cap ({MAX_RELAY_NETWORK_FETCH_HEADERS}); supply cached_headers_hex",
+                    error_code="E_RELAY_FETCH_WINDOW_TOO_LARGE",
+                )
+
+    def _persist_btc_relay_headers_cache(self, cached: dict[int, bytes], relay_nft_id: str = CANONICAL_MAINNET_RELAY_NFT_ID) -> None:
+        if not cached:
+            return
+        rows = [(str(relay_nft_id).lower(), int(h), bytes(raw).hex()) for h, raw in cached.items() if len(raw) == 80]
+        if not rows:
+            return
+        with self._lock:
+            self._conn.executemany(
+                """
+                INSERT INTO btc_relay_headers_cache (relay_nft_id, btc_height, header_hex)
+                VALUES (?, ?, ?)
+                ON CONFLICT(relay_nft_id, btc_height) DO UPDATE SET header_hex = excluded.header_hex
+                """,
+                rows,
+            )
+            self._conn.commit()
+
     def prepare_mainnet_relay_advance(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Permissionless `0 B`-proof `BitcoinHeaderRelay` tip-advancer TX builder (`1..6` real Bitcoin PoW headers).
 
@@ -3629,12 +3775,27 @@ class AutonomousBankEngine:
         )
         from .ergo_mainnet import decode_btc_header_relay_box
 
+        # T4-01 / T4-03: Reject unauthenticated secret injection or live broadcast on public nodes immediately!
+        if payload.get("auto_sponsor_secret_hex") or bool(payload.get("auto_broadcast", False)):
+            self._require_operator_token_on_live(payload, "Relay Advance Auto-Sponsor / Broadcast")
+
         batch_size = int(payload.get("batch_size", 6))
         if not (1 <= batch_size <= 6):
             raise BankEngineError("batch_size must be 1..6", error_code="E_BAD_BATCH_SIZE")
         relay_nft_id = str(payload.get("relay_nft_id") or CANONICAL_MAINNET_RELAY_NFT_ID).strip().lower()
         anchor_height = int(payload.get("anchor_height", CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT))
         init_cum_work = int(payload.get("init_cum_work", CANONICAL_MAINNET_RELAY_INIT_CUM_WORK))
+        if (
+            (anchor_height != CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT or init_cum_work != CANONICAL_MAINNET_RELAY_INIT_CUM_WORK)
+            and (
+                os.environ.get("VALUN_PUBLIC_PREVIEW_ONLY", "").strip().lower() in ("1", "true", "yes")
+                or bool(self.mainnet_client.primary_url or self.mainnet_client.secondary_url)
+            )
+        ):
+            raise BankEngineError(
+                "custom anchor_height/init_cum_work is locked to canonical mainnet relay anchor on live peers",
+                error_code="E_RELAY_ANCHOR_LOCKED",
+            )
 
         relay_box = payload.get("relay_box") if isinstance(payload.get("relay_box"), dict) else None
         if relay_box is None:
@@ -3646,7 +3807,7 @@ class AutonomousBankEngine:
             if not relays:
                 relays = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v14_btc_relay_meta["p2s_address"], limit=20)
             relay_box = next(
-                (b for b in relays if any(str(a.get("tokenId", "")).lower() == relay_nft_id for a in (b.get("assets") or []))),
+                (b for b in relays if any(str(a.get("tokenId", "")).lower() == relay_nft_id and int(a.get("amount", 0)) == 1 for a in (b.get("assets") or []))),
                 None,
             )
             if relay_box is None:
@@ -3661,29 +3822,17 @@ class AutonomousBankEngine:
         cur_tip = int(dec["btc_tip_height"])
         expected_digest33 = bytes.fromhex(str(dec["avl_digest_hex"]))
 
-        # Seed header cache from bundled fixtures + optional caller-provided historical_headers_hex
-        cached: dict[int, bytes] = {}
-        try:
-            fix = _load_bundled_json("btc_mainnet_978288_fitz_taproot_spv.json")
-            ah = int(fix["anchor_height"])
-            cached[ah] = bytes.fromhex(fix["anchor_header_hex"])
-            for idx, hh in enumerate(fix.get("append_headers_hex") or []):
-                cached[ah + 1 + idx] = bytes.fromhex(hh)
-            spv_doc = _load_bundled_json("V14_V17_BTC_SPV_MAINNET_PROOFS.json")
-            for tx_entry in (spv_doc.get("confirmed_btc_spv_bridge_txs") or {}).values():
-                hs = tx_entry.get("btc_blocks_verified_on_ergo_l1") or []
-                raws = tx_entry.get("appended_headers_raw80_hex") or []
-                if len(hs) == len(raws):
-                    for h, rh in zip(hs, raws):
-                        cached[int(h)] = bytes.fromhex(str(rh))
-        except Exception:
-            pass
-        if isinstance(payload.get("cached_headers_hex"), dict):
-            for k, v in payload["cached_headers_hex"].items():
-                cached[int(k)] = bytes.fromhex(str(v))
-
+        cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"))
         caller_next_hex = payload.get("next_headers_hex") if isinstance(payload.get("next_headers_hex"), list) else None
         allow_net = caller_next_hex is None
+        self._validate_relay_anchor_bounds(
+            payload=payload,
+            anchor_height=anchor_height,
+            init_cum_work=init_cum_work,
+            cur_tip=cur_tip,
+            cached=cached,
+            allow_net=allow_net,
+        )
 
         try:
             prover, _, cached = reconstruct_relay_avl_prover(
@@ -3694,6 +3843,7 @@ class AutonomousBankEngine:
                 cached_headers=cached,
                 allow_network=allow_net,
             )
+            self._persist_btc_relay_headers_cache(cached)
             if caller_next_hex is not None:
                 raw_next = [bytes.fromhex(str(h)) for h in caller_next_hex]
             else:
@@ -3710,6 +3860,7 @@ class AutonomousBankEngine:
                     }
                 take = min(batch_size, avail)
                 fetched = fetch_btc_headers_range(cur_tip + 1, cur_tip + take, cached_headers=cached)
+                self._persist_btc_relay_headers_cache(fetched)
                 raw_next = [fetched[h] for h in range(cur_tip + 1, cur_tip + take + 1)]
         except BtcSpvError as exc:
             raise BankEngineError(str(exc), error_code=exc.error_code) from exc
@@ -3804,16 +3955,34 @@ class AutonomousBankEngine:
                     auto_discovered["v14_bill"] = True
                     break
         if v17_box is None:
-            raw_v17 = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v17_dark_bank_meta["p2s_address"], limit=20)
-            if raw_v17:
-                v17_box = raw_v17[0]
+            # T4-02: select canonical V17 Dark Bank strictly by singleton NFT lineage (never raw_v17[0] dust!)
+            raw_v17: list[dict[str, Any]] = []
+            try:
+                raw_v17 = self.mainnet_client.fetch_unspent_boxes_by_token_id(CANONICAL_MAINNET_DARK_BANK_NFT_ID, limit=10)
+            except Exception:
+                raw_v17 = []
+            if not raw_v17:
+                raw_v17 = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v17_dark_bank_meta["p2s_address"], limit=20)
+            v17_box = next(
+                (
+                    b
+                    for b in raw_v17
+                    if any(
+                        str(a.get("tokenId", "")).lower() == CANONICAL_MAINNET_DARK_BANK_NFT_ID
+                        and int(a.get("amount", 0)) == 1
+                        for a in (b.get("assets") or [])
+                    )
+                ),
+                None,
+            )
+            if v17_box is not None:
                 auto_discovered["v17_vault"] = True
         if relay_box is None:
             target_nft = CANONICAL_MAINNET_RELAY_NFT_ID
             if v14_box is not None:
                 dec14_tmp = decode_v14_btc_bill_box(v14_box)
                 if dec14_tmp.get("relay_nft_id"):
-                    target_nft = str(dec14_tmp["relay_nft_id"])
+                    target_nft = str(dec14_tmp["relay_nft_id"]).lower()
             raw_relays: list[dict[str, Any]] = []
             try:
                 raw_relays = self.mainnet_client.fetch_unspent_boxes_by_token_id(target_nft, limit=10)
@@ -3822,8 +3991,15 @@ class AutonomousBankEngine:
             if not raw_relays:
                 raw_relays = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v14_btc_relay_meta["p2s_address"], limit=20)
             relay_box = next(
-                (b for b in raw_relays if any(a.get("tokenId") == target_nft for a in (b.get("assets") or []))),
-                raw_relays[0] if raw_relays else None,
+                (
+                    b
+                    for b in raw_relays
+                    if any(
+                        str(a.get("tokenId", "")).lower() == target_nft and int(a.get("amount", 0)) == 1
+                        for a in (b.get("assets") or [])
+                    )
+                ),
+                None,
             )
             if relay_box is not None:
                 auto_discovered["relay"] = True
@@ -3851,13 +4027,95 @@ class AutonomousBankEngine:
             }
 
         relay_dec = decode_btc_header_relay_box(relay_box)
-        relay_tip_h = int(relay_dec.get("btc_tip_height", 0)) if relay_dec.get("valid_btc_header_relay") else 0
+        if not relay_dec.get("valid_btc_header_relay"):
+            raise BankEngineError("invalid BitcoinHeaderRelay box registers", error_code="E_BAD_RELAY_BOX")
+        relay_tip_h = int(relay_dec["btc_tip_height"])
         needed_tip_h = int(spv["btc_height"]) + int(spv["confs"]) - 1
         relay_advance_needed = max(0, needed_tip_h - relay_tip_h) if relay_tip_h > 0 else 0
 
+        # T4-06: Derive out0 debtor script strictly from v14_box R6[0:33] verified against R7[0:32] (NEVER hardcode!)
+        v14_dec = decode_v14_btc_bill_box(v14_box)
+        if not v14_dec.get("valid_v14_btc_bill"):
+            raise BankEngineError("invalid V14 Bitcoin-Settled Real Bill registers", error_code="E_BAD_V14_BILL")
+        debtor_pk33 = bytes.fromhex(str(v14_dec["debtor_bank_pubkey"]))
+        debtor_ergo_tree_hex = p2pk_ergo_tree_hex(debtor_pk33)
+        if blake2b256(bytes.fromhex(debtor_ergo_tree_hex)).hex() != str(v14_dec["debtor_prop_hash"]):
+            raise BankEngineError(
+                "V14 bill R7 debtor_prop_hash does not match P2PK(R6 debtor_bank_pubkey)",
+                error_code="E_V14_DEBTOR_HASH_MISMATCH",
+            )
+        debtor_address = encode_mainnet_p2pk_address(debtor_pk33)
+
+        # T2-04: Generate V14 Path 1 AVL lookup proof strictly against the LIVE continuous relay_box R8 root!
+        from .btc_spv import (
+            CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT,
+            CANONICAL_MAINNET_RELAY_INIT_CUM_WORK,
+            pack_v14_spv_extension,
+            reconstruct_relay_avl_prover,
+        )
+        import struct as _struct
+
+        relay_digest_hex = str(relay_dec["avl_digest_hex"]).lower()
+        if relay_digest_hex == str(spv["ergo_relay_tip_digest_hex"]).lower():
+            v14_ext = spv["ergo_v14_path1_extension"]
+            live_avl_root_verified = True
+        else:
+            anchor_h = int(payload.get("anchor_height", CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT))
+            init_work = (
+                int(str(payload["init_cum_work_hex"]), 16)
+                if payload.get("init_cum_work_hex")
+                else CANONICAL_MAINNET_RELAY_INIT_CUM_WORK
+            )
+            cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"))
+            allow_net = bool(payload.get("allow_network", True))
+            self._validate_relay_anchor_bounds(
+                payload=payload,
+                anchor_height=anchor_h,
+                init_cum_work=init_work,
+                cur_tip=relay_tip_h,
+                cached=cached,
+                allow_net=allow_net,
+            )
+            try:
+                live_prover, _, cached = reconstruct_relay_avl_prover(
+                    anchor_height=anchor_h,
+                    tip_height=relay_tip_h,
+                    init_cum_work=init_work,
+                    expected_r8_digest33=bytes.fromhex(relay_digest_hex),
+                    cached_headers=cached,
+                    allow_network=allow_net,
+                )
+                self._persist_btc_relay_headers_cache(cached)
+            except BtcSpvError as exc:
+                raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+            lookup_key = _struct.pack(">Q", int(spv["btc_height"]) + 1)
+            looked = live_prover.lookup(lookup_key)
+            if looked is None:
+                raise BankEngineError(
+                    f"Bitcoin height #{spv['btc_height']} is not yet indexed in live relay box (tip #{relay_tip_h})",
+                    error_code="E_RELAY_MISSING_BTC_HEIGHT",
+                )
+            live_avl_lookup_proof = live_prover.generate_proof()
+            v14_ext = pack_v14_spv_extension(
+                stripped_tx=bytes.fromhex(spv["stripped_tx_hex"]),
+                tx_merkle_branch_display=list(spv["tx_merkle_branch"]),
+                coinbase_stripped=bytes.fromhex(spv["coinbase_stripped_hex"]),
+                coinbase_merkle_branch_display=list(spv["coinbase_merkle_branch"]),
+                btc_height=int(spv["btc_height"]),
+                tx_index=int(spv["tx_index"]),
+                target_vout=int(spv["target_vout"]),
+                avl_lookup_proof=live_avl_lookup_proof,
+            )
+            live_avl_root_verified = True
+
         v17_regs = self._normalize_box_regs(v17_box.get("additionalRegisters"))
-        meta6 = decode_sigma_coll_long(v17_regs["R5"])
-        min_floor, sweep_buf, max_bills, active_bills, total_settled, btc_settled = meta6
+        meta_v17 = decode_sigma_coll_long(v17_regs["R5"])
+        if len(meta_v17) not in (6, 7):
+            raise BankEngineError("invalid V17 dark bank R5 register length", error_code="E_BAD_V17_VAULT")
+        min_floor, sweep_buf, max_bills, active_bills, total_settled, btc_settled = meta_v17[:6]
+        next_v17_meta = [min_floor, sweep_buf, max_bills, active_bills, total_settled + 1, btc_settled + 1]
+        if len(meta_v17) == 7:
+            next_v17_meta.append(meta_v17[6])
         height = int(payload["creation_height"]) if payload.get("creation_height") is not None else self.mainnet_client._resolve_live_height()
 
         sponsor_utxos = payload.get("sponsor_utxos") if isinstance(payload.get("sponsor_utxos"), list) else []
@@ -3867,12 +4125,16 @@ class AutonomousBankEngine:
             sponsor_utxos = self.mainnet_client.fetch_unspent_boxes(sponsor_addr, limit=25)
         sel_s = [b for b in sponsor_utxos if not (b.get("assets") or [])]
         tot_s = sum(int(b["value"]) for b in sel_s)
-        if sel_s and tot_s < DEFAULT_TX_FEE_NANOERG:
-            raise BankEngineError("sponsor_utxos must cover >= 1,000,000 nanoERG fee", error_code="E_INSUFFICIENT_SPONSOR")
+        # T4-06: Atomic V14+V17 Action 5 places V17 vault at OUTPUTS(1), so a sponsor fee input is mandatory!
+        if not sel_s or tot_s < DEFAULT_TX_FEE_NANOERG:
+            raise BankEngineError(
+                "V14+V17 Action 5 atomic bridge requires sponsor_utxos/sponsor_address covering >= 1,000,000 nanoERG fee",
+                error_code="E_SPONSOR_FEE_REQUIRED",
+            )
 
         out0_owner = {
             "value": int(v14_box["value"]),
-            "ergoTree": OWNER_TREASURY_ERGO_TREE_HEX,
+            "ergoTree": debtor_ergo_tree_hex,
             "assets": [{"tokenId": str(a["tokenId"]), "amount": int(a["amount"])} for a in (v14_box.get("assets") or [])],
             "creationHeight": height,
             "additionalRegisters": {},
@@ -3884,22 +4146,20 @@ class AutonomousBankEngine:
             "creationHeight": height,
             "additionalRegisters": {
                 "R4": v17_regs["R4"],
-                "R5": sigma_coll_long([min_floor, sweep_buf, max_bills, active_bills, total_settled + 1, btc_settled + 1]),
+                "R5": sigma_coll_long(next_v17_meta),
                 "R6": v17_regs["R6"],
                 "R7": v17_regs["R7"],
                 "R8": v17_regs["R8"],
             },
         }
         outputs: list[dict[str, Any]] = [out0_owner, out1_v17]
-        if sel_s:
-            s_change = tot_s - DEFAULT_TX_FEE_NANOERG
-            if s_change >= 1_000_000:
-                outputs.append({"value": s_change, "ergoTree": str(sel_s[0]["ergoTree"]), "assets": [], "creationHeight": height, "additionalRegisters": {}})
-            elif s_change > 0:
-                out1_v17["value"] += s_change
-            outputs.append({"value": DEFAULT_TX_FEE_NANOERG, "ergoTree": ERGO_MINER_FEE_TREE_HEX, "assets": [], "creationHeight": height, "additionalRegisters": {}})
+        s_change = tot_s - DEFAULT_TX_FEE_NANOERG
+        if s_change >= 1_000_000:
+            outputs.append({"value": s_change, "ergoTree": str(sel_s[0]["ergoTree"]), "assets": [], "creationHeight": height, "additionalRegisters": {}})
+        elif s_change > 0:
+            out1_v17["value"] += s_change
+        outputs.append({"value": DEFAULT_TX_FEE_NANOERG, "ergoTree": ERGO_MINER_FEE_TREE_HEX, "assets": [], "creationHeight": height, "additionalRegisters": {}})
 
-        v14_ext = spv["ergo_v14_path1_extension"]
         v17_ext = {"0": sigma_byte(5)}
         unsigned_tx = {
             "inputs": [
@@ -3947,6 +4207,7 @@ class AutonomousBankEngine:
             "tx_id": tx_id,
             "permissionless": True,
             "auto_discovered": auto_discovered,
+            "live_relay_avl_root_verified": live_avl_root_verified,
             "v14_proof_bytes": 0,
             "v17_proof_bytes": 0,
             "btc_txid": spv["txid"],
@@ -3955,6 +4216,7 @@ class AutonomousBankEngine:
             "btc_value_sats": spv["value_sats"],
             "relay_btc_tip_height": relay_tip_h,
             "relay_advance_needed_blocks": relay_advance_needed,
+            "debtor_release_address": debtor_address,
             "owner_treasury_address": OWNER_TREASURY_ADDRESS,
             "owner_treasury_release_nanoerg": int(v14_box["value"]),
             "total_settled_after": total_settled + 1,
@@ -4017,6 +4279,7 @@ class AutonomousBankEngine:
 
     def batch_pool_submit(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Submit a cryptographically verified peer dark-pool bill intent into the V17 Multi-Peer Batch Queue."""
+        self._require_operator_token_on_live(payload, "V17 Multi-Peer Batch Pool Submit")
         bill_box = payload.get("bill_box") if isinstance(payload.get("bill_box"), dict) else None
         bill_box_id = str(payload.get("bill_box_id") or (bill_box.get("boxId") if bill_box else "")).strip().lower()
         if len(bill_box_id) != 64:
@@ -4059,6 +4322,18 @@ class AutonomousBankEngine:
         box_json = json.dumps(bill_box or {"boxId": bill_box_id, "value": int(payload.get("bill_collateral_nanoerg", 1_500_000))})
 
         with self._lock:
+            # T4-04: Evict expired intents and enforce queue depth cap so attackers cannot poison/starve the batch pool.
+            self._conn.execute(
+                "UPDATE v17_batch_pool_intents SET status = 'EXPIRED' WHERE status = 'QUEUED' AND created_at < ?",
+                (now_ts - BATCH_INTENT_TTL_SEC,),
+            )
+            cur_cnt = int(self._conn.execute("SELECT COUNT(*) FROM v17_batch_pool_intents WHERE status = 'QUEUED'").fetchone()[0])
+            if cur_cnt >= MAX_QUEUED_BATCH_INTENTS:
+                self._conn.commit()
+                raise BankEngineError(
+                    f"V17 batch pool queue is full ({cur_cnt}/{MAX_QUEUED_BATCH_INTENTS})",
+                    error_code="E_BATCH_POOL_FULL",
+                )
             existing = self._conn.execute(
                 "SELECT intent_id FROM v17_batch_pool_intents WHERE bill_box_id = ?",
                 (bill_box_id,),
@@ -4102,8 +4377,16 @@ class AutonomousBankEngine:
 
     def batch_pool_build(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Atomically aggregate up to `K=8` queued multi-peer dark-pool intents into ONE V17 Action 3 batch TX!"""
+        if bool(payload.get("consume_queue", False)):
+            self._require_operator_token_on_live(payload, "V17 Multi-Peer Batch Pool Consume")
         max_k = min(8, max(1, int(payload.get("max_batch_size", 8))))
+        now_ts = int(time.time())
         with self._lock:
+            self._conn.execute(
+                "UPDATE v17_batch_pool_intents SET status = 'EXPIRED' WHERE status = 'QUEUED' AND created_at < ?",
+                (now_ts - BATCH_INTENT_TTL_SEC,),
+            )
+            self._conn.commit()
             rows = self._conn.execute(
                 """
                 SELECT intent_id, bill_box_id, peer_id, hidden_value_nanoerg, blinding_r_hex,
@@ -4120,10 +4403,27 @@ class AutonomousBankEngine:
 
         v17_box = payload.get("v17_vault_box") if isinstance(payload.get("v17_vault_box"), dict) else None
         if v17_box is None:
-            raw_v17 = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v17_dark_bank_meta["p2s_address"], limit=10)
+            raw_v17: list[dict[str, Any]] = []
+            try:
+                raw_v17 = self.mainnet_client.fetch_unspent_boxes_by_token_id(CANONICAL_MAINNET_DARK_BANK_NFT_ID, limit=10)
+            except Exception:
+                raw_v17 = []
             if not raw_v17:
-                raise BankEngineError("no live V17 Dark-Pool Clearing Bank box found", error_code="E_NO_LIVE_V17_VAULT")
-            v17_box = raw_v17[0]
+                raw_v17 = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v17_dark_bank_meta["p2s_address"], limit=10)
+            v17_box = next(
+                (
+                    b
+                    for b in raw_v17
+                    if any(
+                        str(a.get("tokenId", "")).lower() == CANONICAL_MAINNET_DARK_BANK_NFT_ID
+                        and int(a.get("amount", 0)) == 1
+                        for a in (b.get("assets") or [])
+                    )
+                ),
+                None,
+            )
+            if v17_box is None:
+                raise BankEngineError("no live canonical V17 Dark-Pool Clearing Bank box found", error_code="E_NO_LIVE_V17_VAULT")
 
         v17_regs = self._normalize_box_regs(v17_box.get("additionalRegisters"))
         meta6 = decode_sigma_coll_long(v17_regs["R5"])
@@ -4145,11 +4445,23 @@ class AutonomousBankEngine:
         for r in rows:
             bobj = json.loads(str(r["bill_box_json"]))
             bval = int(bobj.get("value", 1_500_000))
+            hidden_v = int(r["hidden_value_nanoerg"])
+            r_b = int(str(r["blinding_r_hex"]), 16) % N
+            r_b_pt33 = encode_point(_point_mul(r_b, G))
             total_bill_collateral += bval
-            total_hidden_val += int(r["hidden_value_nanoerg"])
+            total_hidden_val += hidden_v
             c_pt = decode_point(bytes.fromhex(str(r["pedersen_c_hex"])))
             c_sum_pt = c_pt if c_sum_pt is None else _point_add(c_sum_pt, c_pt)
-            bill_inputs.append({"boxId": str(r["bill_box_id"]), "extension": {"0": sigma_byte(1)}})
+            bill_inputs.append(
+                {
+                    "boxId": str(r["bill_box_id"]),
+                    "extension": {
+                        "0": sigma_byte(1),
+                        "1": sigma_group_element(r_b_pt33),
+                        "2": sigma_long(hidden_v),
+                    },
+                }
+            )
             peer_summary.append(
                 {
                     "intent_id": str(r["intent_id"]),
@@ -4161,16 +4473,30 @@ class AutonomousBankEngine:
                 }
             )
 
+        if total_bill_collateral < DEFAULT_TX_FEE_NANOERG:
+            raise BankEngineError(
+                f"batch bill collateral ({total_bill_collateral}) < required miner fee ({DEFAULT_TX_FEE_NANOERG})",
+                error_code="E_INSUFFICIENT_BATCH_COLLATERAL",
+            )
+
         assert c_sum_pt is not None
         from .zk_privacy import _point_neg
 
-        c_liab_next_pt = _point_add(decode_point(c_liab_cur), _point_neg(c_sum_pt))
+        delta_r = self._derive_scalar(
+            b"valun/v17/batch-pool-delta-r/1",
+            b"".join(bytes.fromhex(str(r["bill_box_id"])) for r in rows),
+        )
+        delta_r_pt33 = encode_point(_point_mul(delta_r, G))
+        c_sub_pt = _point_add(c_sum_pt, decode_point(delta_r_pt33))
+        if c_sub_pt is None:
+            raise BankEngineError("homomorphic C_liab subtraction hit infinity", error_code="E_HOMOMORPHIC_INF")
+        c_liab_next_pt = _point_add(decode_point(c_liab_cur), _point_neg(c_sub_pt))
         if c_liab_next_pt is None:
             raise BankEngineError("homomorphic C_liab subtraction hit infinity", error_code="E_HOMOMORPHIC_INF")
         c_liab_next = encode_point(c_liab_next_pt)
 
         height = int(payload["creation_height"]) if payload.get("creation_height") is not None else self.mainnet_client._resolve_live_height()
-        compounded_gain = max(0, total_bill_collateral - DEFAULT_TX_FEE_NANOERG)
+        compounded_gain = total_bill_collateral - DEFAULT_TX_FEE_NANOERG
         new_vault_val = int(v17_box["value"]) + compounded_gain
 
         out0_v17 = {
@@ -4194,7 +4520,9 @@ class AutonomousBankEngine:
             "additionalRegisters": {},
         }
         unsigned_tx = {
-            "inputs": [{"boxId": str(v17_box["boxId"]), "extension": {"0": sigma_byte(3)}}] + bill_inputs,
+            "inputs": [
+                {"boxId": str(v17_box["boxId"]), "extension": {"0": sigma_byte(3), "1": sigma_group_element(delta_r_pt33)}}
+            ] + bill_inputs,
             "dataInputs": [],
             "outputs": [out0_v17, fee_out],
         }
@@ -4202,10 +4530,19 @@ class AutonomousBankEngine:
 
         if bool(payload.get("consume_queue", False)):
             with self._lock:
-                self._conn.executemany(
-                    "UPDATE v17_batch_pool_intents SET status = 'BATCHED' WHERE intent_id = ?",
-                    [(str(r["intent_id"]),) for r in rows],
-                )
+                updated = 0
+                for r in rows:
+                    cur = self._conn.execute(
+                        "UPDATE v17_batch_pool_intents SET status = 'BATCHED' WHERE intent_id = ? AND status = 'QUEUED'",
+                        (str(r["intent_id"]),),
+                    )
+                    updated += int(cur.rowcount)
+                if updated != len(rows):
+                    self._conn.rollback()
+                    raise BankEngineError(
+                        "concurrent batch-pool consumption race detected; retry batch build",
+                        error_code="E_BATCH_POOL_CONCURRENT_RACE",
+                    )
                 self._conn.commit()
 
         return {
@@ -4217,6 +4554,7 @@ class AutonomousBankEngine:
             "vault_box_id": str(v17_box["boxId"]),
             "c_liab_before_hex": c_liab_cur.hex(),
             "c_liab_after_hex": c_liab_next.hex(),
+            "delta_r_point_hex": delta_r_pt33.hex(),
             "compounded_net_gain_nanoerg": compounded_gain,
             "post_batch_vault_reserve_nanoerg": new_vault_val,
             "active_bills_after": max(0, active_bills - k),
@@ -4244,6 +4582,18 @@ class AutonomousBankEngine:
                 if len(hs) == len(raws):
                     for h, rh in zip(hs, raws):
                         cached[int(h)] = bytes.fromhex(str(rh))
+        except Exception:
+            pass
+        # T4-03: Also hydrate persistent SQLite header cache so repeated relay calls make 0 upstream HTTP requests!
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT btc_height, header_hex FROM btc_relay_headers_cache ORDER BY btc_height ASC"
+                ).fetchall()
+            for r in rows:
+                raw_b = bytes.fromhex(str(r["header_hex"]))
+                if len(raw_b) == 80:
+                    cached[int(r["btc_height"])] = raw_b
         except Exception:
             pass
         if isinstance(extra_headers_hex, dict):
@@ -4357,6 +4707,14 @@ class AutonomousBankEngine:
         cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"))
         caller_next_hex = payload.get("next_headers_hex") if isinstance(payload.get("next_headers_hex"), list) else None
         allow_net = caller_next_hex is None
+        self._validate_relay_anchor_bounds(
+            payload=payload,
+            anchor_height=anchor_height,
+            init_cum_work=init_cum_work,
+            cur_tip=cur_tip,
+            cached=cached,
+            allow_net=allow_net,
+        )
 
         try:
             prover, _, cached = reconstruct_relay_avl_prover(
@@ -4367,6 +4725,7 @@ class AutonomousBankEngine:
                 cached_headers=cached,
                 allow_network=allow_net,
             )
+            self._persist_btc_relay_headers_cache(cached)
             if caller_next_hex is not None:
                 raw_next = [bytes.fromhex(str(h)) for h in caller_next_hex]
             else:
@@ -4382,6 +4741,7 @@ class AutonomousBankEngine:
                     }
                 take = min(batch_size, avail)
                 fetched = fetch_btc_headers_range(cur_tip + 1, cur_tip + take, cached_headers=cached)
+                self._persist_btc_relay_headers_cache(fetched)
                 raw_next = [fetched[h] for h in range(cur_tip + 1, cur_tip + take + 1)]
         except BtcSpvError as exc:
             raise BankEngineError(str(exc), error_code=exc.error_code) from exc
@@ -4405,6 +4765,7 @@ class AutonomousBankEngine:
 
         pkg["relayer_address"] = relayer_addr
         if bool(payload.get("auto_broadcast", False)):
+            self._require_operator_token_on_live(payload, "V14B Bounty Claim Auto-Broadcast")
             try:
                 pkg["broadcast"] = self.mainnet_client.broadcast_signed_tx(pkg["signed_tx"])
             except ErgoMainnetError as exc:
@@ -4474,6 +4835,14 @@ class AutonomousBankEngine:
 
         cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"))
         offline_mode = isinstance(payload.get("cached_headers_hex"), dict) and payload.get("target_btc_height") is not None
+        self._validate_relay_anchor_bounds(
+            payload=payload,
+            anchor_height=anchor_height,
+            init_cum_work=init_cum_work,
+            cur_tip=cur_tip,
+            cached=cached,
+            allow_net=not offline_mode,
+        )
 
         try:
             target_h = (
@@ -4489,9 +4858,11 @@ class AutonomousBankEngine:
                 cached_headers=cached,
                 allow_network=not offline_mode,
             )
+            self._persist_btc_relay_headers_cache(cached)
             need_end = min(target_h, cur_tip + max_hops * 6)
             if need_end > cur_tip and not offline_mode:
                 cached = fetch_btc_headers_range(cur_tip + 1, need_end, cached_headers=cached)
+                self._persist_btc_relay_headers_cache(cached)
             height = (
                 int(payload["creation_height"])
                 if payload.get("creation_height") is not None

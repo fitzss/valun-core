@@ -1,0 +1,20 @@
+# Smithery configuration for io.github.fitzss/valun-core
+# Place in repository root of https://github.com/fitzss/valun-core
+# Docs: https://smithery.ai/docs/config
+
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      valunDb:
+        type: string
+        description: "Optional local SQLite WAL path for spend-cap state and audit logs (defaults to ~/.valun/)"
+    additionalProperties: false
+  commandFunction: |-
+    (config) => ({
+      command: "uvx",
+      args: ["valun-core", "mcp"],
+      env: config && config.valunDb ? { VALUN_DB: config.valunDb } : {}
+    })
+  exampleConfig: {}

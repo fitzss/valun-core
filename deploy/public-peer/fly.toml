@@ -2,9 +2,11 @@ app = "valun-peer"
 primary_region = "iad"
 
 [env]
-  VALUN_KEEPER_AUTOSWEEP = "1"
+  VALUN_KEEPER_AUTOSWEEP = "0"
+  VALUN_PUBLIC_PREVIEW_ONLY = "1"
   VALUN_KEEPER_INTERVAL_SEC = "120"
   VALUN_KEEPER_CUSHION_NANOERG = "2000000"
+  VALUN_DB_PATH = "/var/lib/valun/valun_public_peer.db"
 
 [http_service]
   internal_port = 8080

@@ -1,38 +1,27 @@
 {
-  // Valun V15: Zero-Knowledge Dark-Pool Commercial Bill (Unmodified Ergo 6.0.8 L1 Sigma Protocol!)
+  // Valun V15 (v2 Ironclad): Zero-Knowledge Dark-Pool Commercial Bill (Unmodified Ergo 6.0.8 L1 Sigma Protocol!)
   //
-  // Solves the institutional transparency trap on public blockchains WITHOUT Monero's un-auditable
-  // opacity and WITHOUT Zcash's heavy zk-SNARK circuits or trusted setup:
-  //   - ZERO plaintext bill amount (hidden in homomorphic Pedersen commitment C = v*H + r*G in R6)
-  //   - ZERO plaintext beneficiary identity (fresh unlinkable DH stealth one-time key in R5)
-  //   - ZERO plaintext work/client spec (salted blake2b256 commitment in R8)
-  //   - ZERO underwriting-house leakage (native 1-of-4 Sigma `anyOf` ring in R7)
-  //   - Zcash-style selective disclosure via Read-Only Viewing Key encrypted note in R9 + native
-  //     Chaum-Pedersen `proveDHTuple` auditor proof (Path 3)!
+  // Hardened against T1-06 (Negative-Wrap Pedersen Split Inflation):
+  //   - Path 0 (ZK Confidential Split) now verifies native Ergo 6.0.8 L1 24-bit Zero-Knowledge Range
+  //     Proofs (`allZK` over 48 `COR(ProveDlog(C_i), ProveDlog(C_i * -H_u))` bit commitments in var #4,
+  //     quantum unit = 100,000 nanoERG -> [0, 1,677.7215 ERG]) on BOTH child bills `out0` and `out1`,
+  //     making negative-wrap inflation (`v_1 = -X mod N`) mathematically impossible in Ergo L1 consensus!
+  //   - Path 1 (Selective Pedersen Opening & Settlement) verifies a dedicated payout output with
+  //     `out0.propositionBytes != SELF.propositionBytes` and `out0.value >= var2Long`.
   //
-  // NUMS Secondary Generator H on secp256k1 (nobody knows log_G(H)):
-  //   0x02 || sha256("valun/v15/pedersen-H/1:" || 0x02)
-  //   = 024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53
-  //
-  // Box Layout:
-  //   R4: Coll[Byte]         (33B) — ephemeralR33 (DH stealth ephemeral pubkey for viewing-key scan)
-  //   R5: GroupElement             — stealthBenefPk (unlinkable one-time stealth spend pubkey)
-  //   R6: GroupElement             — pedersenC = v*H + r*G (confidential bill face value commitment)
-  //   R7: Coll[GroupElement] (4)   — [house0, house1, house2, house3] (1-of-4 Acceptance House ring)
-  //   R8: Coll[Byte]         (32B) — saltedSpecHash (blake2b256(salt || workSpec))
-  //   R9: Coll[Byte]         (72B) — encryptedViewingNote (decryptable ONLY by Zcash-style view_sk)
+  // NUMS Secondary Generator H on secp256k1 (zero trapdoor):
+  //   H   = 024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53
+  //   -Hu = -(100_000 * H) = 0369419fdf4bb8846fd3a8f3b1774f0be089e0a3067b14d38471c80ad1b8a5d434
   //
   // Context Variables:
-  //   #0: Byte         — action:
-  //                        0 = ZK Confidential Split / Netting (C_in == C_out0 * C_out1 * deltaR)
-  //                        1 = Selective Pedersen Opening & L1 Settlement (C_in == v*H + R_blind)
-  //                        2 = Anonymous 1-of-4 Acceptance House Ring Factoring (`anyOf` Sigma ring!)
-  //                        3 = Native Chaum-Pedersen `proveDHTuple` Selective-Disclosure Audit
-  //   #1: GroupElement — deltaRPoint (action 0) | rBlindPoint (action 1) | viewPk (action 3)
-  //   #2: Long         — openedValue (action 1)
-  //   #3: GroupElement — sharedSecretS (action 3)
+  //   #0: Byte               — action (0=zk_split, 1=open_settle, 2=1of4_ring_factor, 3=dht_view_audit)
+  //   #1: GroupElement       — deltaRPoint (0) | rBlindPoint (1) | viewPk (3)
+  //   #2: Long               — openedValue (1)
+  //   #3: GroupElement       — sharedSecretS (3)
+  //   #4: Coll[GroupElement] — 48 MSB-first bit commitments (24 for out0.R6 || 24 for out1.R6) on Path 0!
 
   val pedersenH = decodePoint(fromBase16("024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53"))
+  val negHu     = decodePoint(fromBase16("0369419fdf4bb8846fd3a8f3b1774f0be089e0a3067b14d38471c80ad1b8a5d434"))
   val action    = getVar[Byte](0).getOrElse((-1).toByte)
 
   val ephemR         = SELF.R4[Coll[Byte]].get
@@ -49,7 +38,6 @@
     saltedSpec.size == 32 &&
     encNote.size >= 72
 
-  // CSE-safe optional extraction of context variables and outputs across branches
   val var1Opt   = getVar[GroupElement](1)
   val var1Pt    = var1Opt.getOrElse(groupGenerator)
   val var2Opt   = getVar[Long](2)
@@ -81,12 +69,23 @@
   if (!baseValid) {
     sigmaProp(false)
   } else if (action == 0.toByte) {
-    // Path 0: Zero-Knowledge Confidential Split / Multilateral Netting!
-    // Proves v_0 + v_1 == v_in in 100% ZERO KNOWLEDGE via homomorphic Pedersen conservation:
-    //   C_in == C_out0 * C_out1 * deltaR  AND  proveDlog(deltaR)  AND  proveDlog(stealthBenefPk)
+    // Path 0: Zero-Knowledge Confidential Split with Native Ergo L1 24-Bit Range Proofs (T1-06!)
+    val rangeBitsOpt = getVar[Coll[GroupElement]](4)
+    val rangeBits    = rangeBitsOpt.getOrElse(Coll[GroupElement]())
+    val bitsOk       = rangeBitsOpt.isDefined && rangeBits.size == 48
+    val rangeReconOk = if (bitsOk) {
+      val b0     = rangeBits.slice(0, 24)
+      val b1     = rangeBits.slice(24, 48)
+      val recon0 = b0.slice(1, 24).fold(b0(0), { (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci) })
+      val recon1 = b1.slice(1, 24).fold(b1(0), { (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci) })
+      recon0 == out0R6 && recon1 == out1R6
+    } else false
+
     val splitPreserved =
       var1Opt.isDefined &&
       hasOut1 &&
+      bitsOk &&
+      rangeReconOk &&
       out0.propositionBytes == SELF.propositionBytes &&
       out1.propositionBytes == SELF.propositionBytes &&
       out0R4.size == 33 &&
@@ -103,22 +102,28 @@
       out1R9.size >= 72 &&
       pedersenC == out0R6.multiply(out1R6).multiply(var1Pt)
 
-    sigmaProp(splitPreserved) && proveDlog(var1Pt) && proveDlog(stealthBenefPk)
+    if (splitPreserved) {
+      val bitRangeZk = rangeBits.fold(sigmaProp(true), { (acc: SigmaProp, ci: GroupElement) =>
+        acc && (proveDlog(ci) || proveDlog(ci.multiply(negHu)))
+      })
+      bitRangeZk && proveDlog(var1Pt) && proveDlog(stealthBenefPk)
+    } else {
+      sigmaProp(false)
+    }
   } else if (action == 1.toByte) {
     // Path 1: Selective Pedersen Opening & Verified L1 Collateral Settlement!
-    // Opens exact hidden face value `v` against on-chain payout: C_in == H.exp(v) * R_blind && proveDlog(R_blind)
     val safeOpenVal = if (var2Long > 0L) var2Long else 1L
     val openedOk =
       var1Opt.isDefined &&
       var2Opt.isDefined &&
       var2Long > 0L &&
+      out0.propositionBytes != SELF.propositionBytes &&
       pedersenC == pedersenH.exp(safeOpenVal.toBigInt).multiply(var1Pt) &&
       out0.value >= var2Long
 
     sigmaProp(openedOk) && proveDlog(var1Pt) && proveDlog(stealthBenefPk)
   } else if (action == 2.toByte) {
     // Path 2: Anonymous 1-of-4 Acceptance House Ring Factoring (`anyOf` CDS Sigma Ring Proof!)
-    // Proves ONE of the 4 solvent Acceptance Houses endorsed/factored the bill WITHOUT revealing which house!
     val ringFactorPreserved =
       out0.propositionBytes == SELF.propositionBytes &&
       out0.value >= SELF.value &&
@@ -141,8 +146,6 @@
     sigmaProp(ringFactorPreserved) && anonymousHouseRing && proveDlog(stealthBenefPk)
   } else if (action == 3.toByte) {
     // Path 3: Native Ergo Chaum-Pedersen Viewing-Key Selective-Disclosure Proof (`proveDHTuple`)!
-    // Refreshes the identical bill box while proving in L1 consensus that `sharedS == view_sk * ephemR`
-    // WITHOUT revealing `view_sk`!
     val unchanged =
       var1Opt.isDefined &&
       var3Opt.isDefined &&

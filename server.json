@@ -1,9 +1,9 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.fitzss/valun-core",
-  "title": "Valun Core",
-  "description": "Prompt-injection-proof 6-tool agent bank, V17 dark-pool clearing & Bitcoin-SPV Ergo covenants",
-  "version": "0.9.2",
+  "title": "Valun Core — $0 Spend-Cap Wallet Guard",
+  "description": "$0 spend-cap wallet guard & verifiable credit for AI agents (6 tools, owner-signed spend limits)",
+  "version": "0.9.3",
   "websiteUrl": "https://fitzss.github.io/valun-core/",
   "repository": {
     "url": "https://github.com/fitzss/valun-core",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "valun-core",
-      "version": "0.9.2",
+      "version": "0.9.3",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

@@ -25,8 +25,50 @@ from enum import Enum
 from typing import Any
 
 from .avl import AvlLookupProof, ScorexAvlTree
-from .cbor import domain_hash_cbor
+from .cbor import cbor_decode, cbor_encode, domain_hash_cbor
 from .schnorr import schnorr_verify, validate_pubkey
+
+
+REDEMPTION_CLAIM_DOMAIN = "valun/redemption-claim/1"
+
+
+def encode_redemption_claim_payload(
+    *,
+    tracker_pubkey: bytes,
+    redemption_id: bytes,
+    claimed_redemption_atoms: int,
+) -> bytes:
+    """Encode canonical CBOR `RedemptionClaim` payload bound to FP-05 FALSE_REDEMPTION (T3-02)."""
+    validate_pubkey(tracker_pubkey)
+    if not isinstance(redemption_id, (bytes, bytearray)) or len(redemption_id) == 0:
+        raise ValueError("redemption_id must be non-empty bytes")
+    if int(claimed_redemption_atoms) < 0:
+        raise ValueError("claimed_redemption_atoms must be non-negative")
+    return cbor_encode(
+        {
+            0: REDEMPTION_CLAIM_DOMAIN,
+            1: bytes(tracker_pubkey),
+            2: bytes(redemption_id),
+            3: int(claimed_redemption_atoms),
+        }
+    )
+
+
+def redemption_claim_signing_digest(payload_cbor: bytes) -> bytes:
+    """Parse canonical CBOR `RedemptionClaim` and compute its domain-separated signing digest (T3-02)."""
+    obj = cbor_decode(payload_cbor)
+    if not isinstance(obj, dict) or set(obj.keys()) != {0, 1, 2, 3}:
+        raise ValueError("invalid RedemptionClaim CBOR structure")
+    if obj[0] != REDEMPTION_CLAIM_DOMAIN:
+        raise ValueError("invalid RedemptionClaim domain tag")
+    if not isinstance(obj[1], bytes) or len(obj[1]) != 33:
+        raise ValueError("invalid RedemptionClaim tracker_pubkey")
+    validate_pubkey(obj[1])
+    if not isinstance(obj[2], bytes) or len(obj[2]) == 0:
+        raise ValueError("invalid RedemptionClaim redemption_id")
+    if not isinstance(obj[3], int) or isinstance(obj[3], bool) or obj[3] < 0:
+        raise ValueError("invalid RedemptionClaim claimed_redemption_atoms")
+    return domain_hash_cbor(REDEMPTION_CLAIM_DOMAIN, obj)
 
 
 class FaultClass(str, Enum):
@@ -249,9 +291,13 @@ def verify_fault(proof: FaultProof) -> FaultVerificationResult:
             return FaultVerificationResult(
                 FaultClass.FP03_REPLAY_MISMATCH, FaultVerdict.INVALID, (), "invalid checkpoint signature"
             )
-        if cur_cp.tracker_pubkey != parent_cp.tracker_pubkey or cur_cp.epoch != parent_cp.epoch + 1:
+        if (
+            cur_cp.genesis_hash != parent_cp.genesis_hash
+            or cur_cp.tracker_pubkey != parent_cp.tracker_pubkey
+            or cur_cp.epoch != parent_cp.epoch + 1
+        ):
             return FaultVerificationResult(
-                FaultClass.FP03_REPLAY_MISMATCH, FaultVerdict.INVALID, (), "checkpoints are not consecutive epochs"
+                FaultClass.FP03_REPLAY_MISMATCH, FaultVerdict.INVALID, (), "checkpoints are not consecutive epochs on same genesis"
             )
         tree = ScorexAvlTree()
         for k, v in proof.parent_entries:
@@ -385,14 +431,39 @@ def verify_fault(proof: FaultProof) -> FaultVerificationResult:
                 f"missed epoch {proof.target_epoch} deadline {proof.deadline_height} (box still at epoch {proof.observed_box_epoch})",
             )
         if proof.mode == "FALSE_REDEMPTION":
-            if not schnorr_verify(proof.redemption_claim_sig, proof.redemption_claim_payload, proof.tracker_pubkey):
+            # T3-02: Strictly parse canonical CBOR RedemptionClaim payload and bind claimed_redemption_atoms
+            # + tracker_pubkey + domain tag to the Schnorr signature (prevents framing with arbitrary historical sigs!)
+            try:
+                claim_obj = cbor_decode(proof.redemption_claim_payload)
+                if not isinstance(claim_obj, dict) or set(claim_obj.keys()) != {0, 1, 2, 3}:
+                    raise ValueError("malformed RedemptionClaim CBOR map")
+                if claim_obj[0] != REDEMPTION_CLAIM_DOMAIN:
+                    raise ValueError("domain mismatch")
+                if claim_obj[1] != proof.tracker_pubkey:
+                    raise ValueError("tracker_pubkey mismatch")
+                if not isinstance(claim_obj[2], bytes) or len(claim_obj[2]) == 0:
+                    raise ValueError("missing redemption_id")
+                signed_claimed_atoms = claim_obj[3]
+                if not isinstance(signed_claimed_atoms, int) or isinstance(signed_claimed_atoms, bool) or signed_claimed_atoms < 0:
+                    raise ValueError("invalid claimed_redemption_atoms")
+                if signed_claimed_atoms != proof.claimed_redemption_atoms:
+                    raise ValueError("claimed_redemption_atoms does not match signed payload")
+                claim_digest = domain_hash_cbor(REDEMPTION_CLAIM_DOMAIN, claim_obj)
+            except Exception as exc:
+                return FaultVerificationResult(
+                    FaultClass.FP05_DEADLINE_OR_FALSE_REDEMPTION,
+                    FaultVerdict.INVALID,
+                    (),
+                    f"invalid domain-bound RedemptionClaim payload: {exc}",
+                )
+            if not schnorr_verify(proof.redemption_claim_sig, claim_digest, proof.tracker_pubkey):
                 return FaultVerificationResult(
                     FaultClass.FP05_DEADLINE_OR_FALSE_REDEMPTION,
                     FaultVerdict.INVALID,
                     (),
                     "tracker signature on redemption claim invalid",
                 )
-            if proof.claimed_redemption_atoms <= proof.verified_onchain_payout_atoms:
+            if signed_claimed_atoms <= proof.verified_onchain_payout_atoms:
                 return FaultVerificationResult(
                     FaultClass.FP05_DEADLINE_OR_FALSE_REDEMPTION,
                     FaultVerdict.INVALID,
@@ -403,7 +474,7 @@ def verify_fault(proof: FaultProof) -> FaultVerificationResult:
                 FaultClass.FP05_DEADLINE_OR_FALSE_REDEMPTION,
                 FaultVerdict.VALID_MISCONDUCT,
                 (proof.tracker_pubkey,),
-                f"claimed redemption {proof.claimed_redemption_atoms} > verified payout {proof.verified_onchain_payout_atoms}",
+                f"claimed redemption {signed_claimed_atoms} > verified payout {proof.verified_onchain_payout_atoms}",
             )
         return FaultVerificationResult(
             FaultClass.FP05_DEADLINE_OR_FALSE_REDEMPTION, FaultVerdict.INVALID, (), f"unknown mode {proof.mode!r}"

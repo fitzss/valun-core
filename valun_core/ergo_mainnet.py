@@ -68,7 +68,29 @@ MAINNET_COLLATERAL_TOKENS = {
     "USE": {"token_id": "a55b8735ed1a99e46c2c89f8994aacdf4b1109bdcf682f1e5b34479c6e392669", "decimals": 3},
     "SigUSD": {"token_id": "03faf2cb329f2e90d6d23b58d91bbb6c046aa143261cc21f52fbe2824bfcbf04", "decimals": 2},
 }
-DEFAULT_BTC_RELAY_NFT_HEX = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+CANONICAL_MAINNET_V12_VAULT_NFT_ID = "b1f74927ce57608fb525e1a7d4152c4c13584875dca5d469ccc374ef7f612b9c"
+CANONICAL_MAINNET_DARK_BANK_NFT_ID = "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16"
+CANONICAL_MAINNET_RELAY_NFT_ID = "18ebfc4778bddb89f8abcd180fb3c1d355bffb69ce0c9509f5b4d6c8a8d00e1f"
+DEFAULT_BTC_RELAY_NFT_HEX = CANONICAL_MAINNET_RELAY_NFT_ID
+CANONICAL_SINGLETON_VAULT_NFTS = frozenset(
+    {
+        CANONICAL_MAINNET_V12_VAULT_NFT_ID,
+        CANONICAL_MAINNET_DARK_BANK_NFT_ID,
+        CANONICAL_MAINNET_RELAY_NFT_ID,
+    }
+)
+
+# Pre-Ironclad v0.9.2 live Ergo Mainnet canary covenant hashes & V15 P2S address so live mainnet
+# scan_live_state() tracks BOTH existing live v0.9.2 canary boxes and new v0.9.3 Ironclad boxes!
+LEGACY_V092_V14_RELAY_TREE_HASH = "4fb34fc19335e7c3c400995946d545c1e71ae442983d3eb26b06d230e544098b"
+LEGACY_V092_V14_BILL_TREE_HASH = "08e81b06b6e247bdc2e4cd2d52f2222042e73ccb6d2b025ad3db556a67b93fff"
+LEGACY_V092_V15_BILL_TREE_HASH = "6703ddd706d26186ef345788b94c13d38cff04992ee546841e508b7bee291376"
+LEGACY_V092_V16_BANK_TREE_HASH = "44ae513b37bdd2f14e79b92a396c7ea2f48eec28a650be7a42fa4c6101dcd2e7"
+LEGACY_V092_V17_BANK_TREE_HASH = "ad71a0a4f655977ff42cc8b06dca79828b019fc531185b1c79c5167b68d332da"
+LEGACY_V092_V17_BILL_TREE_HASH = "0f696fe3afdc0b1926c5fae16110d52fd3e5d3189efc9a2bf82da1b952938e84"
+LEGACY_V092_V15_BILL_P2S = (
+    "AzdVEqgACcHFByMg4mXcEVhxcPH93qNdoSwmDC9yx9Feu1E1KsbvFce6ju669cXkvNjLWR8u1TLN6zEhZXzye6YD5B7JLS7DbZPZ1tphwhUtgDm9dnefD9QCXs9jtK9NBBdLSZRDZoNQC89e596XJp7TiFCQp82A7q3wUm11GemaydQcxkfrQARcekk1YuXN6T6jVv7ExTfTaC8jX7LpcY1buFwYmwDi7xAgcJz3gFMG3h91WbxhBRVT4ymKQwaBEBDN6RTMP398nnbfnuAdPF2RjevHS3xY8y5CHDApVrc9X2enimePkb8wsFqNwvgtjbdgPTGHeTSoxW2sJy5HrbZcwhM1wfWjKNyTcSnKhVSsE4Zc4GcwjtsLSbcNgj9ak1DaNCs2bMFSWGjCrjb14BGF5ZVPT6Sn4khy5DX5rzqJyaSSRQC5rGFMe8WYCB6ZxFC5aGHUG8f9WjJryyNLL6tqkUD8fHaR5wPfjmJsoDwBjhZCNttspzVrfht5njyJdcfiL5erk1vrkshcUf6GJdTdDKsQd9kgNPVmwUnSMSP7LiB9mrRUVbE1H5h2ZQzsTKB3vnuMJVTrBrkdL5j7rPuhiG2PVFtzX1Ut9MW4PcjEXw1h2iq6CDmoZi71pc2Q1d5aBoSmcQaWtHrF94a5ViKKBKX68Liccf3Ep1TtSwDudPW6R6F2mytcg8HDf53Cdb7ymiLWjnpKkCPua4N3ArdxP8JoFC5U8uiCst3Ewz8kqiuYtboUkYD8o2HMnHeJsr4Z771VjvLqVjziKbpmFZcwinQkocSjUpeXV6QSVoD75WJrT9tG6QRNvSdqUDb7e8QfNPFbk5e9L7ApA2U5XaS3pMmcN8EcP4RDG9jYDeNSuNYFGcvWyyBC2xSSXmEcEcJCNeXtC26GrKAhT9TAT8DucmrDAoHXRejUS2fTjbKGuC2MN9JgQBmsQn3da2xMCT4nEY9qt5czNRVSNM8tnJWBLzUypzzSPTnWF6HiTFmHV8XvWB1Z8nT1QTFFgLM87FqTo6H6vXZCd63itwKU85xnWCvN9Fj"
+)
 
 _B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 _B58_MAP = {ch: idx for idx, ch in enumerate(_B58_ALPHABET)}
@@ -104,6 +126,28 @@ def b58decode(s: str) -> bytes:
             break
     raw = num.to_bytes((num.bit_length() + 7) // 8, "big") if num > 0 else b""
     return (b"\x00" * leading_zeros) + raw
+
+
+def b58encode(data: bytes) -> str:
+    num = int.from_bytes(data, "big")
+    chars: list[str] = []
+    while num > 0:
+        num, rem = divmod(num, 58)
+        chars.append(_B58_ALPHABET[rem])
+    leading_zeros = 0
+    for b in data:
+        if b == 0:
+            leading_zeros += 1
+        else:
+            break
+    return ("1" * leading_zeros) + "".join(reversed(chars))
+
+
+def encode_mainnet_p2pk_address(pubkey33: bytes) -> str:
+    """Encode a 33-byte compressed secp256k1 pubkey as an Ergo Mainnet P2PK address (`9...`)."""
+    validate_pubkey(pubkey33)
+    body = b"\x01" + bytes(pubkey33)
+    return b58encode(body + blake2b256(body)[:4])
 
 
 def decode_mainnet_p2pk_address(address: str) -> bytes:
@@ -592,22 +636,24 @@ def decode_v16_dark_bank_box(
         if not all([r4, r5, r6, r7, r8]) or len(tokens) < 1:
             raise ValueError("missing vault NFT or R4..R8")
         keys99 = decode_sigma_coll_byte(r4)  # type: ignore[arg-type]
-        meta5 = decode_sigma_coll_long(r5)  # type: ignore[arg-type]
+        meta = decode_sigma_coll_long(r5)  # type: ignore[arg-type]
         c_liab = decode_sigma_group_element(r6)  # type: ignore[arg-type]
         bhash = decode_sigma_coll_byte(r7)  # type: ignore[arg-type]
         avl32 = decode_sigma_coll_byte(r8)  # type: ignore[arg-type]
-        if len(keys99) != 99 or len(meta5) != 5 or len(bhash) != 32 or len(avl32) != 32:
+        if len(keys99) != 99 or len(meta) not in (5, 6) or len(bhash) != 32 or len(avl32) != 32:
             raise ValueError("unexpected V16 dark bank register sizes")
         cold_pk, hot_pk, treas_pk = keys99[:33], keys99[33:66], keys99[66:99]
         validate_pubkey(cold_pk)
         validate_pubkey(hot_pk)
         validate_pubkey(treas_pk)
-        min_floor, sweep_buffer, max_bills, active_bills, total_settled = meta5
+        min_floor, sweep_buffer, max_bills, active_bills, total_settled = meta[:5]
+        last_sweep_h = meta[5] if len(meta) == 6 else 0
+        valid_bill_hashes = {expected_v15_bill_hash, LEGACY_V092_V15_BILL_TREE_HASH}
         if cold_pk == hot_pk:
             alerts.append("TWO_KEY_SEPARATION_VIOLATED")
         if int(tokens[0].get("amount", 0)) != 1:
             alerts.append("VAULT_NFT_NOT_SINGLETON")
-        if bhash.hex() != expected_v15_bill_hash:
+        if bhash.hex() not in valid_bill_hashes:
             alerts.append("R7_V15_BILL_HASH_MISMATCH")
         if treas_pk.hex() != expected_owner_treasury_pubkey_hex:
             alerts.append("R4_OWNER_TREASURY_MISMATCH")
@@ -628,8 +674,9 @@ def decode_v16_dark_bank_box(
             "max_active_bills": max_bills,
             "active_bill_count": active_bills,
             "total_bills_settled": total_settled,
+            "last_sweep_height": last_sweep_h,
             "c_liab_hex": c_liab.hex(),
-            "v15_bill_hash_matches": bhash.hex() == expected_v15_bill_hash,
+            "v15_bill_hash_matches": bhash.hex() in valid_bill_hashes,
             "avl_digest_r8": avl32.hex(),
         })
     except Exception as exc:
@@ -664,23 +711,28 @@ def decode_v17_dark_bank_box(
         if not all([r4, r5, r6, r7, r8]) or len(tokens) < 1:
             raise ValueError("missing vault NFT or R4..R8")
         keys99 = decode_sigma_coll_byte(r4)  # type: ignore[arg-type]
-        meta6 = decode_sigma_coll_long(r5)  # type: ignore[arg-type]
+        meta = decode_sigma_coll_long(r5)  # type: ignore[arg-type]
         c_liab = decode_sigma_group_element(r6)  # type: ignore[arg-type]
-        pins64 = decode_sigma_coll_byte(r7)  # type: ignore[arg-type]
+        pins = decode_sigma_coll_byte(r7)  # type: ignore[arg-type]
         avl32 = decode_sigma_coll_byte(r8)  # type: ignore[arg-type]
-        if len(keys99) != 99 or len(meta6) != 6 or len(pins64) != 64 or len(avl32) != 32:
+        if len(keys99) != 99 or len(meta) not in (6, 7) or len(pins) not in (64, 96) or len(avl32) != 32:
             raise ValueError("unexpected V17 dark bank register sizes")
         cold_pk, hot_pk, treas_pk = keys99[:33], keys99[33:66], keys99[66:99]
         validate_pubkey(cold_pk)
         validate_pubkey(hot_pk)
         validate_pubkey(treas_pk)
-        min_floor, sweep_buffer, max_bills, active_bills, total_settled, btc_spv_settled = meta6
-        expected_pins = expected_v17_bill_hash + expected_v14_bill_hash
+        min_floor, sweep_buffer, max_bills, active_bills, total_settled, btc_spv_settled = meta[:6]
+        last_sweep_h = meta[6] if len(meta) == 7 else 0
+        expected_v093_pins = expected_v17_bill_hash + expected_v14_bill_hash
+        expected_v092_pins = LEGACY_V092_V17_BILL_TREE_HASH + LEGACY_V092_V14_BILL_TREE_HASH
+        pins_bill_hex = pins[:64].hex()
+        pins_match = pins_bill_hex in (expected_v093_pins, expected_v092_pins)
+        canonical_relay_pin_hex = pins[64:96].hex() if len(pins) == 96 else None
         if cold_pk == hot_pk:
             alerts.append("TWO_KEY_SEPARATION_VIOLATED")
         if int(tokens[0].get("amount", 0)) != 1:
             alerts.append("VAULT_NFT_NOT_SINGLETON")
-        if pins64.hex() != expected_pins:
+        if not pins_match:
             alerts.append("R7_DUAL_BILL_PINS_MISMATCH")
         if treas_pk.hex() != expected_owner_treasury_pubkey_hex:
             alerts.append("R4_OWNER_TREASURY_MISMATCH")
@@ -702,8 +754,10 @@ def decode_v17_dark_bank_box(
             "active_bill_count": active_bills,
             "total_bills_settled": total_settled,
             "btc_spv_settled_count": btc_spv_settled,
+            "last_sweep_height": last_sweep_h,
+            "canonical_relay_nft_pin": canonical_relay_pin_hex,
             "c_liab_hex": c_liab.hex(),
-            "dual_pins_match": pins64.hex() == expected_pins,
+            "dual_pins_match": pins_match,
             "avl_digest_r8": avl32.hex(),
         })
     except Exception as exc:
@@ -734,7 +788,19 @@ def decode_btc_header_relay_box(box: dict[str, Any]) -> dict[str, Any]:
         if len(tip_hash_internal) != 32 or len(tip_meta) != 3 or not (1 <= len(recent_times) <= 11):
             raise ValueError("unexpected BitcoinHeaderRelay register shapes")
         r8_bytes = bytes.fromhex(r8)  # type: ignore[arg-type]
-        avl_digest_hex = r8_bytes[1:34].hex() if len(r8_bytes) >= 34 and r8_bytes[0] == 0x64 else ""
+        # T2-07: Strictly validate full Sigma SAvlTree encoding:
+        #   0x64 (SAvlTree) || digest(33B) || treeFlags(0x07) || keyLen(0x08) || Some(0x01) || valLen(96=0x60 | 108=0x6C)
+        if (
+            len(r8_bytes) != 38
+            or r8_bytes[0] != 0x64
+            or r8_bytes[34] != 0x07
+            or r8_bytes[35] != 0x08
+            or r8_bytes[36] != 0x01
+            or r8_bytes[37] not in (0x60, 0x6C)
+        ):
+            raise ValueError("malformed R8 SAvlTree header/flags/dimensions (expected 38B 0x64..070801(60|6c))")
+        avl_digest_hex = r8_bytes[1:34].hex()
+        avl_value_length = int(r8_bytes[37])
         out.update({
             "valid_btc_header_relay": True,
             "relay_nft_id": str(tokens[0]["tokenId"]),
@@ -744,6 +810,7 @@ def decode_btc_header_relay_box(box: dict[str, Any]) -> dict[str, Any]:
             "epoch_start_time": tip_meta[2],
             "recent_timestamps_count": len(recent_times),
             "avl_digest_hex": avl_digest_hex,
+            "avl_value_length_bytes": avl_value_length,
         })
     except Exception as exc:
         out["error"] = str(exc)
@@ -1044,35 +1111,94 @@ class ErgoMainnetClient:
         # Execute all 3 consensus checks + 6 contract UTXO scans in parallel (cuts cold scan from ~12s to ~1.5s!)
         def _safe_boxes(addr: str) -> list[dict[str, Any]]:
             try:
-                return self.fetch_unspent_boxes(addr, limit=10)
+                return self.fetch_unspent_boxes(addr, limit=20)
             except Exception:
                 return []
 
-        def _safe_relay_boxes() -> list[dict[str, Any]]:
-            from .btc_spv import CANONICAL_MAINNET_RELAY_NFT_ID
-
+        def _safe_token_boxes(
+            token_id: str,
+            expected_tree_hashes: set[str] | None = None,
+            fallback_addr: str | None = None,
+        ) -> list[dict[str, Any]]:
+            """Fetch canonical singleton vault/relay boxes strictly by singleton NFT ID (immune to P2S dust DoS!)."""
             try:
-                by_tok = self.fetch_unspent_boxes_by_token_id(CANONICAL_MAINNET_RELAY_NFT_ID, limit=10)
+                by_tok = self.fetch_unspent_boxes_by_token_id(token_id, limit=10)
+                if expected_tree_hashes:
+                    allowed = {h.lower() for h in expected_tree_hashes}
+                    filtered_tok: list[dict[str, Any]] = []
+                    for b in by_tok:
+                        et = str(b.get("ergoTree", "")).strip()
+                        if et and blake2b256(bytes.fromhex(et)).hex() in allowed:
+                            filtered_tok.append(b)
+                    by_tok = filtered_tok
                 if by_tok:
                     return by_tok
             except Exception:
                 pass
-            return _safe_boxes(self.v14_btc_relay_meta["p2s_address"])
+            if fallback_addr:
+                # Only keep boxes carrying a singleton NFT (amount == 1) when scanning P2S fallback
+                raw = _safe_boxes(fallback_addr)
+                filtered = [
+                    b
+                    for b in raw
+                    if any(int(a.get("amount", 0)) == 1 for a in (b.get("assets") or []))
+                ]
+                return filtered
+            return []
+
+        def _safe_relay_boxes() -> list[dict[str, Any]]:
+            return _safe_token_boxes(
+                CANONICAL_MAINNET_RELAY_NFT_ID,
+                expected_tree_hashes={
+                    self.v14_btc_relay_meta["ergo_tree_blake2b256"],
+                    LEGACY_V092_V14_RELAY_TREE_HASH,
+                },
+                fallback_addr=self.v14_btc_relay_meta["p2s_address"],
+            )
+
+        def _safe_v15_bill_boxes() -> list[dict[str, Any]]:
+            seen: dict[str, dict[str, Any]] = {}
+            for addr in (self.v15_dark_bill_meta["p2s_address"], LEGACY_V092_V15_BILL_P2S):
+                for b in _safe_boxes(addr):
+                    bid = str(b.get("boxId", ""))
+                    if bid:
+                        seen[bid] = b
+            return list(seen.values())
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             f_pri = pool.submit(self.fetch_node_info, self.primary_url)
             f_sec = pool.submit(self.fetch_node_info, self.secondary_url)
             f_exp = pool.submit(self.fetch_explorer_state)
-            f_v12 = pool.submit(_safe_boxes, self.v12_vault_meta["p2s_address"])
+            f_v12 = pool.submit(
+                _safe_token_boxes,
+                CANONICAL_MAINNET_V12_VAULT_NFT_ID,
+                {self.v12_vault_meta["ergo_tree_blake2b256"]},
+                self.v12_vault_meta["p2s_address"],
+            )
             f_v13b = pool.submit(_safe_boxes, self.v13_bill_meta["p2s_address"])
             f_v13p = pool.submit(_safe_boxes, self.v13_pool_meta["p2s_address"])
             f_v14r = pool.submit(_safe_relay_boxes)
             f_v14b = pool.submit(_safe_boxes, self.v14b_bounty_meta["p2s_address"])
             f_v14 = pool.submit(_safe_boxes, self.v14_btc_bill_meta["p2s_address"])
-            f_v15b = pool.submit(_safe_boxes, self.v15_dark_bill_meta["p2s_address"])
-            f_v15v = pool.submit(_safe_boxes, self.v15_solvency_vault_meta["p2s_address"])
-            f_v16 = pool.submit(_safe_boxes, self.v16_dark_bank_meta["p2s_address"])
-            f_v17v = pool.submit(_safe_boxes, self.v17_dark_bank_meta["p2s_address"])
+            f_v15b = pool.submit(_safe_v15_bill_boxes)
+            f_v15v = pool.submit(
+                _safe_token_boxes,
+                CANONICAL_MAINNET_DARK_BANK_NFT_ID,
+                {self.v15_solvency_vault_meta["ergo_tree_blake2b256"]},
+                None,
+            )
+            f_v16 = pool.submit(
+                _safe_token_boxes,
+                CANONICAL_MAINNET_DARK_BANK_NFT_ID,
+                {self.v16_dark_bank_meta["ergo_tree_blake2b256"], LEGACY_V092_V16_BANK_TREE_HASH},
+                None,
+            )
+            f_v17v = pool.submit(
+                _safe_token_boxes,
+                CANONICAL_MAINNET_DARK_BANK_NFT_ID,
+                {self.v17_dark_bank_meta["ergo_tree_blake2b256"], LEGACY_V092_V17_BANK_TREE_HASH},
+                self.v17_dark_bank_meta["p2s_address"],
+            )
             f_v17b = pool.submit(_safe_boxes, self.v17_batch_bill_meta["p2s_address"])
             f_v09 = pool.submit(_safe_boxes, self.v09_vault_meta["p2s_address"])
             f_v03r = pool.submit(_safe_boxes, self.v03r_reserve_meta["p2s_address"])
@@ -1154,16 +1280,40 @@ class ErgoMainnetClient:
         valid_v17_banks = [v for v in decoded_v17_banks if v.get("valid_v17_dark_bank")]
         decoded_v17_bills = [decode_v15_dark_bill_box(b) for b in v17_bill_raw]
         valid_v17_bills = [b for b in decoded_v17_bills if b.get("valid_v15_bill")]
+        ignored_dust_boxes = 0
+
+        def _is_canonical_singleton_vault(decoded_box: dict[str, Any], valid_flag: str) -> bool:
+            """Filter out unsolicited P2S dust spam boxes so 0.001 ERG junk can NEVER trip invariants_clean (T4-02)."""
+            if decoded_box.get(valid_flag):
+                return True
+            assets = decoded_box.get("assets") or []
+            return any(
+                str(a.get("tokenId", "")).lower() in CANONICAL_SINGLETON_VAULT_NFTS and int(a.get("amount", 0)) == 1
+                for a in assets
+            )
+
         for v in decoded_v12:
+            if not _is_canonical_singleton_vault(v, "valid_v12_layout"):
+                ignored_dust_boxes += 1
+                continue
             for a in v.get("alerts", []):
                 alerts.append(f"V12_BOX_{str(v.get('box_id', ''))[:8]}:{a}")
         for v in decoded_v15_vaults:
+            if not _is_canonical_singleton_vault(v, "valid_v15_vault"):
+                ignored_dust_boxes += 1
+                continue
             for a in v.get("alerts", []):
                 alerts.append(f"V15_VAULT_{str(v.get('box_id', ''))[:8]}:{a}")
         for v in decoded_v16_banks:
+            if not _is_canonical_singleton_vault(v, "valid_v16_dark_bank"):
+                ignored_dust_boxes += 1
+                continue
             for a in v.get("alerts", []):
                 alerts.append(f"V16_BANK_{str(v.get('box_id', ''))[:8]}:{a}")
         for v in decoded_v17_banks:
+            if not _is_canonical_singleton_vault(v, "valid_v17_dark_bank"):
+                ignored_dust_boxes += 1
+                continue
             for a in v.get("alerts", []):
                 alerts.append(f"V17_BANK_{str(v.get('box_id', ''))[:8]}:{a}")
 
@@ -1198,6 +1348,7 @@ class ErgoMainnetClient:
                 "explorer": explorer,
                 "alerts": alerts,
                 "invariants_clean": len(alerts) == 0,
+                "ignored_unsolicited_dust_boxes": ignored_dust_boxes,
             },
             "onchain_totals_nanoerg": {
                 "v12_bank_vaults_count": len(valid_v12),
@@ -1855,7 +2006,12 @@ class ErgoMainnetClient:
         if not (10 <= int(maturity_blocks) <= 262_800):
             raise ErgoMainnetError("maturity_blocks must be in 10..262800", error_code="E_INVALID_MATURITY")
 
-        relay_hex = (relay_nft_id_hex or DEFAULT_BTC_RELAY_NFT_HEX).strip().lower()
+        relay_hex = (relay_nft_id_hex or CANONICAL_MAINNET_RELAY_NFT_ID).strip().lower()
+        if relay_hex in ("aa" * 32, "00" * 32):
+            raise ErgoMainnetError(
+                "placeholder relay_nft_id_hex rejected; use CANONICAL_MAINNET_RELAY_NFT_ID or a real live relay NFT",
+                error_code="E_PLACEHOLDER_RELAY_NFT",
+            )
         try:
             relay_bytes = bytes.fromhex(relay_hex)
         except ValueError as exc:

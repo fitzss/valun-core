@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import secrets
 from typing import Any, Sequence
 
 from .cbor import blake2b256
@@ -191,10 +192,8 @@ def compute_tx_id(tx: dict[str, Any]) -> str:
 
 
 def _rand_scalar() -> int:
-    while True:
-        s = int.from_bytes(os.urandom(32), "big") % N
-        if 1 <= s < N:
-            return s
+    # T3-06: Rejection-free uniform sampling in [1, N-1] via secrets.randbelow
+    return secrets.randbelow(N - 1) + 1
 
 
 def _ergo_prop_prove_dlog(pubkey33: bytes) -> bytes:
@@ -391,8 +390,9 @@ def prove_cor_dlog_sigma(
     ring_pubkeys33: Sequence[bytes],
     message: bytes,
 ) -> bytes:
-    """Produce a consensus-exact `(56*k)`-byte Ergo L1 `COR(ProveDlog(pk_0), ..., ProveDlog(pk_{k-1}))`
-    Cramer-Damgard-Schoenmakers (CDS) 1-of-N anonymous Sigma ring proof (`e_0||z_0 || ... || e_{k-1}||z_{k-1}`).
+    """Produce a consensus-exact `(56*k)`-byte Ergo L1 left-nested binary
+    `COR(...COR(ProveDlog(pk_0), ProveDlog(pk_1))..., ProveDlog(pk_{k-1}))` DFS `SigSerializer`
+    proof (`e_root || prefix_xor[k-2] || ... || prefix_xor[0] || z_0 || ... || z_{k-1}`) (T3-06).
     """
     k = len(ring_pubkeys33)
     if k < 2:
@@ -434,8 +434,11 @@ def prove_cor_dlog_sigma(
             z_list[idx] = z_sim
             leaves[idx] = _fs_leaf(_ergo_prop_prove_dlog(pk33), encode_point(a_sim_pt))
 
-    fs = _fs_cor(leaves)
-    e_root = blake2b256(fs + message)[:SOUNDNESS_BYTES]
+    # Left-associative binary COR matching ErgoScript `h0 || h1 || ... || h_{k-1}`
+    cor_node = leaves[0]
+    for leaf_b in leaves[1:]:
+        cor_node = _fs_cor([cor_node, leaf_b])
+    e_root = blake2b256(cor_node + message)[:SOUNDNESS_BYTES]
     other_es = [e_list[i] for i in range(k) if i != real_index]
     e_real = _xor_bytes24([e_root, *other_es])
     e_real_int = int.from_bytes(e_real, "big")
@@ -443,30 +446,50 @@ def prove_cor_dlog_sigma(
     e_list[real_index] = e_real
     z_list[real_index] = z_real
 
-    out = bytearray()
-    for e_i, z_i in zip(e_list, z_list):
-        out.extend(e_i)
+    # Exact Ergo L1 SigSerializer DFS layout:
+    #   e_root (24B) || prefix_xor[k-2] || ... || prefix_xor[0] || z_0 || ... || z_{k-1}
+    out = bytearray(e_root)
+    prefix_xors: list[bytes] = []
+    acc = bytearray(SOUNDNESS_BYTES)
+    for idx in range(k - 1):
+        for b_i in range(SOUNDNESS_BYTES):
+            acc[b_i] ^= e_list[idx][b_i]
+        prefix_xors.append(bytes(acc))
+    for px in reversed(prefix_xors):
+        out.extend(px)
+    for z_i in z_list:
         out.extend(z_i.to_bytes(32, "big"))
     return bytes(out)
 
 
 def verify_cor_dlog_sigma(ring_pubkeys33: Sequence[bytes], message: bytes, proof: bytes) -> bool:
-    """Statelessly verify an Ergo L1 `COR(ProveDlog(pk_0), ...)` 1-of-N CDS Sigma ring proof."""
+    """Statelessly verify a consensus-exact Ergo L1 left-nested binary `COR(ProveDlog(pk_0), ...)` DFS proof (T3-06)."""
     try:
         k = len(ring_pubkeys33)
-        chunk = SOUNDNESS_BYTES + 32
-        if k < 2 or len(proof) != chunk * k:
+        expected_len = (SOUNDNESS_BYTES + 32) * k
+        if k < 2 or len(proof) != expected_len:
             return False
-        e_list: list[bytes] = []
+        pos = 0
+        e_root = proof[pos : pos + SOUNDNESS_BYTES]
+        pos += SOUNDNESS_BYTES
+        outer_to_inner: list[bytes] = []
+        for _ in range(k - 1):
+            outer_to_inner.append(proof[pos : pos + SOUNDNESS_BYTES])
+            pos += SOUNDNESS_BYTES
+        prefix_xors = list(reversed(outer_to_inner))  # pref[0], ..., pref[k-2]
+        e_list: list[bytes] = [prefix_xors[0]]
+        for idx in range(1, k - 1):
+            e_list.append(_xor_bytes24([prefix_xors[idx], prefix_xors[idx - 1]]))
+        e_list.append(_xor_bytes24([e_root, prefix_xors[k - 2]]))
+
         leaves: list[bytes] = []
         for idx, pk33 in enumerate(ring_pubkeys33):
             validate_pubkey(pk33)
-            part = proof[chunk * idx : chunk * (idx + 1)]
-            e_i = part[:SOUNDNESS_BYTES]
-            z_i = int.from_bytes(part[SOUNDNESS_BYTES:], "big")
+            z_i = int.from_bytes(proof[pos : pos + 32], "big")
+            pos += 32
             if z_i >= N:
                 return False
-            e_int = int.from_bytes(e_i, "big")
+            e_int = int.from_bytes(e_list[idx], "big")
             epk = _point_mul(e_int, decode_point(pk33))
             if epk is None:
                 return False
@@ -474,11 +497,12 @@ def verify_cor_dlog_sigma(ring_pubkeys33: Sequence[bytes], message: bytes, proof
             a_pt = _point_add(_point_mul(z_i, G), neg_epk)
             if a_pt is None:
                 return False
-            e_list.append(e_i)
             leaves.append(_fs_leaf(_ergo_prop_prove_dlog(pk33), encode_point(a_pt)))
-        fs = _fs_cor(leaves)
-        expected_root = blake2b256(fs + message)[:SOUNDNESS_BYTES]
-        return hmac.compare_digest(_xor_bytes24(e_list), expected_root)
+        cor_node = leaves[0]
+        for leaf_b in leaves[1:]:
+            cor_node = _fs_cor([cor_node, leaf_b])
+        expected_root = blake2b256(cor_node + message)[:SOUNDNESS_BYTES]
+        return hmac.compare_digest(e_root, expected_root)
     except Exception:
         return False
 
@@ -785,7 +809,8 @@ class ProtocolBoundedBankSigner:
         # Contract line 95: sigmaProp(blindUnderwriteOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
         # Child order in CAND matches left-to-right ErgoScript evaluation: [var1Pt (deltaR), bankHotPk]!
         proof88 = prove_cand_dlog_sigma([dr.to_bytes(32, "big"), self._hot_sk32], msg)
-        assert verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88)
+        if not verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88):
+            raise SigmaProverError("self-verification failed for CAND Sigma proof", error_code="E_SIGMA_SELF_VERIFY")
         return {
             "tx_id": blake2b256(msg).hex(),
             "input_index": 0,
@@ -855,7 +880,8 @@ class ProtocolBoundedBankSigner:
         msg = tx_bytes_to_sign(unsigned_tx)
         # Contract line 111: sigmaProp(solvencyOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
         proof88 = prove_cand_dlog_sigma([r_liab.to_bytes(32, "big"), self._hot_sk32], msg)
-        assert verify_cand_dlog_sigma([r_liab_pt33, self.bank_hot_pubkey33], msg, proof88)
+        if not verify_cand_dlog_sigma([r_liab_pt33, self.bank_hot_pubkey33], msg, proof88):
+            raise SigmaProverError("self-verification failed for CAND Sigma proof", error_code="E_SIGMA_SELF_VERIFY")
         return {
             "tx_id": blake2b256(msg).hex(),
             "input_index": 0,
@@ -915,7 +941,8 @@ class ProtocolBoundedBankSigner:
         msg = tx_bytes_to_sign(unsigned_tx)
         # Contract line 182: sigmaProp(selfPreserved && validToll && acctOk) && proveDlog(bankHotPk)
         proof56 = prove_dlog_sigma(self._hot_sk32, msg)
-        assert verify_dlog_sigma(self.bank_hot_pubkey33, msg, proof56)
+        if not verify_dlog_sigma(self.bank_hot_pubkey33, msg, proof56):
+            raise SigmaProverError("self-verification failed for DLog Sigma proof", error_code="E_SIGMA_SELF_VERIFY")
         return {
             "tx_id": blake2b256(msg).hex(),
             "input_index": 0,
@@ -1033,7 +1060,8 @@ class ProtocolBoundedBankSigner:
 
         msg = tx_bytes_to_sign(unsigned_tx)
         proof88 = prove_cand_dlog_sigma([dr.to_bytes(32, "big"), self._hot_sk32], msg)
-        assert verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88)
+        if not verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88):
+            raise SigmaProverError("self-verification failed for CAND Sigma proof", error_code="E_SIGMA_SELF_VERIFY")
         return {
             "tx_id": blake2b256(msg).hex(),
             "input_index": 0,
@@ -1087,7 +1115,8 @@ class ProtocolBoundedBankSigner:
 
         msg = tx_bytes_to_sign(unsigned_tx)
         proof88 = prove_cand_dlog_sigma([r_liab.to_bytes(32, "big"), self._hot_sk32], msg)
-        assert verify_cand_dlog_sigma([r_liab_pt33, self.bank_hot_pubkey33], msg, proof88)
+        if not verify_cand_dlog_sigma([r_liab_pt33, self.bank_hot_pubkey33], msg, proof88):
+            raise SigmaProverError("self-verification failed for CAND Sigma proof", error_code="E_SIGMA_SELF_VERIFY")
         return {
             "tx_id": blake2b256(msg).hex(),
             "input_index": 0,
@@ -1162,7 +1191,8 @@ class ProtocolBoundedBankSigner:
 
         msg = tx_bytes_to_sign(unsigned_tx)
         proof88 = prove_cand_dlog_sigma([dr.to_bytes(32, "big"), self._hot_sk32], msg)
-        assert verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88)
+        if not verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88):
+            raise SigmaProverError("self-verification failed for CAND Sigma proof", error_code="E_SIGMA_SELF_VERIFY")
         return {
             "tx_id": blake2b256(msg).hex(),
             "input_index": vault_idx,
@@ -1234,7 +1264,8 @@ class ProtocolBoundedBankSigner:
 
         msg = tx_bytes_to_sign(unsigned_tx)
         proof88 = prove_cand_dlog_sigma([r_liab.to_bytes(32, "big"), self._hot_sk32], msg)
-        assert verify_cand_dlog_sigma([r_liab_pt33, self.bank_hot_pubkey33], msg, proof88)
+        if not verify_cand_dlog_sigma([r_liab_pt33, self.bank_hot_pubkey33], msg, proof88):
+            raise SigmaProverError("self-verification failed for CAND Sigma proof", error_code="E_SIGMA_SELF_VERIFY")
         return {
             "tx_id": blake2b256(msg).hex(),
             "input_index": 0,
@@ -1349,7 +1380,8 @@ class ProtocolBoundedBankSigner:
 
         msg = tx_bytes_to_sign(unsigned_tx)
         proof88 = prove_cand_dlog_sigma([dr.to_bytes(32, "big"), self._hot_sk32], msg)
-        assert verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88)
+        if not verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88):
+            raise SigmaProverError("self-verification failed for CAND Sigma proof", error_code="E_SIGMA_SELF_VERIFY")
         return {
             "tx_id": blake2b256(msg).hex(),
             "input_index": 0,
@@ -1414,7 +1446,8 @@ class ProtocolBoundedBankSigner:
 
         msg = tx_bytes_to_sign(unsigned_tx)
         proof88 = prove_cand_dlog_sigma([dr.to_bytes(32, "big"), self._hot_sk32], msg)
-        assert verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88)
+        if not verify_cand_dlog_sigma([dr_pt33, self.bank_hot_pubkey33], msg, proof88):
+            raise SigmaProverError("self-verification failed for CAND Sigma proof", error_code="E_SIGMA_SELF_VERIFY")
         return {
             "tx_id": blake2b256(msg).hex(),
             "input_index": vault_idx,
@@ -1478,7 +1511,8 @@ class ProtocolBoundedBankSigner:
 
         msg = tx_bytes_to_sign(unsigned_tx)
         proof88 = prove_cand_dlog_sigma([r_liab.to_bytes(32, "big"), self._hot_sk32], msg)
-        assert verify_cand_dlog_sigma([r_liab_pt33, self.bank_hot_pubkey33], msg, proof88)
+        if not verify_cand_dlog_sigma([r_liab_pt33, self.bank_hot_pubkey33], msg, proof88):
+            raise SigmaProverError("self-verification failed for CAND Sigma proof", error_code="E_SIGMA_SELF_VERIFY")
         return {
             "tx_id": blake2b256(msg).hex(),
             "input_index": 0,
@@ -1541,7 +1575,8 @@ class ProtocolBoundedBankSigner:
 
         msg = tx_bytes_to_sign(unsigned_tx)
         proof256 = prove_cand_cor_dlog_sigma(real_idx, self._hot_sk32, ring_pks, bearer_stealth_secret32, msg)
-        assert verify_cand_cor_dlog_sigma(ring_pks, stealth_in, msg, proof256)
+        if not verify_cand_cor_dlog_sigma(ring_pks, stealth_in, msg, proof256):
+            raise SigmaProverError("self-verification failed for CAND-COR Sigma proof", error_code="E_SIGMA_SELF_VERIFY")
         return {
             "tx_id": blake2b256(msg).hex(),
             "input_index": 0,

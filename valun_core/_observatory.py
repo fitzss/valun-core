@@ -294,7 +294,7 @@ nav{border-top:var(--line);padding-top:16px;margin-top:24px}
 <a href="/privacy">V15 ZK Dark-Pool Lab · 4 Live secp256k1 Proofs</a>
 <a href="/bank">Mainnet Clearing Bank · V14 BTC-SPV &amp; Nautilus Console</a>
 </div>
-<p class="note">117/117 VM proofs · 57 exploits rejected · 15 covenants · <a href="/bank#boxes">0 B Bitcoin-SPV clearing</a></p>
+<p class="note">138/138 VM proofs · 74 exploits rejected · 15 covenants · <a href="/bank#boxes">0 B Bitcoin-SPV clearing</a></p>
 <span class="lbl">Schnorr public key · {esc(mark)}</span>
 <div class="row"><code id="key">{esc(key)}</code><button hidden data-copy="key">Copy key</button></div>
 <p class="note">Capabilities: {esc(caps)}</p>
@@ -679,8 +679,8 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
         "v03r_anti_omission_reserve": "V03R Reserve",
         "v03c_prepaid_channel": "V03C Channel",
     }
-    total_vm = str(sc.get("total_ergo6_vm_proofs", "117/117"))
-    rejections = [sc.get(f"v{i}_adversarial_rejections", n) for i, n in enumerate((5, 7, 7, 7, 11, 11), 12)] + [
+    total_vm = str(sc.get("total_ergo6_vm_proofs", "138/138"))
+    rejections = [sc.get(f"v{i}_adversarial_rejections", n) for i, n in enumerate((5, 7, 12, 8, 14, 19), 12)] + [
         sc.get("v14b_adversarial_rejections", 9)
     ]
     total_adv = sum(rejections) if all(type(n) is int and n >= 0 for n in rejections) else "—"
@@ -1382,11 +1382,12 @@ function verifyRing(proof,regs){
   check(hex(msg)===proof.message_hex,'Ring message does not endorse R6');
   let sum=0n;
   const commitments=pubs.map((pub,i)=>{
-    const e=scalar(es[i],true),z=scalar(zs[i],true);
+    const e=scalar(es[i]),z=scalar(zs[i]);
     sum+=e;
     return encodePoint(pointSub(pointMul(z,G),pointMul(e,decodePoint(pub))));
   });
-  const total=hashToScalar(utf8('valun/v15/ring-or/1'),concat(...pubs,msg,...commitments));
+  const u32be=n=>Uint8Array.from([n>>>24,n>>>16,n>>>8,n].map(b=>b&255));
+  const total=hashToScalar(utf8('valun/v15/ring-or/2'),concat(u32be(pubs.length),...pubs,u32be(msg.length),msg,...commitments));
   check(sum%N===total.s,'Ring challenge mismatch');
 }
 async function verifyShield(receipt,request){
@@ -1486,8 +1487,8 @@ def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     v15b = sc.get("v15_zk_dark_pool_bill", {})
     v15v = sc.get("v15_zk_solvency_vault", {})
     nums_h = str(sc.get("v15_nums_pedersen_h_hex") or "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53")
-    v15_proofs = str(sc.get("v15_vm_proofs_passed", "14/14"))
-    total_vm = str(sc.get("total_ergo6_vm_proofs", "117/117"))
+    v15_proofs = str(sc.get("v15_vm_proofs_passed", "15/15"))
+    total_vm = str(sc.get("total_ergo6_vm_proofs", "138/138"))
     live = _mainnet_live(mn, nh)
     groups = _snapshot_boxes(mn, live)
     if any(groups[k] for k in _BILLS):
@@ -1545,7 +1546,7 @@ body{{background:radial-gradient(ellipse 74% 530px at 46% 0,#211b3b99,transparen
 Your browser checks the secp256k1 equations. Ergo L1 VM costs and Mainnet data are peer-reported.</p>
 
 <section class="grid">
-<div class="card"><strong class="vio">{esc(str(v15b.get("ergo_tree_bytes", 768)))} B / {esc(str(v15v.get("ergo_tree_bytes", 582)))} B</strong><span>V15 bill / vault size</span><b>ErgoTree</b></div>
+<div class="card"><strong class="vio">{esc(str(v15b.get("ergo_tree_bytes", 1016)))} B / {esc(str(v15v.get("ergo_tree_bytes", 582)))} B</strong><span>V15 bill / vault size</span><b>ErgoTree</b></div>
 <div class="card"><strong class="em">{esc(v15_proofs)} · {esc(total_vm)}</strong><span>V15 / all VM proofs</span><b>Sigma 6.0.8</b></div>
 {_privacy_card(mn, groups, bill=False, live=live)}
 {_privacy_card(mn, groups, bill=True, live=live)}

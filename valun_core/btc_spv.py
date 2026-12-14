@@ -383,10 +383,16 @@ def _read_varint(buf: bytes, off: int) -> tuple[int, int]:
     if tag == 254:
         if off + 5 > len(buf):
             raise BtcSpvError("truncated CompactSize u32", error_code="E_BAD_BTC_TX")
-        return int.from_bytes(buf[off + 1 : off + 5], "little"), off + 5
+        val = int.from_bytes(buf[off + 1 : off + 5], "little")
+        if val < 0x10000:
+            raise BtcSpvError("non-minimal CompactSize u32", error_code="E_BAD_BTC_TX")
+        return val, off + 5
     if off + 9 > len(buf):
         raise BtcSpvError("truncated CompactSize u64", error_code="E_BAD_BTC_TX")
-    return int.from_bytes(buf[off + 1 : off + 9], "little"), off + 9
+    val = int.from_bytes(buf[off + 1 : off + 9], "little")
+    if val < 0x100000000:
+        raise BtcSpvError("non-minimal CompactSize u64", error_code="E_BAD_BTC_TX")
+    return val, off + 9
 
 
 def _encode_varint(n: int) -> bytes:
@@ -485,7 +491,10 @@ def compute_merkle_root(leaf_internal32: bytes, index: int, branch_display_hex: 
     cur = leaf_internal32
     idx = int(index)
     for sib_hex in branch_display_hex:
-        sib = bytes.fromhex(sib_hex)[::-1]
+        sib_raw = bytes.fromhex(sib_hex)
+        if len(sib_raw) != 32:
+            raise BtcSpvError("Merkle branch sibling must be exactly 32 bytes (64 hex chars)", error_code="E_BAD_MERKLE")
+        sib = sib_raw[::-1]
         if idx & 1:
             cur = dbl_sha256(sib + cur)
         else:
@@ -496,12 +505,18 @@ def compute_merkle_root(leaf_internal32: bytes, index: int, branch_display_hex: 
     return cur
 
 
+MAX_SIGNED_BIGINT_255 = (1 << 255) - 1
+
+
 def relay_avl_entry(btc_height: int, hdr_info: dict[str, Any], cum_work: int) -> tuple[bytes, bytes]:
     """Build exact `BitcoinHeaderRelay` AVL+ `(key8, val96)` entry:
     `be64(height + 1) -> hashInternal(32B) || merkleRootInternal(32B) || cumWorkBE(32B)`.
     """
+    cw = int(cum_work)
+    if not (0 < cw <= MAX_SIGNED_BIGINT_255):
+        raise BtcSpvError("cumulative chainwork outside signed Ergo BigInt range (0, 2^255-1]", error_code="E_WORK_OVERFLOW")
     key8 = struct.pack(">Q", int(btc_height) + 1)
-    work32 = int(cum_work).to_bytes(32, "big")
+    work32 = cw.to_bytes(32, "big")
     val96 = hdr_info["hash_internal"] + hdr_info["merkle_root_internal"] + work32
     return key8, val96
 
@@ -724,15 +739,23 @@ def verify_and_build_ergo_spv_proofs(bundle: dict[str, Any]) -> dict[str, Any]:
     genesis_digest33 = prover.digest()
 
     # 2. Verify and batch-insert all confirming headers (`btc_height .. btc_height + confs - 1`)
+    append_headers_hex_list = [str(x).lower() for x in bundle["append_headers_hex"]]
+    if not (1 <= len(append_headers_hex_list) <= 6):
+        raise BtcSpvError("append_headers_hex must contain 1..6 Bitcoin headers", error_code="E_BAD_CONFS")
     append_headers_raw = b""
     cur_hash = anchor_info["hash_internal"]
     cur_work = init_work
+    if not (0 < cur_work <= MAX_SIGNED_BIGINT_255):
+        raise BtcSpvError("init_cum_work outside signed Ergo BigInt domain (0, 2^255-1]", error_code="E_WORK_OVERFLOW")
     cur_win = list(recent_times)
+    if not (1 <= len(cur_win) <= 11):
+        raise BtcSpvError("anchor_recent_times must have 1..11 timestamps", error_code="E_MTP")
     cur_h = anchor_h
     cur_nbits = int(anchor_info["n_bits"])
+    cur_ep = epoch_start_time
     target_hdr_info: dict[str, Any] | None = None
 
-    for idx, h_hex in enumerate(bundle["append_headers_hex"]):
+    for idx, h_hex in enumerate(append_headers_hex_list):
         raw80 = bytes.fromhex(h_hex)
         info = parse_btc_header(raw80)
         next_h = cur_h + 1
@@ -743,9 +766,21 @@ def verify_and_build_ergo_spv_proofs(bundle: dict[str, Any]) -> dict[str, Any]:
         # Bitcoin Core MTP check
         if sum(1 for ts in cur_win if ts < info["n_time"]) <= len(cur_win) // 2:
             raise BtcSpvError(f"append header {next_h} violated MedianTimePast", error_code="E_MTP")
-        if next_h % 2016 != 0 and info["n_bits"] != cur_nbits:
+        # T2-06: Enforce Bitcoin Core 2016-block difficulty retargeting & epoch rollover cleanly!
+        if next_h % 2016 == 0:
+            if not verify_btc_retarget_rule(
+                prev_nbits=cur_nbits,
+                prev_time=cur_win[-1],
+                epoch_start_time=cur_ep,
+                new_nbits=int(info["n_bits"]),
+            ):
+                raise BtcSpvError(f"append header {next_h} failed 2016-block retarget rule", error_code="E_RETARGET")
+            cur_ep = int(info["n_time"])
+        elif int(info["n_bits"]) != cur_nbits:
             raise BtcSpvError(f"append header {next_h} unexpected mid-epoch nBits change", error_code="E_NBITS")
         cur_work += int(info["work"])
+        if cur_work > MAX_SIGNED_BIGINT_255:
+            raise BtcSpvError("cumulative chainwork exceeded 2^255-1", error_code="E_WORK_OVERFLOW")
         cur_win = (cur_win[1:] + [int(info["n_time"])]) if len(cur_win) == 11 else (cur_win + [int(info["n_time"])])
         cur_h = next_h
         cur_nbits = int(info["n_bits"])
@@ -775,9 +810,26 @@ def verify_and_build_ergo_spv_proofs(bundle: dict[str, Any]) -> dict[str, Any]:
         raise BtcSpvError("AVL+ lookup failed to recover authenticated Bitcoin Merkle root", error_code="E_AVL_LOOKUP")
     avl_lookup_proof = prover.generate_proof()
 
-    # 5. Parse output & build ready-to-broadcast Ergo register/extension artifacts
+    # 5. Parse output & strictly cross-check any caller-supplied metadata against cryptographically derived fields (T2-06!)
     outs = parse_stripped_tx_outputs(stripped_tx)
+    if not (0 <= target_vout < len(outs)):
+        raise BtcSpvError(f"target_vout {target_vout} out of range (0..{len(outs) - 1})", error_code="E_BAD_VOUT")
     target_out = outs[target_vout]
+    derived_block_hash = str(target_hdr_info["block_hash"])
+    derived_cb_txid = dbl_sha256(cb_stripped)[::-1].hex()
+    derived_confs = cur_h - btc_height + 1
+
+    if bundle.get("block_hash") is not None and str(bundle["block_hash"]).lower() != derived_block_hash:
+        raise BtcSpvError("claimed block_hash does not match verified target header hash", error_code="E_METADATA_MISMATCH")
+    if bundle.get("coinbase_txid") is not None and str(bundle["coinbase_txid"]).lower() != derived_cb_txid:
+        raise BtcSpvError("claimed coinbase_txid does not match stripped coinbase double-SHA256", error_code="E_METADATA_MISMATCH")
+    if bundle.get("value_sats") is not None and int(bundle["value_sats"]) != int(target_out["value_sats"]):
+        raise BtcSpvError("claimed value_sats does not match parsed stripped_tx output", error_code="E_METADATA_MISMATCH")
+    if bundle.get("scriptpubkey_hex") is not None and str(bundle["scriptpubkey_hex"]).lower() != str(target_out["scriptpubkey_hex"]):
+        raise BtcSpvError("claimed scriptpubkey_hex does not match parsed stripped_tx output", error_code="E_METADATA_MISMATCH")
+    if bundle.get("confs") is not None and int(bundle["confs"]) != derived_confs:
+        raise BtcSpvError("claimed confs does not match verified PoW header depth", error_code="E_METADATA_MISMATCH")
+
     genesis_regs = make_relay_registers(
         tip_hash_internal=anchor_info["hash_internal"],
         tip_height=anchor_h,
@@ -791,7 +843,7 @@ def verify_and_build_ergo_spv_proofs(bundle: dict[str, Any]) -> dict[str, Any]:
         tip_hash_internal=cur_hash,
         tip_height=cur_h,
         current_nbits=cur_nbits,
-        epoch_start_time=epoch_start_time,
+        epoch_start_time=cur_ep,
         recent_times=cur_win,
         cum_work=cur_work,
         avl_digest33=tip_digest33,
@@ -812,12 +864,36 @@ def verify_and_build_ergo_spv_proofs(bundle: dict[str, Any]) -> dict[str, Any]:
         avl_lookup_proof=avl_lookup_proof,
     )
 
+    # Return ONLY cryptographically derived fields (never blind `**bundle` echo!)
     return {
-        **bundle,
+        "schema": "valun-btc-spv-bundle/1",
+        "network": "bitcoin-mainnet",
+        "txid": tid,
+        "btc_height": btc_height,
+        "block_hash": derived_block_hash,
+        "tx_index": tx_index,
+        "target_vout": target_vout,
+        "value_sats": int(target_out["value_sats"]),
+        "scriptpubkey_hex": str(target_out["scriptpubkey_hex"]),
+        "scriptpubkey_address": str(bundle.get("scriptpubkey_address") or ""),
+        "stripped_tx_hex": stripped_tx.hex(),
+        "tx_merkle_branch": tx_branch,
+        "coinbase_txid": derived_cb_txid,
+        "coinbase_stripped_hex": cb_stripped.hex(),
+        "coinbase_merkle_branch": cb_branch,
+        "anchor_height": anchor_h,
+        "anchor_header_hex": bytes.fromhex(bundle["anchor_header_hex"]).hex(),
+        "epoch_start_height": (anchor_h // 2016) * 2016,
+        "epoch_start_time": epoch_start_time,
+        "tip_epoch_start_time": cur_ep,
+        "anchor_recent_times": recent_times,
+        "init_cum_work_hex": f"{init_work:064x}",
+        "append_headers_hex": append_headers_hex_list,
+        "confs": derived_confs,
         "verified": True,
         "merkle_depth": len(tx_branch),
         "cve_2017_12842_coinbase_verified": True,
-        "pow_headers_verified": len(bundle["append_headers_hex"]),
+        "pow_headers_verified": len(append_headers_hex_list),
         "tip_height": cur_h,
         "tip_cum_work_hex": f"{cur_work:064x}",
         "target_output": target_out,
@@ -1000,7 +1076,14 @@ def build_relay_tip_advance_tx(
     recent_times = decode_sigma_coll_long(norm_regs["R6"])
     cum_work = decode_sigma_big_int(norm_regs["R7"])
     r8_bytes = bytes.fromhex(norm_regs["R8"])
-    if len(r8_bytes) < 34 or r8_bytes[0] != 0x64:
+    if (
+        len(r8_bytes) != 38
+        or r8_bytes[0] != 0x64
+        or r8_bytes[34] != 0x07
+        or r8_bytes[35] != 0x08
+        or r8_bytes[36] != 0x01
+        or r8_bytes[37] not in (0x60, 0x6C)
+    ):
         raise BtcSpvError("invalid R8 AvlTree register on relay box", error_code="E_BAD_RELAY_R8")
     r8_digest33 = r8_bytes[1:34]
     if prover.digest() != r8_digest33:
@@ -1009,9 +1092,16 @@ def build_relay_tip_advance_tx(
             error_code="E_RELAY_AVL_MISMATCH",
         )
 
+    # T2-07: Work on a deep copy of `prover` first so any sponsor/validation failure NEVER mutates caller's prover!
+    import copy
+
+    staged_prover = copy.deepcopy(prover)
+
     cur_h, cur_nbits, cur_ep = int(tip_meta[0]), int(tip_meta[1]), int(tip_meta[2])
     cur_hash = tip_hash
     cur_work = int(cum_work)
+    if not (0 < cur_work <= MAX_SIGNED_BIGINT_255):
+        raise BtcSpvError("relay cum_work outside signed BigInt range", error_code="E_WORK_OVERFLOW")
     cur_win = list(recent_times)
     start_h = cur_h
     appended_hashes: list[str] = []
@@ -1039,6 +1129,8 @@ def build_relay_tip_advance_tx(
             raise BtcSpvError(f"Bitcoin header #{next_h} unexpected mid-epoch nBits change", error_code="E_NBITS")
 
         cur_work += int(info["work"])
+        if cur_work > MAX_SIGNED_BIGINT_255:
+            raise BtcSpvError("relay cumulative chainwork exceeded 2^255-1", error_code="E_WORK_OVERFLOW")
         cur_win = (cur_win[1:] + [int(info["n_time"])]) if len(cur_win) == 11 else (cur_win + [int(info["n_time"])])
         cur_h = next_h
         cur_nbits = int(info["n_bits"])
@@ -1046,10 +1138,10 @@ def build_relay_tip_advance_tx(
         concat_headers.extend(raw80)
         appended_hashes.append(info["block_hash"])
         k8, v96 = relay_avl_entry(cur_h, info, cur_work)
-        prover.insert(k8, v96)
+        staged_prover.insert(k8, v96)
 
-    avl_proof = prover.generate_proof()
-    new_digest33 = prover.digest()
+    avl_proof = staged_prover.generate_proof()
+    new_digest33 = staged_prover.digest()
     new_regs = make_relay_registers(
         tip_hash_internal=cur_hash,
         tip_height=cur_h,
@@ -1392,11 +1484,27 @@ def build_chained_catchup_and_spv_clear_plan(
     total_hops_needed = (gap + 5) // 6 if gap > 0 else 0
     hops_to_build = min(total_hops_needed, max(1, min(6, int(max_hops_to_materialize)))) if gap > 0 else 0
 
+    import copy
+
     cur_relay = relay_box
     cur_bounty = bounty_box
     cur_tip = start_tip
+    cur_prover = copy.deepcopy(prover)
+    raw_regs = relay_box.get("additionalRegisters") or {}
+    r7_val = raw_regs.get("R7")
+    r7_hex = r7_val["serializedValue"] if isinstance(r7_val, dict) else str(r7_val)
+    cur_work = decode_sigma_big_int(r7_hex)
     hops: list[dict[str, Any]] = []
     total_bounty_profit = 0
+
+    def _advance_cur_prover(start_h: int, batch: list[bytes]) -> None:
+        nonlocal cur_work
+        for idx_b, raw80 in enumerate(batch, start=1):
+            h_info = parse_btc_header(raw80)
+            cur_work += int(h_info["work"])
+            k8, v_entry = relay_avl_entry(start_h + idx_b, h_info, cur_work)
+            cur_prover.insert(k8, v_entry)
+        cur_prover.generate_proof()
 
     for hop_idx in range(hops_to_build):
         take = min(6, int(target_btc_height) - cur_tip)
@@ -1416,11 +1524,12 @@ def build_chained_catchup_and_spv_clear_plan(
                     bounty_box=cur_bounty,
                     relayer_payout_ergo_tree_hex=relayer_payout_ergo_tree_hex,
                     next_headers_raw80=batch_raw,
-                    prover=prover,
+                    prover=cur_prover,
                     creation_height=creation_height,
                     miner_fee_nanoerg=miner_fee_nanoerg,
                 )
                 used_bounty = True
+                _advance_cur_prover(cur_tip, batch_raw)
                 cur_relay = hop_pkg["new_relay_box"]
                 cur_bounty = hop_pkg["new_bounty_box"]
                 total_bounty_profit += int(hop_pkg["relayer_net_profit_nanoerg"])
@@ -1433,11 +1542,12 @@ def build_chained_catchup_and_spv_clear_plan(
         hop_pkg = build_relay_tip_advance_tx(
             relay_box=cur_relay,
             next_headers_raw80=batch_raw,
-            prover=prover,
+            prover=cur_prover,
             creation_height=creation_height,
             sponsor_utxos=None,
             miner_fee_nanoerg=miner_fee_nanoerg,
         )
+        _advance_cur_prover(cur_tip, batch_raw)
         cur_relay = hop_pkg["new_relay_box"]
         hops.append({"hop_index": hop_idx + 1, "mode": "PERMISSIONLESS_SPONSORED_0B", **hop_pkg})
         cur_tip = int(hop_pkg["to_btc_height"])
