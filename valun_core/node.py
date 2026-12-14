@@ -399,6 +399,7 @@ class ValunNode:
             get_treasury_status=self.bank_engine.treasury_status,
             get_scale_health=self.bank_engine.scale_health,
             get_keeper_status=self.keeper.status,
+            get_batch_pool_status=self.bank_engine.batch_pool_status,
             on_bank_post=self._on_http_bank_post,
         )
         if auto_start:
@@ -521,6 +522,11 @@ class ValunNode:
                 "bank_mainnet_hot_sign_v15_ring_factor": "/bank/mainnet/hot-sign/v15-ring-factor",
                 "bank_keeper": "/bank/keeper",
                 "bank_keeper_tick": "/bank/keeper/tick",
+                "bank_mainnet_relay_advance": "/bank/mainnet/relay/advance",
+                "bank_mainnet_spv_clear": "/bank/mainnet/spv-clear",
+                "bank_mainnet_batch_pool": "/bank/mainnet/batch-pool",
+                "bank_mainnet_batch_pool_submit": "/bank/mainnet/batch-pool/submit",
+                "bank_mainnet_batch_pool_build": "/bank/mainnet/batch-pool/build",
                 "bank_mainnet_broadcast": "/bank/mainnet/broadcast",
                 "bank_quote_underwrite": "/bank/quote/underwrite",
                 "bank_quote_discount": "/bank/quote/discount",
@@ -614,8 +620,14 @@ class ValunNode:
                     bypass_cooldown=bool(payload.get("bypass_cooldown", False)),
                     override_cushion_nanoerg=int(payload["cushion_nanoerg"]) if payload.get("cushion_nanoerg") is not None else None,
                 )
+            if path == "/bank/mainnet/relay/advance":
+                return 200, self.bank_engine.prepare_mainnet_relay_advance(payload)
             if path == "/bank/mainnet/spv-clear":
                 return 200, self.bank_engine.prepare_mainnet_spv_clear(payload)
+            if path == "/bank/mainnet/batch-pool/submit":
+                return 200, self.bank_engine.batch_pool_submit(payload)
+            if path == "/bank/mainnet/batch-pool/build":
+                return 200, self.bank_engine.batch_pool_build(payload)
             if path == "/bank/mainnet/broadcast":
                 return 200, self.bank_engine.broadcast_mainnet_tx(payload)
             if path == "/bank/treasury/prepare-sweep":

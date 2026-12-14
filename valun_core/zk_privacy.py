@@ -56,12 +56,17 @@ def _rand_scalar() -> int:
             return s
 
 
-def _hash_to_scalar(domain: bytes, data: bytes) -> int:
+def _hash_to_scalar_with_counter(domain: bytes, data: bytes) -> tuple[int, int]:
     for ctr in range(256):
         s = int.from_bytes(blake2b256(domain + bytes([ctr]) + data), "big") % N
         if 1 <= s < N:
-            return s
+            return s, ctr
     raise RuntimeError("failed to derive non-zero scalar")
+
+
+def _hash_to_scalar(domain: bytes, data: bytes) -> int:
+    s, _ = _hash_to_scalar_with_counter(domain, data)
+    return s
 
 
 def _point_neg(p: Point) -> Point:
@@ -191,7 +196,7 @@ def prove_dh_tuple(
     k = _rand_scalar()
     a1 = encode_point(_point_mul(k, G))
     a2 = encode_point(_point_mul(k, r_pt))
-    e = _hash_to_scalar(domain, r_point33 + p33 + s33 + a1 + a2)
+    e, ctr_used = _hash_to_scalar_with_counter(domain, r_point33 + p33 + s33 + a1 + a2)
     z = (k + e * x) % N
     return {
         "schema": "valun-chaum-pedersen-dht/1",
@@ -202,6 +207,28 @@ def prove_dh_tuple(
         "a2_hex": a2.hex(),
         "z_hex": z.to_bytes(32, "big").hex(),
         "domain_hex": domain.hex(),
+        "fiat_shamir": {
+            "curve": "secp256k1",
+            "curve_order_n_hex": f"{N:064x}",
+            "generator_g_hex": encode_point(G).hex(),
+            "hash_function": "blake2b256 (BLAKE2b, digest_size=32)",
+            "counter_byte": ctr_used,
+            "challenge_e_hex": e.to_bytes(32, "big").hex(),
+            "transcript_order": [
+                "domain_bytes (from domain_hex)",
+                "counter_u8 (1 byte, first 0..255 with 1 <= e < N)",
+                "r_point (33B compressed SEC1)",
+                "p_view (33B compressed SEC1)",
+                "shared_s (33B compressed SEC1)",
+                "a1 (33B compressed SEC1)",
+                "a2 (33B compressed SEC1)",
+            ],
+            "challenge_formula": "e = int.from_bytes(blake2b256(domain || bytes([counter_byte]) || r_point || p_view || shared_s || a1 || a2), 'big') % N",
+            "verification_equations": [
+                "z * G == a1 + e * p_view",
+                "z * r_point == a2 + e * shared_s",
+            ],
+        },
     }
 
 

@@ -3,7 +3,7 @@
   "name": "io.github.fitzss/valun-core",
   "title": "Valun Core",
   "description": "Prompt-injection-proof 6-tool agent bank, V17 dark-pool clearing & Bitcoin-SPV Ergo covenants",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "websiteUrl": "https://fitzss.github.io/valun-core/",
   "repository": {
     "url": "https://github.com/fitzss/valun-core",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "valun-core",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

@@ -911,6 +911,33 @@ class ErgoMainnetClient:
                 "checked_at": int(time.time()),
             }
 
+    def fetch_unspent_boxes_by_token_id(self, token_id: str, *, limit: int = 10) -> list[dict[str, Any]]:
+        """Fetch live unspent Mainnet boxes holding singleton NFT `token_id` (64-char URL, immune to long P2S URLs!)."""
+        tid = str(token_id).strip().lower()
+        last_err: Exception | None = None
+        for attempt in range(2):
+            if self.explorer_api_url:
+                try:
+                    res = self._http_req(f"{self.explorer_api_url}/boxes/unspent/byTokenId/{tid}?limit={int(limit)}")
+                    if isinstance(res, dict) and isinstance(res.get("items"), list):
+                        return list(res["items"])
+                except Exception as exc:
+                    last_err = exc
+            for node_url in (self.primary_url, self.secondary_url):
+                if not node_url:
+                    continue
+                try:
+                    res = self._http_req(f"{node_url}/blockchain/box/unspent/byTokenId/{tid}?offset=0&limit={int(limit)}")
+                    if isinstance(res, list):
+                        return res
+                except Exception as exc:
+                    last_err = exc
+            if attempt == 0 and last_err is not None:
+                time.sleep(0.35)
+        if last_err is not None:
+            raise ErgoMainnetError(f"failed to fetch Mainnet UTXOs for token {tid}: {last_err}", error_code="E_RPC_UNAVAILABLE")
+        return []
+
     def fetch_unspent_boxes(self, address: str, *, limit: int = 25) -> list[dict[str, Any]]:
         """Fetch real unspent Mainnet boxes across 3-source quorum (Explorer API -> Primary -> Secondary) with retry."""
         last_err: Exception | None = None
@@ -958,6 +985,8 @@ class ErgoMainnetClient:
                 "mainnet_rpc_live": False,
                 "mainnet_vault_live": False,
                 "consensus": {"dual_node_verified": False, "height_skew": None, "alerts": ["OFFLINE_MODE"]},
+                "vault_migration_lineage": build_vault_migration_lineage(),
+                "multi_output_tx_index": build_multi_output_tx_index(),
                 "contracts": self._contract_directory(),
                 "live_vaults": [],
                 "checked_at": int(time.time()),
@@ -973,6 +1002,17 @@ class ErgoMainnetClient:
             except Exception:
                 return []
 
+        def _safe_relay_boxes() -> list[dict[str, Any]]:
+            from .btc_spv import CANONICAL_MAINNET_RELAY_NFT_ID
+
+            try:
+                by_tok = self.fetch_unspent_boxes_by_token_id(CANONICAL_MAINNET_RELAY_NFT_ID, limit=10)
+                if by_tok:
+                    return by_tok
+            except Exception:
+                pass
+            return _safe_boxes(self.v14_btc_relay_meta["p2s_address"])
+
         with ThreadPoolExecutor(max_workers=16) as pool:
             f_pri = pool.submit(self.fetch_node_info, self.primary_url)
             f_sec = pool.submit(self.fetch_node_info, self.secondary_url)
@@ -980,7 +1020,7 @@ class ErgoMainnetClient:
             f_v12 = pool.submit(_safe_boxes, self.v12_vault_meta["p2s_address"])
             f_v13b = pool.submit(_safe_boxes, self.v13_bill_meta["p2s_address"])
             f_v13p = pool.submit(_safe_boxes, self.v13_pool_meta["p2s_address"])
-            f_v14r = pool.submit(_safe_boxes, self.v14_btc_relay_meta["p2s_address"])
+            f_v14r = pool.submit(_safe_relay_boxes)
             f_v14 = pool.submit(_safe_boxes, self.v14_btc_bill_meta["p2s_address"])
             f_v15b = pool.submit(_safe_boxes, self.v15_dark_bill_meta["p2s_address"])
             f_v15v = pool.submit(_safe_boxes, self.v15_solvency_vault_meta["p2s_address"])
@@ -1159,6 +1199,12 @@ class ErgoMainnetClient:
             "live_v16_dark_banks": decoded_v16_banks,
             "live_v17_dark_banks": decoded_v17_banks,
             "live_v17_dark_bills": decoded_v17_bills,
+            "vault_migration_lineage": build_vault_migration_lineage(
+                live_v17_banks=decoded_v17_banks,
+                live_v16_banks=decoded_v16_banks,
+                live_v15_vaults=decoded_v15_vaults,
+            ),
+            "multi_output_tx_index": build_multi_output_tx_index(),
             "contracts": self._contract_directory(),
             "checked_at": int(time.time()),
         }
@@ -2476,3 +2522,239 @@ class ErgoMainnetClient:
             "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/{tx_id}",
             "node_results": results,
         }
+
+
+CANONICAL_DARK_VAULT_NFT_ID = "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16"
+
+
+def build_vault_migration_lineage(
+    *,
+    live_v17_banks: list[dict[str, Any]] | None = None,
+    live_v16_banks: list[dict[str, Any]] | None = None,
+    live_v15_vaults: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Explicit on-chain lineage tracing genesis singleton NFT `df41443ff8ab...` from V15 -> V16 -> V16.1 -> V17."""
+    stages: list[dict[str, Any]] = [
+        {
+            "stage": 1,
+            "nft_id": CANONICAL_DARK_VAULT_NFT_ID,
+            "covenant": "V15 ZK Solvency Vault (582B)",
+            "transition": "genesis_mint",
+            "block_height": 1_937_802,
+            "tx_id": "eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7",
+            "output_index": 0,
+            "output_ref": "out[0]",
+            "reserve_nanoerg": 25_000_000,
+            "status": "MIGRATED",
+            "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7",
+        },
+        {
+            "stage": 2,
+            "nft_id": CANONICAL_DARK_VAULT_NFT_ID,
+            "covenant": "V15 ZK Solvency Vault (582B)",
+            "transition": "action0_blinded_underwrite_and_action1_public_solvency",
+            "block_height": 1_938_090,
+            "tx_id": "d7a337b5b9527f694535a28e9fe48823645eb612b418ee6b1280a1a284701f12",
+            "output_index": 0,
+            "output_ref": "out[0]",
+            "reserve_nanoerg": 22_500_000,
+            "status": "MIGRATED",
+            "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/d7a337b5b9527f694535a28e9fe48823645eb612b418ee6b1280a1a284701f12",
+        },
+        {
+            "stage": 3,
+            "nft_id": CANONICAL_DARK_VAULT_NFT_ID,
+            "covenant": "V16 Sovereign Dark-Pool Clearing Bank",
+            "transition": "v15_to_v16_upgrade_and_l1_treasury_pin",
+            "block_height": 1_938_149,
+            "tx_id": "d6959c14e58e19a962daacd7ed9d110b6f0f91275f53f948ee1e546b2244374c",
+            "output_index": 0,
+            "output_ref": "out[0]",
+            "reserve_nanoerg": 17_500_000,
+            "status": "MIGRATED",
+            "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/d6959c14e58e19a962daacd7ed9d110b6f0f91275f53f948ee1e546b2244374c",
+        },
+        {
+            "stage": 4,
+            "nft_id": CANONICAL_DARK_VAULT_NFT_ID,
+            "covenant": "V16.1 Cross-VM Composable Dark-Pool Bank (1,122B)",
+            "transition": "v16_to_v161_upgrade_and_atomic_settle_recycle",
+            "block_height": 1_938_169,
+            "tx_id": "375252abbf2fc7f7c158418d62a11cd288934dffde07a67ace12b8091cd19c49",
+            "output_index": 1,
+            "output_ref": "out[1]",
+            "box_id": "5299b341cdcc6eaa8e3f90ca48fcb90244e868796d5fdb800279da485ef3e1c9",
+            "reserve_nanoerg": 11_500_000,
+            "status": "MIGRATED",
+            "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/375252abbf2fc7f7c158418d62a11cd288934dffde07a67ace12b8091cd19c49",
+        },
+        {
+            "stage": 5,
+            "nft_id": CANONICAL_DARK_VAULT_NFT_ID,
+            "covenant": "V17 Multi-Bill Batch + BTC-SPV Dark-Pool Bank (1,477B)",
+            "transition": "v161_to_v17_upgrade_k2_batch_settle_and_keeper_sweep",
+            "block_height": 1_938_201,
+            "tx_id": "2f3533f9b457261d4b58e0a25439aca9410ffac5df72c5afa97f2d5861a4f55b",
+            "output_index": 0,
+            "output_ref": "out[0]",
+            "box_id": "7153532d44d5498e883c780fd5bfb7f6c430adc12eb5f2649d893b0472faf1b6",
+            "reserve_nanoerg": 7_000_000,
+            "status": "SUPERSEDED_BY_STAGE_6",
+            "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/2f3533f9b457261d4b58e0a25439aca9410ffac5df72c5afa97f2d5861a4f55b",
+        },
+        {
+            "stage": 6,
+            "nft_id": CANONICAL_DARK_VAULT_NFT_ID,
+            "covenant": "V17 Multi-Bill Batch + BTC-SPV Dark-Pool Bank (1,477B)",
+            "transition": "v14_v17_action5_0b_btc_spv_clearing_settlement",
+            "block_height": 1_938_248,
+            "tx_id": "881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a",
+            "output_index": 1,
+            "output_ref": "out[1]",
+            "box_id": "9e4d4607dd5c731959789f9a03078da19c0202eb87090cf670d6ddfbe1f19759",
+            "reserve_nanoerg": 7_000_000,
+            "active_bill_count": 0,
+            "total_bills_settled": 3,
+            "btc_spv_settled_count": 1,
+            "status": "LIVE_ACTIVE_UTXO",
+            "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a",
+        },
+    ]
+    # Dynamically overlay current live box if the singleton NFT has advanced beyond stage 6
+    for v in (live_v17_banks or []):
+        if v.get("vault_nft_id") == CANONICAL_DARK_VAULT_NFT_ID:
+            if v.get("box_id") == stages[-1].get("box_id"):
+                stages[-1]["live_confirmed"] = True
+                stages[-1]["reserve_nanoerg"] = int(v.get("value_nanoerg", stages[-1]["reserve_nanoerg"]))
+                stages[-1]["active_bill_count"] = int(v.get("active_bill_count", 0))
+                stages[-1]["total_bills_settled"] = int(v.get("total_bills_settled", 3))
+                stages[-1]["btc_spv_settled_count"] = int(v.get("btc_spv_settled_count", 1))
+            else:
+                stages[-1]["status"] = "SUPERSEDED_BY_LIVE_TIP"
+                stages.append(
+                    {
+                        "stage": len(stages) + 1,
+                        "nft_id": CANONICAL_DARK_VAULT_NFT_ID,
+                        "covenant": "V17 Multi-Bill Batch + BTC-SPV Dark-Pool Bank (1,477B)",
+                        "transition": "live_onchain_tip",
+                        "block_height": v.get("creation_height"),
+                        "tx_id": v.get("tx_id"),
+                        "box_id": v.get("box_id"),
+                        "reserve_nanoerg": int(v.get("value_nanoerg", 0)),
+                        "active_bill_count": int(v.get("active_bill_count", 0)),
+                        "total_bills_settled": int(v.get("total_bills_settled", 0)),
+                        "btc_spv_settled_count": int(v.get("btc_spv_settled_count", 0)),
+                        "status": "LIVE_ACTIVE_UTXO",
+                        "live_confirmed": True,
+                        "explorer_url": v.get("explorer_tx_url"),
+                    }
+                )
+    return stages
+
+
+def build_multi_output_tx_index() -> list[dict[str, Any]]:
+    """Explicit output-index breakdown (`out[0]`, `out[1]`, ...) for multi-output Mainnet proof TXs."""
+    return [
+        {
+            "tx_id": "f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa",
+            "block_height": 1_937_827,
+            "kind": "v15_l1_zk_pedersen_confidential_split",
+            "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa",
+            "outputs": [
+                {
+                    "output_index": 0,
+                    "output_ref": "out[0]",
+                    "role": "V15 Shielded Split Child A (hidden 0.060 ERG in R6 Pedersen C)",
+                    "box_id": "aaee615db0882ebbcb6dd498948b00f862902532703080a2e2ace108837797f0",
+                    "value_nanoerg": 1_500_000,
+                    "r6_pedersen_commitment_hex": "038658d8df567f3073e59cdf21bf88dea8a4d5617b60180dd816acab6ac89c87fc",
+                },
+                {
+                    "output_index": 1,
+                    "output_ref": "out[1]",
+                    "role": "V15 Shielded Split Child B (hidden 0.040 ERG in R6 Pedersen C)",
+                    "box_id": "e86f6d8606182b4af286a8768d99a8503ea3e768322419de3e60b5e068107ce3",
+                    "value_nanoerg": 1_500_000,
+                    "r6_pedersen_commitment_hex": "038f9b73ff97ee819ae5de21c380c0ca99161a25ed232aa4676510ae6b2c9879e7",
+                },
+            ],
+        },
+        {
+            "tx_id": "ae3fcd38be4dd5521162dbc69b469086d283424db9fd0a125284d1c30e3dafbd",
+            "block_height": 1_938_199,
+            "kind": "v17_action0_k2_multi_bill_batch_underwrite",
+            "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/ae3fcd38be4dd5521162dbc69b469086d283424db9fd0a125284d1c30e3dafbd",
+            "outputs": [
+                {
+                    "output_index": 0,
+                    "output_ref": "out[0]",
+                    "role": "V17 Dark-Pool Clearing Bank continuation (active=2)",
+                    "value_nanoerg": 7_500_000,
+                },
+                {
+                    "output_index": 1,
+                    "output_ref": "out[1]",
+                    "role": "V17 Batchable Dark-Pool Bill A (799B)",
+                    "box_id": "1d48653c1a93448e5beef4cadfa2260a5db29ce0996a40c9560c695b965e1f0e",
+                    "value_nanoerg": 1_500_000,
+                },
+                {
+                    "output_index": 2,
+                    "output_ref": "out[2]",
+                    "role": "V17 Batchable Dark-Pool Bill B (799B)",
+                    "box_id": "f2b64aba03384e0b5b0d2c166ef051b268e756c10a70e172ed88bb72cd8a21aa",
+                    "value_nanoerg": 1_500_000,
+                },
+            ],
+        },
+        {
+            "tx_id": "44d0ef781899596999cb2f6ed8aa69c394cbf5f14bca0ff6b30d4efa65b91ca9",
+            "block_height": 1_938_248,
+            "kind": "bitcoin_header_relay_genesis_and_bridged_v14_bill",
+            "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/44d0ef781899596999cb2f6ed8aa69c394cbf5f14bca0ff6b30d4efa65b91ca9",
+            "outputs": [
+                {
+                    "output_index": 0,
+                    "output_ref": "out[0]",
+                    "role": "BitcoinHeaderRelay Genesis Singleton NFT (18ebfc47..., BTC #978,287)",
+                    "box_id": "a4639834cd7784f0333306985e207f77f775a27aa8130ef013412367b6ac8265",
+                    "value_nanoerg": 2_000_000,
+                },
+                {
+                    "output_index": 1,
+                    "output_ref": "out[1]",
+                    "role": "Bridged V14 Bitcoin-SPV Real Bill (Taproot bc1pkj4q...myrv3h, 5,671 sats)",
+                    "box_id": "d838e7b26d3f347fd2e979d3c3f585f7327107a53c5bff7fa3bc7d3c9715c341",
+                    "value_nanoerg": 2_500_000,
+                },
+            ],
+        },
+        {
+            "tx_id": "881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a",
+            "block_height": 1_938_248,
+            "kind": "v14_v17_action5_atomic_0b_btc_spv_clearing",
+            "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a",
+            "outputs": [
+                {
+                    "output_index": 0,
+                    "output_ref": "out[0]",
+                    "role": "Owner Treasury Payout (9gbECjw7...R2Ghe4, 5th verified payout)",
+                    "value_nanoerg": 2_500_000,
+                },
+                {
+                    "output_index": 1,
+                    "output_ref": "out[1]",
+                    "role": "Live V17 Clearing Bank continuation (settled=3, btcSpvSettled=1)",
+                    "box_id": "9e4d4607dd5c731959789f9a03078da19c0202eb87090cf670d6ddfbe1f19759",
+                    "value_nanoerg": 7_000_000,
+                },
+                {
+                    "output_index": 2,
+                    "output_ref": "out[2]",
+                    "role": "Restored Liquid Operating Float on 9gFVo...",
+                    "box_id": "bf5edb1d05aae7a4e4797d19d96e35c4529f69cb6719df8e0b7f6e649f8384ba",
+                    "value_nanoerg": 1_500_000,
+                },
+            ],
+        },
+    ]

@@ -1117,6 +1117,7 @@ class DirectPeerTransport:
         get_treasury_status: Callable[[], dict[str, Any]] | None = None,
         get_scale_health: Callable[[], dict[str, Any]] | None = None,
         get_keeper_status: Callable[[], dict[str, Any]] | None = None,
+        get_batch_pool_status: Callable[[], dict[str, Any]] | None = None,
         on_bank_post: Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     ) -> None:
         self.host = host
@@ -1130,6 +1131,7 @@ class DirectPeerTransport:
         self._get_treasury_status = get_treasury_status
         self._get_scale_health = get_scale_health
         self._get_keeper_status = get_keeper_status
+        self._get_batch_pool_status = get_batch_pool_status
         self._on_bank_post = on_bank_post
         self._server: _ValunThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -1166,6 +1168,7 @@ class DirectPeerTransport:
             get_treasury_status = self._get_treasury_status
             get_scale_health = self._get_scale_health
             get_keeper_status = self._get_keeper_status
+            get_batch_pool_status = self._get_batch_pool_status
             handle_bank_post = self._on_bank_post
 
             class _Handler(BaseHTTPRequestHandler):
@@ -1304,6 +1307,12 @@ class DirectPeerTransport:
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
+                    if path == "/bank/mainnet/batch-pool" and get_batch_pool_status is not None:
+                        try:
+                            self._send_json(200, get_batch_pool_status())
+                        except Exception as exc:
+                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        return
                     if path == "/privacy" and get_bank_status is not None:
                         try:
                             bstat = get_bank_status()
@@ -1311,6 +1320,8 @@ class DirectPeerTransport:
                                 self._send_html(privacy_lab(bstat, get_card()))
                                 return
                             sc = bstat.get("smart_contracts", {})
+                            mn_stat = bstat.get("mainnet", {})
+                            from .ergo_mainnet import build_multi_output_tx_index, build_vault_migration_lineage
                             self._send_json(
                                 200,
                                 {
@@ -1322,6 +1333,10 @@ class DirectPeerTransport:
                                     "v15_vm_proofs_passed": sc.get("v15_vm_proofs_passed"),
                                     "v15_adversarial_rejections": sc.get("v15_adversarial_rejections"),
                                     "total_ergo6_vm_proofs": sc.get("total_ergo6_vm_proofs"),
+                                    "vault_migration_lineage": mn_stat.get("vault_migration_lineage")
+                                    or build_vault_migration_lineage(),
+                                    "multi_output_tx_index": mn_stat.get("multi_output_tx_index")
+                                    or build_multi_output_tx_index(),
                                     "endpoints": {
                                         "privacy_lab": "GET /privacy",
                                         "shield_bill": "POST /bank/privacy/shield-bill",
@@ -1378,7 +1393,10 @@ class DirectPeerTransport:
                             "/bank/mainnet/hot-sign/v17-treasury-sweep",
                             "/bank/mainnet/hot-sign/v15-ring-factor",
                             "/bank/keeper/tick",
+                            "/bank/mainnet/relay/advance",
                             "/bank/mainnet/spv-clear",
+                            "/bank/mainnet/batch-pool/submit",
+                            "/bank/mainnet/batch-pool/build",
                             "/bank/mainnet/broadcast",
                             "/bank/treasury/prepare-sweep",
                             "/bank/privacy/shield-bill",

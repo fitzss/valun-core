@@ -830,3 +830,363 @@ def verify_and_build_ergo_spv_proofs(bundle: dict[str, Any]) -> dict[str, Any]:
         "ergo_v14_path1_extension": v14_path1_ext,
         "ergo_v14_avl_lookup_proof_bytes": len(avl_lookup_proof),
     }
+
+
+# ---------------------------------------------------------------------------
+# 4. Continuous Permissionless `BitcoinHeaderRelay` Tip-Advancer (0 B Proofs!)
+# ---------------------------------------------------------------------------
+
+CANONICAL_MAINNET_RELAY_NFT_ID = "18ebfc4778bddb89f8abcd180fb3c1d355bffb69ce0c9509f5b4d6c8a8d00e1f"
+CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT = 978287
+CANONICAL_MAINNET_RELAY_INIT_CUM_WORK = 1 << 80
+
+
+def decode_sigma_big_int(serialized_hex: str) -> int:
+    """Decode Ergo Sigma SBigInt constant (`0x06 || vlq_len || signed_big_endian_bytes`)."""
+    raw = bytes.fromhex(serialized_hex)
+    if len(raw) < 3 or raw[0] != 0x06:
+        raise BtcSpvError("expected Sigma SBigInt type byte 0x06", error_code="E_BAD_SIGMA_BIGINT")
+    length = 0
+    shift = 0
+    pos = 1
+    while pos < len(raw):
+        b = raw[pos]
+        pos += 1
+        length |= (b & 0x7F) << shift
+        if (b & 0x80) == 0:
+            break
+        shift += 7
+    payload = raw[pos : pos + length]
+    if len(payload) != length:
+        raise BtcSpvError("truncated Sigma SBigInt payload", error_code="E_BAD_SIGMA_BIGINT")
+    return int.from_bytes(payload, "big", signed=True)
+
+
+def fetch_btc_tip_height() -> int:
+    """Fetch current real-time Bitcoin Mainnet tip height (`mempool.space` with `blockstream.info` fallback)."""
+    return int(_http_get_text("blocks/tip/height"))
+
+
+def fetch_btc_header_at_height(height: int) -> tuple[bytes, dict[str, Any]]:
+    """Fetch & PoW-verify the authentic 80-byte Bitcoin Mainnet header at exact `height`."""
+    bhash = _http_get_text(f"block-height/{int(height)}")
+    raw80 = bytes.fromhex(_http_get_text(f"block/{bhash}/header"))
+    info = parse_btc_header(raw80)
+    if info["block_hash"] != bhash:
+        raise BtcSpvError(f"Bitcoin header hash mismatch at height {height}", error_code="E_HEADER_HASH")
+    if not info["pow_ok"]:
+        raise BtcSpvError(f"Bitcoin header PoW invalid at height {height}", error_code="E_HEADER_POW")
+    return raw80, info
+
+
+def fetch_btc_headers_range(
+    start_height: int,
+    end_height: int,
+    *,
+    cached_headers: dict[int, bytes] | None = None,
+) -> dict[int, bytes]:
+    """Fetch & PoW-verify inclusive `[start_height..end_height]` 80B headers, reusing any cached headers."""
+    out: dict[int, bytes] = dict(cached_headers or {})
+    for h in range(int(start_height), int(end_height) + 1):
+        if h not in out:
+            raw80, _ = fetch_btc_header_at_height(h)
+            out[h] = raw80
+    return out
+
+
+def verify_btc_retarget_rule(
+    *,
+    prev_nbits: int,
+    prev_time: int,
+    epoch_start_time: int,
+    new_nbits: int,
+) -> bool:
+    """Bit-exact Bitcoin Core & `v14_bitcoin_header_relay.es` 2016-block difficulty retarget check."""
+    raw_span = int(prev_time) - int(epoch_start_time)
+    clamped = max(302_400, min(4_838_400, raw_span))
+    old_tgt = nbits_to_target(prev_nbits)
+    calc_tgt = (old_tgt * clamped) // 1_209_600
+    exp_tgt = min(BTC_MAINNET_POW_LIMIT, calc_tgt)
+    new_tgt = nbits_to_target(new_nbits)
+    nb_exp = (new_nbits >> 24) & 0xFF
+    mant = new_nbits & 0x007FFFFF
+    canon_ok = (nb_exp == 3) or (mant >= 32768)
+    step = 1 << (8 * (nb_exp - 3))
+    return bool(canon_ok and new_tgt <= exp_tgt and (exp_tgt - new_tgt) < step)
+
+
+def reconstruct_relay_avl_prover(
+    *,
+    anchor_height: int,
+    tip_height: int,
+    init_cum_work: int,
+    expected_r8_digest33: bytes,
+    cached_headers: dict[int, bytes] | None = None,
+    allow_network: bool = True,
+) -> tuple[ScorexBatchAVLProver, int, dict[int, bytes]]:
+    """Deterministically reconstruct the exact `ScorexBatchAVLProver (0x07)` state of a live
+    `BitcoinHeaderRelay` box from `(anchor_height..tip_height)` and assert bit-exact `R8` digest equality!
+    """
+    if tip_height < anchor_height:
+        raise BtcSpvError("tip_height < anchor_height", error_code="E_RELAY_ANCHOR")
+    headers: dict[int, bytes] = dict(cached_headers or {})
+    if allow_network:
+        headers = fetch_btc_headers_range(anchor_height, tip_height, cached_headers=headers)
+
+    prover = ScorexBatchAVLProver(key_length=8, value_length_opt=96)
+    if anchor_height not in headers:
+        raise BtcSpvError(f"missing anchor header at height {anchor_height}", error_code="E_MISSING_ANCHOR_HDR")
+    anchor_info = parse_btc_header(headers[anchor_height])
+    cur_work = int(init_cum_work)
+    ak, av = relay_avl_entry(anchor_height, anchor_info, cur_work)
+    prover.insert(ak, av)
+    prover.generate_proof()
+
+    cur_hash = anchor_info["hash_internal"]
+    for h in range(anchor_height + 1, tip_height + 1):
+        if h not in headers:
+            raise BtcSpvError(f"missing Bitcoin header at height {h}", error_code="E_MISSING_HDR")
+        info = parse_btc_header(headers[h])
+        if not info["pow_ok"] or info["prev_hash_internal"] != cur_hash:
+            raise BtcSpvError(f"header chain broken at height {h}", error_code="E_CHAIN_BREAK")
+        cur_work += int(info["work"])
+        k8, v96 = relay_avl_entry(h, info, cur_work)
+        prover.insert(k8, v96)
+        cur_hash = info["hash_internal"]
+
+    if tip_height > anchor_height:
+        prover.generate_proof()
+
+    got = prover.digest()
+    if got != expected_r8_digest33:
+        raise BtcSpvError(
+            f"reconstructed relay AVL+ digest {got.hex()} != on-chain R8 digest {expected_r8_digest33.hex()}",
+            error_code="E_RELAY_AVL_MISMATCH",
+        )
+    return prover, cur_work, headers
+
+
+def build_relay_tip_advance_tx(
+    *,
+    relay_box: dict[str, Any],
+    next_headers_raw80: list[bytes],
+    prover: ScorexBatchAVLProver,
+    creation_height: int,
+    sponsor_utxos: list[dict[str, Any]] | None = None,
+    miner_fee_nanoerg: int = 1_000_000,
+) -> dict[str, Any]:
+    """Build a permissionless `0 B`-proof Ergo `BitcoinHeaderRelay` batch-append TX (`1..6` Bitcoin PoW headers).
+
+    `INPUTS(0)` (the live `BitcoinHeaderRelay` box) requires ZERO signatures (`proofBytes == ""`).
+    Any external operator can sponsor `miner_fee_nanoerg` (`0.001 ERG`) from any P2PK UTXO.
+    """
+    from .ergo_mainnet import decode_sigma_coll_byte, decode_sigma_coll_long
+    from .ergo_sigma_prover import compute_tx_id
+    from .ergo_tx import ERGO_MINER_FEE_TREE_HEX, compute_ergo_box_id
+
+    if not (1 <= len(next_headers_raw80) <= 6):
+        raise BtcSpvError("batch size must be 1..6 Bitcoin headers", error_code="E_BAD_BATCH_SIZE")
+
+    raw_regs = relay_box.get("additionalRegisters") or {}
+    norm_regs: dict[str, str] = {}
+    for k, v in raw_regs.items():
+        if isinstance(v, dict) and isinstance(v.get("serializedValue"), str):
+            norm_regs[k] = v["serializedValue"]
+        elif isinstance(v, str):
+            norm_regs[k] = v
+
+    tip_hash = decode_sigma_coll_byte(norm_regs["R4"])
+    tip_meta = decode_sigma_coll_long(norm_regs["R5"])
+    recent_times = decode_sigma_coll_long(norm_regs["R6"])
+    cum_work = decode_sigma_big_int(norm_regs["R7"])
+    r8_bytes = bytes.fromhex(norm_regs["R8"])
+    if len(r8_bytes) < 34 or r8_bytes[0] != 0x64:
+        raise BtcSpvError("invalid R8 AvlTree register on relay box", error_code="E_BAD_RELAY_R8")
+    r8_digest33 = r8_bytes[1:34]
+    if prover.digest() != r8_digest33:
+        raise BtcSpvError(
+            f"prover digest {prover.digest().hex()} != relay R8 digest {r8_digest33.hex()}",
+            error_code="E_RELAY_AVL_MISMATCH",
+        )
+
+    cur_h, cur_nbits, cur_ep = int(tip_meta[0]), int(tip_meta[1]), int(tip_meta[2])
+    cur_hash = tip_hash
+    cur_work = int(cum_work)
+    cur_win = list(recent_times)
+    start_h = cur_h
+    appended_hashes: list[str] = []
+
+    concat_headers = bytearray()
+    for raw80 in next_headers_raw80:
+        info = parse_btc_header(raw80)
+        next_h = cur_h + 1
+        if not info["pow_ok"]:
+            raise BtcSpvError(f"Bitcoin header #{next_h} failed PoW target", error_code="E_APPEND_POW")
+        if info["prev_hash_internal"] != cur_hash:
+            raise BtcSpvError(f"Bitcoin header #{next_h} prevHash mismatch", error_code="E_CHAIN_LINK")
+        if sum(1 for ts in cur_win if ts < info["n_time"]) <= len(cur_win) // 2:
+            raise BtcSpvError(f"Bitcoin header #{next_h} violated MedianTimePast", error_code="E_MTP")
+        if next_h % 2016 == 0:
+            if not verify_btc_retarget_rule(
+                prev_nbits=cur_nbits,
+                prev_time=cur_win[-1],
+                epoch_start_time=cur_ep,
+                new_nbits=int(info["n_bits"]),
+            ):
+                raise BtcSpvError(f"Bitcoin header #{next_h} failed 2016-block retarget rule", error_code="E_RETARGET")
+            cur_ep = int(info["n_time"])
+        elif int(info["n_bits"]) != cur_nbits:
+            raise BtcSpvError(f"Bitcoin header #{next_h} unexpected mid-epoch nBits change", error_code="E_NBITS")
+
+        cur_work += int(info["work"])
+        cur_win = (cur_win[1:] + [int(info["n_time"])]) if len(cur_win) == 11 else (cur_win + [int(info["n_time"])])
+        cur_h = next_h
+        cur_nbits = int(info["n_bits"])
+        cur_hash = info["hash_internal"]
+        concat_headers.extend(raw80)
+        appended_hashes.append(info["block_hash"])
+        k8, v96 = relay_avl_entry(cur_h, info, cur_work)
+        prover.insert(k8, v96)
+
+    avl_proof = prover.generate_proof()
+    new_digest33 = prover.digest()
+    new_regs = make_relay_registers(
+        tip_hash_internal=cur_hash,
+        tip_height=cur_h,
+        current_nbits=cur_nbits,
+        epoch_start_time=cur_ep,
+        recent_times=cur_win,
+        cum_work=cur_work,
+        avl_digest33=new_digest33,
+    )
+    relay_ext = {
+        "0": sigma_coll_byte(bytes(concat_headers)),
+        "1": sigma_coll_byte(avl_proof),
+        "2": sigma_coll_long([0]),
+    }
+
+    relay_assets = [{"tokenId": str(a["tokenId"]), "amount": int(a["amount"])} for a in (relay_box.get("assets") or [])]
+    out0_relay = {
+        "value": int(relay_box["value"]),
+        "ergoTree": str(relay_box["ergoTree"]),
+        "assets": relay_assets,
+        "creationHeight": int(creation_height),
+        "additionalRegisters": new_regs,
+    }
+    outputs: list[dict[str, Any]] = [out0_relay]
+
+    sel_sponsors: list[dict[str, Any]] = []
+    if sponsor_utxos:
+        pure = sorted([b for b in sponsor_utxos if not (b.get("assets") or [])], key=lambda b: int(b["value"]))
+        acc = 0
+        for b in pure:
+            sel_sponsors.append(b)
+            acc += int(b["value"])
+            if acc >= miner_fee_nanoerg:
+                break
+        if acc < miner_fee_nanoerg:
+            raise BtcSpvError(
+                f"sponsor_utxos total {acc} < miner_fee {miner_fee_nanoerg}",
+                error_code="E_INSUFFICIENT_SPONSOR",
+            )
+        change = acc - miner_fee_nanoerg
+        if change >= 1_000_000:
+            outputs.append(
+                {
+                    "value": change,
+                    "ergoTree": str(sel_sponsors[0]["ergoTree"]),
+                    "assets": [],
+                    "creationHeight": int(creation_height),
+                    "additionalRegisters": {},
+                }
+            )
+        elif change > 0:
+            # Fold sub-dust remainder cleanly into the BitcoinHeaderRelay box (succ.value >= SELF.value!)
+            out0_relay["value"] += change
+        outputs.append(
+            {
+                "value": int(miner_fee_nanoerg),
+                "ergoTree": ERGO_MINER_FEE_TREE_HEX,
+                "assets": [],
+                "creationHeight": int(creation_height),
+                "additionalRegisters": {},
+            }
+        )
+
+    unsigned_tx = {
+        "inputs": [{"boxId": str(relay_box["boxId"]), "extension": relay_ext}]
+        + [{"boxId": str(b["boxId"]), "extension": {}} for b in sel_sponsors],
+        "dataInputs": [],
+        "outputs": outputs,
+    }
+    tx_id = compute_tx_id(unsigned_tx)
+    new_relay_box_id = compute_ergo_box_id(
+        value=int(out0_relay["value"]),
+        ergo_tree_hex=str(out0_relay["ergoTree"]),
+        creation_height=int(out0_relay["creationHeight"]),
+        assets=out0_relay["assets"],
+        registers=out0_relay["additionalRegisters"],
+        tx_id_hex=tx_id,
+        index=0,
+    ).hex()
+
+    # EIP-12 unsigned TX format (Nautilus 1-click ready!)
+    def _eip12_in(box: dict[str, Any], ext: dict[str, str]) -> dict[str, Any]:
+        regs = box.get("additionalRegisters") or {}
+        flat = {k: (v["serializedValue"] if isinstance(v, dict) else str(v)) for k, v in regs.items()}
+        return {
+            "boxId": str(box["boxId"]),
+            "transactionId": str(box.get("transactionId") or ""),
+            "index": int(box.get("index", 0)),
+            "ergoTree": str(box["ergoTree"]),
+            "creationHeight": int(box.get("creationHeight", 0)),
+            "value": str(int(box["value"])),
+            "assets": [{"tokenId": str(a["tokenId"]), "amount": str(int(a["amount"]))} for a in (box.get("assets") or [])],
+            "additionalRegisters": flat,
+            "extension": ext,
+        }
+
+    eip12_unsigned_tx = {
+        "inputs": [_eip12_in(relay_box, relay_ext)] + [_eip12_in(b, {}) for b in sel_sponsors],
+        "dataInputs": [],
+        "outputs": [
+            {
+                "value": str(int(o["value"])),
+                "ergoTree": o["ergoTree"],
+                "assets": [{"tokenId": str(a["tokenId"]), "amount": str(int(a["amount"]))} for a in o["assets"]],
+                "creationHeight": int(o["creationHeight"]),
+                "additionalRegisters": o["additionalRegisters"],
+            }
+            for o in outputs
+        ],
+    }
+
+    partially_signed_tx = {
+        "id": tx_id,
+        "inputs": [{"boxId": str(relay_box["boxId"]), "spendingProof": {"proofBytes": "", "extension": relay_ext}}]
+        + [{"boxId": str(b["boxId"]), "spendingProof": {"proofBytes": "", "extension": {}}} for b in sel_sponsors],
+        "dataInputs": [],
+        "outputs": outputs,
+    }
+
+    return {
+        "ok": True,
+        "schema": "valun-bitcoin-header-relay-advance/1",
+        "tx_id": tx_id,
+        "relay_nft_id": relay_assets[0]["tokenId"] if relay_assets else "",
+        "relay_proof_bytes": 0,
+        "permissionless": True,
+        "from_btc_height": start_h,
+        "to_btc_height": cur_h,
+        "headers_appended": len(next_headers_raw80),
+        "appended_block_hashes": appended_hashes,
+        "new_tip_hash": cur_hash[::-1].hex(),
+        "new_cum_work_hex": f"{cur_work:064x}",
+        "new_avl_digest_hex": new_digest33.hex(),
+        "avl_proof_bytes": len(avl_proof),
+        "new_relay_box_id": new_relay_box_id,
+        "new_relay_box": {**out0_relay, "boxId": new_relay_box_id, "transactionId": tx_id, "index": 0},
+        "unsigned_tx": unsigned_tx,
+        "eip12_unsigned_tx": eip12_unsigned_tx,
+        "partially_signed_tx": partially_signed_tx,
+    }

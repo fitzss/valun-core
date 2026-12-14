@@ -473,12 +473,14 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
         "v03r_anti_omission_reserve": "V03R Reserve",
         "v03c_prepaid_channel": "V03C Channel",
     }
-    total_vm = str(sc.get("total_ergo6_vm_proofs", "67/67"))
+    total_vm = str(sc.get("total_ergo6_vm_proofs", "103/103"))
     total_adv = (
         int(sc.get("v12_adversarial_rejections", 5))
         + int(sc.get("v13_adversarial_rejections", 7))
         + int(sc.get("v14_adversarial_rejections", 7))
         + int(sc.get("v15_adversarial_rejections", 7))
+        + int(sc.get("v16_adversarial_rejections", 11))
+        + int(sc.get("v17_adversarial_rejections", 11))
     )
 
     mn_live = nh.get("mainnet_rpc_live", mn.get("mainnet_rpc_live")) is True
@@ -505,7 +507,7 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
     page = _page_head(
         "/bank",
         "Valun Mainnet Bank | Hal Finney 2010 Bitcoin-Settled Free Banking",
-        "Live Ergo Mainnet status and 67/67 Ergo 6.0.8 Sigma VM proofs. V14 Bitcoin-SPV Real Bills "
+        f"Live Ergo Mainnet status and {total_vm} Ergo 6.0.8 Sigma VM proofs. V14 Bitcoin-SPV Real Bills "
         "tested on BTC #980,061 with a 0B proof and a gasless default claim for a 0.000 ERG agent. MIT.",
         "og-bank.png",
     ) + f"""<style>
@@ -978,7 +980,7 @@ def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     v15v = sc.get("v15_zk_solvency_vault", {})
     nums_h = str(sc.get("v15_nums_pedersen_h_hex") or "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53")
     v15_proofs = str(sc.get("v15_vm_proofs_passed", "14/14"))
-    total_vm = str(sc.get("total_ergo6_vm_proofs", "67/67"))
+    total_vm = str(sc.get("total_ergo6_vm_proofs", "103/103"))
     live = nh.get("mainnet_rpc_live", mn.get("mainnet_rpc_live")) is True
     if live and _live_boxes(mn, "live_v15_dark_bills"):
         evidence = "Check the shielded bill on Ergo Mainnet Explorer. You’ll see the collateral and an R6 commitment, with no plaintext face value."
