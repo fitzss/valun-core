@@ -1114,6 +1114,7 @@ class DirectPeerTransport:
         get_bank_status: Callable[[], dict[str, Any]] | None = None,
         get_mainnet_status: Callable[[], dict[str, Any]] | None = None,
         get_proof_of_reserves: Callable[[], dict[str, Any]] | None = None,
+        get_treasury_status: Callable[[], dict[str, Any]] | None = None,
         on_bank_post: Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     ) -> None:
         self.host = host
@@ -1124,6 +1125,7 @@ class DirectPeerTransport:
         self._get_bank_status = get_bank_status
         self._get_mainnet_status = get_mainnet_status
         self._get_proof_of_reserves = get_proof_of_reserves
+        self._get_treasury_status = get_treasury_status
         self._on_bank_post = on_bank_post
         self._server: _ValunThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -1157,6 +1159,7 @@ class DirectPeerTransport:
             get_bank_status = self._get_bank_status
             get_mainnet_status = self._get_mainnet_status
             get_proof_of_reserves = self._get_proof_of_reserves
+            get_treasury_status = self._get_treasury_status
             handle_bank_post = self._on_bank_post
 
             class _Handler(BaseHTTPRequestHandler):
@@ -1277,6 +1280,12 @@ class DirectPeerTransport:
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
+                    if path == "/bank/treasury" and get_treasury_status is not None:
+                        try:
+                            self._send_json(200, get_treasury_status())
+                        except Exception as exc:
+                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        return
                     if path == "/privacy" and get_bank_status is not None:
                         try:
                             bstat = get_bank_status()
@@ -1336,6 +1345,7 @@ class DirectPeerTransport:
                             "/bank/mainnet/prepare-zk-bill",
                             "/bank/mainnet/audit-zk-bills",
                             "/bank/mainnet/broadcast",
+                            "/bank/treasury/prepare-sweep",
                             "/bank/privacy/shield-bill",
                             "/bank/privacy/view-decrypt",
                             "/bank/privacy/zk-conservation",

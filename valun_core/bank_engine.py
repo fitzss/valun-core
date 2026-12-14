@@ -57,6 +57,21 @@ from .ergo_tx import (
     sigma_long,
 )
 from .schnorr import KeyPair, validate_pubkey
+from .treasury import (
+    HIGH_WATER_TRIGGER_NANOERG,
+    OPERATING_FLOAT_FLOOR_NANOERG,
+    OPERATING_HOT_WALLET_ADDRESS,
+    OWNER_FEE_SPLIT_BPS,
+    OWNER_TREASURY_ADDRESS,
+    OWNER_TREASURY_ERGO_TREE_HEX,
+    TreasurySecurityError,
+    build_mainnet_treasury_sweep_tx,
+    compute_settlement_fee_split,
+    get_live_treasury_status,
+    get_verified_dust_test,
+    load_payout_log,
+    validate_owner_treasury_address,
+)
 from .zk_privacy import (
     NUMS_H_HEX,
     StealthIdentity,
@@ -524,6 +539,7 @@ class AutonomousBankEngine:
                 "signature_hex": sig_hex,
                 "quote": quote_body,
                 "ergo_v12_tx_blueprint": tx_blueprint,
+                "treasury_routing": compute_settlement_fee_split(fee_nanoerg),
             }
 
     # ------------------------------------------------------------------
@@ -670,6 +686,7 @@ class AutonomousBankEngine:
                 "signature_hex": sig_hex,
                 "quote": quote_body,
                 "ergo_v12_tx_blueprint": tx_blueprint,
+                "treasury_routing": compute_settlement_fee_split(spread_nanoerg),
             }
 
     # ------------------------------------------------------------------
@@ -791,6 +808,7 @@ class AutonomousBankEngine:
                 "signature_hex": sig_hex,
                 "quote": quote_body,
                 "ergo_v12_tx_blueprint": tx_blueprint,
+                "treasury_routing": compute_settlement_fee_split(toll_nanoerg),
             }
 
     # ------------------------------------------------------------------
@@ -1020,10 +1038,23 @@ class AutonomousBankEngine:
                 ),
             },
             "avl_digest_hex": self._get_avl_digest_hex(),
+            "owner_treasury": {
+                "address": OWNER_TREASURY_ADDRESS,
+                "ergo_tree_hex": OWNER_TREASURY_ERGO_TREE_HEX,
+                "immutable": True,
+                "operating_hot_wallet": OPERATING_HOT_WALLET_ADDRESS,
+                "operating_float_floor_nanoerg": OPERATING_FLOAT_FLOOR_NANOERG,
+                "high_water_trigger_nanoerg": HIGH_WATER_TRIGGER_NANOERG,
+                "settlement_fee_split_owner_bps": OWNER_FEE_SPLIT_BPS,
+                "dust_test_verified": get_verified_dust_test(load_payout_log()) is not None,
+                "confirmed_dust_tx_id": (get_verified_dust_test(load_payout_log()) or {}).get("tx_id"),
+            },
             "ergo_chain": chain,
             "mainnet": mn,
             "desks": {
                 "status": "GET /bank/status",
+                "treasury": "GET /bank/treasury",
+                "treasury_prepare_sweep": "POST /bank/treasury/prepare-sweep",
                 "proof_of_reserves": "GET /bank/reserves.json",
                 "mainnet_dashboard": "GET /bank/mainnet",
                 "prepare_mainnet_genesis": "POST /bank/mainnet/prepare-genesis",
@@ -1064,6 +1095,7 @@ class AutonomousBankEngine:
             "dual_node_verified": bool(cons.get("dual_node_verified")),
             "invariants_clean": bool(cons.get("invariants_clean", True)),
             "bank_hot_pubkey": self.bank_hot_pubkey33.hex(),
+            "owner_treasury_address": OWNER_TREASURY_ADDRESS,
             "avl_digest_hex": self._get_avl_digest_hex(),
             "onchain_totals_nanoerg": {k: int(v) for k, v in tot.items()},
             "ergo6_vm_proofs_total": 14 + v12_p + v13_p + v14_p + v15_p,
@@ -1156,6 +1188,41 @@ class AutonomousBankEngine:
         snap["bank_hot_pubkey"] = self.bank_hot_pubkey33.hex()
         snap["avl_digest_hex"] = self._get_avl_digest_hex()
         return snap
+
+    def treasury_status(self, *, provided_utxos: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """Return live two-tier Operating Float + Immutable Owner Treasury status & payout audit log."""
+        try:
+            res = get_live_treasury_status(
+                client=self.mainnet_client,
+                provided_utxos=provided_utxos,
+            )
+            res["bank_hot_pubkey"] = self.bank_hot_pubkey33.hex()
+            return res
+        except TreasurySecurityError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+    def prepare_treasury_sweep(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Build an exact unsigned Mainnet sweep or bounded dust-test TX strictly to immutable OWNER_TREASURY_ADDRESS."""
+        try:
+            dest = str(payload.get("destination_address") or OWNER_TREASURY_ADDRESS).strip()
+            validate_owner_treasury_address(dest)
+            return build_mainnet_treasury_sweep_tx(
+                client=self.mainnet_client,
+                from_address=str(payload.get("from_address") or OPERATING_HOT_WALLET_ADDRESS).strip(),
+                destination_address=dest,
+                dust_test_mode=bool(payload.get("dust_test_mode", False)),
+                dust_amount_nanoerg=int(payload.get("dust_amount_nanoerg", 2_000_000)),
+                operating_float_floor_nanoerg=int(
+                    payload.get("operating_float_floor_nanoerg", OPERATING_FLOAT_FLOOR_NANOERG)
+                ),
+                provided_utxos=payload.get("utxos") if isinstance(payload.get("utxos"), list) else None,
+                creation_height=int(payload["creation_height"]) if payload.get("creation_height") is not None else None,
+                dust_test_verified=(
+                    bool(payload["dust_test_verified"]) if payload.get("dust_test_verified") is not None else None
+                ),
+            )
+        except (TreasurySecurityError, ErgoMainnetError) as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
 
     def prepare_mainnet_genesis(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Build an exact EIP-12 & Ergo 6.0.8 unsigned Mainnet V12 Genesis TX from real Mainnet UTXOs."""

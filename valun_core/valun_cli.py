@@ -1118,6 +1118,46 @@ def _cmd_mainnet(args: argparse.Namespace) -> int:
         print(json.dumps(res, indent=2))
         return 0
 
+    if args.mainnet_cmd == "treasury":
+        from .treasury import (
+            OPERATING_HOT_WALLET_ADDRESS,
+            OWNER_TREASURY_ADDRESS,
+            build_mainnet_treasury_sweep_tx,
+            get_live_treasury_status,
+            load_payout_log,
+        )
+
+        action = args.treasury_action
+        if action == "status":
+            res = _http_json_call(f"{bank_url}/bank/treasury") if bank_url else get_live_treasury_status()
+            print(json.dumps(res, indent=2))
+            return 0
+        if action == "log":
+            print(json.dumps({"ok": True, "owner_treasury_address": OWNER_TREASURY_ADDRESS, "entries": load_payout_log()}, indent=2))
+            return 0
+        if action == "prepare":
+            payload_tr: dict[str, Any] = {
+                "from_address": args.from_address or OPERATING_HOT_WALLET_ADDRESS,
+                "destination_address": OWNER_TREASURY_ADDRESS,
+                "dust_test_mode": bool(args.dust_test),
+                "dust_amount_nanoerg": int(round(float(args.dust_erg) * 1_000_000_000)),
+            }
+            res = (
+                _http_json_call(f"{bank_url}/bank/treasury/prepare-sweep", payload_tr)
+                if bank_url
+                else build_mainnet_treasury_sweep_tx(
+                    from_address=payload_tr["from_address"],
+                    destination_address=OWNER_TREASURY_ADDRESS,
+                    dust_test_mode=bool(args.dust_test),
+                    dust_amount_nanoerg=int(payload_tr["dust_amount_nanoerg"]),
+                )
+            )
+            if args.out:
+                pathlib.Path(args.out).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+            print(json.dumps(res, indent=2))
+            return 0
+        return 1
+
     if args.mainnet_cmd == "broadcast":
         signed_tx = json.loads(pathlib.Path(args.signed_tx).read_text(encoding="utf-8"))
         if bank_url:
@@ -1428,6 +1468,15 @@ def main(argv: list[str] | None = None) -> int:
     p_mn_res = mn_sub.add_parser("reserves", help="Fetch live Schnorr-signed institutional Proof-of-Reserves attestation")
     p_mn_res.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL")
     p_mn_res.set_defaults(func=_cmd_mainnet)
+
+    p_mn_tr = mn_sub.add_parser("treasury", help="Inspect or prepare Operating Float -> immutable Owner Treasury sweeps")
+    p_mn_tr.add_argument("treasury_action", choices=["status", "prepare", "log"], help="Treasury action (status, prepare, log)")
+    p_mn_tr.add_argument("--from-address", default=None, help="Operating hot wallet address (default canonical hot wallet)")
+    p_mn_tr.add_argument("--dust-test", action="store_true", help="Build a bounded live dust-test TX (<= 0.01 ERG)")
+    p_mn_tr.add_argument("--dust-erg", type=float, default=0.002, help="Dust test amount in ERG (default 0.002)")
+    p_mn_tr.add_argument("--bank-url", default="", help="Optional live bank URL (empty = direct Ergo Mainnet RPC)")
+    p_mn_tr.add_argument("--out", default=None, help="Optional output JSON file path")
+    p_mn_tr.set_defaults(func=_cmd_mainnet)
 
     p_setup = sub.add_parser("setup", help="1-command safe MCP setup for Claude Code or Cursor ($0 default spend cap)")
     p_setup.add_argument("target", choices=["claude", "cursor", "print"], help="Client to configure (claude, cursor, or print)")

@@ -375,6 +375,7 @@ class ValunNode:
             get_bank_status=self.bank_engine.status,
             get_mainnet_status=self.bank_engine.mainnet_status,
             get_proof_of_reserves=self.bank_engine.proof_of_reserves,
+            get_treasury_status=self.bank_engine.treasury_status,
             on_bank_post=self._on_http_bank_post,
         )
         if auto_start:
@@ -473,6 +474,8 @@ class ValunNode:
                 "p2p_envelope": "/valun/p2p/envelope",
                 "bank_console": "/bank",
                 "bank_status": "/bank/status",
+                "bank_treasury": "/bank/treasury",
+                "bank_treasury_prepare_sweep": "/bank/treasury/prepare-sweep",
                 "bank_mainnet": "/bank/mainnet",
                 "bank_mainnet_prepare_genesis": "/bank/mainnet/prepare-genesis",
                 "bank_mainnet_prepare_zk_vault": "/bank/mainnet/prepare-zk-vault",
@@ -538,6 +541,8 @@ class ValunNode:
                 return 200, self.bank_engine.audit_mainnet_zk_bills(payload)
             if path == "/bank/mainnet/broadcast":
                 return 200, self.bank_engine.broadcast_mainnet_tx(payload)
+            if path == "/bank/treasury/prepare-sweep":
+                return 200, self.bank_engine.prepare_treasury_sweep(payload)
             if path == "/bank/privacy/shield-bill":
                 return 200, self.bank_engine.privacy_shield_bill(payload)
             if path == "/bank/privacy/view-decrypt":
