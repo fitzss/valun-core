@@ -1303,6 +1303,7 @@ class DirectPeerTransport:
                             "/bank/mainnet/prepare-genesis",
                             "/bank/mainnet/prepare-withdraw",
                             "/bank/mainnet/prepare-real-bill",
+                            "/bank/mainnet/prepare-btc-bill",
                             "/bank/mainnet/broadcast",
                         )
                         and handle_bank_post is not None

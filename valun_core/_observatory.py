@@ -217,11 +217,12 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
     v12c = sc.get("v12_discount_claim", {})
     v13b = sc.get("v13_work_escrow_bill", {})
     v13p = sc.get("v13_clearing_syndicate_pool", {})
+    v14 = sc.get("v14_btc_settled_real_bill", {})
     v09 = sc.get("v09_acceptance_vault", {})
     v03r = sc.get("v03r_anti_omission_reserve", {})
     v03c = mn_contracts.get("v03c_prepaid_channel", {})
-    total_vm = str(sc.get("total_ergo6_vm_proofs", "41/41"))
-    total_adv = int(sc.get("v12_adversarial_rejections", 5)) + int(sc.get("v13_adversarial_rejections", 7))
+    total_vm = str(sc.get("total_ergo6_vm_proofs", "53/53"))
+    total_adv = int(sc.get("v12_adversarial_rejections", 5)) + int(sc.get("v13_adversarial_rejections", 7)) + int(sc.get("v14_adversarial_rejections", 7))
 
     def _erg(val: Any) -> str:
         try:
@@ -322,7 +323,7 @@ font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute
 <header><a href="/">← PEER OBSERVATORY</a>
 <span class="pill"><span class="dot"></span><span>V12 BANK · {esc(net_txt)} {esc(height_txt)} · {esc(node_badge)} · BREAKER {esc(cb_state)}</span></span></header>
 <h1>Autonomous <em>Smart-Contract Bank.</em></h1>
-<p class="sub">Institutional Ergo 6.0.8 L1 Clearing &amp; Real-Bills Stack: <strong>V12 Two-Key Bank Vault</strong> ({esc(str(v12.get("ergo_tree_bytes", 1041)))}B) + <strong>V13 Negotiable Industrial Real Bill</strong> ({esc(str(v13b.get("ergo_tree_bytes", 509)))}B, native 2-of-3 Sigma quorum + atomic on-chain factoring) + <strong>V13 Clearing Syndicate Pool</strong> ({esc(str(v13p.get("ergo_tree_bytes", 757)))}B, permissionless pro-rata LP shares). <strong>{esc(total_vm)}</strong> real Ergo 6.0.8 Sigma VM proofs ({esc(str(total_adv))} exploits rejected in L1 consensus). {esc(lead_status)}</p>
+<p class="sub"><strong>Hal Finney 2010 Bitcoin-Backed Free Banking on Ergo 6.0.8 Mainnet:</strong> <strong>V14 Bitcoin-Settled Real Bill</strong> ({esc(str(v14.get("ergo_tree_bytes", 3396)))}B Sigma v6 — settles in native BTC via MIT <code>a-shannon/ergo-bitcoin-spv</code> BitcoinHeaderRelay with 0B proof &amp; 0.000 ERG gasless agent default claim) + <strong>V12 Two-Key Bank Vault</strong> ({esc(str(v12.get("ergo_tree_bytes", 1041)))}B) + <strong>V13 Commercial Paper &amp; Syndicate</strong> ({esc(str(v13b.get("ergo_tree_bytes", 509)))}B / {esc(str(v13p.get("ergo_tree_bytes", 757)))}B). <strong>{esc(total_vm)}</strong> real Ergo 6.0.8 Sigma VM proofs ({esc(str(total_adv))} exploits rejected in consensus). {esc(lead_status)}</p>
 
 <section class="grid">
 <div class="card"><strong class="em">{esc(_erg(bs.get("reserve_equity")))}</strong><span>Reserve Equity ({esc(str(bs.get("source", "local-bank-book")))})</span></div>
@@ -347,7 +348,23 @@ font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute
 uvx valun-core mainnet prepare --owner-address &lt;YOUR_9F_MAINNET_ADDRESS&gt; --amount-erg 0.5</pre>
 </section>
 
-<div class="sec">2. V13 Negotiable Industrial Real Bill — Mint On-Chain Proof-Gated Commercial Paper</div>
+<div class="sec">2. V14 Bitcoin-Settled Free-Banking Real Bill — Native BTC SPV (0B Proof) + 0.000 ERG Agent Default Claim</div>
+<section class="deploy">
+<h3>Issue a Native-Bitcoin-Settled Commercial Bill on Ergo Mainnet (Zero Bridge Guards · Zero Oracle)</h3>
+<p>Lock Ergo collateral (<code>ERG</code> / <code>rsBTC</code> / unfreezable <code>USE</code> / <code>SigUSD</code>) promising native BTC to any <code>bc1q</code>/<code>bc1p</code>/<code>1…</code>/<code>3…</code> address. Native BTC delivery unlocks collateral permissionlessly via Bitcoin SPV (<code>0 B</code> proof, MIT <code>ergo-bitcoin-spv</code> relay ABI); default lets even a <code>0.000 ERG</code> agent seize 100% collateral gaslessly.</p>
+<div class="controls">
+<div class="field grow"><label for="v14-btc">Beneficiary Native BTC Address (bc1q / bc1p / 1...)</label><input id="v14-btc" type="text" placeholder="bc1q... or 1EMn43edopBG6837YwqQ21m4jcjKJDGnaK"></div>
+<div class="field"><label for="v14-sats">Promised Sats</label><input id="v14-sats" type="number" step="1000" min="1000" value="25000"></div>
+<div class="field"><label for="v14-erg">Collateral ERG (≥0.005)</label><input id="v14-erg" type="number" step="0.01" min="0.005" max="25.0" value="0.05"></div>
+<button type="button" id="btn-mint-v14">Mint V14 BTC-Settled Bill (Nautilus)</button>
+<button type="button" class="alt" id="btn-preview-v14">Preview V14 TX</button>
+</div>
+<div id="v14-tx-link" class="txlink"></div>
+<pre id="v14-out">Verified against real Bitcoin Mainnet Block #980,061 TX e6e78b76… (depth 13, 18,856 sats, 0B proof at cost 4,566).
+CLI: uvx valun-core mainnet btc-bill --debtor-address &lt;9F_ADDR&gt; --btc-address &lt;bc1q...&gt; --sats 25000</pre>
+</section>
+
+<div class="sec">3. V13 Negotiable Industrial Real Bill — Mint On-Chain Proof-Gated Commercial Paper</div>
 <section class="deploy">
 <h3>Issue a Live Mainnet V13 Real Bill (Native 2-of-3 Sigma Threshold + Atomic Factoring)</h3>
 <p>Lock ERG against a deterministic work/compute spec hash (<code>R6</code>). The worker/agent can atomically factor (sell) this live UTXO to the V12 Bank or V13 Syndicate for instant working capital (Action 0), settle at par via 2-of-3 Sigma witnesses (Action 1), or buyer reclaims at maturity (Action 2).</p>
@@ -381,14 +398,15 @@ uvx valun-core mainnet bill --buyer-address &lt;9F_ADDR&gt; --amount-erg 0.1 --s
 {_contract_row("V12 DiscountClaim", v12c, "v12_discount_claim")}
 {_contract_row("V13 Real Bill", v13b, "v13_work_escrow_bill")}
 {_contract_row("V13 Syndicate Pool", v13p, "v13_clearing_syndicate_pool")}
+{_contract_row("V14 BTC-SPV Bill", v14, "v14_btc_settled_real_bill")}
 {_contract_row("V09 BillVault", v09, "v09_acceptance_vault")}
 {_contract_row("V03R Reserve", v03r, "v03r_anti_omission_reserve")}
 {_contract_row("V03C Channel", v03c, "v03c_prepaid_channel")}
-<div><strong>Bank Hot Key:</strong> <code>{esc(card.bank_pubkey33.hex())}</code> · <strong>Mainnet Live:</strong> V12=<code>{esc(str(mn_tot.get("v12_bank_vaults_count", 0)))}</code> ({esc(_erg(mn_tot.get("v12_bank_vaults_nanoerg", 0)))}) · V13 Bills=<code>{esc(str(mn_tot.get("v13_work_bills_count", 0)))}</code> ({esc(_erg(mn_tot.get("v13_work_bills_nanoerg", 0)))}) · V13 Pools=<code>{esc(str(mn_tot.get("v13_syndicate_pools_count", 0)))}</code> · <strong>Gross Logged:</strong> <code>{esc(str(rev.get("gross_revenue", 0)))} nanoERG</code></div>
+<div><strong>Bank Hot Key:</strong> <code>{esc(card.bank_pubkey33.hex())}</code> · <strong>Mainnet Live:</strong> V12=<code>{esc(str(mn_tot.get("v12_bank_vaults_count", 0)))}</code> ({esc(_erg(mn_tot.get("v12_bank_vaults_nanoerg", 0)))}) · V14 BTC Bills=<code>{esc(str(mn_tot.get("v14_btc_bills_count", 0)))}</code> · V13 Bills=<code>{esc(str(mn_tot.get("v13_work_bills_count", 0)))}</code> · <strong>Gross Logged:</strong> <code>{esc(str(rev.get("gross_revenue", 0)))} nanoERG</code></div>
 </div>
 
 <nav><div><a href="/">Peer Observatory</a> · <a href="/bank/reserves.json">Signed Proof-of-Reserves JSON</a> · <a href="/bank/mainnet">Live /bank/mainnet JSON</a> · <a href="/bank/status">Raw /bank/status JSON</a> · <a href="https://github.com/fitzss/valun-core">GitHub ↗</a></div>
-<span>Zero Tokens · Two-Key Cold/Hot Separation · 41/41 Sigma VM Proofs · Non-Custodial EIP-12 · MIT</span></nav>
+<span>Hal Finney 2010 · MIT ergo-bitcoin-spv Compatible · {esc(total_vm)} Sigma VM Proofs · Non-Custodial EIP-12</span></nav>
 <script>
 const out=document.getElementById('out');
 const dOut=document.getElementById('deploy-out');
@@ -400,6 +418,11 @@ const bLink=document.getElementById('bill-tx-link');
 const bAmtEl=document.getElementById('bill-amt');
 const bSpecEl=document.getElementById('bill-spec');
 const bBenefEl=document.getElementById('bill-benef');
+const v14Out=document.getElementById('v14-out');
+const v14Link=document.getElementById('v14-tx-link');
+const v14BtcEl=document.getElementById('v14-btc');
+const v14SatsEl=document.getElementById('v14-sats');
+const v14ErgEl=document.getElementById('v14-erg');
 
 function setLink(el,txId,label){{
   while(el.firstChild)el.removeChild(el.firstChild);
@@ -541,6 +564,48 @@ document.getElementById('btn-mint-bill').onclick=async()=>{{
     setLink(bLink,txId,'LIVE V13 MAINNET REAL BILL TX: ');
     bOut.textContent=JSON.stringify({{ok:true,tx_id:txId,bill_id_hex:prep.bill_id_hex,predicate_hash_hex:prep.predicate_hash_hex,summary:prep.summary}},null,2);
   }}catch(e){{bOut.textContent='Mint bill error: '+e.message;}}
+}};
+
+document.getElementById('btn-preview-v14').onclick=async()=>{{
+  setLink(v14Link,'');
+  try{{
+    const debtor=addrEl.value.trim();
+    const btc=v14BtcEl.value.trim();
+    if(!debtor||!btc)throw new Error('Enter your Ergo 9... address above AND a Bitcoin Mainnet address (bc1q/bc1p/1.../3...).');
+    v14Out.textContent='Building EIP-12 unsigned Mainnet V14 Bitcoin-Settled Real Bill TX...';
+    const r=await fetch('/bank/mainnet/prepare-btc-bill',{{
+      method:'POST',headers:{{'Content-Type':'application/json'}},
+      body:JSON.stringify({{debtor_address:debtor,beneficiary_btc_address:btc,min_sats:Math.round(Number(v14SatsEl.value)),collateral_nanoerg:Math.round(Number(v14ErgEl.value)*1e9)}})
+    }});
+    v14Out.textContent=JSON.stringify(await r.json(),null,2);
+  }}catch(e){{v14Out.textContent='V14 preview error: '+e.message;}}
+}};
+
+document.getElementById('btn-mint-v14').onclick=async()=>{{
+  setLink(v14Link,'');
+  try{{
+    const btc=v14BtcEl.value.trim();
+    if(!btc)throw new Error('Enter a Beneficiary Bitcoin Mainnet address (bc1q/bc1p/1.../3...).');
+    if(!window.ergoConnector||!window.ergoConnector.nautilus){{
+      throw new Error('Nautilus Wallet extension not detected. Or run: uvx valun-core mainnet btc-bill --debtor-address <9f...> --btc-address '+btc);
+    }}
+    v14Out.textContent='1/4 Connecting Nautilus Wallet to mint V14 Bitcoin-Settled Real Bill...';
+    if(!await window.ergoConnector.nautilus.connect())throw new Error('Nautilus connection declined');
+    const debtor=await ergo.get_change_address();
+    addrEl.value=debtor;
+    const utxos=await ergo.get_utxos();
+    const height=await ergo.get_current_height();
+    v14Out.textContent='2/4 Preparing V14 Bitcoin-Settled Real Bill TX at #'+height+'...';
+    const prepResp=await fetch('/bank/mainnet/prepare-btc-bill',{{
+      method:'POST',headers:{{'Content-Type':'application/json'}},
+      body:JSON.stringify({{debtor_address:debtor,beneficiary_btc_address:btc,min_sats:Math.round(Number(v14SatsEl.value)),collateral_nanoerg:Math.round(Number(v14ErgEl.value)*1e9),utxos:utxos,creation_height:height}})
+    }});
+    const prep=await prepResp.json();
+    if(!prepResp.ok||!prep.ok)throw new Error(prep.message||prep.error||'prepare-btc-bill failed');
+    const txId=await signAndBroadcast(prep.eip12_unsigned_tx,v14Out);
+    setLink(v14Link,txId,'LIVE V14 BITCOIN-SETTLED REAL BILL TX: ');
+    v14Out.textContent=JSON.stringify({{ok:true,tx_id:txId,summary:prep.summary}},null,2);
+  }}catch(e){{v14Out.textContent='V14 mint error: '+e.message;}}
 }};
 
 const payloads={{

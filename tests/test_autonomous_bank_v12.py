@@ -13,9 +13,11 @@ from valun_core.ergo_mainnet import (
     ErgoMainnetClient,
     ErgoMainnetError,
     _B58_ALPHABET,
+    btc_address_to_scriptpubkey,
     decode_mainnet_p2pk_address,
     decode_v12_vault_box,
     decode_v13_work_bill_box,
+    decode_v14_btc_bill_box,
 )
 from valun_core.ergo_tx import DEFAULT_TX_FEE_NANOERG, p2pk_ergo_tree_hex
 from valun_core.node import ValunNode
@@ -67,7 +69,10 @@ def test_v12_contracts_vm_proofs_and_mainnet_genesis_bundle() -> None:
     assert res["v13_syndicate_pool_ergotree_bytes"] == 757
     assert res["v13_industrial_vm_proofs_passed"] == "15/15"
     assert res["v13_industrial_adversarial_rejections"] == 7
-    assert res["total_ergo6_vm_proofs_passed"] == "41/41"
+    assert res["v14_btc_bill_ergotree_bytes"] == 3396
+    assert res["v14_btc_spv_vm_proofs_passed"] == "12/12"
+    assert res["v14_btc_spv_adversarial_rejections"] == 7
+    assert res["total_ergo6_vm_proofs_passed"] == "53/53"
 
     genesis = json.loads((ROOT / "contracts" / "V12_MAINNET_BANK_GENESIS.json").read_text(encoding="utf-8"))
     assert genesis["status"] == "STAGED_AWAITING_OWNER_COLD_KEY_FUNDING"
@@ -416,10 +421,53 @@ def test_ergo_mainnet_p2pk_decoder_genesis_builder_watchdog_and_endpoints(tmp_pa
         assert dec_bill["endorsement_count"] == 0
         assert dec_bill["min_factor_floor_nanoerg"] == 95_000_000
 
-        # 8. Schnorr-signed Public Proof-of-Reserves (`GET /bank/reserves.json`)
+        # 8. Pure-Python Bitcoin Mainnet address codec (P2PKH 1..., Bech32 bc1q, Taproot bc1p) + V14 BTC-Settled Real Bill
+        spk_p2pkh = btc_address_to_scriptpubkey("1EMn43edopBG6837YwqQ21m4jcjKJDGnaK")
+        assert len(spk_p2pkh) == 25 and spk_p2pkh.startswith(b"\x76\xa9\x14")
+        spk_segwit = btc_address_to_scriptpubkey("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")
+        assert len(spk_segwit) == 22 and spk_segwit.startswith(b"\x00\x14")
+        spk_taproot = btc_address_to_scriptpubkey("bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0")
+        assert len(spk_taproot) == 34 and spk_taproot.startswith(b"\x51\x20")
+        try:
+            btc_address_to_scriptpubkey("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx")
+            raise AssertionError("Bitcoin testnet address must be rejected")
+        except ErgoMainnetError as exc:
+            assert exc.error_code == "E_BAD_BTC_ADDRESS"
+
+        st_v14, v14_resp = _http_json(
+            f"{base}/bank/mainnet/prepare-btc-bill",
+            {
+                "debtor_address": owner_mainnet_addr,
+                "beneficiary_btc_address": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+                "beneficiary_ergo_address": other_addr,
+                "min_sats": 25_000,
+                "collateral_nanoerg": 50_000_000,
+                "utxos": synthetic_utxos,
+                "creation_height": 1_937_750,
+            },
+        )
+        assert st_v14 == 200 and v14_resp["ok"] is True
+        assert v14_resp["summary"]["zero_erg_agent_default_claim"] is True
+        assert v14_resp["summary"]["preserved_non_erg_tokens"] == 1
+        v14_out0 = v14_resp["ergo_node_unsigned_tx"]["outputs"][0]
+        dec_v14 = decode_v14_btc_bill_box({
+            "boxId": "99" * 32,
+            "transactionId": "aa" * 32,
+            "value": v14_out0["value"],
+            "creationHeight": v14_out0["creationHeight"],
+            "additionalRegisters": v14_out0["additionalRegisters"],
+        })
+        assert dec_v14["valid_v14_btc_bill"] is True
+        assert dec_v14["expected_btc_spk_hex"] == spk_segwit.hex()
+        assert dec_v14["min_sats"] == 25_000
+        assert dec_v14["endorsement_count"] == 0
+
+        # 9. Schnorr-signed Public Proof-of-Reserves (`GET /bank/reserves.json`)
         st_res, por = _http_json(f"{base}/bank/reserves.json")
         assert st_res == 200 and por["ok"] is True
-        assert por["attestation"]["ergo6_vm_proofs_total"] == 41
+        assert por["attestation"]["ergo6_vm_proofs_total"] == 53
+        assert len(por["contracts"]) == 8
+        assert "v14_btc_settled_real_bill" in por["contracts"]
         assert "v13_work_escrow_bill" in por["contracts"]
         assert "v13_clearing_syndicate_pool" in por["contracts"]
         por_digest = domain_hash_cbor("valun/bank/proof-of-reserves/1", por["attestation"])

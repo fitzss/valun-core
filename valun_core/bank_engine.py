@@ -245,6 +245,10 @@ class AutonomousBankEngine:
         except Exception:
             self._v13_vm_proofs = {}
         try:
+            self._v14_vm_proofs = _load_bundled_json("V14_BTC_SPV_VM_PROOFS.json")
+        except Exception:
+            self._v14_vm_proofs = {}
+        try:
             self._testnet_proofs = _load_bundled_json("ERGO_TESTNET_LIVE_PROOFS.json")
         except Exception:
             self._testnet_proofs = {}
@@ -955,6 +959,7 @@ class AutonomousBankEngine:
                 "v12_discount_claim": self._contract_meta("v12_discount_claim.es"),
                 "v13_work_escrow_bill": self._contract_meta("v13_work_escrow_bill.es"),
                 "v13_clearing_syndicate_pool": self._contract_meta("v13_clearing_syndicate_pool.es"),
+                "v14_btc_settled_real_bill": self._contract_meta("v14_btc_settled_real_bill.es"),
                 "v09_acceptance_vault": self._contract_meta("v09_acceptance_vault.es"),
                 "v03r_anti_omission_reserve": self._contract_meta("v03r_anti_omission_reserve.es"),
                 "v12_vm_proofs_passed": (
@@ -969,9 +974,15 @@ class AutonomousBankEngine:
                     else "pending"
                 ),
                 "v13_adversarial_rejections": int(self._v13_vm_proofs.get("adversarial_rejections", 0)),
+                "v14_vm_proofs_passed": (
+                    f"{self._v14_vm_proofs.get('cases_passed', 0)}/{self._v14_vm_proofs.get('cases_total', 0)}"
+                    if self._v14_vm_proofs
+                    else "pending"
+                ),
+                "v14_adversarial_rejections": int(self._v14_vm_proofs.get("adversarial_rejections", 0)),
                 "total_ergo6_vm_proofs": (
-                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0))}/"
-                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0))}"
+                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0)) + int(self._v14_vm_proofs.get('cases_passed', 0))}/"
+                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0)) + int(self._v14_vm_proofs.get('cases_total', 0))}"
                 ),
                 "public_testnet_confirmed_txs": int(
                     self._testnet_proofs.get("summary", {}).get("confirmed_protocol_transactions", 16)
@@ -987,6 +998,7 @@ class AutonomousBankEngine:
                 "prepare_mainnet_genesis": "POST /bank/mainnet/prepare-genesis",
                 "prepare_mainnet_withdraw": "POST /bank/mainnet/prepare-withdraw",
                 "prepare_mainnet_real_bill": "POST /bank/mainnet/prepare-real-bill",
+                "prepare_mainnet_btc_bill": "POST /bank/mainnet/prepare-btc-bill",
                 "broadcast_mainnet_tx": "POST /bank/mainnet/broadcast",
                 "underwrite": "POST /bank/quote/underwrite",
                 "discount": "POST /bank/quote/discount",
@@ -1001,6 +1013,7 @@ class AutonomousBankEngine:
         tot = mn.get("onchain_totals_nanoerg", {})
         v12_p = int(self._v12_vm_proofs.get("cases_passed", 0))
         v13_p = int(self._v13_vm_proofs.get("cases_passed", 0))
+        v14_p = int(self._v14_vm_proofs.get("cases_passed", 0))
         attestation = {
             "schema": "valun-proof-of-reserves/1",
             "attested_at": int(time.time()),
@@ -1012,7 +1025,7 @@ class AutonomousBankEngine:
             "bank_hot_pubkey": self.bank_hot_pubkey33.hex(),
             "avl_digest_hex": self._get_avl_digest_hex(),
             "onchain_totals_nanoerg": {k: int(v) for k, v in tot.items()},
-            "ergo6_vm_proofs_total": 14 + v12_p + v13_p,
+            "ergo6_vm_proofs_total": 14 + v12_p + v13_p + v14_p,
             "covenant_blake2b256": {
                 k: str(v.get("ergo_tree_blake2b256", ""))
                 for k, v in mn.get("contracts", {}).items()
@@ -1028,7 +1041,35 @@ class AutonomousBankEngine:
             "live_vaults": mn.get("live_vaults", []),
             "live_v13_bills": mn.get("live_v13_bills", []),
             "live_v13_pools": mn.get("live_v13_pools", []),
+            "live_v14_btc_bills": mn.get("live_v14_btc_bills", []),
         }
+
+    def prepare_mainnet_btc_bill(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Build an exact EIP-12 & Ergo 6.0.8 TX minting a live Mainnet V14 Bitcoin-Settled Real Bill."""
+        debtor_addr = str(payload.get("debtor_address", "")).strip()
+        btc_addr = str(payload.get("beneficiary_btc_address", "")).strip()
+        if not debtor_addr or not btc_addr:
+            raise BankEngineError(
+                "debtor_address (Ergo Mainnet 9...) and beneficiary_btc_address (bc1q/bc1p/1.../3...) are required",
+                error_code="E_MISSING_BTC_BILL_FIELDS",
+            )
+        try:
+            return self.mainnet_client.build_mainnet_v14_btc_bill_tx(
+                debtor_address=debtor_addr,
+                beneficiary_btc_address=btc_addr,
+                min_sats=int(payload.get("min_sats", 0)),
+                collateral_nanoerg=int(payload.get("collateral_nanoerg", 50_000_000)),
+                beneficiary_ergo_address=str(payload["beneficiary_ergo_address"]).strip() if payload.get("beneficiary_ergo_address") else None,
+                min_confs=int(payload.get("min_confs", 6)),
+                min_btc_height=int(payload.get("min_btc_height", 980_000)),
+                maturity_blocks=int(payload.get("maturity_blocks", 720)),
+                relay_nft_id_hex=str(payload["relay_nft_id_hex"]).strip() if payload.get("relay_nft_id_hex") else None,
+                work_spec=str(payload.get("work_spec", "valun/v14/btc-settled-real-bill")),
+                provided_utxos=payload.get("utxos") if isinstance(payload.get("utxos"), list) else None,
+                creation_height=int(payload["creation_height"]) if payload.get("creation_height") is not None else None,
+            )
+        except ErgoMainnetError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
 
     def prepare_mainnet_withdraw(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Build an exact Action 4 Sovereign Cold-Key Withdrawal TX from a live Mainnet V12 Vault."""

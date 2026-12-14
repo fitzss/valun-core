@@ -125,7 +125,8 @@ scorex {{
             for es_file in es_files:
                 src = es_file.read_text(encoding="utf-8")
                 src_sha256 = hashlib.sha256(src.encode("utf-8")).hexdigest()
-                code, res = http_json("POST", "/script/p2sAddress", {"source": src, "treeVersion": 1})
+                tree_ver = 3 if es_file.name.startswith("v14_") else 1
+                code, res = http_json("POST", "/script/p2sAddress", {"source": src, "treeVersion": tree_ver})
                 if code != 200 or not isinstance(res, dict) or "address" not in res:
                     print(f"COMPILE_FAIL {es_file.name}: HTTP {code} -> {res}", file=sys.stderr)
                     failed.append((es_file.name, code, res))

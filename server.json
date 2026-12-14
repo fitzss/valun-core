@@ -3,7 +3,7 @@
   "name": "io.github.fitzss/valun-core",
   "title": "Valun Core",
   "description": "Prompt-injection-proof 6-tool agent bank, P2P clearing & Ergo 6.0.8 covenants (zero deps)",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "websiteUrl": "https://fitzss.github.io/valun-core/",
   "repository": {
     "url": "https://github.com/fitzss/valun-core",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "valun-core",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

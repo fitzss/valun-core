@@ -1,0 +1,112 @@
+{
+  "schema": "valun-v14-btc-spv-vm-proofs/1",
+  "compiler": "ergo-6.0.8 (sigmastate offline /script/p2sAddress)",
+  "tree_version": 3,
+  "relay_abi_credit": "Composes with MIT a-shannon/ergo-bitcoin-spv BitcoinHeaderRelay (CONTEXT.dataInputs(0), AvlTree 0x07)",
+  "real_bitcoin_mainnet_proof_fixture": {
+    "btc_height": 980061,
+    "btc_block_hash": "00000000000000000001ee44dab59dc90850cb9a22031b0a828ffaf15eb08570",
+    "btc_txid": "e6e78b761482471dec8db1cfebae108be4aace8217cf99bd7ae408bac73db923",
+    "btc_tx_index": 1,
+    "btc_merkle_depth": 13,
+    "btc_vout": 0,
+    "btc_value_sats": 18856,
+    "btc_recipient_address": "1EMn43edopBG6837YwqQ21m4jcjKJDGnaK",
+    "paired_coinbase_txid": "77a768cba3aca3eaa01db65033e5a594996efccf677d87fea6a3fd24080ee235"
+  },
+  "v14_contract": {
+    "file": "v14_btc_settled_real_bill.es",
+    "ergo_tree_bytes": 3396,
+    "ergo_tree_blake2b256": "08e81b06b6e247bdc2e4cd2d52f2222042e73ccb6d2b025ad3db556a67b93fff",
+    "p2s_address": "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"
+  },
+  "cases_total": 12,
+  "cases_passed": 12,
+  "adversarial_rejections": 7,
+  "cases": [
+    {
+      "case": "v14_path1_real_btc_mainnet_980061_spv_settle_0B",
+      "adversarial": false,
+      "passed": true,
+      "cost": 4566,
+      "result": "TrivialProp(True)"
+    },
+    {
+      "case": "v14_path1_zero_erg_self_funded_btc_spv_settle_0B",
+      "adversarial": false,
+      "passed": true,
+      "cost": 4606,
+      "result": "TrivialProp(True)"
+    },
+    {
+      "case": "v14_path2_zero_erg_agent_default_claim_0B",
+      "adversarial": false,
+      "passed": true,
+      "cost": 1799,
+      "result": "TrivialProp(True)"
+    },
+    {
+      "case": "v14_path0_atomic_btc_real_bill_factoring",
+      "adversarial": false,
+      "passed": true,
+      "cost": 1869,
+      "result": "{\"op\": -51, \"h\": \"030e69d052778561a9724294d2ee0cae2b76608092c5ced5e098a72ec08d4ebb72\"}"
+    },
+    {
+      "case": "v14_path3_multilateral_clearing_coop_release",
+      "adversarial": false,
+      "passed": true,
+      "cost": 1795,
+      "result": "{\"op\": -51, \"h\": \"030e69d052778561a9724294d2ee0cae2b76608092c5ced5e098a72ec08d4ebb72\"}"
+    },
+    {
+      "case": "v14_reject_btc_underpaid_by_1_satoshi",
+      "adversarial": true,
+      "passed": true,
+      "cost": 4558,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v14_reject_wrong_btc_recipient_spk",
+      "adversarial": true,
+      "passed": true,
+      "cost": 4561,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v14_reject_insufficient_btc_confirmations",
+      "adversarial": true,
+      "passed": true,
+      "cost": 1904,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v14_reject_historical_btc_replay",
+      "adversarial": true,
+      "passed": true,
+      "cost": 1894,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v14_reject_fake_relay_nft_spoof",
+      "adversarial": true,
+      "passed": true,
+      "cost": 1799,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v14_reject_early_zero_erg_default_claim",
+      "adversarial": true,
+      "passed": true,
+      "cost": 1791,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v14_reject_diverted_self_funded_fee_output",
+      "adversarial": true,
+      "passed": true,
+      "cost": 1768,
+      "result": "TrivialProp(False)"
+    }
+  ]
+}

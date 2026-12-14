@@ -502,6 +502,8 @@ class ValunNode:
                 return 200, self.bank_engine.prepare_mainnet_withdraw(payload)
             if path == "/bank/mainnet/prepare-real-bill":
                 return 200, self.bank_engine.prepare_mainnet_real_bill(payload)
+            if path == "/bank/mainnet/prepare-btc-bill":
+                return 200, self.bank_engine.prepare_mainnet_btc_bill(payload)
             if path == "/bank/mainnet/broadcast":
                 return 200, self.bank_engine.broadcast_mainnet_tx(payload)
             return 404, {"ok": False, "error": "E_NOT_FOUND", "path": path}

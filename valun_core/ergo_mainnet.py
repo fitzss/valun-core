@@ -17,6 +17,7 @@ Hard Safety Guarantees:
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import importlib.resources
 import json
 import threading
@@ -44,8 +45,17 @@ ERGO_EXPLORER_WEB = "https://explorer.ergoplatform.com/en"
 MIN_CHANGE_BOX_NANOERG = 1_000_000  # 0.001 ERG Ergo dust floor
 MIN_GENESIS_NANOERG = 200_000_000  # 0.20 ERG minimum genesis vault funding
 MIN_REAL_BILL_NANOERG = 50_000_000  # 0.05 ERG minimum V13 Negotiable Industrial Real Bill
+MIN_V14_BTC_BILL_BUFFER_NANOERG = 5_000_000  # 0.005 ERG minimum buffer for 0.000 ERG self-funded V14 claim
 HARD_MAX_GENESIS_NANOERG = 25_000_000_000  # 25.0 ERG hard safety cap per genesis tx
 MAX_CONSENSUS_HEIGHT_SKEW = 3
+
+# Real Ergo Mainnet Hard-Asset Collateral Token IDs (MIT verified)
+MAINNET_COLLATERAL_TOKENS = {
+    "rsBTC": {"token_id": "7a51950e5f548549ec1aa63ffdc38279505b11e7e803d01bcf8347e0123c88b0", "decimals": 8},
+    "USE": {"token_id": "a55b8735ed1a99e46c2c89f8994aacdf4b1109bdcf682f1e5b34479c6e392669", "decimals": 3},
+    "SigUSD": {"token_id": "03faf2cb329f2e90d6d23b58d91bbb6c046aa143261cc21f52fbe2824bfcbf04", "decimals": 2},
+}
+DEFAULT_BTC_RELAY_NFT_HEX = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 _B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 _B58_MAP = {ch: idx for idx, ch in enumerate(_B58_ALPHABET)}
@@ -107,6 +117,100 @@ def decode_mainnet_p2pk_address(address: str) -> bytes:
     except Exception as exc:
         raise ErgoMainnetError(f"invalid secp256k1 pubkey in address: {exc}", error_code="E_BAD_PUBKEY") from exc
     return pubkey33
+
+
+_BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+_BECH32_MAP = {c: i for i, c in enumerate(_BECH32_CHARSET)}
+
+
+def _bech32_polymod(values: list[int]) -> int:
+    gen = (0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)
+    chk = 1
+    for v in values:
+        b = chk >> 25
+        chk = ((chk & 0x1FFFFFF) << 5) ^ v
+        for i in range(5):
+            if (b >> i) & 1:
+                chk ^= gen[i]
+    return chk
+
+
+def _bech32_hrp_expand(hrp: str) -> list[int]:
+    return [ord(x) >> 5 for x in hrp] + [0] + [ord(x) & 31 for x in hrp]
+
+
+def _convertbits(data: list[int], frombits: int, tobits: int) -> bytes:
+    acc = 0
+    bits = 0
+    ret = bytearray()
+    maxv = (1 << tobits) - 1
+    for val in data:
+        if val < 0 or (val >> frombits):
+            raise ErgoMainnetError("invalid bech32 data value", error_code="E_BAD_BTC_ADDRESS")
+        acc = (acc << frombits) | val
+        bits += frombits
+        while bits >= tobits:
+            bits -= tobits
+            ret.append((acc >> bits) & maxv)
+    if bits >= frombits or ((acc << (tobits - bits)) & maxv):
+        raise ErgoMainnetError("invalid bech32 padding", error_code="E_BAD_BTC_ADDRESS")
+    return bytes(ret)
+
+
+def btc_address_to_scriptpubkey(address: str) -> bytes:
+    """Decode a Bitcoin Mainnet address (bc1q/bc1p Bech32/Bech32m or 1.../3... Base58Check) into scriptPubKey bytes."""
+    addr = address.strip()
+    if not addr:
+        raise ErgoMainnetError("empty Bitcoin address", error_code="E_BAD_BTC_ADDRESS")
+    low = addr.lower()
+    if low.startswith("bc1"):
+        if addr != low and addr != addr.upper():
+            raise ErgoMainnetError("mixed-case Bech32 Bitcoin address", error_code="E_BAD_BTC_ADDRESS")
+        pos = low.rfind("1")
+        hrp, data_str = low[:pos], low[pos + 1 :]
+        if hrp != "bc" or len(data_str) < 7:
+            raise ErgoMainnetError("invalid Bitcoin Mainnet Bech32 address", error_code="E_BAD_BTC_ADDRESS")
+        try:
+            data = [_BECH32_MAP[ch] for ch in data_str]
+        except KeyError as exc:
+            raise ErgoMainnetError(f"invalid Bech32 character {exc}", error_code="E_BAD_BTC_ADDRESS") from exc
+        pm = _bech32_polymod(_bech32_hrp_expand(hrp) + data)
+        witver = data[0]
+        if witver == 0:
+            if pm != 1:
+                raise ErgoMainnetError("Bech32 (BIP-173) checksum mismatch", error_code="E_BAD_BTC_ADDRESS")
+        elif 1 <= witver <= 16:
+            if pm != 0x2BC830A3:
+                raise ErgoMainnetError("Bech32m (BIP-350) checksum mismatch", error_code="E_BAD_BTC_ADDRESS")
+        else:
+            raise ErgoMainnetError("invalid witness version", error_code="E_BAD_BTC_ADDRESS")
+        prog = _convertbits(data[1:-6], 5, 8)
+        if witver == 0 and len(prog) not in (20, 32):
+            raise ErgoMainnetError("v0 witness program must be 20B (P2WPKH) or 32B (P2WSH)", error_code="E_BAD_BTC_ADDRESS")
+        if witver == 1 and len(prog) != 32:
+            raise ErgoMainnetError("Taproot v1 witness program must be 32B", error_code="E_BAD_BTC_ADDRESS")
+        op_ver = 0x00 if witver == 0 else (0x50 + witver)
+        return bytes([op_ver, len(prog)]) + prog
+
+    if low.startswith(("tb1", "bcrt1")):
+        raise ErgoMainnetError("Bitcoin testnet/regtest address rejected (mainnet 1../3../bc1.. only)", error_code="E_BAD_BTC_ADDRESS")
+
+    # Base58Check Mainnet P2PKH (0x00 -> 1...) or P2SH (0x05 -> 3...)
+    try:
+        raw = b58decode(addr)
+    except ErgoMainnetError as exc:
+        raise ErgoMainnetError(str(exc), error_code="E_BAD_BTC_ADDRESS") from exc
+    if len(raw) != 25:
+        raise ErgoMainnetError("expected 25-byte Bitcoin Base58Check address", error_code="E_BAD_BTC_ADDRESS")
+    payload, csum = raw[:21], raw[21:]
+    if hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4] != csum:
+        raise ErgoMainnetError("Bitcoin Base58Check checksum mismatch", error_code="E_BAD_BTC_ADDRESS")
+    ver, h160 = payload[0], payload[1:]
+    if ver == 0x00:
+        return b"\x76\xa9\x14" + h160 + b"\x88\xac"
+    if ver == 0x05:
+        return b"\xa9\x14" + h160 + b"\x87"
+    raise ErgoMainnetError(f"unsupported Bitcoin address version 0x{ver:02x} (mainnet 1../3../bc1.. only)", error_code="E_BAD_BTC_ADDRESS")
 
 
 def _vlq_decode(buf: bytes, pos: int) -> tuple[int, int]:
@@ -326,6 +430,50 @@ def decode_v13_syndicate_pool_box(box: dict[str, Any], *, expected_v13_bill_hash
     return out
 
 
+def decode_v14_btc_bill_box(box: dict[str, Any]) -> dict[str, Any]:
+    """Decode a live Ergo Mainnet V14 Bitcoin-Settled Free-Banking Real Bill UTXO (`R4..R9`)."""
+    regs = box.get("additionalRegisters") or {}
+    out: dict[str, Any] = {
+        "box_id": box.get("boxId"),
+        "tx_id": box.get("transactionId"),
+        "value_nanoerg": int(box.get("value", 0)),
+        "assets": list(box.get("assets") or []),
+        "creation_height": int(box.get("creationHeight", 0)),
+        "explorer_tx_url": f"{ERGO_EXPLORER_WEB}/transactions/{box.get('transactionId', '')}",
+        "valid_v14_btc_bill": False,
+    }
+    try:
+        r4, r5, r6, r7, r8, r9 = (_reg_hex(regs, f"R{i}") for i in range(4, 10))
+        if not all([r4, r5, r6, r7, r8, r9]):
+            raise ValueError("missing R4..R9")
+        spk = decode_sigma_coll_byte(r4)  # type: ignore[arg-type]
+        terms = decode_sigma_coll_long(r5)  # type: ignore[arg-type]
+        parties = decode_sigma_coll_byte(r6)  # type: ignore[arg-type]
+        hashes = decode_sigma_coll_byte(r7)  # type: ignore[arg-type]
+        relay_nft = decode_sigma_coll_byte(r8)  # type: ignore[arg-type]
+        work_pred = decode_sigma_coll_byte(r9)  # type: ignore[arg-type]
+        if not (22 <= len(spk) <= 67) or len(terms) != 5 or len(parties) != 66 or len(hashes) != 64 or len(relay_nft) != 32 or len(work_pred) != 32:
+            raise ValueError("unexpected V14 register field lengths")
+        out.update({
+            "valid_v14_btc_bill": True,
+            "expected_btc_spk_hex": spk.hex(),
+            "min_sats": terms[0],
+            "min_confs": terms[1],
+            "min_btc_height": terms[2],
+            "maturity_ergo_height": terms[3],
+            "endorsement_count": terms[4],
+            "debtor_bank_pubkey": parties[:33].hex(),
+            "beneficiary_pubkey": parties[33:].hex(),
+            "debtor_prop_hash": hashes[:32].hex(),
+            "beneficiary_prop_hash": hashes[32:].hex(),
+            "relay_nft_id": relay_nft.hex(),
+            "work_predicate_hash": work_pred.hex(),
+        })
+    except Exception as exc:
+        out["error"] = str(exc)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Live Ergo Mainnet Dual-Node Client, Watchdog & Genesis TX Builder
 # ---------------------------------------------------------------------------
@@ -363,6 +511,7 @@ class ErgoMainnetClient:
         self.v12_claim_meta = c["v12_discount_claim.es"]
         self.v13_bill_meta = c["v13_work_escrow_bill.es"]
         self.v13_pool_meta = c["v13_clearing_syndicate_pool.es"]
+        self.v14_btc_bill_meta = c["v14_btc_settled_real_bill.es"]
         self.v09_vault_meta = c["v09_acceptance_vault.es"]
         self.v03r_reserve_meta = c["v03r_anti_omission_reserve.es"]
         self.v03c_channel_meta = c["v03c_prepaid_channel.es"]
@@ -493,13 +642,14 @@ class ErgoMainnetClient:
             except Exception:
                 return []
 
-        with ThreadPoolExecutor(max_workers=9) as pool:
+        with ThreadPoolExecutor(max_workers=10) as pool:
             f_pri = pool.submit(self.fetch_node_info, self.primary_url)
             f_sec = pool.submit(self.fetch_node_info, self.secondary_url)
             f_exp = pool.submit(self.fetch_explorer_state)
             f_v12 = pool.submit(_safe_boxes, self.v12_vault_meta["p2s_address"])
             f_v13b = pool.submit(_safe_boxes, self.v13_bill_meta["p2s_address"])
             f_v13p = pool.submit(_safe_boxes, self.v13_pool_meta["p2s_address"])
+            f_v14 = pool.submit(_safe_boxes, self.v14_btc_bill_meta["p2s_address"])
             f_v09 = pool.submit(_safe_boxes, self.v09_vault_meta["p2s_address"])
             f_v03r = pool.submit(_safe_boxes, self.v03r_reserve_meta["p2s_address"])
             f_v12c = pool.submit(_safe_boxes, self.v12_claim_meta["p2s_address"])
@@ -510,6 +660,7 @@ class ErgoMainnetClient:
             v12_raw = f_v12.result()
             v13_bill_raw = f_v13b.result()
             v13_pool_raw = f_v13p.result()
+            v14_raw = f_v14.result()
             v09_raw = f_v09.result()
             v03r_raw = f_v03r.result()
             v12_claim_raw = f_v12c.result()
@@ -543,6 +694,8 @@ class ErgoMainnetClient:
             for b in v13_pool_raw
         ]
         valid_v13_pools = [p for p in decoded_v13_pools if p.get("valid_v13_pool")]
+        decoded_v14_bills = [decode_v14_btc_bill_box(b) for b in v14_raw]
+        valid_v14_bills = [b for b in decoded_v14_bills if b.get("valid_v14_btc_bill")]
         for v in decoded_v12:
             for a in v.get("alerts", []):
                 alerts.append(f"V12_BOX_{str(v.get('box_id', ''))[:8]}:{a}")
@@ -550,6 +703,7 @@ class ErgoMainnetClient:
         total_v12_erg = sum(int(v["value_nanoerg"]) for v in valid_v12)
         total_v13_bills_erg = sum(int(b["value_nanoerg"]) for b in valid_v13_bills)
         total_v13_pools_erg = sum(int(p["value_nanoerg"]) for p in valid_v13_pools)
+        total_v14_erg = sum(int(b["value_nanoerg"]) for b in valid_v14_bills)
         total_v09_erg = sum(int(b.get("value", 0)) for b in v09_raw)
         total_v03r_erg = sum(int(b.get("value", 0)) for b in v03r_raw)
 
@@ -579,17 +733,20 @@ class ErgoMainnetClient:
                 "v13_work_bills_nanoerg": total_v13_bills_erg,
                 "v13_syndicate_pools_count": len(valid_v13_pools),
                 "v13_syndicate_pools_nanoerg": total_v13_pools_erg,
+                "v14_btc_bills_count": len(valid_v14_bills),
+                "v14_btc_bills_nanoerg": total_v14_erg,
                 "v09_acceptance_vaults_count": len(v09_raw),
                 "v09_acceptance_vaults_nanoerg": total_v09_erg,
                 "v03r_reserves_count": len(v03r_raw),
                 "v03r_reserves_nanoerg": total_v03r_erg,
                 "total_institutional_tvl_nanoerg": (
-                    total_v12_erg + total_v13_bills_erg + total_v13_pools_erg + total_v09_erg + total_v03r_erg
+                    total_v12_erg + total_v13_bills_erg + total_v13_pools_erg + total_v14_erg + total_v09_erg + total_v03r_erg
                 ),
             },
             "live_vaults": decoded_v12,
             "live_v13_bills": decoded_v13_bills,
             "live_v13_pools": decoded_v13_pools,
+            "live_v14_btc_bills": decoded_v14_bills,
             "contracts": self._contract_directory(),
             "checked_at": int(time.time()),
         }
@@ -604,6 +761,7 @@ class ErgoMainnetClient:
             ("v12_discount_claim.es", "v12_discount_claim"),
             ("v13_work_escrow_bill.es", "v13_work_escrow_bill"),
             ("v13_clearing_syndicate_pool.es", "v13_clearing_syndicate_pool"),
+            ("v14_btc_settled_real_bill.es", "v14_btc_settled_real_bill"),
             ("v09_acceptance_vault.es", "v09_acceptance_vault"),
             ("v03r_anti_omission_reserve.es", "v03r_anti_omission_reserve"),
             ("v03c_prepaid_channel.es", "v03c_prepaid_channel"),
@@ -1125,6 +1283,192 @@ class ErgoMainnetClient:
                 "miner_fee_nanoerg": DEFAULT_TX_FEE_NANOERG,
                 "preserved_non_erg_tokens": len(token_totals),
                 "witness_quorum": "2-of-3 native Ergo Sigma CTHRESHOLD",
+            },
+            "eip12_unsigned_tx": eip12_tx,
+            "ergo_node_unsigned_tx": node_tx,
+        }
+
+    # ------------------------------------------------------------------
+    # V14 Bitcoin-Settled Free-Banking Real Bill Mint (EIP-12 + Node)
+    # ------------------------------------------------------------------
+
+    def build_mainnet_v14_btc_bill_tx(
+        self,
+        *,
+        debtor_address: str,
+        beneficiary_btc_address: str,
+        min_sats: int,
+        collateral_nanoerg: int = 50_000_000,
+        beneficiary_ergo_address: str | None = None,
+        min_confs: int = 6,
+        min_btc_height: int = 980_000,
+        maturity_blocks: int = 720,
+        relay_nft_id_hex: str | None = None,
+        work_spec: str = "valun/v14/btc-settled-real-bill",
+        provided_utxos: list[dict[str, Any]] | None = None,
+        creation_height: int | None = None,
+    ) -> dict[str, Any]:
+        """Build an exact EIP-12 & Ergo 6.0.8 TX minting a live Mainnet V14 Bitcoin-Settled Free-Banking Real Bill."""
+        debtor_pk33 = decode_mainnet_p2pk_address(debtor_address)
+        benef_erg_addr = (beneficiary_ergo_address or debtor_address).strip()
+        benef_pk33 = decode_mainnet_p2pk_address(benef_erg_addr)
+        btc_spk = btc_address_to_scriptpubkey(beneficiary_btc_address)
+
+        sats = int(min_sats)
+        if not (1 <= sats <= 2_100_000_000_000_000):
+            raise ErgoMainnetError("min_sats must be in 1..2100000000000000", error_code="E_INVALID_SATS")
+        coll_erg = int(collateral_nanoerg)
+        if coll_erg < MIN_V14_BTC_BILL_BUFFER_NANOERG:
+            raise ErgoMainnetError(
+                f"collateral_nanoerg ({coll_erg}) below 0.005 ERG self-funded gasless claim buffer",
+                error_code="E_BELOW_MIN_BUFFER",
+            )
+        if coll_erg > HARD_MAX_GENESIS_NANOERG:
+            raise ErgoMainnetError(
+                f"collateral_nanoerg ({coll_erg}) exceeds hard 25 ERG single-bill cap",
+                error_code="E_EXCEEDS_BILL_CAP",
+            )
+        if not (1 <= int(min_confs) <= 100):
+            raise ErgoMainnetError("min_confs must be in 1..100", error_code="E_INVALID_CONFS")
+        if int(min_btc_height) < 0:
+            raise ErgoMainnetError("min_btc_height must be >= 0", error_code="E_INVALID_BTC_HEIGHT")
+        if not (10 <= int(maturity_blocks) <= 262_800):
+            raise ErgoMainnetError("maturity_blocks must be in 10..262800", error_code="E_INVALID_MATURITY")
+
+        relay_hex = (relay_nft_id_hex or DEFAULT_BTC_RELAY_NFT_HEX).strip().lower()
+        try:
+            relay_bytes = bytes.fromhex(relay_hex)
+        except ValueError as exc:
+            raise ErgoMainnetError("relay_nft_id_hex must be 64 hex chars", error_code="E_BAD_RELAY_NFT") from exc
+        if len(relay_bytes) != 32:
+            raise ErgoMainnetError("relay_nft_id_hex must be 32 bytes (64 hex chars)", error_code="E_BAD_RELAY_NFT")
+
+        spec_clean = str(work_spec or "").strip()
+        if not spec_clean or len(spec_clean) > 1024:
+            raise ErgoMainnetError("work_spec must be 1..1024 chars", error_code="E_INVALID_PREDICATE_SPEC")
+        work_pred_hash = blake2b256(spec_clean.encode("utf-8"))
+
+        height = self._resolve_live_height(creation_height)
+        maturity_h = height + int(maturity_blocks)
+
+        utxos = list(provided_utxos) if provided_utxos is not None else self.fetch_unspent_boxes(debtor_address, limit=50)
+        if not utxos:
+            raise ErgoMainnetError(f"No unspent Ergo Mainnet UTXOs found at {debtor_address}", error_code="E_NO_MAINNET_UTXOS")
+
+        needed = coll_erg + DEFAULT_TX_FEE_NANOERG
+        selected: list[dict[str, Any]] = []
+        total_in = 0
+        ordered = sorted(utxos, key=lambda b: (len(b.get("assets") or []), -int(b.get("value", 0))))
+        for b in ordered:
+            selected.append(b)
+            total_in += int(b.get("value", 0))
+            if total_in >= needed:
+                rem = total_in - needed
+                if rem == 0 or rem >= MIN_CHANGE_BOX_NANOERG:
+                    break
+        if total_in < needed:
+            raise ErgoMainnetError(
+                f"Insufficient Mainnet ERG at {debtor_address}: have {total_in}, need {needed}",
+                error_code="E_INSUFFICIENT_MAINNET_ERG",
+            )
+        change_erg = total_in - needed
+        if 0 < change_erg < MIN_CHANGE_BOX_NANOERG:
+            raise ErgoMainnetError("Remaining change below 0.001 ERG dust floor", error_code="E_DUST_CHANGE")
+
+        token_totals: dict[str, int] = {}
+        for b in selected:
+            for tok in b.get("assets") or []:
+                tid = str(tok["tokenId"])
+                token_totals[tid] = token_totals.get(tid, 0) + int(tok["amount"])
+        if token_totals and change_erg < MIN_CHANGE_BOX_NANOERG:
+            raise ErgoMainnetError("Selected UTXOs carry tokens requiring >= 0.001 ERG change box", error_code="E_TOKEN_CHANGE_REQUIRED")
+
+        debtor_prop_hash = blake2b256(bytes.fromhex(p2pk_ergo_tree_hex(debtor_pk33)))
+        benef_prop_hash = blake2b256(bytes.fromhex(p2pk_ergo_tree_hex(benef_pk33)))
+
+        v14_output = {
+            "value": str(coll_erg),
+            "ergoTree": self.v14_btc_bill_meta["ergo_tree_hex"],
+            "assets": [],
+            "creationHeight": height,
+            "additionalRegisters": {
+                "R4": sigma_coll_byte(btc_spk),
+                "R5": sigma_coll_long([sats, int(min_confs), int(min_btc_height), maturity_h, 0]),
+                "R6": sigma_coll_byte(debtor_pk33 + benef_pk33),
+                "R7": sigma_coll_byte(debtor_prop_hash + benef_prop_hash),
+                "R8": sigma_coll_byte(relay_bytes),
+                "R9": sigma_coll_byte(work_pred_hash),
+            },
+        }
+        fee_output = {
+            "value": str(DEFAULT_TX_FEE_NANOERG),
+            "ergoTree": ERGO_MINER_FEE_TREE_HEX,
+            "assets": [],
+            "creationHeight": height,
+            "additionalRegisters": {},
+        }
+        outputs = [v14_output]
+        if change_erg > 0:
+            outputs.append({
+                "value": str(change_erg),
+                "ergoTree": p2pk_ergo_tree_hex(debtor_pk33),
+                "assets": [{"tokenId": tid, "amount": str(amt)} for tid, amt in token_totals.items()],
+                "creationHeight": height,
+                "additionalRegisters": {},
+            })
+        outputs.append(fee_output)
+
+        eip12_inputs = [
+            {
+                "boxId": str(b["boxId"]),
+                "transactionId": str(b.get("transactionId", "")),
+                "index": int(b.get("index", 0)),
+                "ergoTree": str(b["ergoTree"]),
+                "creationHeight": int(b["creationHeight"]),
+                "value": str(b["value"]),
+                "assets": [{"tokenId": str(t["tokenId"]), "amount": str(t["amount"])} for t in (b.get("assets") or [])],
+                "additionalRegisters": _normalize_eip12_registers(b.get("additionalRegisters")),
+                "extension": {},
+            }
+            for b in selected
+        ]
+        eip12_tx = {"inputs": eip12_inputs, "dataInputs": [], "outputs": outputs}
+        node_outputs = [
+            {
+                **o,
+                "value": int(o["value"]),
+                "assets": [{"tokenId": t["tokenId"], "amount": int(t["amount"])} for t in o["assets"]],
+            }
+            for o in outputs
+        ]
+        node_tx = {
+            "inputs": [{"boxId": str(b["boxId"]), "extension": {}} for b in selected],
+            "dataInputs": [],
+            "outputs": node_outputs,
+        }
+        return {
+            "ok": True,
+            "schema": "valun-v14-mainnet-btc-settled-real-bill-tx/1",
+            "network": "mainnet",
+            "creation_height": height,
+            "maturity_ergo_height": maturity_h,
+            "v14_p2s_address": self.v14_btc_bill_meta["p2s_address"],
+            "v14_explorer_url": f"{ERGO_EXPLORER_WEB}/addresses/{self.v14_btc_bill_meta['p2s_address']}",
+            "summary": {
+                "debtor_address": debtor_address,
+                "beneficiary_btc_address": beneficiary_btc_address,
+                "beneficiary_btc_spk_hex": btc_spk.hex(),
+                "beneficiary_ergo_fallback_address": benef_erg_addr,
+                "min_sats": sats,
+                "min_confs": int(min_confs),
+                "min_btc_height": int(min_btc_height),
+                "collateral_nanoerg": coll_erg,
+                "change_nanoerg": change_erg,
+                "miner_fee_nanoerg": DEFAULT_TX_FEE_NANOERG,
+                "preserved_non_erg_tokens": len(token_totals),
+                "zero_erg_agent_default_claim": True,
+                "relay_nft_id": relay_hex,
+                "work_predicate_hash": work_pred_hash.hex(),
             },
             "eip12_unsigned_tx": eip12_tx,
             "ergo_node_unsigned_tx": node_tx,

@@ -368,19 +368,24 @@ def verify_bundled_contracts() -> dict[str, Any]:
     v12_claim_src = _load_package_bytes("v12_discount_claim.es")
     v13_bill_src = _load_package_bytes("v13_work_escrow_bill.es")
     v13_pool_src = _load_package_bytes("v13_clearing_syndicate_pool.es")
+    v14_btc_src = _load_package_bytes("v14_btc_settled_real_bill.es")
     v12_vm = _load_package_json("V12_BANK_VM_PROOFS.json")
     v13_vm = _load_package_json("V13_INDUSTRIAL_VM_PROOFS.json")
+    v14_vm = _load_package_json("V14_BTC_SPV_VM_PROOFS.json")
     assert hashlib.sha256(v03r_src).hexdigest() == manifest["contracts"]["v03r_anti_omission_reserve.es"]["source_sha256"]
     assert hashlib.sha256(v03c_src).hexdigest() == manifest["contracts"]["v03c_prepaid_channel.es"]["source_sha256"]
     assert hashlib.sha256(v12_src).hexdigest() == manifest["contracts"]["v12_autonomous_bank_vault.es"]["source_sha256"]
     assert hashlib.sha256(v12_claim_src).hexdigest() == manifest["contracts"]["v12_discount_claim.es"]["source_sha256"]
     assert hashlib.sha256(v13_bill_src).hexdigest() == manifest["contracts"]["v13_work_escrow_bill.es"]["source_sha256"]
     assert hashlib.sha256(v13_pool_src).hexdigest() == manifest["contracts"]["v13_clearing_syndicate_pool.es"]["source_sha256"]
+    assert hashlib.sha256(v14_btc_src).hexdigest() == manifest["contracts"]["v14_btc_settled_real_bill.es"]["source_sha256"]
     assert vm["cases_passed"] == vm["cases_total"] == 14
     assert v12_vm["cases_passed"] == v12_vm["cases_total"] == 12
     assert v12_vm["adversarial_rejections"] == 5
     assert v13_vm["cases_passed"] == v13_vm["cases_total"] == 15
     assert v13_vm["adversarial_rejections"] == 7
+    assert v14_vm["cases_passed"] == v14_vm["cases_total"] == 12
+    assert v14_vm["adversarial_rejections"] == 7
     assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
     assert chain["summary"]["all_invariants_passed"] is True
@@ -406,7 +411,10 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v13_syndicate_pool_ergotree_bytes": manifest["contracts"]["v13_clearing_syndicate_pool.es"]["ergo_tree_bytes"],
         "v13_industrial_vm_proofs_passed": f"{v13_vm['cases_passed']}/{v13_vm['cases_total']}",
         "v13_industrial_adversarial_rejections": v13_vm["adversarial_rejections"],
-        "total_ergo6_vm_proofs_passed": f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed']}/{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total']}",
+        "v14_btc_bill_ergotree_bytes": manifest["contracts"]["v14_btc_settled_real_bill.es"]["ergo_tree_bytes"],
+        "v14_btc_spv_vm_proofs_passed": f"{v14_vm['cases_passed']}/{v14_vm['cases_total']}",
+        "v14_btc_spv_adversarial_rejections": v14_vm["adversarial_rejections"],
+        "total_ergo6_vm_proofs_passed": f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed'] + v14_vm['cases_passed']}/{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total'] + v14_vm['cases_total']}",
         "vm_proofs_passed": f"{vm['cases_passed']}/{vm['cases_total']}",
         "chain_proofs_mined_txs": chain["summary"]["confirmed_protocol_transactions"],
         "chain_proofs_negative_rejected": chain["summary"]["negative_attacks_rejected"],
@@ -981,6 +989,28 @@ def _cmd_mainnet(args: argparse.Namespace) -> int:
         print(json.dumps(res, indent=2))
         return 0
 
+    if args.mainnet_cmd == "btc-bill":
+        coll_nano = int(round(float(args.collateral_erg) * 1_000_000_000))
+        payload_v14: dict[str, Any] = {
+            "debtor_address": args.debtor_address,
+            "beneficiary_btc_address": args.btc_address,
+            "min_sats": int(args.sats),
+            "collateral_nanoerg": coll_nano,
+            "min_confs": int(args.min_confs),
+            "min_btc_height": int(args.min_btc_height),
+            "maturity_blocks": int(args.maturity_blocks),
+            "work_spec": args.spec,
+        }
+        if args.beneficiary_ergo_address:
+            payload_v14["beneficiary_ergo_address"] = args.beneficiary_ergo_address
+        if args.relay_nft:
+            payload_v14["relay_nft_id_hex"] = args.relay_nft
+        res = _http_json_call(f"{bank_url}/bank/mainnet/prepare-btc-bill", payload_v14)
+        if args.out:
+            pathlib.Path(args.out).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(res, indent=2))
+        return 0
+
     if args.mainnet_cmd == "reserves":
         res = _http_json_call(f"{bank_url}/bank/reserves.json")
         print(json.dumps(res, indent=2))
@@ -1136,6 +1166,21 @@ def main(argv: list[str] | None = None) -> int:
     p_mn_bill.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL")
     p_mn_bill.add_argument("--out", default=None, help="Optional output JSON file path")
     p_mn_bill.set_defaults(func=_cmd_mainnet)
+
+    p_mn_btc = mn_sub.add_parser("btc-bill", help="Build exact EIP-12 & Ergo 6.0.8 TX minting a V14 Bitcoin-Settled Real Bill (0B SPV + 0-ERG default claim)")
+    p_mn_btc.add_argument("--debtor-address", required=True, help="Debtor/Bank Ergo Mainnet P2PK address (starts with 9)")
+    p_mn_btc.add_argument("--btc-address", required=True, help="Beneficiary native Bitcoin Mainnet address (bc1q/bc1p/1.../3...)")
+    p_mn_btc.add_argument("--beneficiary-ergo-address", default=None, help="Beneficiary 0.000 ERG fallback Ergo address (defaults to debtor)")
+    p_mn_btc.add_argument("--sats", type=int, default=25000, help="Promised native Bitcoin satoshis (default 25000)")
+    p_mn_btc.add_argument("--collateral-erg", type=float, default=0.05, help="Collateral ERG buffer (>= 0.005, default 0.05)")
+    p_mn_btc.add_argument("--min-confs", type=int, default=6, help="Required Bitcoin Mainnet confirmations (default 6)")
+    p_mn_btc.add_argument("--min-btc-height", type=int, default=980000, help="Anti-replay Bitcoin Mainnet block height floor")
+    p_mn_btc.add_argument("--maturity-blocks", type=int, default=720, help="Ergo blocks until 0-ERG default seizure (default 720)")
+    p_mn_btc.add_argument("--relay-nft", default=None, help="Optional 64-hex BitcoinHeaderRelay NFT ID")
+    p_mn_btc.add_argument("--spec", default="valun/v14/btc-settled-real-bill", help="Work/commercial predicate spec hashed into R9")
+    p_mn_btc.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL")
+    p_mn_btc.add_argument("--out", default=None, help="Optional output JSON file path")
+    p_mn_btc.set_defaults(func=_cmd_mainnet)
 
     p_mn_res = mn_sub.add_parser("reserves", help="Fetch live Schnorr-signed institutional Proof-of-Reserves attestation")
     p_mn_res.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL")
