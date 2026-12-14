@@ -4,25 +4,25 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#05070B" />
-  <title>Valun Core · 9 Confirmed Ergo Mainnet TXs (Blocks #1,937,802–#1,937,827) · 0.0730 ERG · V15 L1 ZK Proofs &amp; V16 Range64</title>
-  <meta name="description" content="9 confirmed Ergo Mainnet TXs (blocks #1,937,802–#1,937,827) · 0.0730 ERG of operator canary capital in 6 active boxes at #1,937,827 · zero external deposits. Inspect V15 L1 ZK proofs and run V16 Range64 and confidential clearing." />
+  <title>Valun Core v0.9.0 · Live 0 B Bitcoin-SPV Clearing &amp; 103/103 Ergo 6.0.8 VM Proofs</title>
+  <meta name="description" content="Valun Core v0.9.0 · Live 0 B Bitcoin-SPV Clearing &amp; 103/103 Ergo 6.0.8 VM Proofs" />
   <link rel="canonical" href="https://fitzss.github.io/valun-core/" />
 
   <!-- OpenGraph & X/Twitter Card -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Valun Core" />
   <meta property="og:url" content="https://fitzss.github.io/valun-core/" />
-  <meta property="og:title" content="Valun Core · 9 Confirmed Ergo Mainnet TXs (Blocks #1,937,802–#1,937,827) · 0.0730 ERG · V15 L1 ZK Proofs &amp; V16 Range64" />
-  <meta property="og:description" content="9 confirmed Ergo Mainnet TXs (blocks #1,937,802–#1,937,827) · 0.0730 ERG of operator canary capital in 6 active boxes at #1,937,827 · zero external deposits. Inspect V15 L1 ZK proofs and run V16 Range64 and confidential clearing." />
+  <meta property="og:title" content="Valun Core v0.9.0 · Live 0 B Bitcoin-SPV Clearing &amp; 103/103 Ergo 6.0.8 VM Proofs" />
+  <meta property="og:description" content="Valun Core v0.9.0 · Live 0 B Bitcoin-SPV Clearing &amp; 103/103 Ergo 6.0.8 VM Proofs" />
   <meta property="og:image" content="https://fitzss.github.io/valun-core/assets/og-card.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="Valun Core Faraday vault and launch metrics. Updated through blocks #1,937,802–#1,937,827 · 9 confirmed Ergo Mainnet TXs · 0.0730 ERG of operator canary capital in 6 boxes at #1,937,827 · zero external deposits. V15 L1 ZK proofs and V16 Range64 lab." />
+  <meta property="og:image:alt" content="Valun Core v0.9.0 · Live 0 B Bitcoin-SPV Clearing &amp; 103/103 Ergo 6.0.8 VM Proofs" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Valun Core · 9 Confirmed Ergo Mainnet TXs (Blocks #1,937,802–#1,937,827) · 0.0730 ERG · V15 L1 ZK Proofs &amp; V16 Range64" />
-  <meta name="twitter:description" content="9 confirmed Ergo Mainnet TXs (blocks #1,937,802–#1,937,827) · 0.0730 ERG of operator canary capital in 6 active boxes at #1,937,827 · zero external deposits. Inspect V15 L1 ZK proofs and run V16 Range64 and confidential clearing." />
+  <meta name="twitter:title" content="Valun Core v0.9.0 · Live 0 B Bitcoin-SPV Clearing &amp; 103/103 Ergo 6.0.8 VM Proofs" />
+  <meta name="twitter:description" content="Valun Core v0.9.0 · Live 0 B Bitcoin-SPV Clearing &amp; 103/103 Ergo 6.0.8 VM Proofs" />
   <meta name="twitter:image" content="https://fitzss.github.io/valun-core/assets/og-card.png" />
-  <meta name="twitter:image:alt" content="Valun Core Faraday vault and launch metrics. Updated through blocks #1,937,802–#1,937,827 · 9 confirmed Ergo Mainnet TXs · 0.0730 ERG of operator canary capital in 6 boxes at #1,937,827 · zero external deposits. V15 L1 ZK proofs and V16 Range64 lab." />
+  <meta name="twitter:image:alt" content="Valun Core v0.9.0 · Live 0 B Bitcoin-SPV Clearing &amp; 103/103 Ergo 6.0.8 VM Proofs" />
 
   <!-- Geometric Obsidian Vault Favicon & Preload Hero Optical Plate -->
   <link rel="preload" as="image" href="assets/faraday.jpg" />
@@ -63,7 +63,7 @@
     }
 
     *, *::before, *::after { box-sizing: border-box; }
-    html { scroll-behavior: smooth; scroll-padding-top: 76px; background: var(--bg); color: var(--ivory); }
+    html { scroll-padding-top: 76px; background: var(--bg); color: var(--ivory); }
     body {
       margin: 0;
       font-family: var(--sans);
@@ -211,10 +211,15 @@
       pointer-events: none;
     }
     .hero-inner { position: relative; z-index: 2; }
-    .hero .eyebrow { display: flex; align-items: baseline; letter-spacing: 0.07em; color: var(--em-bright); }
-    .hero .eyebrow a { color: inherit; }
-    .hero .eyebrow .kicker-detail { display: block; color: var(--ivory-soft); }
-    .kicker-detail a:last-child { color: var(--violet); }
+    .hero-badges {
+      display: flex;
+      align-items: center;
+      gap: 5px 16px;
+      flex-wrap: wrap;
+      font: 500 12px/1.6 var(--mono);
+    }
+    .hero-badges a { display: inline-flex; align-items: center; gap: 9px; padding-block: 4px; }
+    .hero-badges a + a { color: var(--ivory-soft); }
     .cap-marker {
       position: absolute;
       top: 24px;
@@ -270,15 +275,57 @@
     }
     .hero h1 em { display: block; color: var(--em-bright); font-style: italic; }
     .hero-lead {
+      text-wrap: balance;
       margin: 0 0 20px;
-      max-width: 655px;
+      max-width: 600px;
       font-size: clamp(16px, 1.3vw, 17px);
       color: var(--ivory-soft);
       line-height: 1.5;
     }
-    .hero-lead strong { color: var(--ivory); font-weight: 600; }
+    .hero-lead strong { color: var(--ivory); font-weight: 600; white-space: nowrap; }
 
     /* Above-the-fold Command Deck */
+    .track-switch {
+      display: grid;
+      grid-template-columns: 1fr 1.15fr;
+      gap: 4px;
+      max-width: 690px;
+      padding: 4px;
+      margin-bottom: 10px;
+      background: var(--bg-code);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+    }
+    .track-switch button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 10px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ivory-soft);
+      cursor: pointer;
+      font: 600 14px/1.4 var(--sans);
+      text-wrap: balance;
+    }
+    .track-switch .glyph {
+      flex-shrink: 0;
+      width: 19px;
+      height: 19px;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      fill: none;
+    }
+    .track-switch button:hover { background: var(--bg-elev); color: var(--ivory); }
+    .track-switch button[aria-pressed="true"] {
+      background: var(--em-dim);
+      border-color: var(--em-border);
+      color: var(--em-bright);
+    }
     .cmd-deck {
       max-width: 690px;
       background: rgba(7, 11, 18, 0.96);
@@ -291,7 +338,8 @@
     }
     .cmd-tabs {
       display: grid;
-      grid-template-columns: repeat(8, auto);
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
       gap: 2px;
       padding: 4px 7px 0;
       border-bottom: 1px solid var(--line);
@@ -313,7 +361,7 @@
     }
     .cmd-tab:hover { color: var(--ivory); }
     .cmd-tab:focus-visible, #cmdPanel:focus-visible { outline-offset: -3px; }
-    .cmd-tab.active { color: var(--em-bright); border-bottom-color: var(--em); }
+    .cmd-tab[aria-selected="true"] { color: var(--em-bright); border-bottom-color: var(--em); }
 
     .cmd-body {
       padding: 14px 16px;
@@ -380,45 +428,16 @@
     .btn-crimson:hover { background: rgba(239, 68, 68, 0.24); }
     .btn:disabled { opacity: 0.6; cursor: wait; }
 
-    /* The deck launches commands. These links go straight to a public surface. */
-    .launch-grid, .metrics-strip, .tracks {
+    .metrics-strip, .tracks {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 12px;
     }
-    .launch-grid { margin-top: 22px; }
     .zk { --accent: var(--violet); }
     .bank { --accent: var(--brass); }
     .reserves { --accent: var(--em-bright); }
-    .launch {
-      display: grid;
-      grid-template-columns: auto 1fr auto;
-      align-items: center;
-      gap: 2px 12px;
-      padding: 15px 16px;
-      color: var(--accent);
-      border-radius: 10px;
-      border: 1px solid var(--line-strong);
-      border-color: color-mix(in srgb, var(--accent) 33%, transparent);
-      background: var(--bg-elev);
-      background-image: linear-gradient(110deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent);
-      transition: border-color 160ms ease, transform 160ms ease;
-    }
-    .glyph {
-      grid-row: span 2;
-      width: 29px;
-      height: 29px;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 1.5;
-      stroke-linejoin: round;
-      stroke-linecap: round;
-    }
-    .launch strong { font-size: 15px; font-weight: 600; line-height: 1.4; }
-    .launch small { grid-column: 2 / -1; color: var(--ivory-soft); font-size: 12.5px; }
-    .launch .arrow { font: 18px/1 var(--mono); }
-    .launch:is(:hover, :focus-visible) { border-color: var(--accent); text-decoration: none; transform: translateY(-2px); }
-    .metrics-strip { margin-top: 12px; }
+    .metrics-strip { margin-top: 28px; grid-template-columns: 0.92fr 1.22fr 1fr; }
+    .metric-cell .arrow { float: right; font-weight: 400; }
     .metric-cell {
       padding: 12px 16px 14px;
       background: rgba(9, 13, 20, 0.78);
@@ -430,7 +449,7 @@
     .metric-cell:is(:hover, :focus-visible) { text-decoration: none; border-color: var(--em); background: var(--bg-elev); }
     .metric-val {
       font-family: var(--mono);
-      font-size: clamp(18px, 2.3vw, 23px);
+      font-size: clamp(16px, 1.65vw, 22px);
       font-weight: 700;
       font-variant-numeric: tabular-nums;
       color: var(--ivory);
@@ -455,6 +474,8 @@
     a.zk-link { color: var(--violet); }
     a.bank-link { color: var(--brass); }
     .hero-resources a { color: var(--slate); padding-block: 3px; }
+    .hero-resources a:first-child { color: var(--em-bright); }
+    .hero-resources a:nth-child(2) { color: #c4b5fd; }
     .hero-resources a:hover { color: var(--ivory); }
 
     /* ── Sections ───────────────────────────────────────────────────── */
@@ -489,9 +510,99 @@
     /* ── Mainnet receipts ──────────────────────────────────────────── */
     #mainnet-live { background: linear-gradient(165deg, #091513, transparent 40%); }
     .section-sub strong { font-weight: 600; color: var(--ivory-soft); }
+    .clearing {
+      padding: clamp(18px, 2.6vw, 32px);
+      border: 1px solid var(--em-border);
+      border-radius: 18px;
+      background: radial-gradient(ellipse at right bottom, #09372d61, transparent 60%), var(--bg-code);
+    }
+    .proof-heading, .clearing-outcome {
+      display: flex;
+      gap: 8px 16px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      color: var(--ivory-soft);
+      font: 13px/1.6 var(--mono);
+    }
+    .clearing h2 { margin-top: 16px; text-wrap: balance; }
+    .clearing h2 em { margin-right: 0.1em; white-space: nowrap; }
+    .clearing p, .lineage p { color: var(--slate); font-size: 15px; margin: 10px 0 0; }
+    .clearing p { max-width: 850px; }
+    .clearing p strong, .clearing-outcome b { color: var(--ivory); }
+    .proof-route {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 24px 0 18px;
+    }
+    .proof-route > div {
+      position: relative;
+      background: linear-gradient(115deg, color-mix(in srgb, var(--accent) 8%, transparent), transparent), var(--bg-elev);
+      border: 1px solid color-mix(in srgb, var(--accent) 33%, transparent);
+      border-radius: 10px;
+      padding: 18px 24px;
+      font-size: 14px;
+      color: var(--ivory-soft);
+    }
+    .proof-route > div + div::before {
+      content: '→';
+      position: absolute;
+      left: -7px;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      border: 1px solid var(--line-strong);
+      border-radius: 50%;
+      background: var(--bg-code);
+      color: var(--ivory-soft);
+      width: 30px;
+      text-align: center;
+      font: 17px/28px var(--mono);
+    }
+    .proof-route .route-label { display: flex; align-items: center; gap: 9px; color: var(--accent); }
+    .route-label span { font: 600 19px/1.3 var(--sans); }
+    .proof-route strong { display: block; margin: 7px 0 2px; color: var(--ivory); font: 500 24px/1.4 var(--mono); }
+    .proof-route a { display: inline-block; margin-top: 8px; font: 13px/1.6 var(--mono); color: var(--accent); }
+    .lineage { padding: 34px 0; margin-bottom: 34px; border-bottom: 1px solid var(--line); }
+    .lineage h3, #active-boxes h3 { font: 400 clamp(29px, 3.1vw, 36px)/1.1 var(--serif); margin: 0; }
+    #active-boxes h3 { margin-top: 8px; }
+    .lineage p { margin-top: 5px; }
+    #active-boxes .section-sub { text-wrap: pretty; }
+    .lineage ol {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr) 1.4fr;
+      list-style: none;
+      margin: 24px 0 0;
+      padding: 0;
+    }
+    .lineage li {
+      position: relative;
+      display: grid;
+      justify-items: start;
+      align-content: start;
+      gap: 3px;
+      padding-top: 18px;
+      color: var(--slate);
+      font: 13px/1.5 var(--mono);
+    }
+    .lineage li:not(:last-child) { border-top: 1px solid var(--em-border); }
+    .lineage li::before {
+      content: '';
+      position: absolute;
+      top: -5px;
+      left: 0;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 2px solid var(--em);
+      background: var(--bg);
+    }
+    .lineage li:last-child::before { background: var(--em); box-shadow: 0 0 0 5px var(--em-dim); }
+    .lineage strong { color: var(--ivory); font: 600 16px/1.5 var(--sans); }
+    .lineage small { font-size: 12px; }
     .telemetry {
       display: grid;
-      grid-template-columns: 1fr 1fr 1.5fr 1fr 1.4fr;
+      grid-template-columns: 1fr 1fr 1.2fr 0.9fr 1.35fr;
       margin: 0;
       background: var(--bg-code);
       border: 1px solid var(--line-strong);
@@ -507,11 +618,9 @@
       text-transform: uppercase;
     }
     .telemetry dd { margin: 5px 0 0; font: 500 15px/1.5 var(--mono); }
-    .telemetry .ok, .checks .ok { color: var(--em-bright); }
-    .telemetry .warn, .checks .warn, #verifyStatus.warn, .feed-note .warn { color: var(--brass); }
+    .checks .ok { color: var(--em-bright); }
+    .checks .warn, #verifyStatus.warn, .feed-note .warn { color: var(--brass); }
     .checks .err, #verifyStatus.err { color: var(--crimson); }
-    #snapshotStatus { margin: 8px 0 0; color: var(--slate); }
-    #snapshotStatus.warn { color: var(--brass); }
     #verifyStatus.ok { color: var(--em-bright); }
     .feed-note {
       margin: 10px 0 22px;
@@ -533,7 +642,8 @@
       margin-top: 12px;
       font: 13px/1.55 var(--mono);
     }
-    .contracts-grid, .labs-grid {
+    .contracts-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; display: grid; }
+    .labs-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 18px;
@@ -560,21 +670,15 @@
       align-items: center;
       justify-content: space-between;
     }
-    .contract-meta span:first-child, .track a, .track-number { color: var(--accent); }
-    .contract-meta span:first-child { display: inline-flex; align-items: center; gap: 9px; }
-    .contract-meta .glyph { width: 24px; height: 24px; }
-    .contract h3 { font: 400 32px/1.12 var(--serif); margin: 0; }
-    .contract p, .track p, .treasury p { color: var(--ivory-soft); font-size: 14.5px; margin: 0; }
-    .contract p strong, .treasury strong { color: var(--ivory); font-weight: 600; }
-    .contract code, .treasury code { font-size: 0.92em; }
-    .contract-foot {
-      margin-top: auto;
-      border-top: 1px solid var(--line);
-      padding-top: 14px;
-      font: 13px/1.5 var(--mono);
-      color: var(--slate);
-    }
-    .contract-foot strong { color: var(--ivory); font-size: 17px; }
+    .contract { gap: 8px; padding: 16px; }
+    .contract-meta { color: var(--accent); font-size: 10.5px; gap: 4px; letter-spacing: 0.045em; }
+    .contract h4 { margin: 0; font: 600 16px/1.4 var(--sans); }
+    .track a, .track-number { color: var(--accent); }
+    .track p, .treasury p { color: var(--ivory-soft); font-size: 14.5px; margin: 0; }
+    .treasury strong { color: var(--ivory); font-weight: 600; }
+    .contract p, .contract-foot { color: var(--slate); font: 12px/1.6 var(--mono); margin: 0; }
+    .contract-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+    .contract-foot a { display: block; padding-block: 3px; }
     .track a, .treasury a { padding-block: 4px; }
     .treasury {
       margin-top: 18px;
@@ -584,14 +688,11 @@
       background: rgba(52, 211, 153, 0.04);
     }
     .route-label { color: var(--em-bright); margin-bottom: 4px; }
-    .treasury-links { display: flex; gap: 4px 18px; flex-wrap: wrap; font: 12.5px/1.6 var(--mono); }
-    .drawer .contracts-grid { margin-block: 16px 4px; }
+    .route-label code { text-transform: none; }
+    .treasury-links { margin-top: 18px; display: flex; justify-content: space-between; gap: 4px 18px; flex-wrap: wrap; font: 12.5px/1.6 var(--mono); }
     #mainnet-live .table-wrap { margin-top: 16px; }
     #receipts td { vertical-align: middle; }
     #receipts td:first-child { color: var(--slate); }
-    #receipts .transition { background: #a78bfa0a; }
-    #receipts .transition b { color: #c4b5fd; }
-    #receipts b { display: block; font-weight: 600; color: var(--ivory); }
     #receipts a { display: inline-block; padding-block: 6px; }
     #receipts tr:hover { background: rgba(248, 250, 252, 0.04); }
     #start { padding-block: 44px; }
@@ -894,13 +995,13 @@
     .frontier .btn-ghost { color: var(--accent); }
 
     /* V16 sample proofs run independently on the public peer. */
-    #v16Lab { grid-column: 1 / -1; margin-top: 22px; }
-    #v16Lab > .lab-top { margin-bottom: 16px; }
-    #v16Lab .lab-card { gap: 14px; }
-    #v16Lab .btn { padding-block: 10px; text-transform: none; letter-spacing: 0; font-size: 14px; }
-    #v16Lab .zk .btn { background: #c4b5fd; }
-    #v16Lab .zk .btn:hover { background: #ddd6fe; }
-    #v16Lab .lab-console { display: flex; flex-direction: column; margin: 0; }
+    #v16-labs { grid-column: 1 / -1; margin-top: 22px; }
+    #v16-labs > .lab-top { margin-bottom: 16px; }
+    #v16-labs .lab-card { gap: 14px; }
+    #v16-labs .btn { padding-block: 10px; text-transform: none; letter-spacing: 0; font-size: 14px; }
+    #v16-labs .zk .btn { background: #c4b5fd; }
+    #v16-labs .zk .btn:hover { background: #ddd6fe; }
+    #v16-labs .lab-console { display: flex; flex-direction: column; margin: 0; }
     .proof-result { flex: 1; }
     .proof-result > .ok { font-weight: 700; }
     .proof-result dl { margin: 10px 0 0; }
@@ -915,9 +1016,9 @@
     .proof-result dt { color: var(--slate); }
     .proof-result dd { margin: 0; color: var(--ivory); }
     .proof-result .comparison { margin-top: 12px; color: var(--em-bright); }
-    #v16Lab .lab-desc { text-wrap: pretty; }
+    #v16-labs .lab-desc { text-wrap: pretty; }
     @media (min-width: 901px) {
-      #v16Lab .lab-card { display: grid; grid-row: span 5; grid-template-rows: subgrid; }
+      #v16-labs .lab-card { display: grid; grid-row: span 5; grid-template-rows: subgrid; }
     }
 
     @media (prefers-reduced-motion: no-preference) {
@@ -927,9 +1028,8 @@
       #cycle.on #wave { animation: shockwave 750ms ease-out; }
     }
     @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
       *, *::before, *::after { transition: none !important; animation: none !important; }
-      .btn:active, .launch:is(:hover, :focus-visible) { transform: none; }
+      .btn:active { transform: none; }
     }
     @keyframes beamHit {
       0% { transform: translateX(-100%); opacity: 1; }
@@ -1180,9 +1280,6 @@
       .hero-scrim { background: linear-gradient(90deg, var(--bg), #05070bdb 52%, #05070b14 85%), linear-gradient(transparent 380px, var(--bg) 605px); }
       .hero-lead { max-width: 60%; }
       .hero-corners { display: none; }
-      .launch { padding: 13px; column-gap: 9px; }
-      .launch .glyph { width: 24px; height: 24px; }
-      .launch small { grid-column: 2; }
       .track { padding: 16px; }
       .telemetry > div { padding-inline: 12px; }
       .telemetry dd { font-size: 13px; }
@@ -1200,19 +1297,30 @@
       .hero-lead { max-width: 78%; }
       .hero-plate { height: 540px; top: -68px; background-position: calc(50% + 52px) center; }
       .hero-scrim { background: linear-gradient(90deg, var(--bg), #05070bd6 60%, #05070b33), linear-gradient(transparent 140px, var(--bg) 464px); }
-      .launch-grid { grid-template-columns: 1fr; gap: 8px; margin-top: 14px; }
-      .launch { padding: 10px 15px; column-gap: 14px; }
-      .launch small { grid-column: 2 / -1; }
       .cmd-tab { font-size: 12px; }
       .telemetry { grid-template-columns: 1fr 1fr 1.4fr; row-gap: 16px; }
       .telemetry > div:nth-child(4) { border: 0; }
       .telemetry > div:last-child { grid-column: span 2; }
-      .contract { padding: 16px; }
+      .proof-route > div { padding: 16px; font-size: 13px; }
+      .proof-route strong { font-size: 19px; }
+      .proof-route .route-label { font-size: 10px; letter-spacing: 0; }
+      .lineage ol { grid-template-columns: repeat(4, 1fr) 1.6fr; }
       .track { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 6px 16px; }
       .track code { grid-column: 2; grid-row: 1 / 3; margin: 0; }
     }
     @media (max-width: 640px) {
       .container { padding-inline: 16px; }
+      .proof-route { grid-template-columns: 1fr; gap: 16px; }
+      .proof-route > div + div::before { top: -9px; left: 50%; transform: translate(-50%, -50%) rotate(90deg); }
+      .proof-heading, .clearing-outcome { font-size: 12px; }
+      .clearing p, .lineage p { font-size: 14px; }
+      .lineage ol { grid-template-columns: 1fr; margin-left: 6px; }
+      .lineage li { grid-template-columns: 1fr auto; padding: 0 0 18px 20px; }
+      .lineage li::before { left: -5px; top: 6px; }
+      .lineage li:not(:last-child) { border-top: none; border-left: 1px solid var(--em-border); }
+      .lineage li:last-child { padding-bottom: 0; }
+      .lineage li small { grid-column: 1 / -1; }
+      .treasury-links { flex-direction: column; gap: 12px; }
       .nav-links { gap: 6px; font: 600 clamp(11px, 3.1vw, 13px) var(--sans); }
       .nav-links .wide { display: none; }
       .nav-links .narrow { display: inline; }
@@ -1223,23 +1331,28 @@
       .hero-scrim { background: linear-gradient(90deg, var(--bg), #05070ba6 74%, #05070b26), linear-gradient(transparent 55px, var(--bg) 208px); }
       .hero h1 { font-size: clamp(32px, 10.15vw, 52px); margin: 10px 0 14px; line-height: 1.04; }
       .eyebrow { font-size: 11px; letter-spacing: 0.11em; }
-      .hero .eyebrow { font-size: clamp(10px, 2.8vw, 12px); letter-spacing: 0.01em; gap: 7px; }
-      .hero .eyebrow .blocks { display: block; }
+      .hero-badges { font-size: clamp(9px, 2.6vw, 11px); gap: 3px 12px; }
+      .hero-badges a { gap: 6px; }
+      .track-switch button { gap: 4px; font-size: 12px; padding: 8px 3px; }
+      .track-switch .glyph { display: none; }
       .hero-lead { max-width: none; font-size: 14.5px; margin-bottom: 16px; line-height: 1.48; }
-      .hero-resources { gap: 6px 16px; }
-      .launch { column-gap: 10px; padding: 11px 12px; }
-      .launch strong { font-size: 14px; }
-      .launch small { font-size: 12px; }
-      .cmd-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 4px 6px 0; gap: 0; }
+      .hero-resources { gap: 8px 16px; }
+      .cmd-tabs { grid-auto-columns: auto; padding: 4px 6px 0; gap: 0; }
+      #proofTabs { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .cmd-tab { min-height: 40px; font-size: clamp(10px, 3vw, 12px); }
       .cmd-body { flex-direction: column; align-items: stretch; padding: 12px 14px; gap: 10px; }
       .cmd-line { flex: 0 0 auto; align-items: baseline; font-size: 13px; }
-      .cmd-foot { flex-direction: column; gap: 4px; padding: 9px 14px; font-size: 13px; }
+      .cmd-foot { flex-direction: column; gap: 4px; padding: 9px 14px; font-size: 12.5px; }
       .cmd-body .btn { width: 100%; }
       .metrics-strip, .contracts-grid, .checks { grid-template-columns: 1fr; gap: 10px; }
-      .metric-cell { display: grid; grid-template-columns: 102px 1fr; align-items: center; padding: 10px 12px; gap: 8px; }
+      .metrics-strip { margin-top: 16px; gap: 7px; }
+      .metric-cell { display: grid; grid-template-columns: 40% 1fr; align-items: center; padding: 10px 12px; gap: 8px; }
+      .metric-cell .arrow { display: none; }
+      #liveMetric { font-size: clamp(13px, 3.7vw, 15px); }
+      #liveMetric .separator { display: none; }
+      #liveMetric .amount { display: block; }
       .metric-val { font-size: clamp(14px, 4vw, 16px); }
-      .metric-lbl { margin: 0; font-size: 12.5px; }
+      .metric-lbl { margin: 0; font-size: 12px; }
       .section, #start { padding-block: 36px; }
       .section-head { margin-bottom: 20px; gap: 16px; }
       .section-head .btn { width: 100%; }
@@ -1251,16 +1364,14 @@
       .telemetry > div:nth-child(n+3) { border-top: 1px solid var(--line); }
       .telemetry dd { font-size: 14px; text-wrap: balance; }
       .telemetry dt, .contract-meta { font-size: 10.5px; }
-      .contract h3, .lab-card h3 { font-size: 29px; }
-      .contract-foot { font-size: 12px; }
-      .contract-foot strong { font-size: 15px; }
+      .lab-card h3 { font-size: 29px; }
       .treasury { padding: 16px; }
       .track { display: flex; align-items: stretch; gap: 10px; }
       .lab-card, .peer-shell-inner, #pilot { padding: 16px; }
       .lab-top { gap: 6px; }
       .lab-tag { font-size: 10px; }
-      #v16Lab .lab-console { padding: 12px; font-size: 12px; }
-      #v16Lab .btn { font-size: 13px; text-wrap: balance; }
+      #v16-labs .lab-console { padding: 12px; font-size: 12px; }
+      #v16-labs .btn { font-size: 13px; text-wrap: balance; }
       .mechanics > div { grid-template-columns: 1fr; gap: 3px; }
       .btn, .track-actions button { padding: 8px 10px; min-height: 44px; font-size: 12px; }
       .peer-controls .btn, .lab-actions .btn { width: 100%; }
@@ -1285,16 +1396,14 @@
       table.proofs td.desc-col { margin-top: 6px; font-size: 13.5px; }
       #receipts tr { display: grid; grid-template-columns: 1fr auto; align-items: center; }
       #receipts td.desc-col { grid-column: 1 / -1; grid-row: 2; margin: 0; }
-      #receipts td:nth-child(3) { grid-column: 1 / -1; color: var(--ivory); }
       #receipts td:last-child { grid-area: 1 / 2; }
-      #receipts .transition { border-color: #a78bfa55; }
     }
     @media (max-width: 360px) {
       .nav-links a[href="#proofs"] { display: none; }
       .peer-pill { letter-spacing: 0; }
-      .metric-cell { grid-template-columns: 95px 1fr; }
-      .launch { column-gap: 7px; }
+      .metric-cell { grid-template-columns: 38% 1fr; }
       .cmd-tab { white-space: normal; }
+      .metrics-strip .metric-val { font-size: 13px; }
     }
   </style>
 </head>
@@ -1333,116 +1442,151 @@
       <div class="hero-scrim" aria-hidden="true"></div>
       <div class="hero-corners" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i></div>
       <div class="container hero-inner">
-        <div class="eyebrow">
-          <span class="dot" aria-hidden="true"></span>
-          <div>
-            <a href="#mainnet-live">9 Confirmed Ergo Mainnet TXs <span class="blocks">(Blocks #1,937,802–#1,937,827)</span></a>
-            <span class="kicker-detail">~0.07 real ERG canary · <a href="#mainnet-live">V15 L1 ZK Proofs</a> &amp; <a href="#v16Lab">V16 Range64 ↓</a></span>
-          </div>
+        <div class="hero-badges">
+          <a href="https://pypi.org/project/valun-core/0.9.0/"><span class="dot" aria-hidden="true"></span>v0.9.0 Live on PyPI ↗</a>
+          <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fitzss%2Fvalun-core/versions/0.9.0" title="io.github.fitzss/valun-core">Official MCP Registry 0.9.0 ↗</a>
         </div>
         <h1>Your agent asks to spend. <em>You sign the limit.</em></h1>
-        <p class="hero-lead">
-          Each agent starts with a <strong>$0 spending cap</strong> enforced outside the model. Set a limit, test a work-backed quote with <strong>$0 in reserve</strong>, or <a href="#v16Lab">run the V16 privacy proofs</a> to see how a debt loop clears without exposing individual amounts.
-        </p>
+        <p class="hero-lead">Give Claude Code or Cursor a <strong>$0 spending cap</strong>. Only you can raise it. Your keys stay local.</p>
         <a class="cap-marker" href="#shield">MandateGuard · <strong>$0 local cap</strong> ↓</a>
 
-        <!-- Primary 1-Click Terminal Deck (Immediately Visible Above the Fold) -->
+        <div class="track-switch" role="group" aria-label="Choose your track">
+          <button type="button" aria-pressed="true" aria-controls="agentTabs" id="agentTrack">
+            <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 6v6c0 5-5 8-9 10-4-2-9-5-9-10V6Z"/><path d="m8 12 3 3 5-6"/></svg>
+            Protect an AI Agent ($0 Cap)
+          </button>
+          <button type="button" aria-pressed="false" aria-controls="proofTabs" id="proofTrack">
+            <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 7v10l-10 5-10-5V7Z M2 7l10 5 10-5 M12 12v10 M7 4.5l10 5"/></svg>
+            Verify Ergo ZK &amp; Bitcoin-SPV Proofs
+          </button>
+        </div>
         <div class="cmd-deck" role="region" aria-label="Quickstart commands">
-          <div class="cmd-tabs" role="tablist" aria-label="Choose a command">
-            <button type="button" class="cmd-tab active" role="tab" aria-controls="cmdPanel" aria-selected="true" id="tab-live">Live peer</button>
+          <div class="cmd-tabs" id="agentTabs" role="tablist" aria-label="Agent commands">
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="true" id="tab-claude">Claude Code</button>
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-cursor">Cursor</button>
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-live">Live peer</button>
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-contracts">Contracts</button>
+          </div>
+          <div class="cmd-tabs" id="proofTabs" role="tablist" aria-label="Proof commands" hidden>
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-spv">BTC-SPV (0B)</button>
             <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-privacy">V15 ZK</button>
             <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-range64">Range64</button>
             <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-darkClear">Dark clear</button>
-            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-claude">Claude Code</button>
-            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-cursor">Cursor</button>
-            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-contracts">Contracts</button>
-            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-mainnet">Mainnet</button>
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-keeper">Keeper</button>
+            <button type="button" class="cmd-tab" role="tab" aria-controls="cmdPanel" aria-selected="false" tabindex="-1" id="tab-batch">Batch Settle</button>
           </div>
-          <div id="cmdPanel" role="tabpanel" aria-labelledby="tab-live" tabindex="0">
+          <div id="cmdPanel" role="tabpanel" aria-labelledby="tab-claude" tabindex="0">
             <div class="cmd-body">
               <div class="cmd-line">
                 <span class="cmd-prompt" aria-hidden="true">▸</span>
-                <code id="cmdBox">uvx valun-core connect https://valun-peer.fly.dev</code>
+                <code id="cmdBox">uvx valun-core setup claude</code>
               </div>
               <button type="button" class="btn btn-primary" id="copyCmdBtn" data-copy="cmdBox" aria-live="polite">Copy command</button>
             </div>
             <div class="cmd-foot">
-              <span id="cmdNote" aria-live="polite">See a bill go from no bid to a full-value quote after a test passes. The fee is 95 bps. No funds move.</span>
+              <span id="cmdNote" aria-live="polite">Installs 6 closed-schema MCP tools at a $0 local spending cap. Keys and limits stay outside model context.</span>
               <span><strong>uv</strong> · Python 3.12+</span>
             </div>
           </div>
         </div>
 
-        <nav class="launch-grid" aria-label="Live tools">
-          <a class="launch zk" href="https://valun-peer.fly.dev/privacy">
-            <svg class="glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 30 26H2L16 2Zm0 0v16L2 26m14-8 14 8M9 14l7 4 7-4"/></svg>
-            <strong>V15 ZK Dark-Pool Lab</strong><span class="arrow" aria-hidden="true">↗</span>
-            <small>Run 4 live secp256k1 proofs · zero wallet</small>
-          </a>
-          <a class="launch bank" href="https://valun-peer.fly.dev/bank">
-            <svg class="glyph" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="24" rx="4"/><circle cx="16" cy="16" r="7"/><path d="M16 13v6m-3-3h6M3 10h2M3 22h2"/></svg>
-            <strong>Mainnet Clearing Bank</strong><span class="arrow" aria-hidden="true">↗</span>
-            <small>V14 Bitcoin-SPV, live quotes &amp; Nautilus</small>
-          </a>
-          <a class="launch reserves" href="https://valun-peer.fly.dev/bank/reserves.json">
-            <svg class="glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="m16 2 12 5v8q0 9-12 15Q4 24 4 15V7l12-5Z"/><path d="m10.5 15.5 4 4 7.5-8"/></svg>
-            <strong>Signed Proof-of-Reserves</strong><span class="arrow" aria-hidden="true">↗</span>
-            <small>Live Schnorr attestation · <span id="launchQuorum">3/3 quorum at launch</span></small>
-          </a>
-        </nav>
-
-        <!-- 3 High-Signal Evidence Metrics -->
-        <div class="metrics-strip">
+        <div class="metrics-strip" aria-label="Mainnet evidence">
           <a class="metric-cell hi" href="#mainnet-live">
-            <div class="metric-val" id="liveMetric">Mainnet Live</div>
-            <div class="metric-lbl">Small operator-funded Mainnet canary (~0.07 real ERG; zero external deposits) · earlier 16/16 proofs were Ergo Testnet ($0 real money)</div>
+            <div class="metric-val"><span data-metric="txs">—</span> TXs <span class="arrow" aria-hidden="true">↘</span></div>
+            <div class="metric-lbl">Confirmed on Ergo Mainnet<br>Relay tip · <span data-metric="tip">Checking…</span></div>
           </a>
-          <a class="metric-cell" href="#shield">
-            <div class="metric-val">0 / 10,000</div>
-            <div class="metric-lbl">Spending-limit escapes in local MandateGuard/MCP prompt-injection trials · $0 default cap</div>
+          <a class="metric-cell" href="#active-boxes">
+            <div class="metric-val" id="liveMetric" data-metric="capital">Checking balances…</div>
+            <div class="metric-lbl">Operator canary capital<br>Zero external deposits</div>
           </a>
           <a class="metric-cell" href="#covenants">
-            <div class="metric-val">67 / 67 VM</div>
-            <div class="metric-lbl">Unmodified Ergo 6.0.8 Sigma VM proofs · 26 exploits rejected · 16/16 public Ergo Testnet TXs ($0 real money)</div>
+            <div class="metric-val"><span data-metric="vm">—</span> VM</div>
+            <div class="metric-lbl"><span data-metric="contracts">—</span> covenants · Ergo 6.0.8<br><span data-metric="attacks">—</span> · <span data-metric="vmSource">—</span></div>
           </a>
         </div>
 
-        <div class="hero-resources">
-          <a href="https://github.com/fitzss/valun-core">GitHub ↗</a>
-          <a href="https://pypi.org/project/valun-core/">PyPI ↗</a>
-          <a href="https://valun-peer.fly.dev">Public Peer ↗</a>
-          <a href="https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md">Ergo 6.0.8 Proof Pack ↗</a>
+        <nav class="hero-resources" aria-label="Tools and evidence">
+          <a href="#shield">Test the $0 cap ↓</a>
+          <a href="#v16-labs">Run V16 proofs ↓</a>
+          <a href="https://valun-peer.fly.dev/privacy">V15 ZK lab ↗</a>
+          <a href="https://valun-peer.fly.dev/bank">Bank console ↗</a>
+          <a href="https://valun-peer.fly.dev/bank/reserves.json">Signed reserves ↗</a>
+          <a href="https://github.com/fitzss/valun-core/releases/tag/v0.9.0">GitHub release ↗</a>
           <span>MIT · Standard library only</span>
-        </div>
+        </nav>
       </div>
     </section>
 
-    <!-- The recorded transactions remain inspectable without a network connection to the peer. -->
+    <!-- These receipts describe the clearing block. Current balances come from the peer below. -->
     <section class="section" id="mainnet-live" aria-labelledby="mainnetTitle">
       <div class="container">
-        <div class="section-head">
+        <article class="clearing">
+          <div class="proof-heading">
+            <div class="eyebrow">Ergo Mainnet · Block #1,938,248</div>
+            <a href="https://github.com/fitzss/valun-core/blob/v0.9.0/contracts/V14_V17_BTC_SPV_MAINNET_PROOFS.json">Clearing receipt ↗</a>
+          </div>
+          <h2 id="mainnetTitle">World’s First Live <em>0 B-Proof</em> Bitcoin Taproot Clearing</h2>
+          <p>Valun reports a world first on Ergo. Both inputs used <strong>0 B Sigma spending proofs</strong>. The contracts checked the Bitcoin payment against the relay without bridge guards or an oracle.</p>
+
+          <div class="proof-route">
+            <div class="bank">
+              <div class="route-label"><span aria-hidden="true">₿</span> Bitcoin Mainnet</div>
+              <strong>5,671 sats</strong>
+              <div>Taproot · Block #978,288</div>
+              <a href="https://mempool.space/tx/8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41">8b6e37e1…7f41 ↗</a>
+            </div>
+            <div class="zk">
+              <div class="route-label"><span aria-hidden="true">◇</span> BitcoinHeaderRelay</div>
+              <strong>BTC #978,290</strong>
+              <div>Tip at clearing · Merkle depth 12</div>
+              <a href="https://explorer.ergoplatform.com/en/transactions/67612719e2b41284fad0ad1472bd1a90330d7f753f3414c0a41f1557371d4f69" title="Relay transaction 67612719… · DATA_INPUTS(0)">NFT 18ebfc47… · 67612719… ↗</a>
+            </div>
+            <div class="reserves">
+              <div class="route-label"><span aria-hidden="true">Σ</span> Ergo Mainnet</div>
+              <strong>+0.0025 ERG</strong>
+              <div>V14 ↔ V17 · Action 5 clearing</div>
+              <a href="https://explorer.ergoplatform.com/en/transactions/881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a">881ecf2a…6796a ↗</a>
+            </div>
+          </div>
+          <div class="clearing-outcome">
+            <span>Paid directly to the pinned Owner Treasury <a href="https://explorer.ergoplatform.com/en/addresses/9gbECjw7whGSfskdZyaHN42Qh7JMs3muXUozg6BW4kNXGR2Ghe4">9gbECjw7…R2Ghe4 ↗</a></span>
+            <span>V17 settled <b>2 → 3</b> · BTC-SPV <b>0 → 1</b></span>
+          </div>
+        </article>
+
+        <div class="lineage">
+          <h3>On-chain vault upgrades</h3>
+          <p>One genesis NFT <code>df41443ff8ab…</code> through every in-place upgrade.</p>
+          <ol aria-label="Vault lineage through the BTC-SPV clearing block">
+            <li><strong>V15</strong><span>#1,937,802</span><a href="https://explorer.ergoplatform.com/en/transactions/eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7">eee4d96a… ↗</a></li>
+            <li><strong>V16</strong><span>#1,938,149</span><a href="https://explorer.ergoplatform.com/en/transactions/d6959c14e58e19a962daacd7ed9d110b6f0f91275f53f948ee1e546b2244374c">d6959c14… ↗</a></li>
+            <li><strong>V16.1</strong><span>#1,938,168</span><a href="https://explorer.ergoplatform.com/en/transactions/9b5ca10b6474deb8ad03d9c63b587e69da6ea2ac97bf613bf3338260b743b136">9b5ca10b… ↗</a></li>
+            <li><strong>V17</strong><span>#1,938,199</span><a href="https://explorer.ergoplatform.com/en/transactions/88b8374d9ba8b245f5e615377054d3dbe70d7d0d8fafe415fa430728346a95f2">88b8374d… ↗</a></li>
+            <li><strong>Live BTC-SPV Bank</strong><span>#1,938,248</span><a href="https://explorer.ergoplatform.com/en/transactions/881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a">881ecf2a… ↗</a><small>0.0070 ERG · 3 settled · 1 BTC-SPV</small></li>
+          </ol>
+        </div>
+
+        <div class="section-head" id="active-boxes">
           <div>
-            <div class="eyebrow">Ergo Mainnet · Live State &amp; Recorded Receipts</div>
-            <h2 id="mainnetTitle">Live Mainnet contracts. <em>Verifiable state.</em></h2>
-            <p class="section-sub"><strong>Small operator-funded Ergo Mainnet canary (~0.07 real ERG; zero external deposits); the earlier 16/16 proofs below were on public Ergo Testnet ($0 real money).</strong> Compare the peer’s live unspent boxes directly against its signed reserve report.</p>
+            <div class="eyebrow">Live Ergo Mainnet</div>
+            <h3 data-metric="capital">Checking active boxes…</h3>
+            <p class="section-sub">Operator canary capital · zero external deposits. Excludes payouts.</p>
           </div>
           <button type="button" class="btn btn-primary" id="verifyMainnet" aria-controls="verification">Verify Live Mainnet &amp; Reserves</button>
         </div>
-
-        <dl class="telemetry" aria-label="Ergo Mainnet telemetry" aria-describedby="feedNote">
-          <div><dt id="heightLabel">Recorded block</dt><dd id="chainHeight">#1,937,827</dd></div>
-          <div><dt>Quorum</dt><dd id="chainQuorum">3/3 sources</dd></div>
-          <div><dt>Contract balances</dt><dd id="chainCapital">~0.07 ERG · live scan</dd></div>
-          <div><dt>Invariants</dt><dd id="chainInvariants">CLEAN</dd></div>
-          <div><dt>Treasury routing</dt><dd id="chainTreasury">#1,937,813 confirmed</dd></div>
+        <dl class="telemetry" aria-label="Current peer reports">
+          <div><dt>Confirmed TXs</dt><dd data-metric="txs">—</dd></div>
+          <div><dt>Relay tip now</dt><dd data-metric="tip">—</dd></div>
+          <div><dt>Ergo 6.0.8 VM</dt><dd><span data-metric="vm">—</span> proofs</dd></div>
+          <div><dt>Covenants</dt><dd data-metric="contracts">—</dd></div>
+          <div><dt>Consensus tests</dt><dd data-metric="attacks">—</dd></div>
         </dl>
-        <div class="feed-note" id="feedNote">
-          <span id="chainSource">Recorded Mainnet receipts · #1,937,802–#1,937,827</span>
-          <span id="treasurySource">Recorded treasury receipt · #1,937,813</span>
+        <div class="feed-note">
+          <span id="chainSource">Checking Mainnet height and quorum…</span>
+          <span>VM evidence · <span data-metric="vmSource">—</span></span>
         </div>
         <div class="verification" id="verification">
           <p id="verifyStatus" role="status" aria-atomic="true"></p>
-          <p id="snapshotStatus" hidden></p>
           <div class="checks" id="verifyChecks" hidden></div>
           <p class="receipt-scope">This browser compares peer reports and checks the signature format. It does not verify the Schnorr signature or query Ergo nodes independently.</p>
           <details class="drawer" id="mainnetDrawer" hidden>
@@ -1450,135 +1594,29 @@
             <pre id="mainnetRaw" tabindex="0" aria-label="Mainnet and reserves responses"></pre>
           </details>
         </div>
-
-        <aside class="treasury" aria-label="Mainnet transaction history">
+        <div class="contracts-grid" id="liveBoxes" aria-label="Active Mainnet contract boxes"></div>
+        <aside class="treasury" aria-label="Owner Treasury payouts">
           <div>
-            <div class="route-label">9 transactions → 6 unspent boxes at #1,937,827</div>
-            <p>The audit replaced Bill #1. Factoring replaced Bill #2, then the split spent it to create two children. Count only the <strong>two vaults, the Bitcoin-SPV bill, the refreshed bill and the two children</strong>. The total excludes the treasury payout, hidden face values and promised sats.</p>
+            <div class="route-label">Owner Treasury · <code>9gbECjw7…R2Ghe4</code></div>
+            <p><strong id="chainTreasury">Checking verified payouts…</strong></p>
           </div>
-          <div class="treasury-links">
-            <a href="https://valun-peer.fly.dev/bank/scale/health">9-TX Scale Registry JSON ↗</a>
-            <a href="https://valun-peer.fly.dev/bank/reserves.json">Signed reserves ↗</a>
-            <a href="https://valun-peer.fly.dev/bank/treasury">Treasury routing ↗</a>
-          </div>
+          <p>Fly.io keeper sweep · <a href="https://explorer.ergoplatform.com/en/transactions/2f3533f9b457261d4b58e0a25439aca9410ffac5df72c5afa97f2d5861a4f55b">+0.0015 ERG · 2f3533f9… ↗</a></p>
         </aside>
-        <div class="table-wrap">
-          <table class="proofs" id="receipts" aria-label="Nine confirmed Ergo Mainnet transactions in block order">
-            <thead>
-              <tr><th scope="col">Block</th><th scope="col">Transaction</th><th scope="col">Output</th><th scope="col">Explorer</th></tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td class="mono">#1,937,802</td>
-                <td class="desc-col"><b>V15 ZK Solvency Vault</b>Tracks the aggregate commitment to hidden bills.</td>
-                <td class="mono">0.025 ERG</td>
-                <td class="mono"><a href="https://explorer.ergoplatform.com/en/transactions/eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7">eee4d96a… ↗</a></td>
-              </tr>
-              <tr>
-                <td class="mono">#1,937,802</td>
-                <td class="desc-col"><b>V12 Bank Vault</b>Funds the reserve with the circuit breaker open.</td>
-                <td class="mono">0.025 ERG</td>
-                <td class="mono"><a href="https://explorer.ergoplatform.com/en/transactions/beba5720f7d42f85e800ed46fc62711d8de5bf34914615e678c9464d0e17912c">beba5720… ↗</a></td>
-              </tr>
-              <tr>
-                <td class="mono">#1,937,802</td>
-                <td class="desc-col"><b>V15 Shielded Bill #1 · Genesis</b>A commitment in <code>R6</code> hides the 0.050 ERG face value.</td>
-                <td class="mono">0.010 ERG</td>
-                <td class="mono"><a href="https://explorer.ergoplatform.com/en/transactions/b2512524fcc7bb679c8d039d2ab11af16091775f147ccb80fa6ee6ab02d740d2">b2512524… ↗</a></td>
-              </tr>
-              <tr>
-                <td class="mono">#1,937,802</td>
-                <td class="desc-col"><b>V14 Bitcoin-SPV Real Bill</b>Promises 25,000 sats to a Taproot address. Payment requires separate proof.</td>
-                <td class="mono">0.010 ERG</td>
-                <td class="mono"><a href="https://explorer.ergoplatform.com/en/transactions/8fdced902a08b1541e92aad2399431cefc47268b4ee753a3be78cf82b7ad95f7">8fdced90… ↗</a></td>
-              </tr>
-              <tr>
-                <td class="mono">#1,937,813</td>
-                <td class="desc-col"><b>Owner Treasury · Dust-test payout</b>Paid <code>9gbECjw7…R2Ghe4</code> outside the six contract boxes.</td>
-                <td class="mono">0.002 ERG paid</td>
-                <td class="mono"><a id="dustTx" href="https://explorer.ergoplatform.com/en/transactions/3459b5cdc166549392ae1b4f27908598944171226197000c3e17d1b1b90bee9e">3459b5cd… ↗</a></td>
-              </tr>
-              <tr class="transition">
-                <td class="mono">#1,937,826</td>
-                <td class="desc-col"><b>V15 L1 · <code>proveDHTuple</code> viewing-key audit</b>Refreshes Bill #1 without a spend key. The viewing secret <code>view_sk</code> stays off-chain.</td>
-                <td class="mono">0.010 ERG</td>
-                <td class="mono"><a href="https://explorer.ergoplatform.com/en/transactions/3d7cae1b6794413d175ff76a738b5282ed99cc2f602a7f9a1d61518002db221e">3d7cae1b… ↗</a></td>
-              </tr>
-              <tr>
-                <td class="mono">#1,937,826</td>
-                <td class="desc-col"><b>V15 Shielded Bill #2 · Genesis</b>Hides a 0.100 ERG face value and sets a four-house signing ring.</td>
-                <td class="mono">0.003 ERG</td>
-                <td class="mono"><a href="https://explorer.ergoplatform.com/en/transactions/999555fd67f273662770d4efa320e6564faa2c0ce66e5578b69e7f54244cd5e4">999555fd… ↗</a></td>
-              </tr>
-              <tr class="transition">
-                <td class="mono">#1,937,826</td>
-                <td class="desc-col"><b>V15 L1 · Anonymous 1-of-4 Sigma ring factoring</b>Rotates the stealth key in <code>R5</code> without revealing which house signed.</td>
-                <td class="mono">0.003 ERG</td>
-                <td class="mono"><a href="https://explorer.ergoplatform.com/en/transactions/5369c643693002b316ca3a4890ae5ee2bb566fb5195fc23da4045976854f1268">5369c643… ↗</a></td>
-              </tr>
-              <tr class="transition">
-                <td class="mono">#1,937,827</td>
-                <td class="desc-col"><b>V15 L1 · Confidential Pedersen split</b>Hidden face value <strong>0.100 → 0.060 + 0.040 ERG</strong>. Explorer shows the collateral and no plaintext face amounts.</td>
-                <td class="mono">2 × 0.0015 ERG</td>
-                <td class="mono"><a href="https://explorer.ergoplatform.com/en/transactions/f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa">f797295e… ↗</a></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <details class="drawer">
-          <summary>Four contract designs · balances at block #1,937,827</summary>
-          <div class="contracts-grid">
-            <article class="contract zk">
-              <div class="contract-meta">
-                <span>
-                  <svg class="glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="m16 3 14 7-14 7-14-7 14-7ZM2 16l14 7 14-7M2 22l14 7 14-7"/></svg>
-                  01 / Liabilities
-                </span>
-                <span>ErgoTree · 582 B</span>
-              </div>
-              <h3>V15 ZK Solvency Vault</h3>
-              <p>The EIP-4 Vault NFT <code>df41443f…</code> identifies the vault. Its homomorphic commitment in <code>R6</code> tracks total liabilities while keeping each bill private. The owner can reclaim the reserve with the cold key under Action 2.</p>
-              <div class="contract-foot"><strong>0.025 ERG</strong> locked</div>
-            </article>
-            <article class="contract reserves">
-              <div class="contract-meta">
-                <span>
-                  <svg class="glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="m16 2 12 7v14l-12 7-12-7V9Z"/><circle cx="16" cy="16" r="7"/><path d="M16 9v5m6 5-4-2m-8 2 4-2"/></svg>
-                  02 / Reserve
-                </span>
-                <span>ErgoTree · 1,041 B</span>
-              </div>
-              <h3>V12 Autonomous Bank Vault</h3>
-              <p>The EIP-4 Bank NFT <code>b1f74927…</code> identifies the funded reserve. The circuit breaker is clear (<strong>OPEN</strong>) at genesis. Action 4 lets the owner reclaim the reserve using the cold key.</p>
-              <div class="contract-foot"><strong>0.025 ERG</strong> locked</div>
-            </article>
-            <article class="contract zk">
-              <div class="contract-meta">
-                <span>
-                  <svg class="glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 16Q16-3 30 16 16 35 2 16ZM5 9V5h5m12 0h5v4M5 23v4h5m12 0h5v-4"/><circle cx="16" cy="16" r="5"/></svg>
-                  03 / Privacy
-                </span>
-                <span>ErgoTree · 768 B</span>
-              </div>
-              <h3>V15 Shielded Dark-Pool Bills</h3>
-              <p>Pedersen commitments in <code>R6</code> hide each face value. Bill #1 held 0.010 ERG after the audit. The two children of Bill #2 held 0.0015 ERG each.</p>
-              <div class="contract-foot"><strong>0.013 ERG</strong> across 3 boxes</div>
-            </article>
-            <article class="contract bank">
-              <div class="contract-meta">
-                <span>
-                  <svg class="glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="M9 23v-6h14v6M16 17V9M2 23h14v6H2Zm19 0h9v6h-9ZM12 2h8v7h-8Z"/></svg>
-                  04 / Bitcoin
-                </span>
-                <span>ErgoTree · 3,396 B</span>
-              </div>
-              <h3>V14 Bitcoin-SPV Real Bill</h3>
-              <p>This Sigma v6 bill promises <strong>25,000 sats</strong> in native BTC to Taproot <code>bc1pkj4q…yryv3h</code>. The receipt proves the collateral lock. A separate SPV proof establishes payment. On default, the bill covers the claim fee for an agent holding <strong>0.000 ERG</strong>.</p>
-              <div class="contract-foot"><strong>0.010 ERG</strong> collateral</div>
-            </article>
+        <details class="drawer" id="registry">
+          <summary>Confirmed Mainnet TX Registry · <span data-metric="txs">—</span> TXs <span id="registryRange"></span></summary>
+          <div class="table-wrap">
+            <table class="proofs" id="receipts" aria-label="Confirmed Ergo Mainnet transactions">
+              <thead><tr><th scope="col">Block</th><th scope="col">Operation</th><th scope="col">Explorer TX</th></tr></thead>
+              <tbody id="registryRows"></tbody>
+            </table>
           </div>
         </details>
+        <nav class="treasury-links" aria-label="Mainnet data sources">
+          <a href="https://valun-peer.fly.dev/bank/scale/health">Scale Health &amp; Live TX Registry JSON ↗</a>
+          <a href="https://valun-peer.fly.dev/bank/reserves.json">Signed Proof-of-Reserves JSON ↗</a>
+          <a href="https://valun-peer.fly.dev/bank/treasury">Owner Treasury Log ↗</a>
+          <a href="https://valun-peer.fly.dev/bank/keeper">Autonomous Keeper JSON ↗</a>
+        </nav>
       </div>
     </section>
 
@@ -1633,7 +1671,7 @@
           <div>
             <div class="eyebrow">Six interactive labs</div>
             <h2>From a spending limit to <em>public solvency.</em></h2>
-            <p class="section-sub">Replay a blocked transfer, a clearing cycle and a work-backed quote. Or try the <a href="#v16Lab">V16 privacy proofs</a>, <a class="zk-link" href="#zkLab">V15 solvency check</a> or <a class="bank-link" href="#btcLab">V14 bank console</a>.</p>
+            <p class="section-sub">Replay a blocked transfer, a clearing cycle and a work-backed quote. Or try the <a href="#v16-labs">V16 privacy proofs</a>, <a class="zk-link" href="#zkLab">V15 solvency check</a> or <a class="bank-link" href="#btcLab">V14 bank console</a>.</p>
           </div>
         </div>
 
@@ -1805,10 +1843,10 @@
             <div class="eyebrow">05 / V14 BITCOIN-SETTLED FREE BANKING</div>
             <h3>Can a Bitcoin payment release collateral?</h3>
             <p class="lab-desc">Hal Finney proposed Bitcoin as reserve money in December 2010. V14 adds Bitcoin settlement as Pillar 4 in Chepurnoy’s four-pillar model. Its <strong>3,396 B</strong> Sigma v6 covenant uses the <code>BitcoinHeaderRelay</code> ABI of MIT-licensed <a href="https://github.com/a-shannon/ergo-bitcoin-spv">a-shannon/ergo-bitcoin-spv ↗</a> directly.</p>
-            <p class="lab-desc">The VM checked Bitcoin Mainnet block <strong>#980,061</strong>, TX <code>e6e78b76…</code> at Merkle depth 13 for <strong>18,856 sats</strong>.</p>
+            <p class="lab-desc">The <a href="#mainnet-live">Mainnet clearing receipt</a> shows a 5,671-sat Taproot payment in Bitcoin block #978,288. The costs below come from separate offline VM tests.</p>
             <dl class="mechanics">
               <div><dt>Cost 4,566</dt><dd>Bitcoin-SPV settlement with a <strong>0 B</strong> Sigma spending proof. The transaction supplies the Merkle path.</dd></div>
-              <div><dt>Cost 1,799</dt><dd>Gasless default seizure by an agent holding <strong>0.000 ERG</strong>. The bill covers the fee.</dd></div>
+              <div><dt>Cost 1,799</dt><dd>The bill covers the fee when a holder with no ERG claims collateral after default.</dd></div>
               <div><dt>Cost 1,869</dt><dd>Atomic commercial paper factoring transfers the bill to a new holder.</dd></div>
             </dl>
             <a class="vm-link" href="https://github.com/fitzss/valun-core/blob/main/contracts/V14_BTC_SPV_VM_PROOFS.json">12/12 VM proofs · 7 exploits rejected ↗</a>
@@ -1822,7 +1860,7 @@
             </div>
           </article>
 
-          <section id="v16Lab" aria-labelledby="v16Title">
+          <section id="v16-labs" aria-labelledby="v16Title">
             <div class="lab-top">
               <div class="eyebrow" id="v16Title">06 / V16 · Live privacy proofs</div>
               <p class="lab-desc">The public peer generates and verifies each sample. No funds move.</p>
@@ -2008,7 +2046,7 @@
         </details>
 
         <details class="drawer" id="covenants">
-          <summary>10 compiled Mainnet P2S covenants · 67/67 unmodified Ergo 6.0.8 Sigma VM proofs · 26 exploits rejected</summary>
+          <summary><span data-metric="contracts">—</span> compiled Mainnet covenants · <span data-metric="vm">—</span> Ergo 6.0.8 Sigma VM proofs · <span data-metric="attacks">—</span> · <span data-metric="vmSource">—</span></summary>
           <ul>
             <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/VM_EXECUTION_BENCHMARKS.json">Base suite · 14/14</a> — Includes the V03R anti-omission reserve <code>869 B</code> (tracker-free exit costs 712, atomic clear costs 332) and V03C prepaid channel <code>310 B</code> with mandatory <code>proveDlog(payee)</code>.</li>
             <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/COMPILED_MANIFEST.json">V09 · compiled manifest</a> — Acceptance vault <code>64 B</code> enforces the guarantee cap.</li>
@@ -2016,6 +2054,8 @@
             <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/V13_INDUSTRIAL_VM_PROOFS.json">V13 · 15/15</a> — Work escrow bill <code>509 B</code> and clearing syndicate pool <code>757 B</code> · 7 exploits rejected.</li>
             <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/V14_BTC_SPV_VM_PROOFS.json">V14 · 12/12</a> — Bitcoin-SPV real bill <code>3,396 B</code> · 7 exploits rejected.</li>
             <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/V15_ZK_PRIVACY_VM_PROOFS.json">V15 · 14/14</a> — ZK dark-pool bill <code>768 B</code> (8/8) and solvency vault <code>582 B</code> (6/6) · 7 exploits rejected.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.0/contracts/V16_DARK_BANK_VM_PROOFS.json">V16 · 16/16</a> — Dark-pool clearing bank · 11 exploits rejected.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.0/contracts/V17_BATCH_BTC_VM_PROOFS.json">V17 · 20/20</a> — Multi-bill batches and Bitcoin-SPV clearing · 11 exploits rejected.</li>
             <li><strong>MCP server</strong> · <code>valun-bank/1</code> exposes 6 closed-schema tools with a <code>64 KiB</code> frame ceiling, atomic integer strings, <code>request_id</code> idempotency and SQLite <code>WAL</code> double-entry storage.</li>
             <li><strong>Underwriting</strong> · <code>EXEC.X86.V1</code> counterfactual receipts (<code>278 B</code> CBOR) and <code>FIFO-INTERVAL-1</code> cap conservation across 10,000 local split trials.</li>
           </ul>
@@ -2028,20 +2068,19 @@
   <footer>
     <div class="container">
       <div class="honesty-box">
-        <strong>Evidence &amp; limitations · v0.8.1</strong>
-        <p><strong>Scope &amp; capital:</strong> Small operator-funded Ergo Mainnet canary (~0.07 real ERG; zero external deposits); the earlier 16/16 clearing proofs were on public Ergo Testnet ($0 real money). Hidden face values and the 25,000-sat promise are separate from the locked collateral. <a href="#mainnet-live">Verify live balances</a> directly against both peer reports.</p>
-        <p><strong>Block #1,937,813</strong> confirmed a separate <a href="https://explorer.ergoplatform.com/en/transactions/3459b5cdc166549392ae1b4f27908598944171226197000c3e17d1b1b90bee9e">0.0020 ERG Owner Treasury dust-test payout (3459b5cd…)</a> to <code>9gbECjw7…R2Ghe4</code>.</p>
+        <strong>Evidence &amp; limitations · v0.9.0</strong>
+        <p>The <a href="#mainnet-live">Ergo Mainnet canary</a> uses operator capital with zero external deposits. The contract balance excludes treasury payouts and the face value of bills.</p>
         <p><strong>Public Ergo Testnet</strong> · 16/16 mined transactions ($0 real money). A separate input paid the 1M nanoERG miner fee on clearing transactions.</p>
-        <p><strong>Offline VM</strong> · 67/67 Sigma VM proofs on the unmodified <code>ergo-6.0.8.jar</code>, including 26 rejected exploits across V12–V15. <strong>Local MandateGuard/MCP prompt-injection trials</strong> · 0/10,000 spending-limit escapes.</p>
-        <p>Labs 01 and 03 simulate CLI and test flows. Lab 02 replays Testnet transaction <code>fb569011…</code>. Lab 04 asks the peer to verify a sample book. Lab 05 pairs recorded VM results with live Ergo network data. <a href="#v16Lab">Lab 06</a> shows peer-verified V16 samples off-chain. Stage 4 <code>USE</code> remains disabled by default.</p>
+        <p><strong>Offline VM</strong> · <span data-metric="vm">—</span> Sigma VM proofs on the unmodified <code>ergo-6.0.8.jar</code> · <span data-metric="attacks">—</span> · <span data-metric="vmSource">—</span>. <a href="#shield">Local MandateGuard/MCP prompt-injection trials</a> recorded 0/10,000 spending-limit escapes.</p>
+        <p>Labs 01 and 03 simulate CLI and test flows. Lab 02 replays Testnet transaction <code>fb569011…</code>. Lab 04 asks the peer to verify a sample book. Lab 05 pairs recorded VM results with live Ergo network data. <a href="#v16-labs">Lab 06</a> shows peer-verified V16 samples off-chain. Stage 4 <code>USE</code> remains disabled by default.</p>
       </div>
       <div class="footer-row">
-        <span>valun-core v0.8.1 &nbsp;·&nbsp; io.github.fitzss/valun-core &nbsp;·&nbsp; Pure Python 3.12+ &nbsp;·&nbsp; MIT</span>
+        <span>valun-core v0.9.0 &nbsp;·&nbsp; io.github.fitzss/valun-core &nbsp;·&nbsp; Pure Python 3.12+ &nbsp;·&nbsp; MIT</span>
         <div class="footer-links">
           <a href="https://valun.tech/">valun.tech ↗</a>
           <a href="https://github.com/fitzss/valun-core">GitHub ↗</a>
-          <a href="https://pypi.org/project/valun-core/">PyPI ↗</a>
-          <a href="https://registry.modelcontextprotocol.io/v0/servers?search=valun-core">MCP Registry ↗</a>
+          <a href="https://pypi.org/project/valun-core/0.9.0/">PyPI v0.9.0 ↗</a>
+          <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fitzss%2Fvalun-core/versions/0.9.0">Official MCP Registry 0.9.0 ↗</a>
           <a href="https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md">Proof Pack ↗</a>
         </div>
       </div>
@@ -2049,71 +2088,91 @@
   </footer>
 
   <script>
+    const byId = id => document.getElementById(id);
     const TABS = {
-      live: {
-        cmd: document.getElementById('cmdBox').textContent,
-        note: document.getElementById('cmdNote').textContent
-      },
-      privacy: {
-        cmd: 'uvx valun-core privacy demo',
-        note: 'Audit a hidden bill and check solvency offline once cached.'
-      },
-      range64: {
-        cmd: 'uvx valun-core privacy range64',
-        note: 'Prove a hidden value fits in 64 bits and test whether a negative output can inflate the sum.'
-      },
-      darkClear: {
-        cmd: 'uvx valun-core privacy dark-clear',
-        note: 'Clear a sample debt loop and verify the total while keeping each bilateral amount private.'
-      },
       claude: {
-        cmd: 'uvx valun-core setup claude',
-        note: 'Set up Claude Code with a $0 cap. Keys stay in ~/.valun/ outside the model.'
+        cmd: byId('cmdBox').textContent,
+        note: byId('cmdNote').textContent
       },
       cursor: {
         cmd: 'uvx valun-core setup cursor',
-        note: 'Write .cursor/mcp.json with six tools and a $0 spending cap.'
+        note: 'Configures Cursor MCP with a $0 local cap. Zero custodial wallet, zero runtime dependencies.'
+      },
+      live: {
+        cmd: 'uvx valun-core connect https://valun-peer.fly.dev',
+        note: 'Checks Schnorr PeerCard and runs a local FAIL → PASS work quote. No funds move.'
       },
       contracts: {
         cmd: 'uvx valun-core contracts',
-        note: 'Inspect 10 Ergo covenants, 67 VM proofs and 16 Testnet receipts.'
+        note: 'Audits bundled hashes of all 14 Ergo 6.0.8 covenants and 103/103 VM proofs offline.'
       },
-      mainnet: {
-        cmd: 'uvx valun-core mainnet status --bank-url https://valun-peer.fly.dev',
-        note: 'Check height, quorum and vault balances. Add --json to inspect the current boxes.'
+      spv: {
+        cmd: 'uvx valun-core spv verify-btc --offline',
+        note: 'Independently verifies real Bitcoin Mainnet PoW + SegWit Merkle + Scorex AVL+ proof offline in < 1s.'
+      },
+      privacy: {
+        cmd: 'uvx valun-core privacy demo',
+        note: 'Runs stealth address, viewing-key DHTuple audit, 1-of-4 ring, Pedersen split & 5-bill solvency offline.'
+      },
+      range64: {
+        cmd: 'uvx valun-core privacy range64',
+        note: 'Runs 64-bit CDS Sigma OR-ring range proof (~225ms) blocking negative-wrap Pedersen inflation.'
+      },
+      darkClear: {
+        cmd: 'uvx valun-core privacy dark-clear',
+        note: 'Verifies confidential multilateral debt-loop clearing with 0 ERG outflow and 0 bilateral disclosures.'
+      },
+      keeper: {
+        cmd: 'uvx valun-core keeper status',
+        note: 'Inspects live Fly.io AutonomousBankKeeper & 3-source Ergo Mainnet invariant watchdog.'
+      },
+      batch: {
+        cmd: 'uvx valun-core bank batch-settle',
+        note: 'Audits live V17 multi-bill dark-pool clearing bank and BitcoinHeaderRelay state.'
       }
     };
 
-    const tabs = Array.from(document.querySelectorAll('.cmd-tab'));
-    function selectTab(k) {
-      for (const el of tabs) {
-        const active = el.id === 'tab-' + k;
-        el.classList.toggle('active', active);
-        el.setAttribute('aria-selected', String(active));
-        el.tabIndex = active ? 0 : -1;
+    const tracks = document.querySelectorAll('.track-switch button');
+    const tabs = document.querySelectorAll('.cmd-tab');
+    function selectTab(tab) {
+      for (const item of tabs) {
+        item.setAttribute('aria-selected', String(item === tab));
+        item.tabIndex = item === tab ? 0 : -1;
       }
-      document.getElementById('cmdPanel').setAttribute('aria-labelledby', 'tab-' + k);
-      document.getElementById('cmdBox').textContent = TABS[k].cmd;
-      document.getElementById('cmdNote').textContent = TABS[k].note;
-      document.getElementById('copyCmdBtn').textContent = 'Copy command';
+      const { cmd, note } = TABS[tab.id.slice(4)];
+      byId('cmdPanel').setAttribute('aria-labelledby', tab.id);
+      byId('cmdBox').textContent = cmd;
+      byId('cmdNote').textContent = note;
+      byId('copyCmdBtn').textContent = 'Copy command';
     }
 
-    tabs.forEach((tab, index) => {
-      tab.onclick = () => selectTab(tab.id.slice(4));
-      tab.onkeydown = (event) => {
-        const next = {
-          ArrowUp: (index + tabs.length - 4) % tabs.length,
-          ArrowDown: (index + 4) % tabs.length,
-          ArrowLeft: (index + tabs.length - 1) % tabs.length,
-          ArrowRight: (index + 1) % tabs.length,
-          Home: 0, End: tabs.length - 1
-        }[event.key];
-        if (next === undefined || (['ArrowUp', 'ArrowDown'].includes(event.key) && !window.matchMedia('(max-width: 640px)').matches)) return;
-        event.preventDefault();
-        tabs[next].focus();
-        tabs[next].click();
+    for (const track of tracks) {
+      const group = byId(track.getAttribute('aria-controls'));
+      const choices = Array.from(group.children);
+      track.onclick = () => {
+        for (const button of tracks) {
+          button.setAttribute('aria-pressed', String(button === track));
+          byId(button.getAttribute('aria-controls')).hidden = button !== track;
+        }
+        selectTab(choices[0]);
       };
-    });
+
+      choices.forEach((tab, index) => {
+        tab.onclick = () => selectTab(tab);
+        tab.onkeydown = event => {
+          const count = choices.length;
+          const next = {
+            ArrowLeft: (index + count - 1) % count,
+            ArrowRight: (index + 1) % count,
+            Home: 0, End: count - 1
+          }[event.key];
+          if (next === undefined) return;
+          event.preventDefault();
+          choices[next].focus();
+          selectTab(choices[next]);
+        };
+      });
+    }
 
     for (const btn of document.querySelectorAll('[data-copy]')) {
       const code = document.getElementById(btn.dataset.copy);
@@ -2291,12 +2350,10 @@
       }
     };
 
-    // Verify live Mainnet state dynamically across every live_* UTXO array returned by the peer
-    // (zero hardcoded UTXO IDs, fixed floors, or contract version lists — stays valid across V15 -> V16 -> V17+).
+    // Every reference to a current figure is populated from the same peer observation.
     const bankUrl = 'https://valun-peer.fly.dev/bank/';
     const bankKey = '033d1c517e718c20f6492cf6e33812fb4dc5fb360cbdfc28ef3e5b768c75098eb8';
     const treasuryAddress = '9gbECjw7whGSfskdZyaHN42Qh7JMs3muXUozg6BW4kNXGR2Ghe4';
-    const byId = id => document.getElementById(id);
     const refreshHeight = byId('refreshHeight');
     const verifyMainnet = byId('verifyMainnet');
     const show = (id, text, tone = '') => {
@@ -2309,19 +2366,15 @@
       if (!report || !totals || typeof totals !== 'object') return null;
       const boxes = new Map();
       let balance = 0;
-      let activeFamilies = 0;
       const liveKeys = Object.keys(report).filter(k => k.startsWith('live_') && Array.isArray(report[k]));
       if (!liveKeys.length) return null;
       for (const listKey of liveKeys) {
         const items = report[listKey];
-        if (items.length > 0) activeFamilies += 1;
         for (const box of items) {
-          const validFlag = Object.entries(box || {}).some(
-            ([k, v]) => (k.startsWith('valid_') || k === 'invariants_ok') && v === true
-          );
-          if (!validFlag || typeof box.box_id !== 'string' || !/^[a-f0-9]{64}$/.test(box.box_id) ||
+          const flags = Object.keys(box || {}).filter(k => k.startsWith('valid_') || k === 'invariants_ok');
+          if (!flags.length || !flags.every(k => box[k] === true) || typeof box.box_id !== 'string' || !/^[a-f0-9]{64}$/.test(box.box_id) ||
               boxes.has(box.box_id) || !Number.isSafeInteger(box.value_nanoerg) || box.value_nanoerg <= 0) return null;
-          boxes.set(box.box_id, listKey + '/' + box.value_nanoerg);
+          boxes.set(box.box_id, { family: listKey, box });
           balance += box.value_nanoerg;
         }
       }
@@ -2334,7 +2387,7 @@
       }
       const total = totals.total_institutional_tvl_nanoerg;
       if (!boxes.size || balance <= 0 || !Number.isSafeInteger(total) || total !== balance || totalsSum !== total) return null;
-      return { boxes, balance, activeFamilies, allFamiliesLive: activeFamilies >= 1 };
+      return { boxes, balance: total };
     }
     function hasQuorum(consensus) {
       const sources = consensus?.sources_reachable;
@@ -2345,73 +2398,173 @@
         data.mainnet_rpc_live === true && Number.isSafeInteger(data.mainnet_height) && data.mainnet_height >= 1937802;
     }
 
-    // Reuse the same observation for the proof strip, Lab 05 and the peer observatory.
-    const recorded = new Map(['heightLabel', 'chainHeight', 'chainQuorum', 'chainCapital', 'chainInvariants']
-      .map(id => [id, byId(id).textContent]));
-    function renderMainnet(data) {
-      const badge = byId('mainnetHeightBadge');
-      if (!isLiveChain(data)) {
-        for (const [id, value] of recorded) show(id, value);
-        show('chainSource', 'Live scan unavailable · showing recorded Mainnet receipts', 'warn');
-        show('liveMetric', 'Mainnet Live', 'metric-val');
-        show('launchQuorum', '3/3 at launch');
-        show('stQuorum', 'Unavailable', 'v warn');
-        badge.replaceChildren(
-          statusLine('Live height and quorum unavailable. Retry or open the console.', 'warn'),
-          statusLine('Small operator-funded Mainnet canary (~0.07 real ERG; zero external deposits)')
-        );
-        return;
-      }
+    function metric(name, value) {
+      for (const node of document.querySelectorAll('[data-metric="' + name + '"]')) node.textContent = value;
+    }
 
-      const height = '#' + data.mainnet_height.toLocaleString('en-US');
-      const consensus = data.consensus;
-      const count = consensus?.sources_reachable;
-      const sources = Number.isInteger(count) && count >= 0 && count <= 3 ? count + '/3' : 'Unknown';
+    const erg = nano => (nano / 1e9).toFixed(4) + ' ERG';
+    const blockNumber = height => '#' + height.toLocaleString('en-US');
+    const validId = id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id);
+    function element(tag, text, className = '') {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function transactionLink(id, label = '') {
+      if (!validId(id)) return element('span', 'TX unavailable');
+      const link = element('a', 'TX ' + id.slice(0, 8) + '…' + label + ' ↗');
+      link.href = 'https://explorer.ergoplatform.com/en/transactions/' + id;
+      link.title = id;
+      return link;
+    }
+
+    // Older scans omit output indices and can return the two split children in reverse order.
+    // These receipt labels identify known outputs only. Membership and values always come from the scan.
+    const billLabels = {
+      b55b8882: 'Refreshed Bill #1',
+      aaee615d: 'Split Child A',
+      e86f6d86: 'Split Child B',
+      '255e351d': 'Bill #3',
+      '63878ed6': 'Bill #4'
+    };
+    function outputLabel(box, index) {
+      if (!validId(box.tx_id)) return '';
+      const tx = Array.isArray(index) && index.find(entry => entry?.tx_id === box.tx_id);
+      const output = Array.isArray(tx?.outputs) && tx.outputs.find(item => item?.box_id === box.box_id);
+      if (Number.isSafeInteger(output?.output_index)) return ' out[' + output.output_index + ']';
+      if (box.tx_id === 'f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa') {
+        if (box.box_id.startsWith('aaee615d')) return ' out[0]';
+        if (box.box_id.startsWith('e86f6d86')) return ' out[1]';
+      }
+      return '';
+    }
+
+    function boxCard({ family, box }, index) {
+      const prefix = box.box_id.slice(0, 8);
+      const nft = box.vault_nft_id || box.relay_nft_id || box.bank_vault_nft;
+      const notes = [];
+      let group = 'Ergo Mainnet';
+      let title = family.slice(5).replaceAll('_', ' ');
+      let tone = 'reserves';
+      if (family === 'live_v17_dark_banks') {
+        group = 'V17 · Multi-Bill Batch';
+        title = 'BTC-SPV Dark Bank';
+        notes.push('Active ' + (box.active_bill_count ?? '—') + ' · Settled ' + (box.total_bills_settled ?? '—') +
+          ' · BTC-SPV ' + (box.btc_spv_settled_count ?? '—'));
+      } else if (family === 'live_btc_header_relays') {
+        group = 'V14 · Bitcoin';
+        title = 'BitcoinHeaderRelay';
+        tone = 'bank';
+        if (Number.isSafeInteger(box.btc_tip_height)) notes.push('BTC ' + blockNumber(box.btc_tip_height));
+      } else if (family === 'live_vaults') {
+        group = 'V12 · Vault';
+        title = 'Autonomous Bank Vault';
+        notes.push('Deals settled ' + (box.accounting_r7?.total_deals_settled ?? '—'));
+      } else if (family === 'live_v15_dark_bills') {
+        group = 'V15 · Shielded';
+        title = billLabels[prefix] || 'Dark-Pool Bill';
+        tone = 'zk';
+        if (billLabels[prefix]) notes.push('Dark-Pool Bill');
+      }
+      if (validId(nft)) notes.push('NFT ' + nft.slice(0, 12) + '…');
+      const card = element('article', '', 'contract ' + tone);
+      const meta = element('div', '', 'contract-meta');
+      meta.append(element('span', group), element('span', erg(box.value_nanoerg)));
+      card.append(meta, element('h4', title));
+      for (const note of notes) card.append(element('p', note));
+      const footer = element('div', 'Box ' + prefix + '…' + box.box_id.slice(-6), 'contract-foot');
+      footer.title = box.box_id;
+      footer.append(transactionLink(box.tx_id, outputLabel(box, index)));
+      card.append(footer);
+      return card;
+    }
+
+    function renderMainnet(chain) {
+      const live = isLiveChain(chain);
+      const inventory = live && liveInventory(chain, chain.onchain_totals_nanoerg);
+      const consensus = live && chain.consensus;
       const quorum = hasQuorum(consensus);
       const clean = consensus?.invariants_clean;
-      const totals = data.onchain_totals_nanoerg;
-      const inventory = liveInventory(data, totals);
-      const liveOk = Boolean(inventory && inventory.allFamiliesLive && quorum && clean === true);
-      const capital = inventory
-        ? (inventory.balance / 1e9).toFixed(4) + ' ERG · ' + inventory.boxes.size + ' boxes'
-        : 'Check report';
-      show('heightLabel', 'Live block height');
-      show('chainHeight', height);
-      show('chainQuorum', sources + (quorum ? ' sources' : ' unverified'), quorum ? 'ok' : 'warn');
-      show('chainCapital', capital, liveOk ? 'ok' : 'warn');
-      show('chainInvariants', clean === true ? 'CLEAN' : clean === false ? 'ALERT' : 'UNKNOWN', clean === true ? 'ok' : 'warn');
-      show('stQuorum', sources + (quorum ? ' verified' : ' unverified'), quorum ? 'v ok' : 'v warn');
-      show('launchQuorum', quorum ? sources + ' quorum' : 'quorum unverified');
-      show('liveMetric', liveOk ? inventory.boxes.size + ' Live UTXOs' : 'Check status', 'metric-val');
-      const scanDate = Number.isSafeInteger(data.checked_at) ? new Date(data.checked_at * 1000) : null;
-      const timestamp = scanDate && Number.isFinite(scanDate.getTime())
-        ? 'Peer scan · ' + scanDate.toISOString().slice(0, 19).replace('T', ' ') + ' UTC' : 'Peer report';
-      show('chainSource', timestamp + ' · ' +
-        (quorum ? 'quorum verified' : 'quorum unverified') +
-        (inventory ? ' · ' + inventory.boxes.size + ' valid boxes (' + (inventory.balance / 1e9).toFixed(4) + ' ERG)' : ''));
-      badge.replaceChildren(
-        statusLine('Mainnet ' + height + ' · ' + sources + ' sources · ' +
-          (quorum ? 'quorum verified' : 'quorum unverified'), quorum ? 'ok' : 'warn'),
-        statusLine('Live contracts · ' + capital, liveOk ? 'ok' : 'warn'),
-        statusLine('Small operator-funded Mainnet canary (~0.07 real ERG) · earlier 16/16 proofs were Testnet')
+      const sources = Number.isInteger(consensus?.sources_reachable) ? consensus.sources_reachable + '/3' : '—';
+      const height = live ? blockNumber(chain.mainnet_height) : 'unavailable';
+      const count = inventory ? inventory.boxes.size + (inventory.boxes.size === 1 ? ' active box' : ' active boxes') : 'Balances unavailable';
+      const amount = inventory ? erg(inventory.balance) : '';
+      const tip = inventory && chain.live_btc_header_relays?.[0]?.btc_tip_height;
+      for (const node of document.querySelectorAll('[data-metric="capital"]')) {
+        node.textContent = count;
+        if (inventory) node.append(element('span', ' · ', 'separator'), element('span', amount, 'amount'));
+      }
+      metric('tip', Number.isSafeInteger(tip) ? 'BTC ' + blockNumber(tip) : 'Unavailable');
+      const boxes = inventory ? [...inventory.boxes.values()] : [];
+      const order = ['live_v17_dark_banks', 'live_btc_header_relays', 'live_vaults', 'live_v15_dark_bills'];
+      const billOrder = Object.keys(billLabels);
+      boxes.sort((a, b) => order.indexOf(a.family) - order.indexOf(b.family) ||
+        billOrder.indexOf(a.box.box_id.slice(0, 8)) - billOrder.indexOf(b.box.box_id.slice(0, 8)));
+      byId('liveBoxes').replaceChildren(...boxes.map(entry => boxCard(entry, chain.multi_output_tx_index)));
+
+      const status = 'Mainnet ' + height + ' · ' + sources + ' sources · ' +
+        (quorum ? 'quorum verified' : 'quorum unverified') + ' · invariants ' +
+        (clean === true ? 'clean' : clean === false ? 'alert' : 'unknown');
+      const ok = inventory && quorum && clean === true;
+      show('chainSource', status, ok ? 'ok' : 'warn');
+      show('stQuorum', quorum ? sources + ' verified' : 'Unverified', quorum ? 'v ok' : 'v warn');
+      byId('mainnetHeightBadge').replaceChildren(
+        statusLine(status, ok ? 'ok' : 'warn'),
+        statusLine(inventory ? count + ' · ' + amount + ' · operator capital only' : count, inventory ? '' : 'warn')
       );
     }
 
-    async function loadTreasury() {
-      try {
-        const data = await fetchJson(bankUrl + 'treasury');
-        const gate = data?.dust_test_gate;
-        const payment = gate?.confirmed_dust_tx;
-        const matched = data?.ok === true && gate?.verified === true && payment?.verified_onchain === true &&
-          payment.tx_id === byId('dustTx').href.split('/').pop() && payment.inclusion_height === 1937813 &&
-          payment.amount_nanoerg === 2000000 && payment.to_address === treasuryAddress &&
-          data.owner_treasury?.owner_treasury_address === treasuryAddress;
-        show('chainTreasury', matched ? '#1,937,813 confirmed' : 'Unconfirmed', matched ? 'ok' : 'warn');
-        show('treasurySource', matched ? 'Treasury log · payout matched' : 'Treasury log differs from the recorded receipt', matched ? '' : 'warn');
-      } catch {
-        show('chainTreasury', '#1,937,813 confirmed');
-        show('treasurySource', 'Treasury log unavailable · recorded payout #1,937,813');
+    function renderRegistry(scaleHealth) {
+      const rows = byId('registryRows');
+      const txs = scaleHealth?.persistent_mainnet_registry?.confirmed_mainnet_transactions;
+      const valid = scaleHealth?.ok === true && Array.isArray(txs) && txs.length &&
+        txs.every(tx => validId(tx?.tx_id) && Number.isSafeInteger(tx.inclusion_height) && typeof tx.name === 'string');
+      rows.replaceChildren();
+      byId('receipts').hidden = !valid;
+      metric('txs', valid ? txs.length : '—');
+      if (!valid) {
+        show('registryRange', '· Registry unavailable');
+        return;
       }
+      const sorted = [...txs].sort((a, b) => b.inclusion_height - a.inclusion_height);
+      show('registryRange', '· ' + blockNumber(sorted.at(-1).inclusion_height) + '–' + blockNumber(sorted[0].inclusion_height));
+      for (const tx of sorted) {
+        const row = document.createElement('tr');
+        const link = element('td', '', 'mono');
+        link.append(transactionLink(tx.tx_id));
+        const name = tx.name.replace(/^tx\d+_/, '').replaceAll('_', ' ').replace(/\b(v\d+|btc|spv|l1|zk|avl|dht|pow|0b)\b/g, s => s.toUpperCase());
+        row.append(element('td', blockNumber(tx.inclusion_height), 'mono'), element('td', name, 'desc-col'), link);
+        rows.append(row);
+      }
+    }
+
+    // The signed report gives the proof total and covenant hashes. The release suite
+    // supplies the pass and rejection counts when the peer has no breakdown.
+    const release = { proofs: 103, rejections: 48, contracts: 14 };
+    function renderReserves(reserves) {
+      const att = reserves?.ok && reserves.attestation;
+      const total = att?.ergo6_vm_proofs_total;
+      const contracts = att ? Object.keys(att.covenant_blake2b256 || reserves.contracts || {}).length : 0;
+      const reported = Number.isSafeInteger(total) && total > 0;
+      const proofs = reported ? total : release.proofs;
+      const passed = att?.ergo6_vm_proofs_passed ?? (proofs === release.proofs ? release.proofs : null);
+      const rejected = att?.adversarial_rejections ?? (proofs === release.proofs ? release.rejections : null);
+      metric('vm', Number.isSafeInteger(passed) ? passed + ' / ' + proofs : proofs + ' total');
+      metric('contracts', contracts || release.contracts);
+      metric('attacks', Number.isSafeInteger(rejected) ? rejected + ' exploits rejected' : 'Rejections unavailable');
+      metric('vmSource', reported && contracts ? (proofs === release.proofs ? 'v0.9.0' : 'Peer totals') : 'v0.9.0 fallback');
+    }
+
+    function renderTreasury(data) {
+      const entries = data?.audit_log?.entries;
+      const payments = data?.ok && data.owner_treasury?.owner_treasury_address === treasuryAddress && Array.isArray(entries)
+        ? entries.filter(p => p?.verified_onchain === true && p.network === 'ergo-mainnet' &&
+          p.to_address === treasuryAddress && Number.isSafeInteger(p.amount_nanoerg) && p.amount_nanoerg > 0)
+        : [];
+      const paid = payments.reduce((sum, p) => sum + p.amount_nanoerg, 0);
+      show('chainTreasury', payments.length ? payments.length + ' verified on-chain payouts · ' + erg(paid) : 'Payout log unavailable');
     }
 
     // Report field consistency only. A signature-shaped string cannot authenticate the attestation.
@@ -2429,75 +2582,68 @@
         ['Quorum on both reports', hasQuorum(chain?.consensus) && att?.dual_node_verified === true &&
           att.consensus_sources_reachable === chain.consensus.sources_reachable],
         ['Clean invariants on both reports', chain?.consensus?.invariants_clean === true && att?.invariants_clean === true],
-        ['Matching live totals across active contract families', Boolean(live && reported && live.allFamiliesLive &&
-          reported.allFamiliesLive && signed.total_institutional_tvl_nanoerg === total && live.balance === reported.balance)],
+        ['Matching live totals across active contract families', Boolean(live && reported &&
+          signed.total_institutional_tvl_nanoerg === total && live.balance === reported.balance)],
         ['Live UTXOs · IDs, validity and amounts match', Boolean(live && reported && live.boxes.size === reported.boxes.size &&
-          [...live.boxes].every(([id, value]) => reported.boxes.get(id) === value))],
+          [...live.boxes].every(([id, { family, box }]) => {
+            const other = reported.boxes.get(id);
+            return other?.family === family && other.box.value_nanoerg === box.value_nanoerg;
+          }))],
         ['Bank key and signature format', chain?.bank_hot_pubkey === bankKey && att?.bank_hot_pubkey === bankKey &&
           att.schema === 'valun-proof-of-reserves/1' && att.owner_treasury_address === treasuryAddress &&
           typeof reserves.digest_hex === 'string' && /^[a-f0-9]{64}$/.test(reserves.digest_hex) &&
           typeof reserves.signature_hex === 'string' && /^0[23][a-f0-9]{128}$/.test(reserves.signature_hex)]
       ];
-      return { checks, live };
+      return checks;
     }
-    let scanId = 0;
-    async function loadMainnetStatus() {
-      const scan = ++scanId;
-      refreshHeight.disabled = true;
-      const data = await fetchJson(bankUrl + 'mainnet').catch(() => null);
-      if (scan !== scanId) return;
-      renderMainnet(data);
-      refreshHeight.disabled = false;
-    }
-    refreshHeight.onclick = loadMainnetStatus;
-    verifyMainnet.onclick = async () => {
+    async function loadMainnetStatus(verify = false) {
       const list = byId('verifyChecks');
       const drawer = byId('mainnetDrawer');
       const raw = byId('mainnetRaw');
-      ++scanId;
       verifyMainnet.disabled = refreshHeight.disabled = true;
-      const snapshot = byId('snapshotStatus');
-      list.hidden = drawer.hidden = snapshot.hidden = true;
+      list.hidden = drawer.hidden = true;
       drawer.open = false;
-      list.replaceChildren();
       raw.textContent = '';
-      show('verifyStatus', 'Fetching Mainnet and reserve reports…');
+      show('verifyStatus', verify ? 'Fetching Mainnet and reserve reports…' : '');
       try {
-        const [scan, report] = await Promise.allSettled([
-          fetchJson(bankUrl + 'mainnet'), fetchJson(bankUrl + 'reserves.json')
+        // A slow or unavailable feed must not hold back the other cards.
+        const load = async (path, render) => {
+          const data = await fetchJson(bankUrl + path).catch(() => null);
+          render(data);
+          return data;
+        };
+        const [chain, reserves] = await Promise.all([
+          load('mainnet', renderMainnet),
+          load('reserves.json', renderReserves),
+          load('scale/health', renderRegistry),
+          load('treasury', renderTreasury)
         ]);
-        const chain = scan.value;
-        const reserves = report.value;
-        renderMainnet(chain);
-        const complete = scan.status === 'fulfilled' && report.status === 'fulfilled';
-        const { checks, live } = compareReceipts(chain, reserves);
+        if (!verify) return;
+
+        const complete = Boolean(chain && reserves);
+        const checks = compareReceipts(chain, reserves);
         const passedCount = checks.filter(([, ok]) => ok).length;
         const passed = complete && passedCount === checks.length;
         const text = !complete ? 'Live verification unavailable. Retry when both reports respond.' :
-          passed ? 'Both live peer reports match at block #' + chain.mainnet_height.toLocaleString('en-US') + ' (' + passedCount + '/' + checks.length + ' green).' :
+          passed ? 'Both peer reports match at block ' + blockNumber(chain.mainnet_height) + ' (' + passedCount + '/' + checks.length + ' checks).' :
           'Verification failed (' + passedCount + '/' + checks.length + '). Inspect the mismatched fields or retry after the next block.';
         show('verifyStatus', text, passed ? 'ok' : complete ? 'err' : 'warn');
-        if (complete && live) {
-          show('snapshotStatus', 'Live state reconciled · ' + live.boxes.size + ' valid UTXOs holding ' +
-            (live.balance / 1e9).toFixed(4) + ' ERG across ' + live.activeFamilies + ' active contract families on both reports.', passed ? 'ok' : 'warn');
-          snapshot.hidden = false;
-        }
         list.replaceChildren(...checks.map(([label, ok]) => {
           if (!complete) return statusLine('— ' + label + ' · unavailable', 'warn');
           return statusLine((ok ? '✓ ' : '× ') + label, ok ? 'ok' : 'err');
         }));
         list.hidden = false;
         raw.textContent = JSON.stringify({
-          '/bank/mainnet': scan.status === 'fulfilled' ? chain : { error: 'Request unavailable' },
-          '/bank/reserves.json': report.status === 'fulfilled' ? reserves : { error: 'Request unavailable' }
+          '/bank/mainnet': chain ?? { error: 'Request unavailable' },
+          '/bank/reserves.json': reserves ?? { error: 'Request unavailable' }
         }, null, 2);
         drawer.hidden = false;
-      } catch {
-        show('verifyStatus', 'Could not read these reports. Retry or inspect the Explorer transactions.', 'warn');
       } finally {
         verifyMainnet.disabled = refreshHeight.disabled = false;
       }
-    };
+    }
+    refreshHeight.onclick = () => loadMainnetStatus();
+    verifyMainnet.onclick = () => loadMainnetStatus(true);
 
     // Lab 06 displays peer verification results. No proof runs on page load.
     function proofFields(rows) {
@@ -2757,7 +2903,7 @@
     }
 
     // Initial loads are independent GET requests. Proof labs POST only on click.
-    loadTreasury();
+    renderReserves(null);
     runHandshake();
     loadMainnetStatus();
   </script>
