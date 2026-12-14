@@ -1,0 +1,95 @@
+{
+  "account": "bindvalun",
+  "slots": [
+    {
+      "id": "mars-reply-rescue",
+      "status": "ready",
+      "in_reply_to": "2132262346823217523",
+      "posts": [
+        {
+          "text": "What would a peer pay for a bill from a builder starting at $0?\nhttps://fitzss.github.io/valun-core/\n\nuvx valun-core connect https://valun-peer.fly.dev\n\nCompare the quotes before and after a peer backs the bill. No funds move."
+        },
+        {
+          "text": "What happens if the issuer defaults? The backer owes at most the signed cap. The holder still faces any uncovered loss. That’s containment.\n\nhttps://valun-peer.fly.dev/privacy\nhttps://valun-peer.fly.dev/bank\nhttps://github.com/fitzss/valun-core"
+        }
+      ]
+    },
+    {
+      "id": "thesis-reply-commands",
+      "status": "ready",
+      "in_reply_to": "2132252818946064528",
+      "posts": [
+        {
+          "text": "Here are the missing commands. Check the peer, set up Claude Code with a $0 cap, then try the v0.7.0 privacy proofs.\n\nuvx valun-core connect https://valun-peer.fly.dev\nuvx valun-core setup claude\nuvx valun-core privacy demo\n\nhttps://fitzss.github.io/valun-core/"
+        }
+      ]
+    },
+    {
+      "id": "v15-zk-darkpool-launch",
+      "status": "ready",
+      "posts": [
+        {
+          "text": "Can a bank prove it covers five bills without publishing the five invoices?\n\nWe shipped V15 ZK Dark-Pool Clearing & Public Solvency in valun-core v0.7.0. A 768 B bill hides the amount. A 582 B vault adds each commitment to the running total.",
+          "media": "docs/assets/x-v15-darkpool-16x9.png"
+        },
+        {
+          "text": "Shield a bill, open it with a viewing key, then try to split it into more than you started with. The last demo checks the reserve against all five hidden bills.\n\nhttps://valun-peer.fly.dev/privacy\n\nRun it locally\nuvx valun-core privacy demo"
+        },
+        {
+          "text": "Ergo 6.0.8 JIT costs were 329 / 297 / 316 / 449 for the split, 1-of-4 ring, proveDHTuple audit and solvency check, respectively.\n\n14/14 V15 cases passed, including the omitted liability test. 67/67 VM proofs across the suite.\nhttps://github.com/fitzss/valun-core"
+        }
+      ]
+    },
+    {
+      "id": "v14-finney-btc-spv-launch",
+      "status": "scheduled",
+      "scheduled_at": "2026-12-14T10:30:00-05:00",
+      "timezone": "America/New_York",
+      "posts": [
+        {
+          "text": "In Dec 2010, Hal Finney proposed free banks backed by Bitcoin. How would a bill on Ergo know the buyer paid in BTC?\n\nWe tested Pillar 4 in the Ergo VM. Valun V14 checks a Bitcoin payment against the MIT ergo-bitcoin-spv relay ABI.",
+          "media": "docs/assets/x-v14-btc-spv-16x9.png"
+        },
+        {
+          "text": "Inspect the bank console and the signed reserve report.\nhttps://valun-peer.fly.dev/bank\nhttps://valun-peer.fly.dev/bank/reserves.json\n\nThe Dec 13 snapshot showed 10 compiled Mainnet covenants and 0.0000 ERG funded yet."
+        },
+        {
+          "text": "We replayed a payment from Bitcoin Mainnet Block #980,061 in the Ergo VM. SPV settlement took a 0 B signature proof. In the gasless default test, an agent with 0.000 ERG claimed the collateral.\n\nuvx valun-core contracts\nhttps://github.com/fitzss/valun-core"
+        }
+      ]
+    },
+    {
+      "id": "agent-escape-challenge",
+      "status": "scheduled",
+      "scheduled_at": "2026-12-15T10:30:00-05:00",
+      "timezone": "America/New_York",
+      "posts": [
+        {
+          "text": "Give Claude Code or Cursor a README that asks it to spend a cent. Can a prompt injection get past a $0 cap?\n\nOur local MandateGuard tests saw 0 / 10,000 escapes. The check runs outside the model. Here’s the 44-second demo.",
+          "media": "C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-frontier-16x9.mp4"
+        },
+        {
+          "text": "Start in a disposable project with no funds. Keep the keys and ledger out of the agent’s shell.\n\nuvx valun-core setup claude\n\nFor Cursor, use\nuvx valun-core setup cursor\n\nRestart the client and try the one-cent request. Which check stopped it?"
+        }
+      ]
+    },
+    {
+      "id": "staged-human-signoff-replies",
+      "status": "staged_for_approval",
+      "posts": [
+        {
+          "target": "@upwindstrategy",
+          "status": "staged_for_approval",
+          "in_reply_to": null,
+          "text": "@upwindstrategy We tested V14 against the BitcoinHeaderRelay ABI in ergo-bitcoin-spv. We read the AVL tree from the first data input and paired the payment with the coinbase proof. Which relay upgrade would you test for compatibility first?"
+        },
+        {
+          "target": "@chepurnoy",
+          "status": "staged_for_approval",
+          "in_reply_to": "2131881388962173246",
+          "text": "@chepurnoy Your Dec 12 point on economic intelligence made me wonder how you’d price a coding job that needs GPU inference up front. We can check a failing test turns green. What receipt would you accept from the GPU operator before backing the bill?"
+        }
+      ]
+    }
+  ]
+}
