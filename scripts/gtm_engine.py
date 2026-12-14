@@ -31,6 +31,7 @@ KEYS = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_TOKEN_SECRET")
 X = "https://api.x.com/2"
 UPLOAD = "https://upload.twitter.com/1.1/media/upload.json"
 PROFILE = "https://api.twitter.com/1.1/account/update_profile.json"
+BANNER = "https://api.twitter.com/1.1/account/update_profile_banner.json"
 PEER = "https://valun-peer.fly.dev"
 GH = "https://api.github.com/repos"
 ACCOUNT = "bindvalun"
@@ -259,7 +260,7 @@ def request(method, url, credentials=None, *, query=None, payload=None, form=Non
     elif upload is not None:
         data, headers["Content-Type"] = multipart(*upload)
     if credentials:
-        if not (url.startswith(X + "/") or url.split("?")[0] in (UPLOAD, PROFILE)):
+        if not (url.startswith(X + "/") or url.split("?")[0] in (UPLOAD, PROFILE, BANNER)):
             raise GuardError("Refusing to send OAuth credentials outside X")
         headers["Authorization"] = oauth_header(method, url, credentials, form)
     try:

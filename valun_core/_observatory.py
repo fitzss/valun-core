@@ -855,43 +855,7 @@ The peer receives your inputs and generates demo keys. Use sample data only. No 
 <div class="card"><strong class="em">{esc(v15_proofs)} V15 · {esc(total_vm)} Total</strong><span>Ergo 6.0.8 Sigma VM Proofs · Hidden On-Chain</span></div>
 </section>
 
-<div class="sec">Live Ergo Mainnet Deployment — 1-Click Nautilus V15 Solvency Vault &amp; Shielded Bill Mint + On-Chain Auditor</div>
-<section class="deploy">
-<h3>A. Deploy &amp; Reclaim Live Mainnet 582B V15 Dark-Pool Solvency Vault (Non-Custodial EIP-12)</h3>
-<p>Locks real ERG reserves behind the <code>582B</code> V15 Solvency Vault with EIP-4 singleton NFT, two-key separation (<code>ownerColdPk != bankHotPk</code>), homomorphic aggregate liability commitment <code>R6</code>, and pinned <code>v15_zk_dark_pool_bill.es</code> hash in <code>R7</code>. <strong>Action 2 Reclaim</strong> returns 100% ERG + Vault NFT to your cold wallet at any block.</p>
-<div class="controls">
-<div class="field"><label for="mn-v15-amt">Vault ERG (0.02–25.0)</label><input id="mn-v15-amt" type="number" step="0.01" min="0.02" max="25.0" value="0.025"></div>
-<div class="field" style="flex:2 1 260px"><label for="mn-v15-owner">Mainnet Cold P2PK Address (auto-filled by Nautilus)</label><input id="mn-v15-owner" type="text" placeholder="9f... (optional for preview)"></div>
-<button type="button" class="vio" id="btn-mn-vault">Connect Nautilus &amp; Deploy V15 Vault</button>
-<button type="button" class="alt" id="btn-mn-vault-wd">Action 2 Reclaim ERG</button>
-<button type="button" class="alt" id="btn-mn-vault-prev">Preview Vault TX</button>
-</div>
-<div id="mn-vault-link" class="txlink"></div>
-<pre id="out-mn-vault">Ready. Deploy a live Mainnet V15 Solvency Vault alongside your V12 canary (0.5–1.0 ERG), or from terminal:
-uvx valun-core mainnet zk-vault --owner-address &lt;YOUR_9F_ADDR&gt; --amount-erg 0.5</pre>
-</section>
-
-<section class="deploy">
-<h3>B. Mint a Real Mainnet Shielded Dark-Pool Bill (768B) &amp; Audit Live On-Chain Boxes via Viewing Key</h3>
-<p>Counterparties mint a real Ergo Mainnet V15 UTXO with <strong>zero plaintext amount, identity, or work spec on Explorer</strong> — then paste ONLY their Read-Only Viewing Key below to scan live Mainnet UTXOs, decrypt hidden face values against <code>R6</code>, and export a stateless Chaum-Pedersen <code>proveDHTuple</code> Auditor Certificate.</p>
-<div class="controls">
-<div class="field"><label for="mn-b-hidden">Hidden Face (ERG, R6)</label><input id="mn-b-hidden" type="number" step="0.01" min="0.001" value="0.05"></div>
-<div class="field"><label for="mn-b-box">Box Collateral (ERG)</label><input id="mn-b-box" type="number" step="0.005" min="0.005" max="25.0" value="0.01"></div>
-<div class="field" style="flex:2 1 220px"><label for="mn-b-spec">Private Spec (salted hash in R8)</label><input id="mn-b-spec" type="text" value="mainnet-dark-pool-settlement-1"></div>
-<button type="button" id="btn-mn-bill">Mint Shielded Bill (Nautilus)</button>
-<button type="button" class="alt" id="btn-mn-bill-prev">Preview Bill TX</button>
-</div>
-<div class="controls" style="margin-top:10px">
-<div class="field" style="flex:2 1 240px"><label for="mn-vk-sec">Read-Only Viewing Secret (64-hex, auto-filled on mint)</label><input id="mn-vk-sec" type="text" placeholder="64-hex view_secret_hex (never spends!)"></div>
-<div class="field" style="flex:2 1 240px"><label for="mn-vk-spend">Recipient Stealth Spend Pubkey (66-hex)</label><input id="mn-vk-spend" type="text" placeholder="66-hex spend_pubkey_hex"></div>
-<button type="button" class="vio" id="btn-mn-audit">Scan &amp; Audit Live Mainnet Bills</button>
-</div>
-<div id="mn-bill-link" class="txlink"></div>
-<pre id="out-mn-bill">Mint a real hidden Mainnet V15 bill (from 0.01 ERG) or scan existing live Mainnet V15 boxes with any Read-Only Viewing Key:
-uvx valun-core mainnet zk-audit --view-secret &lt;64HEX&gt; --spend-pubkey &lt;66HEX&gt;</pre>
-</section>
-
-<div class="sec">Live secp256k1 proofs · Inspect each JSON receipt</div>
+<div class="sec">Live secp256k1 proofs · Run all 4 with zero wallet &amp; inspect each JSON receipt</div>
 <div class="actions">
 <button type="button" id="btn-run-all">Run All 4 Live ZK Proofs (~1s)</button>
 <div class="terminal"><code id="privacy-cmd">uvx valun-core privacy demo</code>
@@ -946,6 +910,42 @@ uvx valun-core mainnet zk-audit --view-secret &lt;64HEX&gt; --spend-pubkey &lt;6
 <details hidden><summary>JSON receipt</summary><pre id="out-solvency"></pre></details>
 </div>
 
+</section>
+
+<div class="sec">Live Ergo Mainnet Deployment — 1-Click Nautilus V15 Solvency Vault &amp; Shielded Bill Mint + On-Chain Auditor</div>
+<section class="deploy">
+<h3>A. Deploy &amp; Reclaim Live Mainnet 582B V15 Dark-Pool Solvency Vault (Non-Custodial EIP-12)</h3>
+<p>Locks real ERG reserves behind the <code>582B</code> V15 Solvency Vault with EIP-4 singleton NFT, two-key separation (<code>ownerColdPk != bankHotPk</code>), homomorphic aggregate liability commitment <code>R6</code>, and pinned <code>v15_zk_dark_pool_bill.es</code> hash in <code>R7</code>. <strong>Action 2 Reclaim</strong> returns 100% ERG + Vault NFT to your cold wallet at any block.</p>
+<div class="controls">
+<div class="field"><label for="mn-v15-amt">Vault ERG (0.02–25.0)</label><input id="mn-v15-amt" type="number" step="0.01" min="0.02" max="25.0" value="0.025"></div>
+<div class="field" style="flex:2 1 260px"><label for="mn-v15-owner">Mainnet Cold P2PK Address (auto-filled by Nautilus)</label><input id="mn-v15-owner" type="text" placeholder="9f... (optional for preview)"></div>
+<button type="button" class="vio" id="btn-mn-vault">Connect Nautilus &amp; Deploy V15 Vault</button>
+<button type="button" class="alt" id="btn-mn-vault-wd">Action 2 Reclaim ERG</button>
+<button type="button" class="alt" id="btn-mn-vault-prev">Preview Vault TX</button>
+</div>
+<div id="mn-vault-link" class="txlink"></div>
+<pre id="out-mn-vault">Ready. Deploy a live Mainnet V15 Solvency Vault alongside your V12 canary (0.025–1.0 ERG), or from terminal:
+uvx valun-core mainnet zk-vault --owner-address &lt;YOUR_9F_ADDR&gt; --amount-erg 0.025</pre>
+</section>
+
+<section class="deploy">
+<h3>B. Mint a Real Mainnet Shielded Dark-Pool Bill (768B) &amp; Audit Live On-Chain Boxes via Viewing Key</h3>
+<p>Counterparties mint a real Ergo Mainnet V15 UTXO with <strong>zero plaintext amount, identity, or work spec on Explorer</strong> — then paste ONLY their Read-Only Viewing Key below to scan live Mainnet UTXOs, decrypt hidden face values against <code>R6</code>, and export a stateless Chaum-Pedersen <code>proveDHTuple</code> Auditor Certificate.</p>
+<div class="controls">
+<div class="field"><label for="mn-b-hidden">Hidden Face (ERG, R6)</label><input id="mn-b-hidden" type="number" step="0.01" min="0.001" value="0.05"></div>
+<div class="field"><label for="mn-b-box">Box Collateral (ERG)</label><input id="mn-b-box" type="number" step="0.005" min="0.005" max="25.0" value="0.01"></div>
+<div class="field" style="flex:2 1 220px"><label for="mn-b-spec">Private Spec (salted hash in R8)</label><input id="mn-b-spec" type="text" value="mainnet-dark-pool-settlement-1"></div>
+<button type="button" id="btn-mn-bill">Mint Shielded Bill (Nautilus)</button>
+<button type="button" class="alt" id="btn-mn-bill-prev">Preview Bill TX</button>
+</div>
+<div class="controls" style="margin-top:10px">
+<div class="field" style="flex:2 1 240px"><label for="mn-vk-sec">Read-Only Viewing Secret (64-hex, auto-filled on mint)</label><input id="mn-vk-sec" type="text" placeholder="64-hex view_secret_hex (never spends!)"></div>
+<div class="field" style="flex:2 1 240px"><label for="mn-vk-spend">Recipient Stealth Spend Pubkey (66-hex)</label><input id="mn-vk-spend" type="text" placeholder="66-hex spend_pubkey_hex"></div>
+<button type="button" class="vio" id="btn-mn-audit">Scan &amp; Audit Live Mainnet Bills</button>
+</div>
+<div id="mn-bill-link" class="txlink"></div>
+<pre id="out-mn-bill">Mint a real hidden Mainnet V15 bill (from 0.01 ERG) or scan existing live Mainnet V15 boxes with any Read-Only Viewing Key:
+uvx valun-core mainnet zk-audit --view-secret &lt;64HEX&gt; --spend-pubkey &lt;66HEX&gt;</pre>
 </section>
 
 <div class="sec">Compiled Unmodified Ergo 6.0.8 Mainnet V15 Covenants &amp; Zero-Trapdoor NUMS Generator</div>

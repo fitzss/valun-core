@@ -1,6 +1,6 @@
 # VALUN CORE — Autonomous GTM & Marketing Context (`GTM_CONTEXT.md`)
 
-> **Last Updated:** `2026-12-13T23:00-05:00` · **Shipped Release:** `valun-core v0.8.0` (live on PyPI + GitHub Release + Fly.io)
+> **Last Updated:** `2026-12-13T23:16-05:00` · **Shipped Release:** `valun-core v0.8.1` (**LIVE ON ERGO MAINNET BLOCK `#1,937,802`** · PyPI + GitHub Release + Fly.io)
 > **Purpose:** Single source of truth for the dedicated GTM/Marketing Antigravity session and Grok Bot single-turn X drops. Engineering updates this file on every major release or live Mainnet milestone.
 
 ---
@@ -10,15 +10,25 @@
 ### Live Infrastructure (Verified Over HTTPS `2026-12-13`)
 - **Live Public Peer & Bank Node (Fly.io `iad`, Machine `899760b60ee138`):** `https://valun-peer.fly.dev`
   - **Persistent Bank Hot Schnorr Pubkey (`VALUN_NODE_SEED`):** `033d1c517e718c20f6492cf6e33812fb4dc5fb360cbdfc28ef3e5b768c75098eb8`
-  - **Live Ergo Mainnet Quorum:** `3/3` sources (`213.239.193.208:9053`, `159.65.11.55:9053`, `https://api.ergoplatform.com/api/v1`), verified at Mainnet height **`#1,937,788`**, tracking **`10`** compiled Ergo `6.0.8` Mainnet covenants.
-  - **Note on Telemetry Counter:** `unique_external_senders` and `inbound_envelopes` on `/health` reside in container SQLite and reset to `0` on image redeploys (currently `0` immediately post-`v0.7.0` deploy).
+  - **Live Ergo Mainnet Quorum & Mode:** **`LIVE_ERGO_MAINNET_CLEARING_BANK`** (`3/3` sources: `213.239.193.208:9053`, `159.65.11.55:9053`, `https://api.ergoplatform.com/api/v1`), verified at Mainnet height **`#1,937,802+`**, tracking **`10`** compiled Ergo `6.0.8` Mainnet covenants with **`0.0700 ERG` (`70,000,000 nanoERG`) LIVE ON-CHAIN TVL** across **4 confirmed Mainnet boxes** (`invariants_clean: true`, Schnorr-signed `/bank/reserves.json` valid).
+  - **Note on Telemetry Counter:** `unique_external_senders` and `inbound_envelopes` on `/health` reside in container SQLite and reset to `0` on image redeploys.
 - **Interactive Portal & Static Verifier (GitHub Pages):** `https://fitzss.github.io/valun-core/`
-- **PyPI Package (`0` runtime deps, Python 3.12+, MIT):** `https://pypi.org/project/valun-core/` (`v0.8.0` live; `Release` CI green)
-- **Official MCP Registry:** `io.github.fitzss/valun-core` (`server.json` at `0.8.0`, `uvx valun-core mcp`)
+- **PyPI Package (`0` runtime deps, Python 3.12+, MIT):** `https://pypi.org/project/valun-core/` (`v0.8.1` tagged; `v0.8.0` live)
+- **Official MCP Registry:** `io.github.fitzss/valun-core` (`server.json` at `0.8.1`, `uvx valun-core mcp`)
 - **Canonical Git Repo:** `https://github.com/fitzss/valun-core` (local checkout `C:\Users\fitzd\valun-core`, branch `main`)
 
+### Confirmed Live Ergo Mainnet Transactions (Block `#1,937,802` · `2026-12-14T04:13Z` · Total Fees `0.004 ERG`)
+Full zero-secret receipt: `contracts/ERGO_MAINNET_LIVE_PROOFS.json` · Block ID: `34f08b15a2e2e0ca0d658df112330ecd958a8f0dff351ff2238aaeaac5504b61`
+
+| Live Mainnet Contract | Locked ERG | Confirmed TX ID & Explorer Link | Verified On-Chain Detail |
+|---|---:|---|---|
+| **V15 ZK Solvency Vault (`582B`)** | `0.025 ERG` | [`eee4d96a76f5e057…`](https://explorer.ergoplatform.com/en/transactions/eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7) | EIP-4 Vault NFT `df41443f…`, deterministic `R6 = C_liab_0`, pinned `R7 = V15 bill`, 100% cold-key reclaimable (Action 2 `0202`). |
+| **V12 Autonomous Bank Vault (`1,041B`)** | `0.025 ERG` | [`beba5720f7d42f85…`](https://explorer.ergoplatform.com/en/transactions/beba5720f7d42f85e800ed46fc62711d8de5bf34914615e678c9464d0e17912c) | EIP-4 Bank NFT `b1f74927…`, flipped Fly.io live equity to `LIVE_ERGO_MAINNET_CLEARING_BANK`, 100% cold-key reclaimable (Action 4 `0204`). |
+| **V15 Shielded Dark-Pool Bill (`768B`)** | `0.010 ERG` | [`b2512524fcc7bb67…`](https://explorer.ergoplatform.com/en/transactions/b2512524fcc7bb679c8d039d2ab11af16091775f147ccb80fa6ee6ab02d740d2) | Hides **`0.050 ERG`** face value inside `R6` Pedersen `C` (`0` plaintext on Explorer!). Verified live via `POST /bank/mainnet/audit-zk-bills` with Read-Only Viewing Key → decrypted `50,000,000 nanoERG`, `work_spec_matches: true`, stateless Chaum-Pedersen `proveDHTuple` Audit Cert verified! |
+| **V14 Bitcoin-SPV Real Bill (`3,396B`, Sigma v6)** | `0.010 ERG` | [`8fdced902a08b154…`](https://explorer.ergoplatform.com/en/transactions/8fdced902a08b1541e92aad2399431cefc47268b4ee753a3be78cf82b7ad95f7) | Locks Ergo Mainnet collateral promising `25,000 sats` native BTC to Taproot `bc1pkj4q…yryv3h` with `0.000 ERG` gasless agent default claim. |
+
 ### Hard Evidence Honesty & Operational Guardrails (NEVER VIOLATE)
-1. **Mainnet ERG Custody Honesty:** **`0.0000 ERG` of real Mainnet capital is funded on-chain yet.** All `10` Ergo Mainnet P2S covenants are compiled, live-indexed, and ready for 1-click Nautilus cold-key genesis funding (`https://valun-peer.fly.dev/bank`, recommended canary `0.5–1.0 ERG`), **never claim real Mainnet ERG is locked or settled until a confirmed `explorer.ergoplatform.com/en/transactions/<txId>` hash is recorded here.**
+1. **Mainnet ERG Custody Honesty:** **REAL ERGO MAINNET CAPITAL IS NOW LIVE (`0.0700 ERG` locked across 4 confirmed Block `#1,937,802` UTXOs listed above; `0.004 ERG` total miner fees spent; `0.012 ERG` unspent change + untouched `0.010 ERG` Tracker Singleton NFT box on `9gFVo…`).** Always cite exact canary amounts (`0.0700 ERG` total TVL across 4 contracts) — never exaggerate TVL or claim unexecuted redemption/settlement rounds.
 2. **Testnet vs. VM vs. Local Attribution (Always Cite Exact Layer):**
    - **`67 / 67` unmodified `ergo-6.0.8.jar` Sigma VM proofs (`26` adversarial exploits rejected in L1 consensus):** Base V03R/V03C `14/14` + V12 Bank `12/12` (`5` exploits) + V13 Industrial `15/15` (`7` exploits) + V14 Bitcoin-SPV `12/12` (`7` exploits, verified on real Bitcoin Mainnet Block `#980,061`) + V15 ZK Dark-Pool `14/14` (`7` exploits).
    - **`16 / 16` Public Ergo Testnet mined transactions (`$0` real money):** Blocks `695,081..695,087`, independently verified on a second public node (`contracts/ERGO_TESTNET_LIVE_PROOFS.json`). Includes `60M nanoERG` 3-reserve cycle cleared with `0 ERG` reserve outflow (`fb5690113dc2279e...`, separate miner-fee input) and `$0`-capital 4-signer `0 -> 70M` settlement (`862e97c905912aa1...`).
@@ -114,26 +124,37 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
 
 ---
 
-## 6. Grok Bot & X Launch Status (Posted vs. Staged)
+## 6. Autonomous X Engine & Grok Bot Deprecation Status (Posted vs. Queued)
 
-### Already Posted Live by Fitz
-- **`2026-12-13` (Live on X):** Fitz posted the tactical **`valun-thesis-16x9.mp4`** (`2:12` narrated demo / two-walls film) live on X. Monitor incoming replies, quote-tweets, and `valun-peer.fly.dev/health` hits; reply to every comment in Hour 1.
+> **Grok Bot Migration Complete (`2026-12-13`):** All `@bindvalun` posting, media upload, profile management, duplicate/evidence guardrails, and signal radar now run directly via `scripts/gtm_engine.py` + `distribution/GTM-QUEUE.json` + `distribution/POST-LOG.jsonl` (`81/81` tests passing; see `distribution/GROKBOT-DEPRECATION.md`). Grok Bot can be shut down cleanly with zero loss of X capability.
 
-### Staged Drops Ready for Fitz Approval (ZERO Auto-Posts Sent)
-| Sequence | Drop File (in `distribution/`) | Recommended Window | Core Asset & Hook |
+### Posted Live on `@bindvalun` (Official X API v2 + v1.1)
+- **`2026-12-13` — `@bindvalun` Profile Overhaul LIVE:** Bio updated (`0/10,000 escapes · V14 Bitcoin-SPV · V15 ZK dark-pool solvency (67/67 Ergo 6.0.8 VM proofs). MIT.`), URL pointed to `https://fitzss.github.io/valun-core/`, and custom `1500×500` obsidian banner (`docs/assets/x-banner-1500x500.png`) uploaded.
+- **`2026-12-13` — V15 Zero-Knowledge Dark-Pool Launch Video Thread (`39.83s` ElevenLabs-narrated `valun-v15-darkpool-16x9.mp4`):**
+  - Root video (0 links, 0 hashtags): `https://x.com/bindvalun/status/2132328535293345824`
+  - Self-Reply #1 (`https://valun-peer.fly.dev/privacy` with live `og-privacy.png` card + `uvx valun-core privacy demo`): `https://x.com/bindvalun/status/2132328600196030573`
+  - Self-Reply #2 (Ergo 6.0.8 JIT costs `329/297/316/449`, `14/14` V15 + `67/67` VM proofs + GitHub): `https://x.com/bindvalun/status/2132328665048354990`
+- **`2026-12-13` — Mars Vision Manifesto (`valun-mars-16x9.mp4`) + Self-Reply Conversion Rescue:**
+  - Root video: `https://x.com/bindvalun/status/2132262346823217523` (quoted by `@Fitz_Doud`)
+  - Self-Reply #1 (Portal + `uvx valun-core connect`): `https://x.com/bindvalun/status/2132328264504934595`
+  - Self-Reply #2 (Containment + `/privacy`, `/bank`, GitHub): `https://x.com/bindvalun/status/2132328308842856924`
+- **`2026-12-13` — Tactical Two-Walls Film (`valun-thesis-16x9.mp4`) + Command Follow-Up:**
+  - Root video: `https://x.com/bindvalun/status/2132252803150320053` (quoted by `@Fitz_Doud`)
+  - Missing `uvx` Commands + Portal Follow-Up: `https://x.com/bindvalun/status/2132328311523102833`
+
+### Queued & Staged Drops (`distribution/GTM-QUEUE.json`)
+| Sequence | Slot ID (`distribution/GTM-QUEUE.json`) | Scheduled Window | Core Asset & Hook |
 |---|---|---|---|
-| **Next #1 (Pinned Manifesto)** | `distribution/GROKBOT-MARS-MANIFESTO-DROP.md` | 18–24h after tactical demo drop (weekday 10:30–11:00 AM ET) | **`valun-mars-16x9.mp4`** (`2:13.66` ElevenLabs narrated Mars Vision Manifesto) + `valun-mars-thumbnail.png`. Hook: *"Hard money gave humanity an asset no state can print. Open clearing gives software an economy no bank can gatekeep."* |
-| **Next #2 (Pillar 4 / BTC SPV)** | `distribution/GROKBOT-MAINNET-BANK-DROP.md` | After Mars drop or directly as technical reply under `@upwindstrategy` / `@chepurnoy` | Hal Finney 2010 + Pillar 4 `V14` composed on MIT `ergo-bitcoin-spv` (verified on BTC `#980,061`, `0 B` SPV proof, `0.000 ERG` agent default claim) → links `/bank` + `/bank/reserves.json` in Self-Reply #1. |
-| **Next #3 (V15 ZK Dark-Pool)** | `distribution/GROKBOT-V15-ZK-PRIVACY-DROP.md` | Standalone frontier breakthrough drop (or paired right after Mainnet canary funding) | V15 Dark-Pool Clearing & Public Solvency (`768B` + `582B`, zero SNARKs, 1-of-4 `SigmaOr` ring, Chaum-Pedersen `proveDHTuple` viewing-key audit, anti-FTX solvency) → links `https://valun-peer.fly.dev/privacy` + `uvx valun-core privacy demo` in Self-Reply #1. |
-| **Reference Playbooks** | `distribution/X-GOING-LIVE-PLAYBOOK.md`, `distribution/GROKBOT-VIDEO-DROP.md`, `distribution/GROKBOT-DISTRIBUTION-BRIEF.md` | Ongoing reply & conversion loops | Exact reply templates for AI agent skeptics, crypto/chain skeptics, and operator onboarding. |
-| **Direct Technical Outreach** | `distribution/01_BASIS_TRACKER_ISSUE_AND_PR.md`, `distribution/02_CELAUT_NODO_711_265_DROPIN.md`, `distribution/03_FIRST_10_OPERATORS_OUTREACH.md` | Ready for manual GitHub/DM send | High-signal engineering issues/PRs/DMs (zero fluff). |
+| **Next #1 (Pillar 4 / BTC SPV)** | `v14-finney-btc-spv-launch` | Monday `2026-12-14` `10:30 AM ET` | `docs/assets/x-v14-btc-spv-16x9.png` + Hal Finney 2010 Pillar 4 `V14` on MIT `ergo-bitcoin-spv` (BTC `#980,061`, `0 B` SPV proof, `0.000 ERG` agent default claim) → links `/bank` (`og-bank.png`) + `/bank/reserves.json`. |
+| **Next #2 (Agent Escape Challenge)** | `agent-escape-challenge` | Tuesday `2026-12-15` `10:30 AM ET` | `valun-frontier-16x9.mp4` (`44s`) — Claude Code / Cursor `$0`-cap prompt-injection escape challenge (`0 / 10,000` escapes). |
+| **Human Sign-Off Staged** | `staged-human-signoff-replies` | Awaiting Fitz 1-click sign-off | Surgical technical replies for `@upwindstrategy` (V14 `BitcoinHeaderRelay` ABI compatibility) and `@chepurnoy` (Dec 12 economic-intelligence coding + GPU inference tweet `2131881388962173246`). |
+| **Direct Technical Outreach** | `distribution/01_BASIS_TRACKER_ISSUE_AND_PR.md`, `02_CELAUT_NODO_711_265_DROPIN.md`, `03_FIRST_10_OPERATORS_OUTREACH.md` | `basis-tracker#29` & `nodo#711` live; operator DMs staged | High-signal engineering issues/PRs/DMs (zero fluff). |
 
-### X Distribution Rules (Mandatory for All Drops)
-- **Zero links, zero hashtags, zero `@` mentions in Tweet 1** (prevents X outbound-link algorithmic throttling).
-- **Native MP4 upload (`< 2:20`) + custom `1920×1080` thumbnail** via X Media Studio.
-- **Self-Reply #1 at `T+15s`:** live interactive URL (trailing `/` on `https://fitzss.github.io/valun-core/` for `1200×630` OG card) + 1-command `uvx valun-core ...`.
-- **Self-Reply #2 at `T+45s`:** interactive stress-test challenge or contrarian thesis quote-tweet magnet.
-- **Grok Bot 1-Turn Signal Radar:** Reply with compact clips/proofs under large active threads on **x402 / Claude Code wallets / prompt injection / Bitcoin L2 & SPV / Zcash & privacy DeFi / autonomous agent economies**.
+### X Distribution Rules (Enforced Automatically by `scripts/gtm_engine.py`)
+- **Zero links, zero hashtags, zero `@` mentions in Tweet 1** (enforced by `root_links` check).
+- **Native MP4 / 16:9 upload** via official X API v1.1 chunked upload (`tweet_video` / `tweet_image`) + `v2/tweets`.
+- **Self-Reply #1 at `T+15s`:** live interactive URL (`https://fitzss.github.io/valun-core/`, `/privacy`, or `/bank` — all `HEAD 200` with custom `1200×630` OG cards) + 1-command `uvx valun-core ...`.
+- **Duplicate, Canon & Honesty Guardrails:** SHA-256 + Jaccard `>= 0.85` dedup against `POST-LOG.jsonl`, `canon_lint.py` 0-overlap enforcement, banned hype/custodial filter, and `--mainnet-funded-tx` lock until on-chain genesis TX confirms.
 
 ---
 
@@ -161,8 +182,11 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
 ### Web Portal, GitHub & OpenGraph Art (`C:\Users\fitzd\valun-core\docs\`)
 - **Live Portal HTML:** `C:\Users\fitzd\valun-core\docs\index.html` (`https://fitzss.github.io/valun-core/`)
 - **Live Server UI Templates (zero `innerHTML`):** `C:\Users\fitzd\valun-core\valun_core\_observatory.py` (`GET /`, `GET /bank`, `GET /privacy`)
+- **V15 ZK Dark-Pool Frontier Launch Film (`39.83s`, `17.34 MB`, `1920×1080`, `30fps`, `bt709`, `-14.5 LUFS`, ElevenLabs `eleven_multilingual_v2`, SHA-256 verified — posted live on X `2026-12-13`):**
+  - Video: `C:\Users\fitzd\GITBILLS-X-LAUNCH\valun-v15-darkpool-16x9.mp4` (studio copy: `C:\Users\fitzd\valun-media-studio\out\valun-v15-darkpool-16x9.mp4`)
+  - 6-Frame QA Contact Sheet: `C:\Users\fitzd\valun-media-studio\out\v15-qa\contact-sheet-v15.png`
 - **Brand Graphics (`docs/assets/`):**
-  - `hero-banner.png` (GitHub README hero), `og-card.png` (`1200×630` Faraday OG card), `faraday.jpg`, `prism.jpg`, `horizon.jpg`, `triad.jpg`.
+  - `hero-banner.png` (GitHub README hero), `og-card.png` (`1200×630` v0.8.0 Faraday OG), `og-privacy.png` (`1200×630` V15 ZK Dark-Pool OG), `og-bank.png` (`1200×630` V14 Bitcoin-SPV Bank OG), `x-v15-darkpool-16x9.png`, `x-v14-btc-spv-16x9.png`, `x-banner-1500x500.png`, `faraday.jpg`, `prism.jpg`, `horizon.jpg`, `triad.jpg`.
 - **High-Res Obsidian / Mars Keyframe Plates (Artifacts Dir):** `C:\Users\fitzd\.gemini\antigravity-cli\brain\570ee453-03d5-400c-9eb1-c55f97823b68\*.jpg` (20 generated frontier plates incl. `orbital_peer_lattice_*`, `hexagonal_vault_isolation_*`, `clearinghouse_brass_macro_*`, `basalt_sphere_obsidian_ocean_rings_*`, `obsidian_compute_monoliths_*`).
 
 ---

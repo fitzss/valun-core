@@ -3,7 +3,7 @@
   "slots": [
     {
       "id": "mars-reply-rescue",
-      "status": "ready",
+      "status": "posted",
       "in_reply_to": "2132262346823217523",
       "posts": [
         {
@@ -12,21 +12,28 @@
         {
           "text": "What happens if the issuer defaults? The backer owes at most the signed cap. The holder still faces any uncovered loss. That’s containment.\n\nhttps://valun-peer.fly.dev/privacy\nhttps://valun-peer.fly.dev/bank\nhttps://github.com/fitzss/valun-core"
         }
+      ],
+      "tweet_ids": [
+        "2132328264504934595",
+        "2132328308842856924"
       ]
     },
     {
       "id": "thesis-reply-commands",
-      "status": "ready",
+      "status": "posted",
       "in_reply_to": "2132252818946064528",
       "posts": [
         {
           "text": "Here are the missing commands. Check the peer, set up Claude Code with a $0 cap, then try the v0.8.0 privacy proofs.\n\nuvx valun-core connect https://valun-peer.fly.dev\nuvx valun-core setup claude\nuvx valun-core privacy demo\n\nhttps://fitzss.github.io/valun-core/"
         }
+      ],
+      "tweet_ids": [
+        "2132328311523102833"
       ]
     },
     {
       "id": "v15-zk-darkpool-launch",
-      "status": "ready",
+      "status": "posted",
       "posts": [
         {
           "text": "Can a private bank prove solvency without exposing a single client?\n\nWe shipped V15 Dark-Pool Clearing in valun-core v0.8.0: 768 B bill + 582 B vault on unmodified Ergo 6.0.8 Sigma L1.\n\nZero SNARKs. Zero trusted setup. 67/67 VM proofs.",
@@ -38,6 +45,11 @@
         {
           "text": "Ergo 6.0.8 JIT costs were 329 / 297 / 316 / 449 for the split, 1-of-4 ring, proveDHTuple audit and solvency check, respectively.\n\n14/14 V15 cases passed, including the omitted liability test. 67/67 VM proofs across the suite.\nhttps://github.com/fitzss/valun-core"
         }
+      ],
+      "tweet_ids": [
+        "2132328535293345824",
+        "2132328600196030573",
+        "2132328665048354990"
       ]
     },
     {
