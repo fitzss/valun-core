@@ -56,7 +56,7 @@ DEFAULT_MAINNET_EXPLORER_API = "https://api.ergoplatform.com/api/v1"
 ERGO_EXPLORER_WEB = "https://explorer.ergoplatform.com/en"
 
 MIN_CHANGE_BOX_NANOERG = 1_000_000  # 0.001 ERG Ergo dust floor
-MIN_GENESIS_NANOERG = 200_000_000  # 0.20 ERG minimum genesis vault funding
+MIN_GENESIS_NANOERG = 20_000_000  # 0.02 ERG minimum genesis vault funding (canary-friendly)
 MIN_REAL_BILL_NANOERG = 50_000_000  # 0.05 ERG minimum V13 Negotiable Industrial Real Bill
 MIN_V14_BTC_BILL_BUFFER_NANOERG = 5_000_000  # 0.005 ERG minimum buffer for 0.000 ERG self-funded V14 claim
 HARD_MAX_GENESIS_NANOERG = 25_000_000_000  # 25.0 ERG hard safety cap per genesis tx
@@ -1172,7 +1172,7 @@ class ErgoMainnetClient:
         fund = int(vault_funding_nanoerg)
         if fund < MIN_GENESIS_NANOERG:
             raise ErgoMainnetError(
-                f"vault_funding_nanoerg ({fund}) below minimum {MIN_GENESIS_NANOERG} (0.2 ERG)",
+                f"vault_funding_nanoerg ({fund}) below minimum {MIN_GENESIS_NANOERG} (0.02 ERG)",
                 error_code="E_BELOW_MIN_GENESIS",
             )
         if fund > HARD_MAX_GENESIS_NANOERG:
@@ -1184,10 +1184,10 @@ class ErgoMainnetClient:
             raise ErgoMainnetError("min_fee_bps must be in 50..1000", error_code="E_INVALID_FEE_BPS")
 
         # Sensible conservative L1 risk defaults proportional to funded vault equity
-        floor = int(min_reserve_floor_nanoerg) if min_reserve_floor_nanoerg is not None else max(100_000_000, fund // 5)
-        single_cap = int(max_single_bill_cap_nanoerg) if max_single_bill_cap_nanoerg is not None else max(50_000_000, fund // 4)
-        agg_cap = int(max_aggregate_exposure_nanoerg) if max_aggregate_exposure_nanoerg is not None else max(floor, (fund * 7) // 10)
-        drawdown_cap = int(max_drawdown_cap_nanoerg) if max_drawdown_cap_nanoerg is not None else max(50_000_000, fund // 10)
+        floor = int(min_reserve_floor_nanoerg) if min_reserve_floor_nanoerg is not None else max(5_000_000, fund // 5)
+        single_cap = int(max_single_bill_cap_nanoerg) if max_single_bill_cap_nanoerg is not None else max(5_000_000, fund // 4)
+        agg_cap = int(max_aggregate_exposure_nanoerg) if max_aggregate_exposure_nanoerg is not None else max(single_cap, (fund * 7) // 10)
+        drawdown_cap = int(max_drawdown_cap_nanoerg) if max_drawdown_cap_nanoerg is not None else max(2_000_000, fund // 10)
 
         if floor >= fund or single_cap <= 0 or agg_cap < single_cap or drawdown_cap <= 0:
             raise ErgoMainnetError("inconsistent V12 risk parameters vs vault_funding_nanoerg", error_code="E_INVALID_RISK_PARAMS")
@@ -1869,7 +1869,7 @@ class ErgoMainnetClient:
         fund = int(vault_funding_nanoerg)
         if fund < MIN_GENESIS_NANOERG:
             raise ErgoMainnetError(
-                f"vault_funding_nanoerg ({fund}) below minimum 0.20 ERG ({MIN_GENESIS_NANOERG})",
+                f"vault_funding_nanoerg ({fund}) below minimum 0.02 ERG ({MIN_GENESIS_NANOERG})",
                 error_code="E_BELOW_MIN_GENESIS",
             )
         if fund > HARD_MAX_GENESIS_NANOERG:
@@ -1877,7 +1877,7 @@ class ErgoMainnetClient:
                 f"vault_funding_nanoerg ({fund}) exceeds hard 25.0 ERG single-genesis safety cap",
                 error_code="E_EXCEEDS_GENESIS_CAP",
             )
-        floor = int(min_reserve_floor_nanoerg) if min_reserve_floor_nanoerg is not None else max(50_000_000, fund // 5)
+        floor = int(min_reserve_floor_nanoerg) if min_reserve_floor_nanoerg is not None else max(5_000_000, fund // 5)
         if floor <= 0 or floor > fund:
             raise ErgoMainnetError("min_reserve_floor_nanoerg must satisfy 0 < floor <= vault_funding", error_code="E_BAD_RISK_PARAMS")
         max_b = int(max_active_bills)

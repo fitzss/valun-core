@@ -134,7 +134,7 @@ def observatory(status: dict[str, Any], card: Any) -> bytes:
         return esc(str(val) if type(val) is int and 0 <= val < 2**64 else "—")
 
     digest = str(status.get("avl_digest_hex") or "—")[:12]
-    version = str(status.get("version") or "0.7.0")[:24]
+    version = str(status.get("version") or "0.8.0")[:24]
 
     head = _page_head(
         "/",
@@ -382,7 +382,7 @@ font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute
 <h3>Deploy, Fund &amp; Reclaim Live V12 Mainnet Bank Vault (1,041B) or V15 ZK Dark-Pool Vault (582B)</h3>
 <p>Non-custodial two-key treasury: your cold key never leaves Nautilus. Deploy mints the EIP-4 singleton Vault NFT (<code>inputs[0].boxId</code>), pins covenants in registers, enforces <code>ownerColdPk != bankHotPk</code>, and preserves all non-ERG tokens. <strong>Reclaim</strong> returns 100% of vault ERG + Vault NFT back to your cold wallet at any block (V12 Action 4 / V15 Action 2).</p>
 <div class="controls">
-<div class="field"><label for="erg-amt">Genesis ERG (0.2–25.0)</label><input id="erg-amt" type="number" step="0.1" min="0.2" max="25.0" value="0.5"></div>
+<div class="field"><label for="erg-amt">Genesis ERG (0.02–25.0)</label><input id="erg-amt" type="number" step="0.01" min="0.02" max="25.0" value="0.025"></div>
 <div class="field grow"><label for="owner-addr">Mainnet Cold P2PK Address (auto-filled by Nautilus)</label><input id="owner-addr" type="text" placeholder="9f... (optional for unsigned preview)"></div>
 <button type="button" id="btn-nautilus">Deploy V12 Vault (Nautilus)</button>
 <button type="button" id="btn-nautilus-v15">Deploy V15 ZK Vault (Nautilus)</button>
@@ -504,7 +504,7 @@ async function signAndBroadcast(eip12Tx,statusEl){{
 
 function fundingNano(){{
   const v=Number(amtEl.value);
-  if(!Number.isFinite(v)||v<0.2||v>25.0)throw new Error('Genesis funding must be between 0.2 and 25.0 ERG');
+  if(!Number.isFinite(v)||v<0.02||v>25.0)throw new Error('Genesis funding must be between 0.02 and 25.0 ERG');
   return Math.round(v*1000000000);
 }}
 
@@ -860,7 +860,7 @@ The peer receives your inputs and generates demo keys. Use sample data only. No 
 <h3>A. Deploy &amp; Reclaim Live Mainnet 582B V15 Dark-Pool Solvency Vault (Non-Custodial EIP-12)</h3>
 <p>Locks real ERG reserves behind the <code>582B</code> V15 Solvency Vault with EIP-4 singleton NFT, two-key separation (<code>ownerColdPk != bankHotPk</code>), homomorphic aggregate liability commitment <code>R6</code>, and pinned <code>v15_zk_dark_pool_bill.es</code> hash in <code>R7</code>. <strong>Action 2 Reclaim</strong> returns 100% ERG + Vault NFT to your cold wallet at any block.</p>
 <div class="controls">
-<div class="field"><label for="mn-v15-amt">Vault ERG (0.2–25.0)</label><input id="mn-v15-amt" type="number" step="0.1" min="0.2" max="25.0" value="0.5"></div>
+<div class="field"><label for="mn-v15-amt">Vault ERG (0.02–25.0)</label><input id="mn-v15-amt" type="number" step="0.01" min="0.02" max="25.0" value="0.025"></div>
 <div class="field" style="flex:2 1 260px"><label for="mn-v15-owner">Mainnet Cold P2PK Address (auto-filled by Nautilus)</label><input id="mn-v15-owner" type="text" placeholder="9f... (optional for preview)"></div>
 <button type="button" class="vio" id="btn-mn-vault">Connect Nautilus &amp; Deploy V15 Vault</button>
 <button type="button" class="alt" id="btn-mn-vault-wd">Action 2 Reclaim ERG</button>

@@ -6,13 +6,13 @@
 
 <p align="center">
   <a href="https://github.com/fitzss/valun-core/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/fitzss/valun-core/ci.yml?branch=main&amp;label=CI&amp;style=flat-square"></a>
-  <a href="https://pypi.org/project/valun-core/"><img alt="PyPI 0.8.0" src="https://img.shields.io/badge/PyPI-0.8.0-2563eb?style=flat-square"></a>
+  <a href="https://pypi.org/project/valun-core/"><img alt="PyPI 0.8.1" src="https://img.shields.io/badge/PyPI-0.8.1-2563eb?style=flat-square"></a>
   <a href="https://github.com/fitzss/valun-core/blob/main/LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-475569?style=flat-square"></a>
   <a href="https://registry.modelcontextprotocol.io/v0/servers?search=valun-core"><img alt="Official MCP Registry" src="https://img.shields.io/badge/Official-MCP%20Registry-334155?style=flat-square"></a>
   <a href="https://fitzss.github.io/valun-core/"><img alt="Live Portal" src="https://img.shields.io/badge/Live-Portal-047857?style=flat-square"></a>
 </p>
 
-<p align="center">Valun Core v0.7.0 checks spending against your signed limit outside the model. Try a live quote, verify a Bitcoin payment in the Sigma VM or prove solvency across five hidden bills.<br><strong>67 / 67</strong> Ergo 6.0.8 Sigma VM proofs &nbsp;·&nbsp; <strong>0 / 10,000</strong> local spending-limit escapes &nbsp;·&nbsp; Python 3.12+ stdlib &nbsp;·&nbsp; MIT</p>
+<p align="center">Valun Core v0.8.0 checks spending against your signed limit outside the model. Try a live quote, verify a Bitcoin payment in the Sigma VM or prove solvency across five hidden bills.<br><strong>67 / 67</strong> Ergo 6.0.8 Sigma VM proofs &nbsp;·&nbsp; <strong>0 / 10,000</strong> local spending-limit escapes &nbsp;·&nbsp; Python 3.12+ stdlib &nbsp;·&nbsp; MIT</p>
 
 <p align="center">
   <a href="https://valun-peer.fly.dev/privacy"><strong>V15 ZK Dark-Pool Lab ↗</strong></a> &nbsp;·&nbsp;
@@ -60,7 +60,7 @@ A new ledger starts at **`$0`**; raising it requires your explicit owner signatu
 
 ## How Valun Works
 
-**Ergo Mainnet at v0.7.0** · `0.0000 ERG` of real capital funded on-chain so far. The bank indexes [10 compiled Mainnet P2S covenants](https://github.com/fitzss/valun-core/blob/main/contracts/COMPILED_MANIFEST.json) ready for Nautilus cold-key genesis. The [VM reports](https://github.com/fitzss/valun-core/tree/main/contracts) record **67/67** offline Sigma VM proofs on the unmodified `ergo-6.0.8.jar`, including **26 rejected exploits** across V12–V15.
+**Ergo Mainnet at v0.8.0** · `0.0000 ERG` of real capital funded on-chain so far. The bank indexes [10 compiled Mainnet P2S covenants](https://github.com/fitzss/valun-core/blob/main/contracts/COMPILED_MANIFEST.json) ready for Nautilus cold-key genesis. The [VM reports](https://github.com/fitzss/valun-core/tree/main/contracts) record **67/67** offline Sigma VM proofs on the unmodified `ergo-6.0.8.jar`, including **26 rejected exploits** across V12–V15.
 
 | Pillar | What it does | Verified evidence |
 |---|---|---|
