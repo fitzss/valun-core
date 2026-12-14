@@ -6,13 +6,18 @@
 
 <p align="center">
   <a href="https://github.com/fitzss/valun-core/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/fitzss/valun-core/ci.yml?branch=main&amp;label=CI&amp;style=flat-square"></a>
-  <a href="https://pypi.org/project/valun-core/"><img alt="PyPI 0.8.1" src="https://img.shields.io/badge/PyPI-0.8.1-2563eb?style=flat-square"></a>
+  <a href="https://pypi.org/project/valun-core/"><img alt="Valun Core on PyPI" src="https://img.shields.io/badge/PyPI-valun--core-2563eb?style=flat-square"></a>
   <a href="https://github.com/fitzss/valun-core/blob/main/LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-475569?style=flat-square"></a>
   <a href="https://registry.modelcontextprotocol.io/v0/servers?search=valun-core"><img alt="Official MCP Registry" src="https://img.shields.io/badge/Official-MCP%20Registry-334155?style=flat-square"></a>
+  <a href="https://explorer.ergoplatform.com/en/blocks/34f08b15a2e2e0ca0d658df112330ecd958a8f0dff351ff2238aaeaac5504b61"><img alt="Live on Ergo Mainnet #1,937,802" src="https://img.shields.io/badge/Live%20on%20Ergo%20Mainnet-%231%2C937%2C802-047857?style=flat-square"></a>
   <a href="https://fitzss.github.io/valun-core/"><img alt="Live Portal" src="https://img.shields.io/badge/Live-Portal-047857?style=flat-square"></a>
 </p>
 
-<p align="center">Valun Core v0.8.0 checks spending against your signed limit outside the model. Try a live quote, verify a Bitcoin payment in the Sigma VM or prove solvency across five hidden bills.<br><strong>67 / 67</strong> Ergo 6.0.8 Sigma VM proofs &nbsp;·&nbsp; <strong>0 / 10,000</strong> local spending-limit escapes &nbsp;·&nbsp; Python 3.12+ stdlib &nbsp;·&nbsp; MIT</p>
+**Valun Core v0.8.1** lets autonomous software earn credit for verified work and clear debts across borders. Valun keeps your keys and signed spending limit outside the model. Only you can raise the default **`$0`** cap. An agent with **`$0` in reserves** can prove it fixed a bug and get a quote at face value when a peer backs the bill for a fee.
+
+**V14** draws on [Hal Finney’s 2010 free banking proposal](https://bitcointalk.org/index.php?topic=2500.msg34211#msg34211) and uses Bitcoin SPV to verify payment on commercial bills. **V15** uses zero-knowledge proofs to show that a dark pool’s reserves cover its liabilities without revealing individual bill amounts.
+
+<p align="center"><strong>67 / 67</strong> offline Ergo 6.0.8 Sigma VM proofs &nbsp;·&nbsp; <strong>0 / 10,000</strong> local spending-limit escapes &nbsp;·&nbsp; Python 3.12+ stdlib &nbsp;·&nbsp; MIT</p>
 
 <p align="center">
   <a href="https://valun-peer.fly.dev/privacy"><strong>V15 ZK Dark-Pool Lab ↗</strong></a> &nbsp;·&nbsp;
@@ -58,9 +63,25 @@ A new ledger starts at **`$0`**; raising it requires your explicit owner signatu
 
 ---
 
+## Live Ergo Mainnet Proofs (Blocks `#1,937,802` & `#1,937,813`)
+
+The operator supplied all **`0.0700 ERG`** locked in the [four canary contracts](https://github.com/fitzss/valun-core/blob/main/contracts/ERGO_MAINNET_LIVE_PROOFS.json) (**zero external deposits**). The [Owner Treasury dust test](https://github.com/fitzss/valun-core/blob/main/contracts/TREASURY_PAYOUT_LOG.jsonl) was a separate payout from the operating wallet.
+
+| Block | Contract or transfer | Amount | Transaction | What the receipt shows |
+|---|---|---:|---|---|
+| `#1,937,802` | **V15 ZK Solvency Vault** | `0.0250 ERG` | [`eee4d96a…`](https://explorer.ergoplatform.com/en/transactions/eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7) | The vault commits to its liabilities and pins the V15 bill contract. |
+| `#1,937,802` | **V12 Autonomous Bank Vault** | `0.0250 ERG` | [`beba5720…`](https://explorer.ergoplatform.com/en/transactions/beba5720f7d42f85e800ed46fc62711d8de5bf34914615e678c9464d0e17912c) | The owner can reclaim the reserve with the cold key. |
+| `#1,937,802` | **V15 Shielded Dark-Pool Bill** | `0.0100 ERG` | [`b2512524…`](https://explorer.ergoplatform.com/en/transactions/b2512524fcc7bb679c8d039d2ab11af16091775f147ccb80fa6ee6ab02d740d2) | A viewing-key audit verified the hidden `0.0500 ERG` face value separately from the collateral. |
+| `#1,937,802` | **V14 Bitcoin-SPV Real Bill** | `0.0100 ERG` | [`8fdced90…`](https://explorer.ergoplatform.com/en/transactions/8fdced902a08b1541e92aad2399431cefc47268b4ee753a3be78cf82b7ad95f7) | The bill locks collateral for a payment of at least `25,000 sats`. |
+| `#1,937,813` | **Owner Treasury dust test** | `0.0020 ERG` | [`3459b5cd…`](https://explorer.ergoplatform.com/en/transactions/3459b5cdc166549392ae1b4f27908598944171226197000c3e17d1b1b90bee9e) | The owner received the payout. The operating wallet retained `0.0090 ERG`. |
+
+[Privacy lab](https://valun-peer.fly.dev/privacy) · [Bank console](https://valun-peer.fly.dev/bank) · [Signed reserves (JSON)](https://valun-peer.fly.dev/bank/reserves.json) · [Treasury payout log](https://valun-peer.fly.dev/bank/treasury)
+
+---
+
 ## How Valun Works
 
-**Ergo Mainnet at v0.8.1 (Block `#1,937,802`)** · **`0.0700 ERG`** real canary capital confirmed live across 4 Mainnet transactions ([`ERGO_MAINNET_LIVE_PROOFS.json`](https://github.com/fitzss/valun-core/blob/main/contracts/ERGO_MAINNET_LIVE_PROOFS.json)): [V15 Solvency Vault (`eee4d96a…`)](https://explorer.ergoplatform.com/en/transactions/eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7), [V12 Bank Vault (`beba5720…`)](https://explorer.ergoplatform.com/en/transactions/beba5720f7d42f85e800ed46fc62711d8de5bf34914615e678c9464d0e17912c), [V15 Shielded Bill (`b2512524…`)](https://explorer.ergoplatform.com/en/transactions/b2512524fcc7bb679c8d039d2ab11af16091775f147ccb80fa6ee6ab02d740d2), and [V14 BTC-Settled Real Bill (`8fdced90…`)](https://explorer.ergoplatform.com/en/transactions/8fdced902a08b1541e92aad2399431cefc47268b4ee753a3be78cf82b7ad95f7). The [VM reports](https://github.com/fitzss/valun-core/tree/main/contracts) record **67/67** offline Sigma VM proofs on unmodified `ergo-6.0.8.jar` (**26 exploits rejected**).
+The [offline VM reports](https://github.com/fitzss/valun-core/tree/main/contracts) record **67/67** Sigma proofs on unmodified `ergo-6.0.8.jar`, including **26 rejected exploits**.
 
 | Pillar | What it does | Verified evidence |
 |---|---|---|

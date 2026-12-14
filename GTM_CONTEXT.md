@@ -1,6 +1,6 @@
 # VALUN CORE — Autonomous GTM & Marketing Context (`GTM_CONTEXT.md`)
 
-> **Last Updated:** `2026-12-13T23:47-05:00` · **Shipped Release:** `valun-core v0.8.1+treasury` (**LIVE ON ERGO MAINNET BLOCKS `#1,937,802` & `#1,937,813`** · PyPI + GitHub Release + Fly.io)
+> **Last Updated:** `2026-12-14T00:15-05:00` · **Shipped Release:** `valun-core v0.8.1+treasury+web` (**LIVE ON ERGO MAINNET BLOCKS `#1,937,802` & `#1,937,813`** · Web/OG/Observatory Overhaul Live · PyPI `0.8.0` / GitHub `v0.8.1` + Fly.io)
 > **Purpose:** Single source of truth for the dedicated GTM/Marketing Antigravity session and Grok Bot single-turn X drops. Engineering updates this file on every major release or live Mainnet milestone.
 
 ---
@@ -44,10 +44,10 @@ Full zero-secret receipt: `contracts/ERGO_MAINNET_LIVE_PROOFS.json` · Block ID:
 
 | Surface | Live URL / Command | Cold-Viewer "Aha" Moment |
 |---|---|---|
-| **V15 ZK Dark-Pool Lab** | `https://valun-peer.fly.dev/privacy` | **Live Ergo Mainnet 1-click Nautilus deployer** for the `582B` V15 Solvency Vault + Action 2 Cold-Key Reclaim + 1-click Shielded Mainnet Bill (`768B`) mint + **Live Mainnet On-Chain Viewing-Key Auditor** (`POST /bank/mainnet/audit-zk-bills`), plus 4 interactive secp256k1 ZK desks. |
-| **Mainnet Bank Console** | `https://valun-peer.fly.dev/bank` | Live Ergo Mainnet 3-source consensus desk, 1-click Nautilus V12 Vault (`1,041B`) & V15 ZK Vault (`582B`) Deploy + Cold-Key Reclaim (V12 Action 4 / V15 Action 2), V14 Native BTC-Settled Real Bill mint, V13 Commercial Paper mint, 3 live Schnorr-signed revenue desks. |
-| **Live Public Peer** | `https://valun-peer.fly.dev/` | Live peer observatory + copyable 2-second `connect` command + `Distinct senders` counter. |
-| **Interactive Portal** | `https://fitzss.github.io/valun-core/` | 3 browser labs + 16/16 public Ergo Testnet receipts + `1200×630` Faraday OG card (always link with trailing `/`). |
+| **V15 ZK Dark-Pool Lab** | `https://valun-peer.fly.dev/privacy` | **Above-the-fold 1-click parallel `Run All 4 Live ZK Proofs` (~2s measured)** + clickable **Live Ergo Mainnet Block `#1,937,802` Explorer links** (`eee4d96a…` Vault & `b2512524…` Shielded Bill), mobile 2×2 KPI strip, explicit remote viewing-key trust disclosure, plus 3-step Nautilus Mainnet deploy & auditor workbench. |
+| **Mainnet Bank Console** | `https://valun-peer.fly.dev/bank` | **Zero-wallet above-the-fold action bar** (`Try Live Signed Quotes`, `Inspect Live Mainnet Boxes`, `Signed Proof-of-Reserves`, `Owner Treasury Audit`), dynamic **Confirmed Ergo Mainnet Box cards** with direct Explorer links, 1-click `Run All 3 Live Signed Quotes`, plus V12/V15/V14/V13 Nautilus deployers. |
+| **Live Public Peer** | `https://valun-peer.fly.dev/` | Crisp `< 7.5 KB` peer observatory (`What's a verified bug fix worth?`), zero-wrap mobile AVL+ digest bar, session-scoped counters, copyable 2-second `connect` command, plus direct `/privacy`, `/bank`, `/bank/treasury`, and `/bank/reserves.json` links. |
+| **Interactive Portal** | `https://fitzss.github.io/valun-core/` | **v0.8.1 Mars-thesis hero** + 3 frontier launch cards + **NEW `#mainnet-live` 4-contract Block `#1,937,802` & `#1,937,813` on-chain proof section** with 1-click live `/bank/mainnet` + `/bank/reserves.json` verifier, **`#start` 3-track 60-second selector** (AI Agents / ZK Auditors / Node Operators), 5 interactive labs, 16/16 Testnet receipts, and upgraded `v0.8.1` `1200×630` Faraday OG card (always link with trailing `/`). |
 | **Signed Proof-of-Reserves** | `https://valun-peer.fly.dev/bank/reserves.json` | Schnorr-signed institutional attestation (`67` VM proofs, `10` Mainnet covenants, live height, AVL+ root, immutable `owner_treasury_address`). |
 | **Live Treasury Routing** | `https://valun-peer.fly.dev/bank/treasury` | Live two-tier Operating Float (`0.10 ERG` floor) + immutable Owner Treasury (`9gbECjw7…R2Ghe4`), `0.151 ERG` high-water sweep trigger, `70/30` fee split, confirmed dust-test TX & append-only payout audit log. |
 | **Live JSON APIs** | `GET /health`, `/bank/status`, `/bank/mainnet`, `/privacy` (Accept JSON), `POST /bank/mainnet/{prepare-zk-vault,prepare-zk-vault-withdraw,prepare-zk-bill,audit-zk-bills}`, `POST /bank/privacy/{shield-bill,view-decrypt,zk-conservation,zk-solvency}`, `POST /bank/quote/{underwrite,discount}`, `POST /bank/clear/quote` | Programmatic Mainnet deployment, on-chain viewing-key auditing & live demos for agents/devs. |
@@ -188,8 +188,13 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
 - **V15 ZK Dark-Pool Frontier Launch Film (`39.83s`, `17.34 MB`, `1920×1080`, `30fps`, `bt709`, `-14.5 LUFS`, ElevenLabs `eleven_multilingual_v2`, SHA-256 verified — posted live on X `2026-12-13`):**
   - Video: `C:\Users\fitzd\GITBILLS-X-LAUNCH\valun-v15-darkpool-16x9.mp4` (studio copy: `C:\Users\fitzd\valun-media-studio\out\valun-v15-darkpool-16x9.mp4`)
   - 6-Frame QA Contact Sheet: `C:\Users\fitzd\valun-media-studio\out\v15-qa\contact-sheet-v15.png`
-- **Brand Graphics (`docs/assets/`):**
-  - `hero-banner.png` (GitHub README hero), `og-card.png` (`1200×630` v0.8.0 Faraday OG), `og-privacy.png` (`1200×630` V15 ZK Dark-Pool OG), `og-bank.png` (`1200×630` V14 Bitcoin-SPV Bank OG), `x-v15-darkpool-16x9.png`, `x-v14-btc-spv-16x9.png`, `x-banner-1500x500.png`, `faraday.jpg`, `prism.jpg`, `horizon.jpg`, `triad.jpg`.
+- **Brand Graphics (`docs/assets/`, upgraded `2026-12-14` to `v0.8.1 · LIVE ERGO MAINNET #1,937,802`, 2× supersampled Chrome+Instrument Serif/JetBrains Mono):**
+  - `hero-banner.png` (`1280×420` GitHub README hero), `og-card.png` (`1200×630` v0.8.1 Live Mainnet `#1,937,802` Faraday OG), `og-privacy.png` (`1200×630` V15 Live Mainnet `#1,937,802` ZK Dark-Pool OG), `og-bank.png` (`1200×630` V14 Live Mainnet `#1,937,802` Bitcoin-SPV Bank OG), `x-v15-darkpool-16x9.png`, `x-v14-btc-spv-16x9.png`, `x-banner-1500x500.png`, `faraday.jpg`, `prism.jpg`, `horizon.jpg`, `triad.jpg`.
+- **Web / UI / UX Surface Upgrades Live (`2026-12-14` — ready for GTM X drops):**
+  - `https://fitzss.github.io/valun-core/#mainnet-live` — Dedicated 4-contract Block `#1,937,802` + Block `#1,937,813` Treasury live verification section (1-click live box-ID + `/bank/reserves.json` verifier, zero `innerHTML`).
+  - `https://fitzss.github.io/valun-core/#start` — 3-track self-serve onboarding (`AI Coding Agents`, `ZK & Privacy Auditors`, `Sovereign Node Operators`).
+  - `https://valun-peer.fly.dev/bank#desks` — Zero-wallet 1-click `Run All 3 Live Signed Quotes` + live confirmed Mainnet box cards above Nautilus controls.
+  - `https://valun-peer.fly.dev/privacy` — Mobile-above-the-fold parallel `Run All 4 Live ZK Proofs` (~2s measured), direct Block `#1,937,802` Explorer links, and explicit remote viewing-key trust boundary notice.
 - **High-Res Obsidian / Mars Keyframe Plates (Artifacts Dir):** `C:\Users\fitzd\.gemini\antigravity-cli\brain\570ee453-03d5-400c-9eb1-c55f97823b68\*.jpg` (20 generated frontier plates incl. `orbital_peer_lattice_*`, `hexagonal_vault_isolation_*`, `clearinghouse_brass_macro_*`, `basalt_sphere_obsidian_ocean_rings_*`, `obsidian_compute_monoliths_*`).
 
 ---

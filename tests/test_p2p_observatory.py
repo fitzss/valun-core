@@ -16,7 +16,7 @@ import pytest
 from valun_core.node import ValunNode
 from valun_core.p2p import DirectPeerTransport, PeerCard
 from valun_core.schnorr import KeyPair
-from valun_core._observatory import observatory
+from valun_core._observatory import bank_console, observatory, privacy_lab
 
 
 def _make_node(tmp_path: pathlib.Path) -> ValunNode:
@@ -261,6 +261,113 @@ def test_transport_without_status_callback_still_serves_html_or_json() -> None:
         assert "v0.8.0" in body_h.decode("utf-8")
     finally:
         transport.stop()
+
+
+def _signed_public_card() -> PeerCard:
+    kp = KeyPair.generate()
+    return PeerCard(
+        peer_id="valun-public-house-1",
+        bank_pubkey33=kp.pubkey,
+        endpoint_url="https://valun-peer.fly.dev",
+        capabilities=("ACCEPTANCE_HOUSE", "BILL", "CLEAR", "DISCOUNT"),
+        created_at=1_700_000_000_000,
+    ).sign(kp)
+
+
+def test_public_house_page_budget_and_session_metrics() -> None:
+    card = _signed_public_card()
+    page = observatory({
+        "ok": True,
+        "version": "0.8.1",
+        "peer_id": card.peer_id,
+        "endpoint_url": card.endpoint_url,
+        "bank_pubkey": card.bank_pubkey33.hex(),
+        "acceptance_house_active": True,
+        "avl_digest_hex": "4ec61f485b98" + "ff" * 27,
+        "unique_external_senders": 0,
+        "inbound_envelopes": 0,
+    }, card)
+    assert len(page) < 8000
+    text = page.decode()
+    assert 'id="digest">4ec61f485b98</strong>' in text
+    assert "Session senders" in text and "Session envelopes" in text
+    assert 'href="/bank/treasury"' in text and 'href="/bank/reserves.json"' in text
+    assert "/bank/mainnet" in text and "#1,937,802" not in text
+    assert text.count("<script>") == 1
+
+
+def test_live_boxes_match_receipts_and_exclude_invalid_decodes() -> None:
+    card = _signed_public_card()
+    receipt = pathlib.Path(__file__).resolve().parents[1] / "contracts" / "ERGO_MAINNET_LIVE_PROOFS.json"
+    proofs = json.loads(receipt.read_text(encoding="utf-8"))
+    txs = proofs["confirmed_transactions"]
+    vault = txs["v15_zk_solvency_vault_genesis"]
+    bank = txs["v12_autonomous_bank_vault_genesis"]
+    bill = txs["v15_zk_dark_pool_bill_mint"]
+    btc = txs["v14_btc_settled_real_bill_mint"]
+    mn = {
+        "mainnet_rpc_live": True,
+        "mainnet_height": proofs["inclusion_height"] + 10,
+        "live_vaults": [dict(bank, valid_v12_layout=True, circuit_breaker_state="OPEN")],
+        "live_v15_solvency_vaults": [dict(vault, valid_v15_vault=True, invariants_ok=True)],
+        "live_v15_dark_bills": [
+            dict(bill, valid_v15_bill=True, value_nanoerg=bill["box_collateral_nanoerg"],
+                 creation_height=proofs["inclusion_height"] - 1),
+            dict(valid_v15_bill=False, value_nanoerg=123456, tx_id="aa" * 32),
+        ],
+        "live_v14_btc_bills": [
+            dict(btc, valid_v14_btc_bill=True, value_nanoerg=btc["collateral_nanoerg"],
+                 expected_btc_spk_hex="5120" + "aa" * 32),
+        ],
+    }
+    console = bank_console({"mainnet": mn}, card).decode()
+    lab = privacy_lab({"mainnet": mn}, card).decode()
+    assert "4 Live Boxes" in console and "0.0700 ERG" in console
+    assert "25,000 sats · Taproot" in console and "Breaker OPEN" in console
+    assert "Invariants OK" in console and "R6 Pedersen" in console
+    assert console.index('id="boxes"') < console.index('<div class="sec">1.')
+    assert 'href="#desks"' in console and 'id="desks"' in console
+    assert "Run All 3 Live Signed Quotes" in console
+    assert console.index('id="quote-verdict"') < console.index('id="out"')
+    assert "1 Vault" in lab and "1 Vaults" not in lab
+    assert "1 Bill" in lab and "1 Bills" not in lab
+    assert "0.010 ERG" in lab and "0.025 ERG" in lab
+    assert f'Block #{proofs["inclusion_height"]:,}' in lab
+    assert "Run All 4 Live ZK Proofs</button>" in lab
+    for tx in (bank, vault, bill, btc):
+        assert f'href="{tx["explorer_url"]}"' in console
+        assert (tx["explorer_url"] in lab) == (tx in (vault, bill))
+    assert "aa" * 32 not in lab + console
+
+
+def test_live_box_links_and_counts_follow_snapshot_and_fail_closed() -> None:
+    card = _signed_public_card()
+    attack = '"><img src=x onerror=alert(1)>'
+    bill = dict(valid_v15_bill=True, value_nanoerg=10_000_001, tx_id="ac" * 32,
+                box_id=attack, explorer_tx_url="javascript:alert(1)")
+    mn = {
+        "mainnet_rpc_live": True,
+        "live_v15_dark_bills": [bill, dict(bill, tx_id=attack)],
+        "live_vaults": [dict(valid_v12_layout=True, value_nanoerg=50, circuit_breaker_state=attack)],
+    }
+    console = bank_console({"mainnet": mn}, card).decode()
+    lab = privacy_lab({"mainnet": mn}, card).decode()
+    assert "2 Bills" in lab and "0.020000002 ERG" in lab
+    assert "3 Live Boxes" in console and "0.020000052 ERG" in console
+    assert html.escape(attack) in console
+    for page in (console, lab):
+        assert f'href="https://explorer.ergoplatform.com/en/transactions/{bill["tx_id"]}"' in page
+        assert "javascript:" not in page and "<img" not in page
+        assert "#1,937,802" not in page
+
+    offline = {"mainnet": dict(mn, mainnet_rpc_live=False)}
+    for render in (bank_console, privacy_lab):
+        page = render(offline, card).decode()
+        assert "Ergo Mainnet is offline" in page
+        assert 'href="https://explorer.ergoplatform.com/en/transactions/' not in page
+    unfunded = {"mainnet": {"mainnet_rpc_live": True}}
+    assert "No funded" in bank_console(unfunded, card).decode()
+    assert "0 Bills" in privacy_lab(unfunded, card).decode()
 
 
 def test_public_acceptance_house_survives_15_consecutive_connect_clients(tmp_path: pathlib.Path) -> None:
