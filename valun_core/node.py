@@ -360,6 +360,7 @@ class ValunNode:
             v15_vault_ergo_tree_hex=resolved_mainnet.v15_solvency_vault_meta["ergo_tree_hex"],
             v15_bill_ergo_tree_hex=resolved_mainnet.v15_dark_bill_meta["ergo_tree_hex"],
             v12_vault_ergo_tree_hex=resolved_mainnet.v12_vault_meta["ergo_tree_hex"],
+            v16_vault_ergo_tree_hex=resolved_mainnet.v16_dark_bank_meta["ergo_tree_hex"],
         )
 
         self.bank_engine = AutonomousBankEngine(
@@ -497,6 +498,11 @@ class ValunNode:
                 "bank_mainnet_hot_sign_v15_underwrite": "/bank/mainnet/hot-sign/v15-underwrite",
                 "bank_mainnet_hot_sign_v15_solvency": "/bank/mainnet/hot-sign/v15-solvency",
                 "bank_mainnet_hot_sign_v12_toll_anchor": "/bank/mainnet/hot-sign/v12-toll-anchor",
+                "bank_mainnet_hot_sign_v16_genesis_commitment": "/bank/mainnet/hot-sign/v16-genesis-commitment",
+                "bank_mainnet_hot_sign_v16_underwrite": "/bank/mainnet/hot-sign/v16-underwrite",
+                "bank_mainnet_hot_sign_v16_solvency": "/bank/mainnet/hot-sign/v16-solvency",
+                "bank_mainnet_hot_sign_v16_settle": "/bank/mainnet/hot-sign/v16-settle",
+                "bank_mainnet_hot_sign_v16_treasury_sweep": "/bank/mainnet/hot-sign/v16-treasury-sweep",
                 "bank_mainnet_broadcast": "/bank/mainnet/broadcast",
                 "bank_quote_underwrite": "/bank/quote/underwrite",
                 "bank_quote_discount": "/bank/quote/discount",
@@ -562,6 +568,16 @@ class ValunNode:
                 return 200, self.bank_engine.hot_sign_v15_solvency(payload)
             if path == "/bank/mainnet/hot-sign/v12-toll-anchor":
                 return 200, self.bank_engine.hot_sign_v12_toll_anchor(payload)
+            if path == "/bank/mainnet/hot-sign/v16-genesis-commitment":
+                return 200, self.bank_engine.v16_genesis_commitment(payload)
+            if path == "/bank/mainnet/hot-sign/v16-underwrite":
+                return 200, self.bank_engine.hot_sign_v16_underwrite(payload)
+            if path == "/bank/mainnet/hot-sign/v16-solvency":
+                return 200, self.bank_engine.hot_sign_v16_solvency(payload)
+            if path == "/bank/mainnet/hot-sign/v16-settle":
+                return 200, self.bank_engine.hot_sign_v16_settle(payload)
+            if path == "/bank/mainnet/hot-sign/v16-treasury-sweep":
+                return 200, self.bank_engine.hot_sign_v16_treasury_sweep(payload)
             if path == "/bank/mainnet/broadcast":
                 return 200, self.bank_engine.broadcast_mainnet_tx(payload)
             if path == "/bank/treasury/prepare-sweep":

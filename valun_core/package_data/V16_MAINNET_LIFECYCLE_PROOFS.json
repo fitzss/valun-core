@@ -1,0 +1,78 @@
+{
+  "schema": "valun-v16-mainnet-lifecycle-proofs/1",
+  "network": "ergo-mainnet",
+  "v16_contract_p2s_address": "23NyVdVqJtiWmtJNL6BoAEK96iwNHmNLEYh3KP8FG8SoAGwyTWe3DjkmktJKgAQb6BNKsEPcLz8TYQhg7HUdRt5Pdj72oT2C4nWRPMg7FBXJUs8mDbQiAkEzWcoMFrTGWJrfG9eUbosjsF98KoH6g5X7JkRS4mt9Fp71HGdeD6vkkckGeoSAzP2fnMSYB5Ywnm889DRf2pHi9ettB3oYLBDUY4UXVXw9cq7HW4UZZanN4g3KYvjffvxwnNGSmw92GqJ2hiJKmNT6pTmKzedNJB9W8haFeXFhpyQDLsiwsfT89pSYYBbFkg8zHjrZqZar35q1GihiN6JmXJ99xQ8FftcijesdLbY2479cvEtiWq4ctw3ec2zxt3QsAXhQiUVYvXCXeKDuH9MstMFUH8rZnP41t3Ufdyuq6DBgyndoY6MJWfhEjoFqLXPas88no2vRp147NsYZGU8xvdZvabQLMAUUfRiK1sdnFZ4Kx6hdFG85pHcQhVpU2EpqyGsu2rAZbNPKYTCZWrkdkqdPcC9Td32yJqbP2TvbhtEK6Foy4juY3qWJjdNoyacVSmUv6EMpubYz451R9JMKXgYDwhWS82R3iYwKaRSq2EmNouzzw5XSfHmHFDfs7AcCpeqjNSRUc8A8WVZQ94UC23upmLxgEpFdR2m3DNFHdVAjCBvcMK2n9YtfJuSRnHHvEP52TtXWNiwaPcrhTonM6QYgv6rL2h8YogKkLvXjbBqu9gaqf4eANyADqgjFhySkSRFys6xYHEHJTzJ2sMce969iWa159DdwKAGzH2QWhpsGig867vpnmkz5Vwxa63xLf7oNWSbE5X7HtYkgqVxmmotCJbugU2TurudDzKYJhK1sPFF2ZPf7hKjrtvoyP6frrwZenEye1dCCWAK8qsazYQwGTJvPVBNUAcdvuDCPDnYLSn5j5Z3TBY5PGeK9mPAJac7qayUXzVqa7zJWyutPRjnoSZcc4ibiMM2jdoqDYtW8cRrEhbP8exVVfuwuU2XWLD9PAZfwfAHwWNVLmJUDHxG42Mx7kiZBM9zpMq1Jo2Z16msDa2qPtfvm4zEQJj73KbcybfnBjAn3tR9HybfdFEd1YuspbkYgnLgCzLbC2xmjMqP4MM8UMMsyWrXCg4iLKCHYALd8nChA1WbrkN1efChdFo3qunvMkGogqpJKawKZeB2TKdAtLMajFt3PqKGFZEVwnp82w885WLQkN9f7WUCH5ggezBaQTwQmYXd7Ljdy51NHMuMhwvVowuEMzXzz6CH4o93oyzQ2PbUNQWuyq8xriSpYcgwaExEaajhjc9WzV1wqchj6zRGVGds5o88kMrsZ3iFi7A2eu9VVFbbpsFv567R62MeSHqCi4jAQKowgNGpG8mH7PXrHjokz3sVdwAyL2vrYWj4ZYAmRXEAAMWatvjRyi3R9Ri8KgJYp4eLLJiwwSSNanZLBDJMqN6riSFqdrij4Ytzuq72sMckH26uj3dUzREWVyhwYhBCUfMh7D4f5sFZkxbJQ1cErinU82dpEneQgMan",
+  "v16_ergo_tree_bytes": 1122,
+  "v16_ergo_tree_blake2b256": "44ae513b37bdd2f14e79b92a396c7ea2f48eec28a650be7a42fa4c6101dcd2e7",
+  "vault_nft_id": "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16",
+  "bank_hot_pubkey": "033d1c517e718c20f6492cf6e33812fb4dc5fb360cbdfc28ef3e5b768c75098eb8",
+  "owner_treasury_address": "9gbECjw7whGSfskdZyaHN42Qh7JMs3muXUozg6BW4kNXGR2Ghe4",
+  "inclusion_height": 1938169,
+  "final_live_v16_vault_box_id": "5299b341cdcc6eaa8e3f90ca48fcb90244e868796d5fdb800279da485ef3e1c9",
+  "final_live_v16_vault_reserve_nanoerg": 11500000,
+  "final_active_hidden_bills": 0,
+  "final_total_bills_settled": 1,
+  "confirmed_v16_lifecycle_txs": {
+    "tx13_v15_to_v16_sovereign_upgrade": {
+      "tx_id": "d6959c14e58e19a962daacd7ed9d110b6f0f91275f53f948ee1e546b2244374c",
+      "inclusion_height": 1938149,
+      "block_id": "ffb3d9d39baf7ec97ffed379563a18bdc74edb19c9e68ff02ec7cd8310b9df1c",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/d6959c14e58e19a962daacd7ed9d110b6f0f91275f53f948ee1e546b2244374c",
+      "v16_initial_reserve_nanoerg": 17500000,
+      "restored_hot_float_nanoerg": 4000000
+    },
+    "tx14_v16_action4_autonomous_l1_treasury_sweep": {
+      "tx_id": "91249517fe7fc638d6515df43d85ea36bf3e3275956679380700cdc26180ea82",
+      "inclusion_height": 1938149,
+      "block_id": "ffb3d9d39baf7ec97ffed379563a18bdc74edb19c9e68ff02ec7cd8310b9df1c",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/91249517fe7fc638d6515df43d85ea36bf3e3275956679380700cdc26180ea82",
+      "signed_by": "Fly.io bankHotPk pure-Python 88B CAND (ZERO cold key!)",
+      "owner_treasury_address": "9gbECjw7whGSfskdZyaHN42Qh7JMs3muXUozg6BW4kNXGR2Ghe4",
+      "swept_to_owner_nanoerg": 1500000,
+      "post_sweep_vault_nanoerg": 15000000
+    },
+    "tx15_v16_action0_blinded_underwrite": {
+      "tx_id": "0382f3b54676cdc80eb80ff89c355ca236d6e56f4a9c1ad70e2d76b1065153a9",
+      "inclusion_height": 1938149,
+      "block_id": "ffb3d9d39baf7ec97ffed379563a18bdc74edb19c9e68ff02ec7cd8310b9df1c",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/0382f3b54676cdc80eb80ff89c355ca236d6e56f4a9c1ad70e2d76b1065153a9",
+      "signed_by": "Fly.io bankHotPk 88B CAND (IN0, 0 vault outflow) + WSL Hot Float P2PK (IN1)",
+      "spawned_v15_bill4_box_id": "63878ed6ca2236a8203741e59e7eb1ea402763907774022bb04643cd6093e06b",
+      "v16_range64_bill_root_hex": "b7c004ba95f9a016b4fd824e05b9acee9f295e5ecd547eccdc31a1e1fbe2294e",
+      "active_bills_after": 1
+    },
+    "tx16_v161_cross_vm_composable_upgrade": {
+      "tx_id": "9b5ca10b6474deb8ad03d9c63b587e69da6ea2ac97bf613bf3338260b743b136",
+      "inclusion_height": 1938168,
+      "block_id": "263123436ce7fdaff7c946f8588cd253e66c7970deaebcc09b965578fc7d3400",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/9b5ca10b6474deb8ad03d9c63b587e69da6ea2ac97bf613bf3338260b743b136",
+      "v161_genesis_box_id": "945bec3260c60a6e27a05d99713c72b7228b28156d867bbd26cd8f22afcc760a",
+      "v161_initial_reserve_nanoerg": 11000000,
+      "restored_hot_float_nanoerg": 4500000,
+      "cross_vm_fix": "Action 3 puts plain-P2PK settlement at OUTPUTS(0) and V16.1 Vault at OUTPUTS(1) for Scala ergo-6.0.8 V15 Path 1 composability"
+    },
+    "tx17_v161_action0_blinded_underwrite": {
+      "tx_id": "9f2e7cdad9a1d8580cf7b51d9b42f8fdfe3bd71a122aecc241a24d0ce98a47d6",
+      "inclusion_height": 1938169,
+      "block_id": "2fb2a155bbc38259129ceb479a2acae91035e0f1f7047a49f403436a27599ff9",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/9f2e7cdad9a1d8580cf7b51d9b42f8fdfe3bd71a122aecc241a24d0ce98a47d6",
+      "signed_by": "Fly.io bankHotPk 88B CAND (IN0, 0 vault outflow) + WSL Hot Float P2PK (IN1)",
+      "spawned_v15_bill5_box_id": "60f2356117f111bb3612c0cf233fcda19cee332e510809be1a318721b15103ed",
+      "v16_range64_bill_root_hex": "49930a5142d2850a716c999678fd09168286a217c3c23fe8ec68a6b13780e6e7",
+      "active_bills_after": 1
+    },
+    "tx18_atomic_v15_path1_plus_v161_action3_settle_recycle": {
+      "tx_id": "375252abbf2fc7f7c158418d62a11cd288934dffde07a67ace12b8091cd19c49",
+      "inclusion_height": 1938169,
+      "block_id": "2fb2a155bbc38259129ceb479a2acae91035e0f1f7047a49f403436a27599ff9",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/375252abbf2fc7f7c158418d62a11cd288934dffde07a67ace12b8091cd19c49",
+      "signed_by": "Bearer V15 Path 1 88B CAND (IN0) + Fly.io V16.1 Action 3 88B CAND (IN1) + WSL Sponsor P2PK (IN2)",
+      "atomic_owner_settlement_payout_nanoerg": 1000000,
+      "compounded_net_gain_nanoerg": 500000,
+      "final_vault_reserve_nanoerg": 11500000,
+      "active_bills_after": 0,
+      "total_bills_settled_after": 1
+    }
+  },
+  "recorded_at": 1797270655
+}

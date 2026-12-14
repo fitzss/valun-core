@@ -15,9 +15,11 @@ from valun_core.ergo_sigma_prover import (
     SigmaProverError,
     compute_tx_id,
     prove_cand_dlog_sigma,
+    prove_cor_dlog_sigma,
     prove_dht_sigma,
     prove_dlog_sigma,
     verify_cand_dlog_sigma,
+    verify_cor_dlog_sigma,
     verify_dlog_sigma,
 )
 from valun_core.ergo_tx import (
@@ -32,8 +34,8 @@ from valun_core.ergo_tx import (
 )
 from valun_core.node import ValunNode
 from valun_core.schnorr import G, KeyPair, _point_mul, encode_point
-from valun_core.treasury import OWNER_TREASURY_ADDRESS, OWNER_TREASURY_ERGO_TREE_HEX
-from valun_core.zk_privacy import pedersen_commit
+from valun_core.treasury import OWNER_TREASURY_ADDRESS, OWNER_TREASURY_ERGO_TREE_HEX, OWNER_TREASURY_PUBKEY_HEX
+from valun_core.zk_privacy import StealthIdentity, decrypt_with_viewing_key, pedersen_commit
 
 
 def test_pure_python_ergo_sigma_dlog_cand_and_dht_primitives() -> None:
@@ -282,3 +284,200 @@ def test_http_autonomous_hot_sign_v15_action0_action1_and_v12_action3_with_owner
         assert outs[1]["ergoTree"] == OWNER_TREASURY_ERGO_TREE_HEX
         assert outs[1]["value"] == 1_400_000
         assert compute_tx_id(a3["partially_signed_tx"]) == a3["tx_id"]
+
+
+def test_cor_1of4_cds_ring_prove_and_verify() -> None:
+    ring = [KeyPair.from_seed(f"valun-cor-ring-{i}".encode()) for i in range(4)]
+    pks = [k.pubkey for k in ring]
+    msg = b"valun-v15-anonymous-1-of-4-cds-ring-factoring"
+
+    for real_idx in range(4):
+        proof = prove_cor_dlog_sigma(real_idx, ring[real_idx].secret_bytes, pks, msg)
+        assert len(proof) == 56 * 4
+        assert verify_cor_dlog_sigma(pks, msg, proof) is True
+        assert verify_cor_dlog_sigma(pks, msg + b"x", proof) is False
+        tampered = bytearray(proof)
+        tampered[-1] ^= 0x01
+        assert verify_cor_dlog_sigma(pks, msg, bytes(tampered)) is False
+
+
+def test_v16_dark_bank_full_lifecycle_and_l1_treasury_hijack_rejections(tmp_path: pathlib.Path) -> None:
+    hot_kp = KeyPair.from_seed(b"valun-v16-lifecycle-hot")
+    cold_kp = KeyPair.from_seed(b"valun-v16-lifecycle-cold")
+    attacker_kp = KeyPair.from_seed(b"valun-v16-attacker")
+    owner_treasury_pk = bytes.fromhex(OWNER_TREASURY_PUBKEY_HEX)
+    mn = ErgoMainnetClient(primary_url=None, secondary_url=None, explorer_api_url=None)
+
+    with ValunNode(
+        peer_id="v16-test-bank",
+        db_path=str(tmp_path / "v16.db"),
+        bank_keypair=hot_kp,
+        owner_pubkey=cold_kp.pubkey,
+        host="127.0.0.1",
+        port=0,
+        mainnet_client=mn,
+    ) as node:
+        base = node.endpoint_url
+
+        def post(path: str, body: dict) -> dict:
+            req = urllib.request.Request(
+                f"{base}{path}",
+                data=json.dumps(body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        # Check 82/82 Ergo 6.0.8 VM proofs in live status!
+        with urllib.request.urlopen(f"{base}/bank/status", timeout=10) as resp:
+            st = json.loads(resp.read().decode("utf-8"))
+        assert st["smart_contracts"]["v16_vm_proofs_passed"] == "16/16"
+        assert st["smart_contracts"]["v16_adversarial_rejections"] == 11
+        assert st["smart_contracts"]["total_ergo6_vm_proofs"] == "83/83"
+
+        nft_hex = "c1" * 32
+        gen_c = post("/bank/mainnet/hot-sign/v16-genesis-commitment", {"vault_nft_id": nft_hex})
+        assert gen_c["ok"] is True and len(gen_c["c_liab_0_hex"]) == 66
+        r0 = node.bank_engine._derive_scalar(b"valun/v16/vault-genesis-r0/1", bytes.fromhex(nft_hex))
+        c0 = bytes.fromhex(gen_c["c_liab_0_hex"])
+        v16_tree = mn.v16_dark_bank_meta["ergo_tree_hex"]
+        v15_bill_hash = bytes.fromhex(mn.v15_dark_bill_meta["ergo_tree_blake2b256"])
+        avl0 = b"\x00" * 32
+        v16_regs = {
+            "R4": sigma_coll_byte(cold_kp.pubkey + hot_kp.pubkey + owner_treasury_pk),
+            "R5": sigma_coll_long([5_000_000, 10_000_000, 100, 0, 0]),
+            "R6": sigma_group_element(c0),
+            "R7": sigma_coll_byte(v15_bill_hash),
+            "R8": sigma_coll_byte(avl0),
+        }
+        v16_box = {
+            "boxId": compute_ergo_box_id(
+                value=17_500_000, ergo_tree_hex=v16_tree, creation_height=1_938_100,
+                assets=[{"tokenId": nft_hex, "amount": 1}], registers=v16_regs, tx_id_hex="77" * 32, index=0,
+            ).hex(),
+            "value": 17_500_000,
+            "ergoTree": v16_tree,
+            "assets": [{"tokenId": nft_hex, "amount": 1}],
+            "creationHeight": 1_938_100,
+            "additionalRegisters": v16_regs,
+        }
+
+        # 1. Action 4: 100% Autonomous L1-Enforced Surplus Sweep (17.5M -> 15.0M + 1.5M to Fitz + 1M fee)!
+        sw = post("/bank/mainnet/hot-sign/v16-treasury-sweep", {"vault_box": v16_box, "creation_height": 1_938_101})
+        assert sw["ok"] is True and sw["fully_signed"] is True
+        assert sw["owner_treasury_address"] == OWNER_TREASURY_ADDRESS
+        assert sw["swept_to_owner_treasury_nanoerg"] == 1_500_000
+        assert sw["post_sweep_vault_reserve_nanoerg"] == 15_000_000
+        assert sw["signed_tx"]["outputs"][1]["ergoTree"] == OWNER_TREASURY_ERGO_TREE_HEX
+        assert len(bytes.fromhex(sw["sigma_proof"]["proof_bytes_hex"])) == 88
+        assert compute_tx_id(sw["signed_tx"]) == sw["tx_id"]
+
+        # 2. Action 0: Blinded Underwrite (0 -> 1 active hidden bills, strictly ZERO vault outflow!)
+        bearer = StealthIdentity.generate()
+        sponsor_box = {
+            "boxId": "88" * 32,
+            "value": 4_000_000,
+            "ergoTree": p2pk_ergo_tree_hex(cold_kp.pubkey),
+            "assets": [],
+            "creationHeight": 1_938_100,
+            "additionalRegisters": {},
+        }
+        uw = post(
+            "/bank/mainnet/hot-sign/v16-underwrite",
+            {
+                "vault_box": sw["new_vault_box"],
+                "sponsor_utxos": [sponsor_box],
+                "hidden_face_nanoerg": 5_000_000,
+                "bill_collateral_nanoerg": 1_500_000,
+                "recipient_spend_pubkey_hex": bearer.spend_kp.pubkey.hex(),
+                "recipient_view_pubkey_hex": bearer.view_kp.pubkey.hex(),
+                "work_spec": "v16-test-underwrite-bill",
+                "creation_height": 1_938_102,
+            },
+        )
+        assert uw["ok"] is True and uw["active_bills_after"] == 1 and uw["v16_range64_verified"] is True
+        assert uw["new_vault_box"]["value"] == 15_000_000  # strictly zero vault ERG outflow!
+        assert len(bytes.fromhex(uw["sigma_proof"]["proof_bytes_hex"])) == 88
+
+        # 3. Action 1: Public ZK Solvency + AVL+ Anchor
+        sol = post(
+            "/bank/mainnet/hot-sign/v16-solvency",
+            {"vault_box": uw["new_vault_box"], "sponsor_utxos": [sponsor_box], "creation_height": 1_938_103},
+        )
+        assert sol["ok"] is True and sol["disclosed_total_liabilities_nanoerg"] == 5_000_000
+        assert len(bytes.fromhex(sol["sigma_proof"]["proof_bytes_hex"])) == 88
+
+        # 4. Bearer decrypts R9 with Zcash viewing key -> recovers r_bill -> Action 3 Atomic Blinded Settlement & Recycling!
+        bill_box = uw["new_bill_box"]
+        pub_bill_regs = {
+            "R4_ephemeral_pubkey_hex": bytes.fromhex(bill_box["additionalRegisters"]["R4"])[2:].hex(),
+            "R5_stealth_one_time_pubkey_hex": bytes.fromhex(bill_box["additionalRegisters"]["R5"])[1:].hex(),
+            "R6_pedersen_commitment_hex": bytes.fromhex(bill_box["additionalRegisters"]["R6"])[1:].hex(),
+            "R8_salted_spec_hash_hex": bytes.fromhex(bill_box["additionalRegisters"]["R8"])[2:].hex(),
+            "R9_encrypted_viewing_note_hex": bytes.fromhex(bill_box["additionalRegisters"]["R9"])[2:].hex(),
+        }
+        decrypted = decrypt_with_viewing_key(
+            view_secret_bytes=bearer.view_kp.secret_bytes,
+            spend_pubkey33=bearer.spend_kp.pubkey,
+            public_registers=pub_bill_regs,
+        )
+        assert decrypted["belongs_to_viewing_key"] is True
+        assert decrypted["amount_nanoerg"] == 5_000_000
+
+        settle_sponsor = {
+            "boxId": "89" * 32,
+            "value": 6_000_000,
+            "ergoTree": p2pk_ergo_tree_hex(cold_kp.pubkey),
+            "assets": [],
+            "creationHeight": 1_938_100,
+            "additionalRegisters": {},
+        }
+        stl = post(
+            "/bank/mainnet/hot-sign/v16-settle",
+            {
+                "vault_box": uw["new_vault_box"],
+                "settled_bill_box": bill_box,
+                "settled_face_nanoerg": decrypted["amount_nanoerg"],
+                "bill_blinding_r_hex": decrypted["blinding_r_hex"],
+                "sponsor_utxos": [settle_sponsor],
+                "vault_compound_gain_nanoerg": 500_000,
+                "creation_height": 1_938_104,
+            },
+        )
+        assert stl["ok"] is True
+        assert stl["active_bills_after"] == 0
+        assert stl["total_bills_settled_after"] == 1
+        assert stl["aggregate_liabilities_after_nanoerg"] == 0
+        assert stl["settlement_payout_nanoerg"] == 5_000_000
+        assert stl["compounded_net_gain_nanoerg"] == 500_000
+        assert stl["partially_signed_tx"]["outputs"][0]["ergoTree"] == OWNER_TREASURY_ERGO_TREE_HEX
+        assert stl["sigma_proof"]["input_index"] == 1
+        assert len(bytes.fromhex(stl["sigma_proof"]["proof_bytes_hex"])) == 88
+        assert compute_tx_id(stl["partially_signed_tx"]) == stl["tx_id"]
+
+        # 5. Adversarial ProtocolBoundedBankSigner hijack tests (ALL must fail closed!)
+        signer = node.bank_engine._require_hot_signer()
+        hijack_tx = json.loads(json.dumps(sw["unsigned_tx"]))
+        hijack_tx["outputs"][1]["ergoTree"] = p2pk_ergo_tree_hex(attacker_kp.pubkey)
+        with pytest.raises(SigmaProverError) as exc1:
+            signer.sign_v16_l1_treasury_sweep(vault_box=v16_box, unsigned_tx=hijack_tx, r_liab_scalar=r0, disclosed_total_liabilities_nanoerg=0)
+        assert exc1.value.error_code == "E_TREASURY_HIJACK_BLOCKED"
+
+        rogue3_tx = json.loads(json.dumps(sw["unsigned_tx"]))
+        rogue3_tx["outputs"][2]["ergoTree"] = p2pk_ergo_tree_hex(attacker_kp.pubkey)
+        with pytest.raises(SigmaProverError) as exc2:
+            signer.sign_v16_l1_treasury_sweep(vault_box=v16_box, unsigned_tx=rogue3_tx, r_liab_scalar=r0, disclosed_total_liabilities_nanoerg=0)
+        assert exc2.value.error_code == "E_ROGUE_THIRD_OUTPUT"
+
+        fee_burn_tx = json.loads(json.dumps(sw["unsigned_tx"]))
+        fee_burn_tx["outputs"][2]["value"] = 6_000_000
+        with pytest.raises(SigmaProverError) as exc3:
+            signer.sign_v16_l1_treasury_sweep(vault_box=v16_box, unsigned_tx=fee_burn_tx, r_liab_scalar=r0, disclosed_total_liabilities_nanoerg=0)
+        assert exc3.value.error_code == "E_EXCESSIVE_MINER_FEE"
+
+        insolvent_tx = json.loads(json.dumps(sw["unsigned_tx"]))
+        insolvent_tx["outputs"][0]["value"] = 14_999_999
+        with pytest.raises(SigmaProverError) as exc4:
+            signer.sign_v16_l1_treasury_sweep(vault_box=v16_box, unsigned_tx=insolvent_tx, r_liab_scalar=r0, disclosed_total_liabilities_nanoerg=0)
+        assert exc4.value.error_code == "E_INSOLVENT_SWEEP"

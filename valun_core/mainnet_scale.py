@@ -38,17 +38,26 @@ def _load_json_from_repo_or_pkg(filename: str) -> dict[str, Any] | None:
 
 
 def load_persistent_mainnet_registry() -> dict[str, Any]:
-    """Load all persisted, confirmed Ergo Mainnet proof bundles across genesis, treasury & ZK transitions."""
+    """Load all persisted, confirmed Ergo Mainnet proof bundles across genesis, treasury, ZK & V16 lifecycle."""
     genesis = _load_json_from_repo_or_pkg("ERGO_MAINNET_LIVE_PROOFS.json") or {}
     zk_transitions = _load_json_from_repo_or_pkg("V15_MAINNET_ZK_TRANSITIONS.json") or {}
     hot_ops = _load_json_from_repo_or_pkg("BANK_HOT_MAINNET_OPS.json") or {}
+    v16_ops = _load_json_from_repo_or_pkg("V16_MAINNET_LIFECYCLE_PROOFS.json") or {}
     payouts = load_payout_log()
     dust = get_verified_dust_test(payouts)
 
     confirmed_tx_ids: list[dict[str, Any]] = []
+    seen_tx_ids: set[str] = set()
+
+    def _add_tx(entry: dict[str, Any]) -> None:
+        tid = str(entry.get("tx_id") or "")
+        if tid and tid not in seen_tx_ids:
+            seen_tx_ids.add(tid)
+            confirmed_tx_ids.append(entry)
+
     for name, info in (genesis.get("confirmed_transactions") or {}).items():
         if isinstance(info, dict) and info.get("tx_id"):
-            confirmed_tx_ids.append({
+            _add_tx({
                 "category": "genesis",
                 "name": name,
                 "tx_id": info["tx_id"],
@@ -57,7 +66,7 @@ def load_persistent_mainnet_registry() -> dict[str, Any]:
             })
     for item in payouts:
         if item.get("verified_onchain") and item.get("tx_id"):
-            confirmed_tx_ids.append({
+            _add_tx({
                 "category": "treasury",
                 "name": item.get("kind", "payout"),
                 "tx_id": item["tx_id"],
@@ -66,7 +75,7 @@ def load_persistent_mainnet_registry() -> dict[str, Any]:
             })
     for name, info in (zk_transitions.get("confirmed_zk_transitions") or {}).items():
         if isinstance(info, dict) and info.get("tx_id"):
-            confirmed_tx_ids.append({
+            _add_tx({
                 "category": "v15_zk_l1_transition",
                 "name": name,
                 "tx_id": info["tx_id"],
@@ -75,11 +84,20 @@ def load_persistent_mainnet_registry() -> dict[str, Any]:
             })
     for name, info in (hot_ops.get("confirmed_autonomous_ops") or {}).items():
         if isinstance(info, dict) and info.get("tx_id"):
-            confirmed_tx_ids.append({
+            _add_tx({
                 "category": "autonomous_bank_hot_op",
                 "name": name,
                 "tx_id": info["tx_id"],
                 "inclusion_height": info.get("inclusion_height") or hot_ops.get("inclusion_height"),
+                "explorer_url": info.get("explorer_url") or f"{ERGO_EXPLORER_WEB}/transactions/{info['tx_id']}",
+            })
+    for name, info in (v16_ops.get("confirmed_v16_lifecycle_txs") or {}).items():
+        if isinstance(info, dict) and info.get("tx_id"):
+            _add_tx({
+                "category": "v16_dark_bank_lifecycle",
+                "name": name,
+                "tx_id": info["tx_id"],
+                "inclusion_height": info.get("inclusion_height") or v16_ops.get("inclusion_height"),
                 "explorer_url": info.get("explorer_url") or f"{ERGO_EXPLORER_WEB}/transactions/{info['tx_id']}",
             })
 
@@ -91,9 +109,11 @@ def load_persistent_mainnet_registry() -> dict[str, Any]:
         "genesis_block_height": genesis.get("inclusion_height"),
         "v15_zk_transitions_block_height": zk_transitions.get("inclusion_height"),
         "autonomous_bank_hot_ops_block_height": hot_ops.get("inclusion_height"),
+        "v16_lifecycle_block_height": v16_ops.get("inclusion_height"),
         "confirmed_mainnet_transactions": confirmed_tx_ids,
         "v15_zk_transitions": zk_transitions,
         "autonomous_bank_hot_ops": hot_ops,
+        "v16_lifecycle_proofs": v16_ops,
     }
 
 
@@ -143,5 +163,8 @@ def get_scale_health(mainnet_client: ErgoMainnetClient) -> dict[str, Any]:
             "v15_l1_pedersen_confidential_split": True,
             "v16_64bit_zk_range_proofs": True,
             "v16_confidential_multilateral_dark_pool_clearing": True,
+            "v16_l1_blinded_settlement_capital_recycling": True,
+            "v16_l1_enforced_autonomous_treasury_sweep": True,
+            "pure_python_l1_cor_cds_ring_prover": True,
         },
     }

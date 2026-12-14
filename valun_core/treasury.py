@@ -50,7 +50,7 @@ OWNER_TREASURY_PUBKEY_HEX: Final[str] = "0310da9d25cd26bdc18da3be5d3b6e4eae1ce3e
 OWNER_TREASURY_ERGO_TREE_HEX: Final[str] = "0008cd0310da9d25cd26bdc18da3be5d3b6e4eae1ce3eab0f53d7eace08c7c889133e9c8"
 
 OPERATING_HOT_WALLET_ADDRESS: Final[str] = "9gFVoSfmFMtiXPG7aR8xoRwwkDCjKVYt3oqMiJtuD2nZFhFxnxn"
-OPERATING_HOT_WALLET_PUBKEY_HEX: Final[str] = "02ec0804b69214011907f023b8f66905121414dbef3c774d1b642322585aa63bf3"
+OPERATING_HOT_WALLET_PUBKEY_HEX: Final[str] = "02e40d5acf7e0931a345768e2b08b8b12b62880f140dbbc9620e0e52d187e54e45"
 
 # Two-tier capital thresholds (exact integer nanoERG, zero float)
 OPERATING_FLOAT_FLOOR_NANOERG: Final[int] = 100_000_000  # 0.1000 ERG hard retained operating float
@@ -214,7 +214,7 @@ def append_payout_log_entry(
     if amount < MIN_CHANGE_BOX_NANOERG:
         raise TreasurySecurityError("amount_nanoerg must be >= 1_000_000", error_code="E_BAD_AMOUNT")
     kind = str(entry.get("kind") or "high_water_sweep").strip()
-    if kind not in ("dust_test", "high_water_sweep", "fee_split"):
+    if kind not in ("dust_test", "high_water_sweep", "fee_split", "v16_l1_enforced_sweep"):
         raise TreasurySecurityError(f"invalid payout kind: {kind}", error_code="E_BAD_KIND")
 
     canonical = {
