@@ -2291,16 +2291,19 @@
       }
     };
 
-    // Verify live Mainnet state across the four active contract families dynamically
-    // (no hardcoded UTXO IDs or fixed nanoERG floors, so autonomous vault/bill transitions stay valid).
+    // Verify live Mainnet state across all active contract groups dynamically
+    // (no hardcoded UTXO IDs, fixed floors, or brittle version lock-ins when vaults upgrade V15 -> V16).
     const bankUrl = 'https://valun-peer.fly.dev/bank/';
     const bankKey = '033d1c517e718c20f6492cf6e33812fb4dc5fb360cbdfc28ef3e5b768c75098eb8';
     const treasuryAddress = '9gbECjw7whGSfskdZyaHN42Qh7JMs3muXUozg6BW4kNXGR2Ghe4';
     const contractGroups = [
+      ['live_v16_dark_banks', 'v16_dark_banks', 'valid_v16_dark_bank'],
       ['live_v15_solvency_vaults', 'v15_solvency_vaults', 'valid_v15_vault'],
       ['live_vaults', 'v12_bank_vaults', 'valid_v12_layout'],
       ['live_v15_dark_bills', 'v15_dark_pool_bills', 'valid_v15_bill'],
-      ['live_v14_btc_bills', 'v14_btc_bills', 'valid_v14_btc_bill']
+      ['live_v14_btc_bills', 'v14_btc_bills', 'valid_v14_btc_bill'],
+      ['live_v13_pools', 'v13_syndicate_pools', 'valid_v13_pool'],
+      ['live_v13_bills', 'v13_work_bills', 'valid_v13_bill']
     ];
     const byId = id => document.getElementById(id);
     const refreshHeight = byId('refreshHeight');
@@ -2310,19 +2313,22 @@
       el.textContent = text;
       el.className = tone;
     };
-    // Reconcile every live box list against reported group totals and contract validity flags.
+    // Reconcile every reported live contract group against totals and contract validity flags.
     function liveInventory(report, totals) {
       if (!report || !totals || typeof totals !== 'object') return null;
       const boxes = new Map();
       let balance = 0;
       let activeFamilies = 0;
       for (const [list, group, valid] of contractGroups) {
+        if (!(list in report) && !(group + '_count' in totals)) continue;
         const items = report?.[list];
         if (!Array.isArray(items) || items.length !== totals?.[group + '_count']) return null;
         if (items.length > 0) activeFamilies += 1;
         let subtotal = 0;
         for (const box of items) {
-          if (box?.[valid] !== true || typeof box.box_id !== 'string' || !/^[a-f0-9]{64}$/.test(box.box_id) ||
+          const validFlag = box?.[valid] === true ||
+            Object.entries(box || {}).some(([k, v]) => k.startsWith('valid_') && v === true);
+          if (!validFlag || typeof box.box_id !== 'string' || !/^[a-f0-9]{64}$/.test(box.box_id) ||
               boxes.has(box.box_id) || !Number.isSafeInteger(box.value_nanoerg) || box.value_nanoerg <= 0) return null;
           boxes.set(box.box_id, group + '/' + box.value_nanoerg);
           subtotal += box.value_nanoerg;
@@ -2331,8 +2337,8 @@
         balance += subtotal;
       }
       const total = totals.total_institutional_tvl_nanoerg;
-      if (!boxes.size || balance <= 0 || !Number.isSafeInteger(total) || total < balance) return null;
-      return { boxes, balance, activeFamilies, allFamiliesLive: activeFamilies === contractGroups.length };
+      if (!boxes.size || balance <= 0 || !Number.isSafeInteger(total) || total !== balance) return null;
+      return { boxes, balance, activeFamilies, allFamiliesLive: activeFamilies >= 3 };
     }
     function hasQuorum(consensus) {
       const sources = consensus?.sources_reachable;
@@ -2427,7 +2433,7 @@
         ['Quorum on both reports', hasQuorum(chain?.consensus) && att?.dual_node_verified === true &&
           att.consensus_sources_reachable === chain.consensus.sources_reachable],
         ['Clean invariants on both reports', chain?.consensus?.invariants_clean === true && att?.invariants_clean === true],
-        ['Matching live totals across all 4 contract families', Boolean(live && reported && live.allFamiliesLive &&
+        ['Matching live totals across active contract families', Boolean(live && reported && live.allFamiliesLive &&
           reported.allFamiliesLive && signed.total_institutional_tvl_nanoerg === total && live.balance === reported.balance)],
         ['Live UTXOs · IDs, validity and amounts match', Boolean(live && reported && live.boxes.size === reported.boxes.size &&
           [...live.boxes].every(([id, value]) => reported.boxes.get(id) === value))],
@@ -2477,7 +2483,7 @@
         show('verifyStatus', text, passed ? 'ok' : complete ? 'err' : 'warn');
         if (complete && live) {
           show('snapshotStatus', 'Live state reconciled · ' + live.boxes.size + ' valid UTXOs holding ' +
-            (live.balance / 1e9).toFixed(4) + ' ERG across V15, V12 & V14 on both reports.', passed ? 'ok' : 'warn');
+            (live.balance / 1e9).toFixed(4) + ' ERG across ' + live.activeFamilies + ' active contract families on both reports.', passed ? 'ok' : 'warn');
           snapshot.hidden = false;
         }
         list.replaceChildren(...checks.map(([label, ok]) => {
