@@ -112,9 +112,7 @@
     },
     {
       "id": "cyberpunk-zero-key-launch",
-      "status": "scheduled",
-      "scheduled_at": "2026-12-14T17:00:00-05:00",
-      "timezone": "America/New_York",
+      "status": "posted",
       "mainnet_funded_tx": "f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa",
       "posts": [
         {
@@ -124,6 +122,10 @@
         {
           "text": "Run it yourself in 60 seconds (zero signup, zero funds at risk):\n\nuvx valun-core connect https://valun-peer.fly.dev\nuvx valun-core privacy demo\n\nLive Ergo Mainnet proofs (small ~0.07 ERG operator canary):\nhttps://fitzss.github.io/valun-core/#mainnet-live\nhttps://valun-peer.fly.dev/privacy"
         }
+      ],
+      "tweet_ids": [
+        "2132556796078239974",
+        "2132556861475799071"
       ]
     },
     {

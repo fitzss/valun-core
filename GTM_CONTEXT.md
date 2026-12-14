@@ -156,6 +156,9 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
 > **Grok Bot Migration Complete (`2026-12-13`):** All `@bindvalun` posting, media upload, profile management, duplicate/evidence guardrails, and signal radar now run directly via `scripts/gtm_engine.py` + `distribution/GTM-QUEUE.json` + `distribution/POST-LOG.jsonl` (`81/81` tests passing; see `distribution/GROKBOT-DEPRECATION.md`). Grok Bot can be shut down cleanly with zero loss of X capability.
 
 ### Posted Live on `@bindvalun` (Official X API v2 + v1.1)
+- **`2026-12-14` — Flagship Procedural 3D Cyberpunk Film — *THE $0 KEY* (`48.0s`, `51.5 MB`, Codex Astra 6.3 WebGL 3D + Charlie VO + 112 BPM synth score, explicit slot `cyberpunk-zero-key-launch`):**
+  - Root video (`0` links, `0` hashtags): `https://x.com/bindvalun/status/2132556796078239974`
+  - Self-Reply #1 (`uvx valun-core connect`, `privacy demo`, `#mainnet-live` `6/6` green, `/privacy`): `https://x.com/bindvalun/status/2132556861475799071`
 - **`2026-12-14` — Live Ergo Mainnet Proof-of-Work Demo (`30.0s` `valun-mainnet-live-demo-16x9.mp4`, explicit slot `mainnet-live-9tx-demo` after `6/6` live `#mainnet-live` verifier confirmation):**
   - Root video (0 links, 0 hashtags): `https://x.com/bindvalun/status/2132537070547509657`
   - Self-Reply #1 (`#mainnet-live`, `/privacy`, `/bank`, L1 Pedersen split `f797295e…`): `https://x.com/bindvalun/status/2132537135454363785`
@@ -178,8 +181,7 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
 | Sequence | Slot ID (`distribution/GTM-QUEUE.json`) | Scheduled Window | Core Asset & Hook |
 |---|---|---|---|
 | **Hold (Do Not Fire)** | `v14-finney-btc-spv-launch` | Held by Fitz (`2026-12-14`) — always pass explicit slot ID to `run-slot` | `docs/assets/x-v14-btc-spv-16x9.png` + Hal Finney 2010 Pillar 4 `V14` on MIT `ergo-bitcoin-spv` (do not fire). |
-| **Next #1 (Cyberpunk 3D Flagship — THE $0 KEY)** | `cyberpunk-zero-key-launch` | Staged `2026-12-14` `5:00 PM ET` (awaiting Fitz watch & explicit go) | `C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-cyberpunk-zero-key-16x9.mp4` (`48.0s`, `51.5 MB`, 100% procedural WebGL 3D cyberpunk film built by Codex Astra 6.3, `0/1,439` frozen frames, Charlie ElevenLabs VO + 112 BPM analog synth & hit foley, `-14.4 LUFS`). |
-| **Next #2 (Agent Escape Challenge)** | `agent-escape-challenge` | Tuesday `2026-12-15` `10:30 AM ET` | `valun-frontier-16x9.mp4` (`44s`) — Claude Code / Cursor `$0`-cap prompt-injection escape challenge (`0 / 10,000` escapes). |
+| **Next #1 (Agent Escape Challenge)** | `agent-escape-challenge` | Tuesday `2026-12-15` `10:30 AM ET` | `valun-frontier-16x9.mp4` (`44s`) — Claude Code / Cursor `$0`-cap prompt-injection escape challenge (`0 / 10,000` escapes). |
 | **Human Sign-Off Staged** | `staged-human-signoff-replies` | Awaiting Fitz 1-click sign-off | Surgical technical replies for `@upwindstrategy` (V14 `BitcoinHeaderRelay` ABI compatibility) and `@chepurnoy` (Dec 12 economic-intelligence coding + GPU inference tweet `2131881388962173246`). |
 | **Direct Technical Outreach** | `distribution/01_BASIS_TRACKER_ISSUE_AND_PR.md`, `02_CELAUT_NODO_711_265_DROPIN.md`, `03_FIRST_10_OPERATORS_OUTREACH.md` | `basis-tracker#29` & `nodo#711` live; operator DMs staged | High-signal engineering issues/PRs/DMs (zero fluff). |
 
