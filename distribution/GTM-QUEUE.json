@@ -88,7 +88,7 @@
     },
     {
       "id": "mainnet-live-9tx-demo",
-      "status": "scheduled",
+      "status": "posted",
       "scheduled_at": "2026-12-14T13:00:00-05:00",
       "timezone": "America/New_York",
       "mainnet_funded_tx": "f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa",
@@ -103,6 +103,11 @@
         {
           "text": "Run the 64-bit range proof and peer check locally:\n\nuvx valun-core privacy range64\nuvx valun-core connect https://valun-peer.fly.dev\n\n9-TX ledger & treasury receipts:\nhttps://valun-peer.fly.dev/bank/scale/health\nhttps://valun-peer.fly.dev/bank/treasury"
         }
+      ],
+      "tweet_ids": [
+        "2132537070547509657",
+        "2132537135454363785",
+        "2132537200587801064"
       ]
     },
     {

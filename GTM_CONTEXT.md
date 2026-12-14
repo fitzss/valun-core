@@ -149,6 +149,10 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
 > **Grok Bot Migration Complete (`2026-12-13`):** All `@bindvalun` posting, media upload, profile management, duplicate/evidence guardrails, and signal radar now run directly via `scripts/gtm_engine.py` + `distribution/GTM-QUEUE.json` + `distribution/POST-LOG.jsonl` (`81/81` tests passing; see `distribution/GROKBOT-DEPRECATION.md`). Grok Bot can be shut down cleanly with zero loss of X capability.
 
 ### Posted Live on `@bindvalun` (Official X API v2 + v1.1)
+- **`2026-12-14` — Live Ergo Mainnet Proof-of-Work Demo (`30.0s` `valun-mainnet-live-demo-16x9.mp4`, explicit slot `mainnet-live-9tx-demo` after `6/6` live `#mainnet-live` verifier confirmation):**
+  - Root video (0 links, 0 hashtags): `https://x.com/bindvalun/status/2132537070547509657`
+  - Self-Reply #1 (`#mainnet-live`, `/privacy`, `/bank`, L1 Pedersen split `f797295e…`): `https://x.com/bindvalun/status/2132537135454363785`
+  - Self-Reply #2 (`uvx valun-core privacy range64`, `connect`, `/bank/scale/health`, `/bank/treasury`): `https://x.com/bindvalun/status/2132537200587801064`
 - **`2026-12-13` — `@bindvalun` Profile Overhaul LIVE:** Bio updated (`0/10,000 escapes · V14 Bitcoin-SPV · V15 ZK dark-pool solvency (67/67 Ergo 6.0.8 VM proofs). MIT.`), URL pointed to `https://fitzss.github.io/valun-core/`, and custom `1500×500` obsidian banner (`docs/assets/x-banner-1500x500.png`) uploaded.
 - **`2026-12-13` — V15 Zero-Knowledge Dark-Pool Launch Video Thread (`39.83s` ElevenLabs-narrated `valun-v15-darkpool-16x9.mp4`):**
   - Root video (0 links, 0 hashtags): `https://x.com/bindvalun/status/2132328535293345824`
@@ -167,8 +171,7 @@ All Explorer URLs follow `https://explorer.ergoplatform.com/en/addresses/<P2S_AD
 | Sequence | Slot ID (`distribution/GTM-QUEUE.json`) | Scheduled Window | Core Asset & Hook |
 |---|---|---|---|
 | **Hold (Do Not Fire)** | `v14-finney-btc-spv-launch` | Held by Fitz (`2026-12-14`) — always pass explicit slot ID to `run-slot` | `docs/assets/x-v14-btc-spv-16x9.png` + Hal Finney 2010 Pillar 4 `V14` on MIT `ergo-bitcoin-spv` (do not fire). |
-| **Next #1 (Live 9-TX Mainnet Demo)** | `mainnet-live-9tx-demo` | Monday `2026-12-14` `1:00 PM ET` | `C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-mainnet-live-demo-16x9.mp4` (`30.0s`, `15.0 MB`) — root updated to box-move-safe copy (`0.07 ERG real-money canary, 3/3 quorum`, dropped `"225ms"`), fires only via explicit slot ID once `#mainnet-live` verifier is 6/6 green. |
-| **Next #2 (Agent Escape Challenge)** | `agent-escape-challenge` | Tuesday `2026-12-15` `10:30 AM ET` | `valun-frontier-16x9.mp4` (`44s`) — Claude Code / Cursor `$0`-cap prompt-injection escape challenge (`0 / 10,000` escapes). |
+| **Next #1 (Agent Escape Challenge)** | `agent-escape-challenge` | Tuesday `2026-12-15` `10:30 AM ET` | `valun-frontier-16x9.mp4` (`44s`) — Claude Code / Cursor `$0`-cap prompt-injection escape challenge (`0 / 10,000` escapes). |
 | **Human Sign-Off Staged** | `staged-human-signoff-replies` | Awaiting Fitz 1-click sign-off | Surgical technical replies for `@upwindstrategy` (V14 `BitcoinHeaderRelay` ABI compatibility) and `@chepurnoy` (Dec 12 economic-intelligence coding + GPU inference tweet `2131881388962173246`). |
 | **Direct Technical Outreach** | `distribution/01_BASIS_TRACKER_ISSUE_AND_PR.md`, `02_CELAUT_NODO_711_265_DROPIN.md`, `03_FIRST_10_OPERATORS_OUTREACH.md` | `basis-tracker#29` & `nodo#711` live; operator DMs staged | High-signal engineering issues/PRs/DMs (zero fluff). |
 
