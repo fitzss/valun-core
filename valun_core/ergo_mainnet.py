@@ -920,27 +920,32 @@ class ErgoMainnetClient:
             }
 
     def fetch_unspent_boxes(self, address: str, *, limit: int = 25) -> list[dict[str, Any]]:
-        """Fetch real unspent Mainnet boxes via official Ergo Explorer API, falling back to Primary Explorer Node."""
+        """Fetch real unspent Mainnet boxes across 3-source quorum (Explorer API -> Primary -> Secondary) with retry."""
         last_err: Exception | None = None
-        if self.explorer_api_url:
-            try:
-                res = self._http_req(f"{self.explorer_api_url}/boxes/unspent/byAddress/{address}?limit={int(limit)}")
-                if isinstance(res, dict) and isinstance(res.get("items"), list):
-                    return list(res["items"])
-            except Exception as exc:
-                last_err = exc
-        if self.primary_url:
-            try:
-                res = self._http_req(
-                    f"{self.primary_url}/blockchain/box/unspent/byAddress?offset=0&limit={int(limit)}",
-                    method="POST",
-                    body=address.encode("utf-8"),
-                    content_type="text/plain",
-                )
-                if isinstance(res, list):
-                    return res
-            except Exception as exc:
-                last_err = exc
+        for attempt in range(2):
+            if self.explorer_api_url:
+                try:
+                    res = self._http_req(f"{self.explorer_api_url}/boxes/unspent/byAddress/{address}?limit={int(limit)}")
+                    if isinstance(res, dict) and isinstance(res.get("items"), list):
+                        return list(res["items"])
+                except Exception as exc:
+                    last_err = exc
+            for node_url in (self.primary_url, self.secondary_url):
+                if not node_url:
+                    continue
+                try:
+                    res = self._http_req(
+                        f"{node_url}/blockchain/box/unspent/byAddress?offset=0&limit={int(limit)}",
+                        method="POST",
+                        body=address.encode("utf-8"),
+                        content_type="text/plain",
+                    )
+                    if isinstance(res, list):
+                        return res
+                except Exception as exc:
+                    last_err = exc
+            if attempt == 0 and last_err is not None:
+                time.sleep(0.35)
         if last_err is not None:
             raise ErgoMainnetError(f"failed to fetch Mainnet UTXOs for address: {last_err}", error_code="E_RPC_UNAVAILABLE")
         return []

@@ -1275,6 +1275,54 @@ def run_privacy_demo() -> dict[str, Any]:
 
 
 def _cmd_privacy(args: argparse.Namespace) -> int:
+    subcmd = getattr(args, "privacy_cmd", "demo")
+    if subcmd == "range64":
+        from .zk_range_and_clearing import (
+            demonstrate_negative_wrap_attack_blocked,
+            prove_pedersen_range64,
+            verify_pedersen_range64,
+        )
+
+        val = int(args.value)
+        proof = prove_pedersen_range64(value=val)
+        ok = verify_pedersen_range64(proof)
+        atk = demonstrate_negative_wrap_attack_blocked()
+        out = {
+            "ok": ok and atk["v16_range64_blocked_inflation"],
+            "range64_verified": ok,
+            "commitment_hex": proof["commitment_hex"],
+            "e_root_hex": proof["e_root_hex"],
+            "prove_ms": proof["prove_ms"],
+            "negative_wrap_inflation_attack": atk,
+        }
+        if args.json:
+            print(json.dumps(out, indent=2))
+            return 0 if out["ok"] else 2
+        print(f"valun-core v{__version__} — V16 64-Bit ZK Pedersen Range Proof ({proof['prove_ms']} ms)")
+        print(f"  Commitment C         : {proof['commitment_hex']} (0 <= v < 2^64 verified={ok})")
+        print(f"  Negative-Wrap Attack : naive Pedersen fooled={atk['naive_pedersen_sum_fooled']} -> V16 Range64 blocked={atk['v16_range64_blocked_inflation']}")
+        return 0 if out["ok"] else 2
+
+    if subcmd == "dark-clear":
+        from .zk_range_and_clearing import prove_zk_dark_pool_clearing, verify_zk_dark_pool_clearing
+
+        edges = [
+            {"debtor": "house-alpha", "creditor": "house-beta", "amount_nanoerg": 60_000_000},
+            {"debtor": "house-beta", "creditor": "house-gamma", "amount_nanoerg": 45_000_000},
+            {"debtor": "house-gamma", "creditor": "house-alpha", "amount_nanoerg": 50_000_000},
+        ]
+        proof = prove_zk_dark_pool_clearing(edges=edges, toll_bps=10)
+        ver = verify_zk_dark_pool_clearing(proof)
+        out = {"ok": bool(ver.get("valid")), "verification": ver, "summary": {k: v for k, v in proof.items() if k != "edges"}}
+        if args.json:
+            print(json.dumps(out, indent=2))
+            return 0 if out["ok"] else 2
+        print(f"valun-core v{__version__} — V16 Confidential Multilateral Dark-Pool Clearing")
+        print(f"  Stateless Verified   : {ver['valid']} ({ver['edges_verified']} edges, {ver['range64_proofs_verified']} 64-bit range proofs, {ver['nodes_conserved']} nodes conserved)")
+        print(f"  Extinguished / Toll  : {proof['disclosed_aggregate_extinguished_nanoerg']:,} nanoERG cleared (0 ERG outflow, 0 bilateral amounts leaked) | toll={proof['clearing_toll_nanoerg']:,} nanoERG")
+        print(f"  Owner Treasury Split : {proof['treasury_routing']['owner_treasury_nanoerg']:,} nanoERG -> {proof['treasury_routing']['owner_treasury_address']}")
+        return 0 if out["ok"] else 2
+
     res = run_privacy_demo()
     if args.json:
         print(json.dumps(res, indent=2))
@@ -1326,11 +1374,18 @@ def main(argv: list[str] | None = None) -> int:
     p_demo.add_argument("--json", action="store_true", help="Output structured JSON")
     p_demo.set_defaults(func=_cmd_demo)
 
-    p_priv = sub.add_parser("privacy", help="Run V15 Zero-Knowledge Dark-Pool, Viewing-Key Audit, 1-of-4 Ring & Solvency proof")
+    p_priv = sub.add_parser("privacy", help="Run V15/V16 Zero-Knowledge Dark-Pool, 64-Bit Range Proof, Ring & Solvency proofs")
     priv_sub = p_priv.add_subparsers(dest="privacy_cmd", required=True)
     p_priv_demo = priv_sub.add_parser("demo", help="Execute end-to-end V15 ZK privacy & dark-pool solvency proof locally")
     p_priv_demo.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_demo.set_defaults(func=_cmd_privacy)
+    p_priv_rp = priv_sub.add_parser("range64", help="Prove 0 <= v < 2^64 via V16 CDS Sigma OR-ring + block negative-wrap inflation")
+    p_priv_rp.add_argument("--value", type=int, default=60_000_000, help="Value in nanoERG (default 60_000_000)")
+    p_priv_rp.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_priv_rp.set_defaults(func=_cmd_privacy)
+    p_priv_dc = priv_sub.add_parser("dark-clear", help="Execute V16 Confidential Multilateral Dark-Pool Clearing with 64-bit range proofs")
+    p_priv_dc.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_priv_dc.set_defaults(func=_cmd_privacy)
 
     p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 14/14 VM proofs")
     p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")

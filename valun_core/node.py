@@ -376,6 +376,7 @@ class ValunNode:
             get_mainnet_status=self.bank_engine.mainnet_status,
             get_proof_of_reserves=self.bank_engine.proof_of_reserves,
             get_treasury_status=self.bank_engine.treasury_status,
+            get_scale_health=self.bank_engine.scale_health,
             on_bank_post=self._on_http_bank_post,
         )
         if auto_start:
@@ -474,6 +475,7 @@ class ValunNode:
                 "p2p_envelope": "/valun/p2p/envelope",
                 "bank_console": "/bank",
                 "bank_status": "/bank/status",
+                "bank_scale_health": "/bank/scale/health",
                 "bank_treasury": "/bank/treasury",
                 "bank_treasury_prepare_sweep": "/bank/treasury/prepare-sweep",
                 "bank_mainnet": "/bank/mainnet",
@@ -491,6 +493,8 @@ class ValunNode:
                 "privacy_view_decrypt": "/bank/privacy/view-decrypt",
                 "privacy_zk_conservation": "/bank/privacy/zk-conservation",
                 "privacy_zk_solvency": "/bank/privacy/zk-solvency",
+                "privacy_zk_range_proof": "/bank/privacy/zk-range-proof",
+                "privacy_zk_dark_clear": "/bank/privacy/zk-dark-clear",
             },
         }
 
@@ -551,6 +555,10 @@ class ValunNode:
                 return 200, self.bank_engine.privacy_zk_conservation(payload)
             if path == "/bank/privacy/zk-solvency":
                 return 200, self.bank_engine.privacy_zk_solvency(payload)
+            if path == "/bank/privacy/zk-range-proof":
+                return 200, self.bank_engine.privacy_zk_range_proof(payload)
+            if path == "/bank/privacy/zk-dark-clear":
+                return 200, self.bank_engine.privacy_zk_dark_clear(payload)
             return 404, {"ok": False, "error": "E_NOT_FOUND", "path": path}
         except BankEngineError as exc:
             return 400, {"ok": False, "error": exc.error_code, "message": str(exc)}

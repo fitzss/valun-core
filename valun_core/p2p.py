@@ -1115,6 +1115,7 @@ class DirectPeerTransport:
         get_mainnet_status: Callable[[], dict[str, Any]] | None = None,
         get_proof_of_reserves: Callable[[], dict[str, Any]] | None = None,
         get_treasury_status: Callable[[], dict[str, Any]] | None = None,
+        get_scale_health: Callable[[], dict[str, Any]] | None = None,
         on_bank_post: Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     ) -> None:
         self.host = host
@@ -1126,6 +1127,7 @@ class DirectPeerTransport:
         self._get_mainnet_status = get_mainnet_status
         self._get_proof_of_reserves = get_proof_of_reserves
         self._get_treasury_status = get_treasury_status
+        self._get_scale_health = get_scale_health
         self._on_bank_post = on_bank_post
         self._server: _ValunThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -1160,6 +1162,7 @@ class DirectPeerTransport:
             get_mainnet_status = self._get_mainnet_status
             get_proof_of_reserves = self._get_proof_of_reserves
             get_treasury_status = self._get_treasury_status
+            get_scale_health = self._get_scale_health
             handle_bank_post = self._on_bank_post
 
             class _Handler(BaseHTTPRequestHandler):
@@ -1286,6 +1289,12 @@ class DirectPeerTransport:
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
+                    if path == "/bank/scale/health" and get_scale_health is not None:
+                        try:
+                            self._send_json(200, get_scale_health())
+                        except Exception as exc:
+                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        return
                     if path == "/privacy" and get_bank_status is not None:
                         try:
                             bstat = get_bank_status()
@@ -1310,6 +1319,8 @@ class DirectPeerTransport:
                                         "view_decrypt": "POST /bank/privacy/view-decrypt",
                                         "zk_conservation": "POST /bank/privacy/zk-conservation",
                                         "zk_solvency": "POST /bank/privacy/zk-solvency",
+                                        "zk_range_proof": "POST /bank/privacy/zk-range-proof",
+                                        "zk_dark_clear": "POST /bank/privacy/zk-dark-clear",
                                     },
                                 },
                             )
@@ -1350,6 +1361,8 @@ class DirectPeerTransport:
                             "/bank/privacy/view-decrypt",
                             "/bank/privacy/zk-conservation",
                             "/bank/privacy/zk-solvency",
+                            "/bank/privacy/zk-range-proof",
+                            "/bank/privacy/zk-dark-clear",
                         )
                         and handle_bank_post is not None
                     ):

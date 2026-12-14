@@ -1,0 +1,67 @@
+{
+  "schema": "valun-v15-mainnet-zk-transitions/1",
+  "executed_at_utc": "2026-12-14T05:26:41Z",
+  "network": "ergo-mainnet",
+  "v15_dark_bill_p2s_address": "AzdVEqgACcHFByMg4mXcEVhxcPH93qNdoSwmDC9yx9Feu1E1KsbvFce6ju669cXkvNjLWR8u1TLN6zEhZXzye6YD5B7JLS7DbZPZ1tphwhUtgDm9dnefD9QCXs9jtK9NBBdLSZRDZoNQC89e596XJp7TiFCQp82A7q3wUm11GemaydQcxkfrQARcekk1YuXN6T6jVv7ExTfTaC8jX7LpcY1buFwYmwDi7xAgcJz3gFMG3h91WbxhBRVT4ymKQwaBEBDN6RTMP398nnbfnuAdPF2RjevHS3xY8y5CHDApVrc9X2enimePkb8wsFqNwvgtjbdgPTGHeTSoxW2sJy5HrbZcwhM1wfWjKNyTcSnKhVSsE4Zc4GcwjtsLSbcNgj9ak1DaNCs2bMFSWGjCrjb14BGF5ZVPT6Sn4khy5DX5rzqJyaSSRQC5rGFMe8WYCB6ZxFC5aGHUG8f9WjJryyNLL6tqkUD8fHaR5wPfjmJsoDwBjhZCNttspzVrfht5njyJdcfiL5erk1vrkshcUf6GJdTdDKsQd9kgNPVmwUnSMSP7LiB9mrRUVbE1H5h2ZQzsTKB3vnuMJVTrBrkdL5j7rPuhiG2PVFtzX1Ut9MW4PcjEXw1h2iq6CDmoZi71pc2Q1d5aBoSmcQaWtHrF94a5ViKKBKX68Liccf3Ep1TtSwDudPW6R6F2mytcg8HDf53Cdb7ymiLWjnpKkCPua4N3ArdxP8JoFC5U8uiCst3Ewz8kqiuYtboUkYD8o2HMnHeJsr4Z771VjvLqVjziKbpmFZcwinQkocSjUpeXV6QSVoD75WJrT9tG6QRNvSdqUDb7e8QfNPFbk5e9L7ApA2U5XaS3pMmcN8EcP4RDG9jYDeNSuNYFGcvWyyBC2xSSXmEcEcJCNeXtC26GrKAhT9TAT8DucmrDAoHXRejUS2fTjbKGuC2MN9JgQBmsQn3da2xMCT4nEY9qt5czNRVSNM8tnJWBLzUypzzSPTnWF6HiTFmHV8XvWB1Z8nT1QTFFgLM87FqTo6H6vXZCd63itwKU85xnWCvN9Fj",
+  "nums_pedersen_h_hex": "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53",
+  "inclusion_heights": [
+    1937826,
+    1937827
+  ],
+  "inclusion_height": 1937827,
+  "total_miner_fees_nanoerg": 4000000,
+  "remaining_hot_float_nanoerg": 2000000,
+  "tracker_singleton_nft_untouched": true,
+  "confirmed_zk_transitions": {
+    "tx1_l1_prove_dht_viewing_audit": {
+      "path": "Path 3 (proveDHTuple(G, ephemR, viewPk, sharedS))",
+      "tx_id": "3d7cae1b6794413d175ff76a738b5282ed99cc2f602a7f9a1d61518002db221e",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/3d7cae1b6794413d175ff76a738b5282ed99cc2f602a7f9a1d61518002db221e",
+      "inclusion_height": 1937826,
+      "block_id": "62b96cd3459bd86f03991952e07c7215ee0aed6365d08c47a3a939002b63b0e3",
+      "spent_box_id": "7977a77405f95a913d72d2b79e0ec08fa923957059a125a6a6bfaf7dca8dc4e6",
+      "refreshed_box_id": "b55b8882fcdc8cd0bda2d364a0e0fc9155a13a8a9c6a9b1580e8a0cfc2ae6662",
+      "spend_key_required": false,
+      "view_secret_exposed_onchain": false,
+      "verified_by_ergo_l1_consensus": true
+    },
+    "tx2_v15_shielded_bill2_mint": {
+      "path": "Genesis Mint (768B V15 Shielded Dark-Pool Bill #2)",
+      "tx_id": "999555fd67f273662770d4efa320e6564faa2c0ce66e5578b69e7f54244cd5e4",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/999555fd67f273662770d4efa320e6564faa2c0ce66e5578b69e7f54244cd5e4",
+      "inclusion_height": 1937826,
+      "block_id": "62b96cd3459bd86f03991952e07c7215ee0aed6365d08c47a3a939002b63b0e3",
+      "box_id": "f19858bc4441e43e6ed87b73ddd20cb73f7ced03700703e20cee484553693b65",
+      "box_collateral_nanoerg": 3000000,
+      "hidden_face_committed_in_r6_nanoerg": 100000000,
+      "r6_pedersen_commitment_hex": "02bec9a243de52b4f2978a7efe6d2395475f47d86ebb3f9f5ac68d90985afd7dc0"
+    },
+    "tx3_l1_anonymous_1of4_ring_factoring": {
+      "path": "Path 2 (proveDlog(h0) || proveDlog(h1) || proveDlog(h2) || proveDlog(h3))",
+      "tx_id": "5369c643693002b316ca3a4890ae5ee2bb566fb5195fc23da4045976854f1268",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/5369c643693002b316ca3a4890ae5ee2bb566fb5195fc23da4045976854f1268",
+      "inclusion_height": 1937826,
+      "block_id": "62b96cd3459bd86f03991952e07c7215ee0aed6365d08c47a3a939002b63b0e3",
+      "factored_box_id": "c19182873f41094c5b75722e7a1389362f9db69675593e4d43867d5330cf3680",
+      "ring_size": 4,
+      "signer_identity_hidden_in_l1_consensus": true,
+      "stealth_key_rotated": true,
+      "r5_before_hex": "020e5266ec8c414cae6aebe43aa63d3fccf4ef3b87d640deffd2e3fd13546505d3",
+      "r5_after_hex": "033ee3440075651c3b4693029bb75ce3489556a4f5cfea4bf5cc4087bd6c1512db"
+    },
+    "tx4_l1_zk_pedersen_confidential_split": {
+      "path": "Path 0 (C_in == C_out0 * C_out1 * deltaR && proveDlog(deltaR))",
+      "tx_id": "f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/f797295e7e3e16044d6ee2b413a73066ab0b8008f6373eec89e1ad08482278fa",
+      "inclusion_height": 1937827,
+      "block_id": "fe35047be15e49911d261f71dafdd83c6c12d1b7f452613e578ce6d155da824d",
+      "child_a_box_id": "aaee615db0882ebbcb6dd498948b00f862902532703080a2e2ace108837797f0",
+      "child_b_box_id": "e86f6d8606182b4af286a8768d99a8503ea3e768322419de3e60b5e068107ce3",
+      "child_a_commitment_hex": "038658d8df567f3073e59cdf21bf88dea8a4d5617b60180dd816acab6ac89c87fc",
+      "child_b_commitment_hex": "038f9b73ff97ee819ae5de21c380c0ca99161a25ed232aa4676510ae6b2c9879e7",
+      "plaintext_amounts_onchain": false,
+      "verified_conservation_in_l1_consensus": "0.100 ERG (hidden) == 0.060 ERG (hidden) + 0.040 ERG (hidden)",
+      "v16_range64_both_verified": true
+    }
+  }
+}

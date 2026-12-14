@@ -1,0 +1,85 @@
+{
+  "schema": "valun-ergo-mainnet-live-proofs/1",
+  "deployed_at_utc": "2026-12-14T04:13:37Z",
+  "release_version": "0.8.1",
+  "network": "ergo-mainnet",
+  "evidence_honesty": {
+    "is_mainnet": true,
+    "is_public_testnet": false,
+    "real_erg_locked_nanoerg": 70000000,
+    "total_miner_fees_spent_nanoerg": 4000000,
+    "owner_cold_reclaimable_vaults_nanoerg": 50000000,
+    "tracker_singleton_nft_untouched": true
+  },
+  "owner_cold_address": "9gFVoSfmFMtiXPG7aR8xoRwwkDCjKVYt3oqMiJtuD2nZFhFxnxn",
+  "bank_hot_pubkey": "033d1c517e718c20f6492cf6e33812fb4dc5fb360cbdfc28ef3e5b768c75098eb8",
+  "inclusion_height": 1937802,
+  "block_id": "34f08b15a2e2e0ca0d658df112330ecd958a8f0dff351ff2238aaeaac5504b61",
+  "confirmed_transactions": {
+    "v15_zk_solvency_vault_genesis": {
+      "contract": "v15_zk_solvency_vault.es",
+      "ergo_tree_bytes": 582,
+      "tx_id": "eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7",
+      "box_id": "0c480f6de51d1bd1c3ac90ed207ba3757c19667cc37723fc04a30547b21bdc1a",
+      "vault_nft_id": "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16",
+      "value_nanoerg": 25000000,
+      "min_reserve_floor_nanoerg": 5000000,
+      "genesis_c_liab_hex": "027e54afd077091e93b4d4b9706bdafd6102572432347b702754d03262bf77d458",
+      "cold_key_reclaimable": "Action 2 (extension 0202)"
+    },
+    "v12_autonomous_bank_vault_genesis": {
+      "contract": "v12_autonomous_bank_vault.es",
+      "ergo_tree_bytes": 1041,
+      "tx_id": "beba5720f7d42f85e800ed46fc62711d8de5bf34914615e678c9464d0e17912c",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/beba5720f7d42f85e800ed46fc62711d8de5bf34914615e678c9464d0e17912c",
+      "box_id": "f43b0a2ecb3a341083dbdfb0f99be53008664521b246d7104f318a18015c86e2",
+      "bank_vault_nft_id": "b1f74927ce57608fb525e1a7d4152c4c13584875dca5d469ccc374ef7f612b9c",
+      "value_nanoerg": 25000000,
+      "min_reserve_floor_nanoerg": 5000000,
+      "cold_key_reclaimable": "Action 4 (extension 0204)"
+    },
+    "v15_zk_dark_pool_bill_mint": {
+      "contract": "v15_zk_dark_pool_bill.es",
+      "ergo_tree_bytes": 768,
+      "tx_id": "b2512524fcc7bb679c8d039d2ab11af16091775f147ccb80fa6ee6ab02d740d2",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/b2512524fcc7bb679c8d039d2ab11af16091775f147ccb80fa6ee6ab02d740d2",
+      "box_id": "7977a77405f95a913d72d2b79e0ec08fa923957059a125a6a6bfaf7dca8dc4e6",
+      "box_collateral_nanoerg": 10000000,
+      "hidden_face_committed_in_r6_nanoerg": 50000000,
+      "public_leakage_onchain": {
+        "amount_visible": false,
+        "recipient_identity_visible": false,
+        "underwriting_house_identifiable": false,
+        "work_spec_visible": false
+      },
+      "live_onchain_viewing_key_audit": {
+        "verified_via": "POST https://valun-peer.fly.dev/bank/mainnet/audit-zk-bills",
+        "decrypted_hidden_face_nanoerg": 50000000,
+        "work_spec_matches": true,
+        "chaum_pedersen_dht_audit_cert_verified": true,
+        "spend_key_required": false,
+        "master_view_key_exposed_to_auditor": false
+      }
+    },
+    "v14_btc_settled_real_bill_mint": {
+      "contract": "v14_btc_settled_real_bill.es",
+      "ergo_tree_bytes": 3396,
+      "tx_id": "8fdced902a08b1541e92aad2399431cefc47268b4ee753a3be78cf82b7ad95f7",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/8fdced902a08b1541e92aad2399431cefc47268b4ee753a3be78cf82b7ad95f7",
+      "box_id": "b3667406f932f372b0624b8666c4ca45c0fd5b2df79a645fced997b4439ec18d",
+      "collateral_nanoerg": 10000000,
+      "beneficiary_btc_address": "bc1pkj4qrdjxh5yarus0a7w34j3xnte66ufjsr64gj7c5wcg7ljg7d8qmyrv3h",
+      "min_sats": 25000,
+      "zero_erg_agent_default_claim": true
+    }
+  },
+  "live_fly_verification": {
+    "bank_mode": "LIVE_ERGO_MAINNET_CLEARING_BANK",
+    "mainnet_vault_live": true,
+    "total_institutional_tvl_nanoerg": 70000000,
+    "invariants_clean": true,
+    "reserves_schnorr_sig_ok": true,
+    "reserves_url": "https://valun-peer.fly.dev/bank/reserves.json"
+  }
+}

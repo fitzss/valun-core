@@ -45,6 +45,7 @@ from .cbor import blake2b256, check_atomic_u64, domain_hash_cbor
 from .clearing import ClearingEdge, solve_canonical_circulation
 from .discounting import v08_purchase_amount, v08_risk_1_bid_bps
 from .ergo_mainnet import ErgoMainnetClient, ErgoMainnetError
+from .mainnet_scale import get_scale_health
 from .ergo_tx import (
     DEFAULT_TX_FEE_NANOERG,
     ERGO_MINER_FEE_TREE_HEX,
@@ -87,6 +88,13 @@ from .zk_privacy import (
     verify_dark_pool_solvency,
     verify_nums_h,
     verify_selective_disclosure_audit_cert,
+)
+from .zk_range_and_clearing import (
+    demonstrate_negative_wrap_attack_blocked,
+    prove_pedersen_range64,
+    prove_zk_dark_pool_clearing,
+    verify_pedersen_range64,
+    verify_zk_dark_pool_clearing,
 )
 
 BLOCKS_PER_YEAR_ERGO = 262_800  # ~2 min/block -> 720 blocks/day * 365 days
@@ -1053,6 +1061,7 @@ class AutonomousBankEngine:
             "mainnet": mn,
             "desks": {
                 "status": "GET /bank/status",
+                "scale_health": "GET /bank/scale/health",
                 "treasury": "GET /bank/treasury",
                 "treasury_prepare_sweep": "POST /bank/treasury/prepare-sweep",
                 "proof_of_reserves": "GET /bank/reserves.json",
@@ -1074,6 +1083,8 @@ class AutonomousBankEngine:
                 "privacy_view_decrypt": "POST /bank/privacy/view-decrypt",
                 "privacy_zk_conservation": "POST /bank/privacy/zk-conservation",
                 "privacy_zk_solvency": "POST /bank/privacy/zk-solvency",
+                "privacy_zk_range_proof": "POST /bank/privacy/zk-range-proof",
+                "privacy_zk_dark_clear": "POST /bank/privacy/zk-dark-clear",
             },
         }
 
@@ -1519,4 +1530,60 @@ class AutonomousBankEngine:
             "v15_vault_covenant": self._contract_meta("v15_zk_solvency_vault.es"),
             "proof": proof,
             "ergo6_l1_cost": 449,
+        }
+
+    def scale_health(self) -> dict[str, Any]:
+        """Return multi-RPC quorum health, failover readiness, and persistent confirmed Mainnet TX registry."""
+        res = get_scale_health(self.mainnet_client)
+        res["bank_hot_pubkey"] = self.bank_hot_pubkey33.hex()
+        return res
+
+    def privacy_zk_range_proof(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Generate & verify a V16 64-bit Zero-Knowledge Pedersen Range Proof + prove negative-wrap inflation is blocked."""
+        value = int(payload.get("value_nanoerg", 60_000_000))
+        bit_length = int(payload.get("bit_length", 64))
+        if not (1 <= bit_length <= 64):
+            raise BankEngineError("bit_length must be 1..64", error_code="E_ZK_BIT_LENGTH")
+        if value < 0 or value >= (1 << bit_length):
+            raise BankEngineError(f"value_nanoerg outside [0, 2^{bit_length})", error_code="E_ZK_RANGE_BOUNDS")
+        proof = prove_pedersen_range64(value=value, bit_length=bit_length)
+        verified = verify_pedersen_range64(proof)
+        attack_demo = demonstrate_negative_wrap_attack_blocked()
+        return {
+            "ok": True,
+            "schema": "valun-v16-zk-range-proof-response/1",
+            "range_proof_verified": verified,
+            "plaintext_value_disclosed": False,
+            "negative_wrap_inflation_attack": attack_demo,
+            "proof": proof,
+        }
+
+    def privacy_zk_dark_clear(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Run V16 Confidential Multilateral Dark-Pool Clearing with 64-bit Range Proofs & Owner Treasury toll split."""
+        raw_edges = payload.get("edges")
+        if raw_edges is None:
+            raw_edges = [
+                {"debtor": "house-alpha", "creditor": "house-beta", "amount_nanoerg": 60_000_000},
+                {"debtor": "house-beta", "creditor": "house-gamma", "amount_nanoerg": 45_000_000},
+                {"debtor": "house-gamma", "creditor": "house-alpha", "amount_nanoerg": 50_000_000},
+            ]
+        if not isinstance(raw_edges, list) or not (1 <= len(raw_edges) <= 24):
+            raise BankEngineError("edges must be a JSON array of 1..24 obligations", error_code="E_ZK_DARK_EDGES")
+        bit_length = int(payload.get("bit_length", 64))
+        if not (1 <= bit_length <= 64):
+            raise BankEngineError("bit_length must be 1..64", error_code="E_ZK_BIT_LENGTH")
+        with self._lock:
+            toll_bps = int(self._row()["clearing_toll_bps"])
+        try:
+            proof = prove_zk_dark_pool_clearing(edges=raw_edges, toll_bps=toll_bps, bit_length=bit_length)
+        except ValueError as exc:
+            raise BankEngineError(str(exc), error_code="E_ZK_DARK_CLEAR") from exc
+        ver = verify_zk_dark_pool_clearing(proof)
+        return {
+            "ok": True,
+            "schema": "valun-v16-zk-dark-clear-response/1",
+            "verification": ver,
+            "bilateral_amounts_disclosed": 0,
+            "reserve_erg_outflow_nanoerg": 0,
+            "proof": proof,
         }
