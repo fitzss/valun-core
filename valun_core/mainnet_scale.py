@@ -44,6 +44,7 @@ def load_persistent_mainnet_registry() -> dict[str, Any]:
     hot_ops = _load_json_from_repo_or_pkg("BANK_HOT_MAINNET_OPS.json") or {}
     v16_ops = _load_json_from_repo_or_pkg("V16_MAINNET_LIFECYCLE_PROOFS.json") or {}
     v17_ops = _load_json_from_repo_or_pkg("V17_MAINNET_BATCH_AND_KEEPER_PROOFS.json") or {}
+    btc_spv_ops = _load_json_from_repo_or_pkg("V14_V17_BTC_SPV_MAINNET_PROOFS.json") or {}
     payouts = load_payout_log()
     dust = get_verified_dust_test(payouts)
 
@@ -110,6 +111,15 @@ def load_persistent_mainnet_registry() -> dict[str, Any]:
                 "inclusion_height": info.get("inclusion_height") or v17_ops.get("inclusion_height"),
                 "explorer_url": info.get("explorer_url") or f"{ERGO_EXPLORER_WEB}/transactions/{info['tx_id']}",
             })
+    for name, info in (btc_spv_ops.get("confirmed_btc_spv_bridge_txs") or {}).items():
+        if isinstance(info, dict) and info.get("tx_id"):
+            _add_tx({
+                "category": "v14_v17_btc_spv_bridge",
+                "name": name,
+                "tx_id": info["tx_id"],
+                "inclusion_height": info.get("inclusion_height") or btc_spv_ops.get("inclusion_height"),
+                "explorer_url": info.get("explorer_url") or f"{ERGO_EXPLORER_WEB}/transactions/{info['tx_id']}",
+            })
 
     return {
         "schema": "valun-persistent-mainnet-registry/1",
@@ -121,11 +131,13 @@ def load_persistent_mainnet_registry() -> dict[str, Any]:
         "autonomous_bank_hot_ops_block_height": hot_ops.get("inclusion_height"),
         "v16_lifecycle_block_height": v16_ops.get("inclusion_height"),
         "v17_batch_keeper_block_height": v17_ops.get("inclusion_height"),
+        "btc_spv_bridge_block_height": btc_spv_ops.get("inclusion_height"),
         "confirmed_mainnet_transactions": confirmed_tx_ids,
         "v15_zk_transitions": zk_transitions,
         "autonomous_bank_hot_ops": hot_ops,
         "v16_lifecycle_proofs": v16_ops,
         "v17_batch_and_keeper_proofs": v17_ops,
+        "v14_v17_btc_spv_bridge_proofs": btc_spv_ops,
     }
 
 
@@ -182,5 +194,7 @@ def get_scale_health(mainnet_client: ErgoMainnetClient) -> dict[str, Any]:
             "v17_v14_bitcoin_spv_clearing_bridge": True,
             "v15_path2_pure_python_256b_cor_ring_factorer": True,
             "autonomous_flyio_keeper_daemon": True,
+            "live_mainnet_bitcoin_header_relay_0b": True,
+            "live_mainnet_v14_v17_btc_spv_clearing_0b": True,
         },
     }

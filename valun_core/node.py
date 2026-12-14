@@ -614,6 +614,8 @@ class ValunNode:
                     bypass_cooldown=bool(payload.get("bypass_cooldown", False)),
                     override_cushion_nanoerg=int(payload["cushion_nanoerg"]) if payload.get("cushion_nanoerg") is not None else None,
                 )
+            if path == "/bank/mainnet/spv-clear":
+                return 200, self.bank_engine.prepare_mainnet_spv_clear(payload)
             if path == "/bank/mainnet/broadcast":
                 return 200, self.bank_engine.broadcast_mainnet_tx(payload)
             if path == "/bank/treasury/prepare-sweep":

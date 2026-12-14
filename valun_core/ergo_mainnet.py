@@ -711,6 +711,45 @@ def decode_v17_dark_bank_box(
     return out
 
 
+def decode_btc_header_relay_box(box: dict[str, Any]) -> dict[str, Any]:
+    """Decode a live Ergo Mainnet MIT `BitcoinHeaderRelay` (`3,483 B`, Sigma v6) UTXO (`R4..R8`)."""
+    regs = box.get("additionalRegisters") or {}
+    tokens = list(box.get("assets") or [])
+    out: dict[str, Any] = {
+        "box_id": box.get("boxId"),
+        "tx_id": box.get("transactionId"),
+        "value_nanoerg": int(box.get("value", 0)),
+        "assets": tokens,
+        "creation_height": int(box.get("creationHeight", 0)),
+        "explorer_tx_url": f"{ERGO_EXPLORER_WEB}/transactions/{box.get('transactionId', '')}",
+        "valid_btc_header_relay": False,
+    }
+    try:
+        r4, r5, r6, r8 = _reg_hex(regs, "R4"), _reg_hex(regs, "R5"), _reg_hex(regs, "R6"), _reg_hex(regs, "R8")
+        if not all([r4, r5, r6, r8]) or len(tokens) != 1 or int(tokens[0].get("amount", 0)) != 1:
+            raise ValueError("missing singleton relay NFT or R4..R8")
+        tip_hash_internal = decode_sigma_coll_byte(r4)  # type: ignore[arg-type]
+        tip_meta = decode_sigma_coll_long(r5)  # type: ignore[arg-type]
+        recent_times = decode_sigma_coll_long(r6)  # type: ignore[arg-type]
+        if len(tip_hash_internal) != 32 or len(tip_meta) != 3 or not (1 <= len(recent_times) <= 11):
+            raise ValueError("unexpected BitcoinHeaderRelay register shapes")
+        r8_bytes = bytes.fromhex(r8)  # type: ignore[arg-type]
+        avl_digest_hex = r8_bytes[1:34].hex() if len(r8_bytes) >= 34 and r8_bytes[0] == 0x64 else ""
+        out.update({
+            "valid_btc_header_relay": True,
+            "relay_nft_id": str(tokens[0]["tokenId"]),
+            "btc_tip_height": tip_meta[0],
+            "btc_tip_hash": tip_hash_internal[::-1].hex(),
+            "current_nbits": tip_meta[1],
+            "epoch_start_time": tip_meta[2],
+            "recent_timestamps_count": len(recent_times),
+            "avl_digest_hex": avl_digest_hex,
+        })
+    except Exception as exc:
+        out["error"] = str(exc)
+    return out
+
+
 def decode_v14_btc_bill_box(box: dict[str, Any]) -> dict[str, Any]:
     """Decode a live Ergo Mainnet V14 Bitcoin-Settled Free-Banking Real Bill UTXO (`R4..R9`)."""
     regs = box.get("additionalRegisters") or {}
@@ -792,6 +831,7 @@ class ErgoMainnetClient:
         self.v12_claim_meta = c["v12_discount_claim.es"]
         self.v13_bill_meta = c["v13_work_escrow_bill.es"]
         self.v13_pool_meta = c["v13_clearing_syndicate_pool.es"]
+        self.v14_btc_relay_meta = c["v14_bitcoin_header_relay.es"]
         self.v14_btc_bill_meta = c["v14_btc_settled_real_bill.es"]
         self.v15_dark_bill_meta = c["v15_zk_dark_pool_bill.es"]
         self.v15_solvency_vault_meta = c["v15_zk_solvency_vault.es"]
@@ -933,13 +973,14 @@ class ErgoMainnetClient:
             except Exception:
                 return []
 
-        with ThreadPoolExecutor(max_workers=15) as pool:
+        with ThreadPoolExecutor(max_workers=16) as pool:
             f_pri = pool.submit(self.fetch_node_info, self.primary_url)
             f_sec = pool.submit(self.fetch_node_info, self.secondary_url)
             f_exp = pool.submit(self.fetch_explorer_state)
             f_v12 = pool.submit(_safe_boxes, self.v12_vault_meta["p2s_address"])
             f_v13b = pool.submit(_safe_boxes, self.v13_bill_meta["p2s_address"])
             f_v13p = pool.submit(_safe_boxes, self.v13_pool_meta["p2s_address"])
+            f_v14r = pool.submit(_safe_boxes, self.v14_btc_relay_meta["p2s_address"])
             f_v14 = pool.submit(_safe_boxes, self.v14_btc_bill_meta["p2s_address"])
             f_v15b = pool.submit(_safe_boxes, self.v15_dark_bill_meta["p2s_address"])
             f_v15v = pool.submit(_safe_boxes, self.v15_solvency_vault_meta["p2s_address"])
@@ -956,6 +997,7 @@ class ErgoMainnetClient:
             v12_raw = f_v12.result()
             v13_bill_raw = f_v13b.result()
             v13_pool_raw = f_v13p.result()
+            v14_relay_raw = f_v14r.result()
             v14_raw = f_v14.result()
             v15_bill_raw = f_v15b.result()
             v15_vault_raw = f_v15v.result()
@@ -995,6 +1037,8 @@ class ErgoMainnetClient:
             for b in v13_pool_raw
         ]
         valid_v13_pools = [p for p in decoded_v13_pools if p.get("valid_v13_pool")]
+        decoded_v14_relays = [decode_btc_header_relay_box(b) for b in v14_relay_raw]
+        valid_v14_relays = [r for r in decoded_v14_relays if r.get("valid_btc_header_relay")]
         decoded_v14_bills = [decode_v14_btc_bill_box(b) for b in v14_raw]
         valid_v14_bills = [b for b in decoded_v14_bills if b.get("valid_v14_btc_bill")]
         decoded_v15_vaults = [
@@ -1036,6 +1080,7 @@ class ErgoMainnetClient:
         total_v12_erg = sum(int(v["value_nanoerg"]) for v in valid_v12)
         total_v13_bills_erg = sum(int(b["value_nanoerg"]) for b in valid_v13_bills)
         total_v13_pools_erg = sum(int(p["value_nanoerg"]) for p in valid_v13_pools)
+        total_v14_relays_erg = sum(int(r["value_nanoerg"]) for r in valid_v14_relays)
         total_v14_erg = sum(int(b["value_nanoerg"]) for b in valid_v14_bills)
         total_v15_bills_erg = sum(int(b["value_nanoerg"]) for b in valid_v15_bills)
         total_v15_vaults_erg = sum(int(v["value_nanoerg"]) for v in valid_v15_vaults)
@@ -1071,6 +1116,8 @@ class ErgoMainnetClient:
                 "v13_work_bills_nanoerg": total_v13_bills_erg,
                 "v13_syndicate_pools_count": len(valid_v13_pools),
                 "v13_syndicate_pools_nanoerg": total_v13_pools_erg,
+                "v14_btc_header_relays_count": len(valid_v14_relays),
+                "v14_btc_header_relays_nanoerg": total_v14_relays_erg,
                 "v14_btc_bills_count": len(valid_v14_bills),
                 "v14_btc_bills_nanoerg": total_v14_erg,
                 "v15_dark_pool_bills_count": len(valid_v15_bills),
@@ -1091,6 +1138,7 @@ class ErgoMainnetClient:
                     total_v12_erg
                     + total_v13_bills_erg
                     + total_v13_pools_erg
+                    + total_v14_relays_erg
                     + total_v14_erg
                     + total_v15_bills_erg
                     + total_v15_vaults_erg
@@ -1104,6 +1152,7 @@ class ErgoMainnetClient:
             "live_vaults": decoded_v12,
             "live_v13_bills": decoded_v13_bills,
             "live_v13_pools": decoded_v13_pools,
+            "live_btc_header_relays": decoded_v14_relays,
             "live_v14_btc_bills": decoded_v14_bills,
             "live_v15_solvency_vaults": decoded_v15_vaults,
             "live_v15_dark_bills": decoded_v15_bills,
@@ -1124,6 +1173,7 @@ class ErgoMainnetClient:
             ("v12_discount_claim.es", "v12_discount_claim"),
             ("v13_work_escrow_bill.es", "v13_work_escrow_bill"),
             ("v13_clearing_syndicate_pool.es", "v13_clearing_syndicate_pool"),
+            ("v14_bitcoin_header_relay.es", "v14_bitcoin_header_relay"),
             ("v14_btc_settled_real_bill.es", "v14_btc_settled_real_bill"),
             ("v15_zk_dark_pool_bill.es", "v15_zk_dark_pool_bill"),
             ("v15_zk_solvency_vault.es", "v15_zk_solvency_vault"),

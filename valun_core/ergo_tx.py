@@ -76,6 +76,23 @@ def sigma_long(val: int) -> str:
     return (bytes([0x05]) + vlq_encode(zigzag_encode(val))).hex()
 
 
+def sigma_big_int(val: int) -> str:
+    """Serialize Ergo SBigInt constant (type code 0x06 + VLQ(len) + minimal signed two's-complement BE bytes)."""
+    v = int(val)
+    if v == 0:
+        raw = b"\x00"
+    else:
+        nbytes = (v.bit_length() + 8) // 8
+        raw = v.to_bytes(nbytes, "big", signed=True)
+        # Strip redundant leading sign-extension bytes (minimal BigInteger.toByteArray() encoding)
+        while len(raw) > 1 and (
+            (raw[0] == 0x00 and (raw[1] & 0x80) == 0)
+            or (raw[0] == 0xFF and (raw[1] & 0x80) != 0)
+        ):
+            raw = raw[1:]
+    return (bytes([0x06]) + vlq_encode(len(raw)) + raw).hex()
+
+
 def sigma_group_element(pubkey33: bytes) -> str:
     """Serialize Ergo SGroupElement constant (type code 0x07 + 33B compressed secp256k1 point)."""
     validate_pubkey(pubkey33)

@@ -1378,6 +1378,7 @@ class DirectPeerTransport:
                             "/bank/mainnet/hot-sign/v17-treasury-sweep",
                             "/bank/mainnet/hot-sign/v15-ring-factor",
                             "/bank/keeper/tick",
+                            "/bank/mainnet/spv-clear",
                             "/bank/mainnet/broadcast",
                             "/bank/treasury/prepare-sweep",
                             "/bank/privacy/shield-bill",

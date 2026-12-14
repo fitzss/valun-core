@@ -1,0 +1,78 @@
+{
+  "schema": "valun-v14-v17-btc-spv-mainnet-proofs/1",
+  "network": "ergo-mainnet",
+  "bitcoin_network": "bitcoin-mainnet",
+  "bitcoin_tx_proven": {
+    "txid": "8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41",
+    "mempool_url": "https://mempool.space/tx/8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41",
+    "btc_height": 978288,
+    "btc_tip_height_relayed": 978290,
+    "btc_pow_confirmations": 3,
+    "tx_index": 608,
+    "merkle_depth": 12,
+    "target_vout": 0,
+    "value_sats": 5671,
+    "taproot_address": "bc1pkj4qrdjxh5yarus0a7w34j3xnte66ufjsr64gj7c5wcg7ljg7d8qmyrv3h",
+    "cve_2017_12842_coinbase_verified": true
+  },
+  "bitcoin_header_relay": {
+    "contract": "v14_bitcoin_header_relay.es",
+    "ergo_tree_bytes": 3483,
+    "ergo_tree_blake2b256": "4fb34fc19335e7c3c400995946d545c1e71ae442983d3eb26b06d230e544098b",
+    "p2s_address": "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",
+    "singleton_nft_id": "18ebfc4778bddb89f8abcd180fb3c1d355bffb69ce0c9509f5b4d6c8a8d00e1f",
+    "live_tip_box_id": "72193ea3d85a2c7e32c0d33b7eea030728e4288c479890aa78d9a8d6f9698eac",
+    "live_tip_btc_height": 978290,
+    "avl_tip_digest_hex": "60441cf6da02b0e55e22ffaf8ceb24623c1d29bd0925a52706a630dcbe851ecf03"
+  },
+  "owner_treasury_address": "9gbECjw7whGSfskdZyaHN42Qh7JMs3muXUozg6BW4kNXGR2Ghe4",
+  "inclusion_height": 1938248,
+  "final_live_v17_vault_box_id": "9e4d4607dd5c731959789f9a03078da19c0202eb87090cf670d6ddfbe1f19759",
+  "final_live_v17_vault_reserve_nanoerg": 7000000,
+  "final_total_bills_settled": 3,
+  "final_btc_spv_settled_count": 1,
+  "restored_liquid_hot_float_nanoerg": 1500000,
+  "confirmed_btc_spv_bridge_txs": {
+    "tx23_v14_path3_coop_release": {
+      "tx_id": "c98d0b71f8002e04eb0923fef771fc6d704c3614dc9183afcebb5c9df5bb217c",
+      "inclusion_height": 1938248,
+      "block_id": "4cd9b7c7c6ceebaaa8438aa5d8c112d43e8a3b33cbbe17b09dd6deb768e8bdf2",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/c98d0b71f8002e04eb0923fef771fc6d704c3614dc9183afcebb5c9df5bb217c"
+    },
+    "tx24_bitcoin_header_relay_genesis_and_bridged_v14_bill": {
+      "tx_id": "44d0ef781899596999cb2f6ed8aa69c394cbf5f14bca0ff6b30d4efa65b91ca9",
+      "inclusion_height": 1938248,
+      "block_id": "4cd9b7c7c6ceebaaa8438aa5d8c112d43e8a3b33cbbe17b09dd6deb768e8bdf2",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/44d0ef781899596999cb2f6ed8aa69c394cbf5f14bca0ff6b30d4efa65b91ca9",
+      "relay_nft_id": "18ebfc4778bddb89f8abcd180fb3c1d355bffb69ce0c9509f5b4d6c8a8d00e1f",
+      "relay_genesis_box_id": "a4639834cd7784f0333306985e207f77f775a27aa8130ef013412367b6ac8265",
+      "bridged_v14_bill_box_id": "d838e7b26d3f347fd2e979d3c3f585f7327107a53c5bff7fa3bc7d3c9715c341"
+    },
+    "tx25_permissionless_0b_btc_pow_header_relay_978288_978290": {
+      "tx_id": "67612719e2b41284fad0ad1472bd1a90330d7f753f3414c0a41f1557371d4f69",
+      "inclusion_height": 1938248,
+      "block_id": "4cd9b7c7c6ceebaaa8438aa5d8c112d43e8a3b33cbbe17b09dd6deb768e8bdf2",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/67612719e2b41284fad0ad1472bd1a90330d7f753f3414c0a41f1557371d4f69",
+      "proof_bytes_on_relay_input": 0,
+      "btc_blocks_verified_on_ergo_l1": [
+        978288,
+        978289,
+        978290
+      ],
+      "relay_tip_box_id": "72193ea3d85a2c7e32c0d33b7eea030728e4288c479890aa78d9a8d6f9698eac"
+    },
+    "tx26_v14_v17_action5_atomic_btc_spv_clearing_0b": {
+      "tx_id": "881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a",
+      "inclusion_height": 1938248,
+      "block_id": "4cd9b7c7c6ceebaaa8438aa5d8c112d43e8a3b33cbbe17b09dd6deb768e8bdf2",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a",
+      "proof_bytes_on_v14_input": 0,
+      "proof_bytes_on_v17_input": 0,
+      "data_input_relay_box_id": "72193ea3d85a2c7e32c0d33b7eea030728e4288c479890aa78d9a8d6f9698eac",
+      "owner_treasury_payout_nanoerg": 2500000,
+      "new_v17_vault_box_id": "9e4d4607dd5c731959789f9a03078da19c0202eb87090cf670d6ddfbe1f19759",
+      "btc_spv_settled_after": 1
+    }
+  },
+  "recorded_at": 1797279208
+}

@@ -13,11 +13,11 @@
   <a href="https://fitzss.github.io/valun-core/"><img alt="Live Portal" src="https://img.shields.io/badge/Live-Portal-047857?style=flat-square"></a>
 </p>
 
-**Valun Core v0.8.1** lets autonomous software earn credit for verified work and clear debts across borders. Valun keeps your keys and signed spending limit outside the model. Only you can raise the default **`$0`** cap. An agent with **`$0` in reserves** can prove it fixed a bug and get a quote at face value when a peer backs the bill for a fee.
+**Valun Core v0.9.0** lets autonomous software earn credit for verified work and clear debts across borders. Valun keeps your keys and signed spending limit outside the model. Only you can raise the default **`$0`** cap. An agent with **`$0` in reserves** can prove it fixed a bug and get a quote at face value when a peer backs the bill for a fee.
 
-**V14** draws on [Hal Finney’s 2010 free banking proposal](https://bitcointalk.org/index.php?topic=2500.msg34211#msg34211) and uses Bitcoin SPV to verify payment on commercial bills. **V15** uses zero-knowledge proofs to show that a dark pool’s reserves cover its liabilities without revealing individual bill amounts.
+**V14** draws on [Hal Finney’s 2010 free banking proposal](https://bitcointalk.org/index.php?topic=2500.msg34211#msg34211) and uses Bitcoin SPV (`BitcoinHeaderRelay` + `V14 ↔ V17` Action 5 `0 B` clearing) to verify native Bitcoin payment on commercial bills. **V15–V17** use zero-knowledge Sigma proofs to batch-settle dark-pool liabilities and enforce L1-locked Owner Treasury sweeps autonomously.
 
-<p align="center"><strong>67 / 67</strong> offline Ergo 6.0.8 Sigma VM proofs &nbsp;·&nbsp; <strong>0 / 10,000</strong> local spending-limit escapes &nbsp;·&nbsp; Python 3.12+ stdlib &nbsp;·&nbsp; MIT</p>
+<p align="center"><strong>103 / 103</strong> offline Ergo 6.0.8 Sigma VM proofs &nbsp;·&nbsp; <strong>0 / 10,000</strong> local spending-limit escapes &nbsp;·&nbsp; Python 3.12+ stdlib &nbsp;·&nbsp; MIT</p>
 
 > **Live capital scope:** Small operator-funded Ergo Mainnet canary (~0.07 real ERG; zero external deposits). The earlier 16/16 clearing proofs below were on public Ergo Testnet (`$0` real money).
 
@@ -144,6 +144,15 @@ uvx valun-core connect https://valun-peer.fly.dev
 
 # Check V15 viewing keys, confidential splits and five-bill solvency offline
 uvx valun-core privacy demo
+
+# Inspect V17 multi-bill batch & Bitcoin-SPV clearing bank status
+uvx valun-core bank batch-settle --url https://valun-peer.fly.dev
+
+# Inspect live AutonomousBankKeeper daemon (V17Action4SweepKeeper + V15Path2CORRingFactorer)
+uvx valun-core keeper status --url https://valun-peer.fly.dev
+
+# Verify Bitcoin Mainnet SPV + CVE-2017-12842 coinbase + Ergo BatchAVLProver proofs (live or offline)
+uvx valun-core spv verify-btc --offline
 
 # Read Ergo Mainnet height, quorum and vault status from the public bank
 uvx valun-core mainnet status --bank-url https://valun-peer.fly.dev

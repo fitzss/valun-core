@@ -69,6 +69,7 @@ def test_v12_contracts_vm_proofs_and_mainnet_genesis_bundle() -> None:
     assert res["v13_syndicate_pool_ergotree_bytes"] == 757
     assert res["v13_industrial_vm_proofs_passed"] == "15/15"
     assert res["v13_industrial_adversarial_rejections"] == 7
+    assert res["v14_btc_relay_ergotree_bytes"] == 3483
     assert res["v14_btc_bill_ergotree_bytes"] == 3396
     assert res["v14_btc_spv_vm_proofs_passed"] == "12/12"
     assert res["v14_btc_spv_adversarial_rejections"] == 7
@@ -76,7 +77,9 @@ def test_v12_contracts_vm_proofs_and_mainnet_genesis_bundle() -> None:
     assert res["v15_solvency_vault_ergotree_bytes"] == 582
     assert res["v15_zk_privacy_vm_proofs_passed"] == "14/14"
     assert res["v15_zk_privacy_adversarial_rejections"] == 7
-    assert res["total_ergo6_vm_proofs_passed"] == "67/67"
+    assert res["v16_dark_bank_vm_proofs_passed"] == "16/16"
+    assert res["v17_batch_btc_vm_proofs_passed"] == "20/20"
+    assert res["total_ergo6_vm_proofs_passed"] == "103/103"
 
     genesis = json.loads((ROOT / "contracts" / "V12_MAINNET_BANK_GENESIS.json").read_text(encoding="utf-8"))
     assert genesis["status"] == "STAGED_AWAITING_OWNER_COLD_KEY_FUNDING"
@@ -472,7 +475,8 @@ def test_ergo_mainnet_p2pk_decoder_genesis_builder_watchdog_and_endpoints(tmp_pa
         st_res, por = _http_json(f"{base}/bank/reserves.json")
         assert st_res == 200 and por["ok"] is True
         assert por["attestation"]["ergo6_vm_proofs_total"] == 103
-        assert len(por["contracts"]) == 13
+        assert len(por["contracts"]) == 14
+        assert "v14_bitcoin_header_relay" in por["contracts"]
         assert "v17_btc_spv_batch_dark_bank" in por["contracts"]
         assert "v17_batchable_dark_pool_bill" in por["contracts"]
         assert "v15_zk_dark_pool_bill" in por["contracts"]

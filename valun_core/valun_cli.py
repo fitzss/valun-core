@@ -385,22 +385,32 @@ def verify_bundled_contracts() -> dict[str, Any]:
     v12_claim_src = _load_package_bytes("v12_discount_claim.es")
     v13_bill_src = _load_package_bytes("v13_work_escrow_bill.es")
     v13_pool_src = _load_package_bytes("v13_clearing_syndicate_pool.es")
+    v14_relay_src = _load_package_bytes("v14_bitcoin_header_relay.es")
     v14_btc_src = _load_package_bytes("v14_btc_settled_real_bill.es")
     v15_bill_src = _load_package_bytes("v15_zk_dark_pool_bill.es")
     v15_vault_src = _load_package_bytes("v15_zk_solvency_vault.es")
+    v16_bank_src = _load_package_bytes("v16_dark_pool_clearing_bank.es")
+    v17_bank_src = _load_package_bytes("v17_btc_spv_batch_dark_bank.es")
+    v17_bill_src = _load_package_bytes("v17_batchable_dark_pool_bill.es")
     v12_vm = _load_package_json("V12_BANK_VM_PROOFS.json")
     v13_vm = _load_package_json("V13_INDUSTRIAL_VM_PROOFS.json")
     v14_vm = _load_package_json("V14_BTC_SPV_VM_PROOFS.json")
     v15_vm = _load_package_json("V15_ZK_PRIVACY_VM_PROOFS.json")
+    v16_vm = _load_package_json("V16_DARK_BANK_VM_PROOFS.json")
+    v17_vm = _load_package_json("V17_BATCH_BTC_VM_PROOFS.json")
     assert hashlib.sha256(v03r_src).hexdigest() == manifest["contracts"]["v03r_anti_omission_reserve.es"]["source_sha256"]
     assert hashlib.sha256(v03c_src).hexdigest() == manifest["contracts"]["v03c_prepaid_channel.es"]["source_sha256"]
     assert hashlib.sha256(v12_src).hexdigest() == manifest["contracts"]["v12_autonomous_bank_vault.es"]["source_sha256"]
     assert hashlib.sha256(v12_claim_src).hexdigest() == manifest["contracts"]["v12_discount_claim.es"]["source_sha256"]
     assert hashlib.sha256(v13_bill_src).hexdigest() == manifest["contracts"]["v13_work_escrow_bill.es"]["source_sha256"]
     assert hashlib.sha256(v13_pool_src).hexdigest() == manifest["contracts"]["v13_clearing_syndicate_pool.es"]["source_sha256"]
+    assert hashlib.sha256(v14_relay_src).hexdigest() == manifest["contracts"]["v14_bitcoin_header_relay.es"]["source_sha256"]
     assert hashlib.sha256(v14_btc_src).hexdigest() == manifest["contracts"]["v14_btc_settled_real_bill.es"]["source_sha256"]
     assert hashlib.sha256(v15_bill_src).hexdigest() == manifest["contracts"]["v15_zk_dark_pool_bill.es"]["source_sha256"]
     assert hashlib.sha256(v15_vault_src).hexdigest() == manifest["contracts"]["v15_zk_solvency_vault.es"]["source_sha256"]
+    assert hashlib.sha256(v16_bank_src).hexdigest() == manifest["contracts"]["v16_dark_pool_clearing_bank.es"]["source_sha256"]
+    assert hashlib.sha256(v17_bank_src).hexdigest() == manifest["contracts"]["v17_btc_spv_batch_dark_bank.es"]["source_sha256"]
+    assert hashlib.sha256(v17_bill_src).hexdigest() == manifest["contracts"]["v17_batchable_dark_pool_bill.es"]["source_sha256"]
     assert vm["cases_passed"] == vm["cases_total"] == 14
     assert v12_vm["cases_passed"] == v12_vm["cases_total"] == 12
     assert v12_vm["adversarial_rejections"] == 5
@@ -410,6 +420,10 @@ def verify_bundled_contracts() -> dict[str, Any]:
     assert v14_vm["adversarial_rejections"] == 7
     assert v15_vm["cases_passed"] == v15_vm["cases_total"] == 14
     assert v15_vm["adversarial_rejections"] == 7
+    assert v16_vm["cases_passed"] == v16_vm["cases_total"] == 16
+    assert v16_vm["adversarial_rejections"] == 11
+    assert v17_vm["cases_passed"] == v17_vm["cases_total"] == 20
+    assert v17_vm["adversarial_rejections"] == 11
     assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
     assert chain["summary"]["all_invariants_passed"] is True
@@ -435,6 +449,7 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v13_syndicate_pool_ergotree_bytes": manifest["contracts"]["v13_clearing_syndicate_pool.es"]["ergo_tree_bytes"],
         "v13_industrial_vm_proofs_passed": f"{v13_vm['cases_passed']}/{v13_vm['cases_total']}",
         "v13_industrial_adversarial_rejections": v13_vm["adversarial_rejections"],
+        "v14_btc_relay_ergotree_bytes": manifest["contracts"]["v14_bitcoin_header_relay.es"]["ergo_tree_bytes"],
         "v14_btc_bill_ergotree_bytes": manifest["contracts"]["v14_btc_settled_real_bill.es"]["ergo_tree_bytes"],
         "v14_btc_spv_vm_proofs_passed": f"{v14_vm['cases_passed']}/{v14_vm['cases_total']}",
         "v14_btc_spv_adversarial_rejections": v14_vm["adversarial_rejections"],
@@ -442,9 +457,16 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v15_solvency_vault_ergotree_bytes": manifest["contracts"]["v15_zk_solvency_vault.es"]["ergo_tree_bytes"],
         "v15_zk_privacy_vm_proofs_passed": f"{v15_vm['cases_passed']}/{v15_vm['cases_total']}",
         "v15_zk_privacy_adversarial_rejections": v15_vm["adversarial_rejections"],
+        "v16_dark_bank_ergotree_bytes": manifest["contracts"]["v16_dark_pool_clearing_bank.es"]["ergo_tree_bytes"],
+        "v16_dark_bank_vm_proofs_passed": f"{v16_vm['cases_passed']}/{v16_vm['cases_total']}",
+        "v16_dark_bank_adversarial_rejections": v16_vm["adversarial_rejections"],
+        "v17_dark_bank_ergotree_bytes": manifest["contracts"]["v17_btc_spv_batch_dark_bank.es"]["ergo_tree_bytes"],
+        "v17_batch_bill_ergotree_bytes": manifest["contracts"]["v17_batchable_dark_pool_bill.es"]["ergo_tree_bytes"],
+        "v17_batch_btc_vm_proofs_passed": f"{v17_vm['cases_passed']}/{v17_vm['cases_total']}",
+        "v17_batch_btc_adversarial_rejections": v17_vm["adversarial_rejections"],
         "total_ergo6_vm_proofs_passed": (
-            f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed'] + v14_vm['cases_passed'] + v15_vm['cases_passed']}/"
-            f"{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total'] + v14_vm['cases_total'] + v15_vm['cases_total']}"
+            f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed'] + v14_vm['cases_passed'] + v15_vm['cases_passed'] + v16_vm['cases_passed'] + v17_vm['cases_passed']}/"
+            f"{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total'] + v14_vm['cases_total'] + v15_vm['cases_total'] + v16_vm['cases_total'] + v17_vm['cases_total']}"
         ),
         "vm_proofs_passed": f"{vm['cases_passed']}/{vm['cases_total']}",
         "chain_proofs_mined_txs": chain["summary"]["confirmed_protocol_transactions"],
@@ -922,7 +944,115 @@ def _cmd_bank(args: argparse.Namespace) -> int:
         print(f"  2. Discount Desk   : 1.0 ERG covered -> {disc['quote']['executable_bid_bps']} bps instant payout ({disc['quote']['bank_spread_nanoerg']:,} spread, {disc['quote']['annualized_yield_bps']} bps APY)")
         print(f"  3. Clearing Desk   : 60M loop -> {clr['quote']['extinguished_nanoerg']:,} cleared, 0 ERG outflow, {clr['quote']['clearing_toll_nanoerg']:,} nanoERG toll ({clr['quote']['clearing_toll_bps']} bps)")
         return 0
+    if args.bank_cmd == "batch-settle":
+        if getattr(args, "bills_json", None):
+            settled_bills = json.loads(pathlib.Path(args.bills_json).read_text(encoding="utf-8"))
+            req_body: dict[str, Any] = {"settled_bills": settled_bills}
+            if getattr(args, "vault_box_id", None):
+                req_body["vault_box_id"] = args.vault_box_id
+            res = _http_json_call(f"{base}/bank/mainnet/hot-sign/v17-batch-settle", req_body)
+            if args.json:
+                print(json.dumps(res, indent=2))
+                return 0
+            print(f"valun-core v{__version__} — V17 Action 3 Multi-Bill Atomic Batch Settlement Signed @ {base}")
+            print(f"  TX ID              : {res['tx_id']} (batch_size={res['batch_size']})")
+            print(f"  Compounded Gain    : +{res['compounded_net_gain_nanoerg']:,} nanoERG -> Vault {res['new_vault_box']['value']:,} nanoERG")
+            print(f"  Counters           : active={res['active_bills_after']} | total_settled={res['total_bills_settled_after']}")
+            return 0
+        mn = _http_json_call(f"{base}/bank/mainnet")
+        v17_vaults = [v for v in (mn.get("live_v17_dark_banks") or []) if v.get("valid_v17_dark_bank")]
+        v17_bills = [b for b in (mn.get("live_v17_dark_bills") or []) if b.get("valid_v15_bill")]
+        relays = [r for r in (mn.get("live_btc_header_relays") or []) if r.get("valid_btc_header_relay")]
+        out = {
+            "ok": True,
+            "bank_url": base,
+            "mainnet_height": mn.get("mainnet_height"),
+            "v17_dark_banks": v17_vaults,
+            "v17_batchable_bills_unspent": v17_bills,
+            "live_btc_header_relays": relays,
+            "action3_endpoint": f"{base}/bank/mainnet/hot-sign/v17-batch-settle",
+            "action5_spv_endpoint": f"{base}/bank/mainnet/spv-clear",
+        }
+        if args.json:
+            print(json.dumps(out, indent=2))
+            return 0
+        print(f"valun-core v{__version__} — V17 Multi-Bill Batch & BTC-SPV Clearing Status @ {base}")
+        print(f"  Mainnet Height     : #{mn.get('mainnet_height')} | V17 Vaults={len(v17_vaults)} | Open Batch Bills={len(v17_bills)} | Live BTC Relays={len(relays)}")
+        for v in v17_vaults:
+            print(
+                f"  V17 Vault          : {v['box_id'][:16]}... | reserve={v['value_nanoerg']:,} nanoERG | "
+                f"active={v['active_bill_count']} | settled={v['total_bills_settled']} | btc_spv_settled={v['btc_spv_settled_count']} | "
+                f"owner_treasury_pinned={v['owner_treasury_pinned']}"
+            )
+        for r in relays:
+            print(f"  BTC Header Relay   : NFT={r['relay_nft_id'][:16]}... | btc_tip=#{r['btc_tip_height']} | hash={r['btc_tip_hash'][:16]}...")
+        print("  Execute K-bill TX  : pass `--bills-json <settled_bills.json>` to hot-sign V17 Action 3 batch settlement.")
+        return 0
     return 1
+
+
+def _cmd_keeper(args: argparse.Namespace) -> int:
+    base = args.url.rstrip("/")
+    res = _http_json_call(f"{base}/bank/keeper")
+    if args.json:
+        print(json.dumps(res, indent=2))
+        return 0
+    print(f"valun-core v{__version__} — Live Autonomous Bank Keeper @ {base}")
+    print(
+        f"  Daemon / AutoSweep : running={res.get('daemon_running')} | auto_sweep={res.get('auto_sweep_enabled')} | "
+        f"interval={res.get('interval_sec')}s | cushion={int(res.get('cushion_nanoerg', 0)):,} nanoERG"
+    )
+    eng = res.get("engines") or {}
+    print(f"  Sweep Keeper       : {eng.get('v17_action4_sweep_keeper')}")
+    print(f"  COR Ring Factorer  : {eng.get('v15_path2_cor_ring_factorer')}")
+    print(f"  Invariant Watchdog : {eng.get('mainnet_invariant_watchdog')}")
+    print(f"  Owner Treasury     : {res.get('owner_treasury_address')} (immutable L1 covenant pin)")
+    print(f"  Ticks / Sweeps     : ticks={res.get('ticks_completed')} | autonomous_sweeps_broadcast={res.get('autonomous_sweeps_broadcast')}")
+    lt = res.get("last_tick")
+    if isinstance(lt, dict):
+        print(
+            f"  Last Tick          : height=#{lt.get('mainnet_height')} | quorum={lt.get('quorum_sources')}/3 | "
+            f"invariants_clean={lt.get('invariants_clean')} | action={lt.get('action_taken')}"
+        )
+    return 0
+
+
+def _cmd_spv(args: argparse.Namespace) -> int:
+    from .btc_spv import fetch_btc_spv_bundle, verify_and_build_ergo_spv_proofs
+
+    if args.offline:
+        raw = _load_package_json("btc_mainnet_978288_fitz_taproot_spv.json")
+        res = verify_and_build_ergo_spv_proofs(raw)
+    else:
+        res = fetch_btc_spv_bundle(args.txid, target_vout=int(args.vout), confs=int(args.confs))
+    summary = {
+        "ok": bool(res["verified"]),
+        "network": res["network"],
+        "txid": res["txid"],
+        "btc_height": res["btc_height"],
+        "tip_height": res["tip_height"],
+        "pow_headers_verified": res["pow_headers_verified"],
+        "tx_index": res["tx_index"],
+        "merkle_depth": res["merkle_depth"],
+        "target_vout": res["target_vout"],
+        "value_sats": res["value_sats"],
+        "scriptpubkey_hex": res["scriptpubkey_hex"],
+        "scriptpubkey_address": res.get("scriptpubkey_address", ""),
+        "cve_2017_12842_coinbase_verified": res["cve_2017_12842_coinbase_verified"],
+        "ergo_relay_genesis_digest_hex": res["ergo_relay_genesis_digest_hex"],
+        "ergo_relay_tip_digest_hex": res["ergo_relay_tip_digest_hex"],
+        "ergo_relay_append_avl_proof_bytes": res["ergo_relay_append_avl_proof_bytes"],
+        "ergo_v14_avl_lookup_proof_bytes": res["ergo_v14_avl_lookup_proof_bytes"],
+    }
+    if args.json:
+        print(json.dumps(summary, indent=2))
+        return 0
+    print(f"valun-core v{__version__} — Pure-Python Bitcoin Mainnet SPV & Ergo BatchAVLProver Verifier")
+    print(f"  Bitcoin TXID       : {summary['txid']} (Block #{summary['btc_height']}, index={summary['tx_index']}, depth={summary['merkle_depth']})")
+    print(f"  Output Verified    : vout[{summary['target_vout']}] = {summary['value_sats']:,} sats -> {summary['scriptpubkey_address'] or summary['scriptpubkey_hex']}")
+    print(f"  PoW & CVE Guard    : {summary['pow_headers_verified']} PoW headers verified (#{summary['btc_height']}..#{summary['tip_height']}) | CVE-2017-12842 coinbase={summary['cve_2017_12842_coinbase_verified']}")
+    print(f"  Ergo AVL+ Tip Root : {summary['ergo_relay_tip_digest_hex']} (append={summary['ergo_relay_append_avl_proof_bytes']}B, lookup={summary['ergo_v14_avl_lookup_proof_bytes']}B)")
+    return 0
 
 
 def _cmd_mainnet(args: argparse.Namespace) -> int:
@@ -1414,15 +1544,38 @@ def main(argv: list[str] | None = None) -> int:
     p_connect.add_argument("--json", action="store_true", help="Output structured JSON")
     p_connect.set_defaults(func=_cmd_connect)
 
-    p_bank = sub.add_parser("bank", help="Inspect or query a live Valun V12 Autonomous Smart-Contract Bank")
+    p_bank = sub.add_parser("bank", help="Inspect or operate a live Valun V12/V17 Autonomous Smart-Contract Bank")
     bank_sub = p_bank.add_subparsers(dest="bank_cmd", required=True)
     p_bstat = bank_sub.add_parser("status", help="Fetch live /bank/status balance sheet, covenants & chain height")
-    p_bstat.add_argument("url", help="Remote bank base URL (e.g. https://valun-peer.fly.dev)")
+    p_bstat.add_argument("url", nargs="?", default="https://valun-peer.fly.dev", help="Remote bank base URL (default https://valun-peer.fly.dev)")
     p_bstat.set_defaults(func=_cmd_bank)
     p_bdesk = bank_sub.add_parser("desk", help="Run all 3 live revenue desks (Underwrite, Discount, Clearing) against a remote bank")
-    p_bdesk.add_argument("url", help="Remote bank base URL (e.g. https://valun-peer.fly.dev)")
+    p_bdesk.add_argument("url", nargs="?", default="https://valun-peer.fly.dev", help="Remote bank base URL (default https://valun-peer.fly.dev)")
     p_bdesk.add_argument("--json", action="store_true", help="Output structured JSON")
     p_bdesk.set_defaults(func=_cmd_bank)
+    p_bbatch = bank_sub.add_parser("batch-settle", help="Inspect live V17 Multi-Bill Batch & BTC-SPV status or hot-sign Action 3 batch settlement")
+    p_bbatch.add_argument("--url", default="https://valun-peer.fly.dev", help="Remote bank base URL (default https://valun-peer.fly.dev)")
+    p_bbatch.add_argument("--bills-json", default=None, help="Optional JSON file of settled_bills to sign via V17 Action 3")
+    p_bbatch.add_argument("--vault-box-id", default=None, help="Optional specific V17 vault boxId")
+    p_bbatch.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_bbatch.set_defaults(func=_cmd_bank)
+
+    p_keeper = sub.add_parser("keeper", help="Inspect live AutonomousBankKeeper daemon (V17Action4SweepKeeper + V15Path2CORRingFactorer)")
+    keeper_sub = p_keeper.add_subparsers(dest="keeper_cmd", required=True)
+    p_kstat = keeper_sub.add_parser("status", help="Fetch live /bank/keeper daemon telemetry, quorum & recent sweeps")
+    p_kstat.add_argument("--url", default="https://valun-peer.fly.dev", help="Remote peer/bank base URL (default https://valun-peer.fly.dev)")
+    p_kstat.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_kstat.set_defaults(func=_cmd_keeper)
+
+    p_spv = sub.add_parser("spv", help="Pure-Python Bitcoin Mainnet SPV + Ergo Scorex BatchAVLProver verifier")
+    spv_sub = p_spv.add_subparsers(dest="spv_cmd", required=True)
+    p_spv_v = spv_sub.add_parser("verify-btc", help="Verify any confirmed Bitcoin Mainnet TX + generate Ergo V14/BitcoinHeaderRelay AVL+ proofs")
+    p_spv_v.add_argument("txid", nargs="?", default="8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41", help="64-hex confirmed Bitcoin Mainnet TXID")
+    p_spv_v.add_argument("--vout", type=int, default=0, help="Target output index (default 0)")
+    p_spv_v.add_argument("--confs", type=int, default=3, help="Confirming PoW headers 1..6 (default 3)")
+    p_spv_v.add_argument("--offline", action="store_true", help="Verify bundled real Bitcoin #978,288 Taproot fixture completely offline")
+    p_spv_v.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_spv_v.set_defaults(func=_cmd_spv)
 
     p_mn = sub.add_parser("mainnet", help="Live Ergo Mainnet dual-node status, V12 genesis TX builder, broadcaster & watchdog")
     mn_sub = p_mn.add_subparsers(dest="mainnet_cmd", required=True)

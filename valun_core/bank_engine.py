@@ -55,7 +55,7 @@ from .ergo_mainnet import (
     decode_sigma_coll_long,
     decode_sigma_group_element,
 )
-from .ergo_sigma_prover import ProtocolBoundedBankSigner, SigmaProverError
+from .ergo_sigma_prover import ProtocolBoundedBankSigner, SigmaProverError, compute_tx_id
 from .mainnet_scale import get_scale_health
 from .ergo_tx import (
     DEFAULT_TX_FEE_NANOERG,
@@ -1043,6 +1043,7 @@ class AutonomousBankEngine:
                 "v12_discount_claim": self._contract_meta("v12_discount_claim.es"),
                 "v13_work_escrow_bill": self._contract_meta("v13_work_escrow_bill.es"),
                 "v13_clearing_syndicate_pool": self._contract_meta("v13_clearing_syndicate_pool.es"),
+                "v14_bitcoin_header_relay": self._contract_meta("v14_bitcoin_header_relay.es"),
                 "v14_btc_settled_real_bill": self._contract_meta("v14_btc_settled_real_bill.es"),
                 "v15_zk_dark_pool_bill": self._contract_meta("v15_zk_dark_pool_bill.es"),
                 "v15_zk_solvency_vault": self._contract_meta("v15_zk_solvency_vault.es"),
@@ -1140,6 +1141,7 @@ class AutonomousBankEngine:
                 "hot_sign_v15_ring_factor": "POST /bank/mainnet/hot-sign/v15-ring-factor",
                 "keeper_status": "GET /bank/keeper",
                 "keeper_tick": "POST /bank/keeper/tick",
+                "spv_clear_v14_v17": "POST /bank/mainnet/spv-clear",
                 "underwrite": "POST /bank/quote/underwrite",
                 "discount": "POST /bank/quote/discount",
                 "clearing": "POST /bank/clear/quote",
@@ -1192,6 +1194,7 @@ class AutonomousBankEngine:
             "live_vaults": mn.get("live_vaults", []),
             "live_v13_bills": mn.get("live_v13_bills", []),
             "live_v13_pools": mn.get("live_v13_pools", []),
+            "live_btc_header_relays": mn.get("live_btc_header_relays", []),
             "live_v14_btc_bills": mn.get("live_v14_btc_bills", []),
             "live_v15_solvency_vaults": mn.get("live_v15_solvency_vaults", []),
             "live_v15_dark_bills": mn.get("live_v15_dark_bills", []),
@@ -3512,4 +3515,110 @@ class AutonomousBankEngine:
             "tx_id": sig_res["tx_id"],
             "sigma_proof": sig_res,
             "proof_bytes_len": len(bytes.fromhex(sig_res["proof_bytes_hex"])),
+        }
+
+    def prepare_mainnet_spv_clear(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Build a permissionless `0 B`-proof atomic `V14 <-> V17` Action 5 Bitcoin-SPV Clearing TX.
+
+        Composes live `v14_btc_settled_real_bill.es` (`INPUTS(0)`, 0B) + `v17_btc_spv_batch_dark_bank.es`
+        (`INPUTS(1)`, Action 5, 0B) + `BitcoinHeaderRelay` (`DATA_INPUTS(0)`), routing 100% of V14 collateral
+        strictly to immutable `OWNER_TREASURY_ADDRESS` while incrementing `totalSettled` & `btcSpvSettled`!
+        """
+        from .btc_spv import BtcSpvError, fetch_btc_spv_bundle, verify_and_build_ergo_spv_proofs
+
+        v14_box = payload.get("v14_bill_box")
+        v17_box = payload.get("v17_vault_box")
+        relay_box = payload.get("relay_box")
+        if not isinstance(v14_box, dict) or not isinstance(v17_box, dict) or not isinstance(relay_box, dict):
+            raise BankEngineError("v14_bill_box, v17_vault_box, and relay_box are required", error_code="E_SPV_CLEAR_BOXES")
+
+        try:
+            if isinstance(payload.get("spv_bundle"), dict):
+                spv = verify_and_build_ergo_spv_proofs(payload["spv_bundle"])
+            elif payload.get("btc_txid"):
+                spv = fetch_btc_spv_bundle(
+                    str(payload["btc_txid"]),
+                    target_vout=int(payload.get("target_vout", 0)),
+                    confs=int(payload.get("confs", 3)),
+                )
+            else:
+                raise BankEngineError("provide either spv_bundle or btc_txid", error_code="E_SPV_MISSING_PROOF")
+        except BtcSpvError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+        v17_regs = self._normalize_box_regs(v17_box.get("additionalRegisters"))
+        meta6 = decode_sigma_coll_long(v17_regs["R5"])
+        min_floor, sweep_buf, max_bills, active_bills, total_settled, btc_settled = meta6
+        height = int(payload["creation_height"]) if payload.get("creation_height") is not None else self.mainnet_client._resolve_live_height()
+
+        sponsor_utxos = payload.get("sponsor_utxos") if isinstance(payload.get("sponsor_utxos"), list) else []
+        sel_s = [b for b in sponsor_utxos if not (b.get("assets") or [])]
+        tot_s = sum(int(b["value"]) for b in sel_s)
+        if sel_s and tot_s < DEFAULT_TX_FEE_NANOERG:
+            raise BankEngineError("sponsor_utxos must cover >= 1,000,000 nanoERG fee", error_code="E_INSUFFICIENT_SPONSOR")
+
+        out0_owner = {
+            "value": int(v14_box["value"]),
+            "ergoTree": OWNER_TREASURY_ERGO_TREE_HEX,
+            "assets": [{"tokenId": str(a["tokenId"]), "amount": int(a["amount"])} for a in (v14_box.get("assets") or [])],
+            "creationHeight": height,
+            "additionalRegisters": {},
+        }
+        out1_v17 = {
+            "value": int(v17_box["value"]),
+            "ergoTree": str(v17_box["ergoTree"]),
+            "assets": [{"tokenId": str(a["tokenId"]), "amount": int(a["amount"])} for a in (v17_box.get("assets") or [])],
+            "creationHeight": height,
+            "additionalRegisters": {
+                "R4": v17_regs["R4"],
+                "R5": sigma_coll_long([min_floor, sweep_buf, max_bills, active_bills, total_settled + 1, btc_settled + 1]),
+                "R6": v17_regs["R6"],
+                "R7": v17_regs["R7"],
+                "R8": v17_regs["R8"],
+            },
+        }
+        outputs: list[dict[str, Any]] = [out0_owner, out1_v17]
+        if sel_s:
+            s_change = tot_s - DEFAULT_TX_FEE_NANOERG
+            if s_change >= 1_000_000:
+                outputs.append({"value": s_change, "ergoTree": str(sel_s[0]["ergoTree"]), "assets": [], "creationHeight": height, "additionalRegisters": {}})
+            elif s_change > 0:
+                out1_v17["value"] += s_change
+            outputs.append({"value": DEFAULT_TX_FEE_NANOERG, "ergoTree": ERGO_MINER_FEE_TREE_HEX, "assets": [], "creationHeight": height, "additionalRegisters": {}})
+
+        v14_ext = spv["ergo_v14_path1_extension"]
+        v17_ext = {"0": sigma_byte(5)}
+        unsigned_tx = {
+            "inputs": [
+                {"boxId": str(v14_box["boxId"]), "extension": v14_ext},
+                {"boxId": str(v17_box["boxId"]), "extension": v17_ext},
+            ] + [{"boxId": str(b["boxId"]), "extension": {}} for b in sel_s],
+            "dataInputs": [{"boxId": str(relay_box["boxId"])}],
+            "outputs": outputs,
+        }
+        tx_id = compute_tx_id(unsigned_tx)
+        return {
+            "ok": True,
+            "schema": "valun-v14-v17-spv-clear/1",
+            "tx_id": tx_id,
+            "v14_proof_bytes": 0,
+            "v17_proof_bytes": 0,
+            "btc_txid": spv["txid"],
+            "btc_height": spv["btc_height"],
+            "btc_confs": spv["confs"],
+            "btc_value_sats": spv["value_sats"],
+            "owner_treasury_address": OWNER_TREASURY_ADDRESS,
+            "owner_treasury_release_nanoerg": int(v14_box["value"]),
+            "total_settled_after": total_settled + 1,
+            "btc_spv_settled_after": btc_settled + 1,
+            "unsigned_tx": unsigned_tx,
+            "partially_signed_tx": {
+                "id": tx_id,
+                "inputs": [
+                    {"boxId": str(v14_box["boxId"]), "spendingProof": {"proofBytes": "", "extension": v14_ext}},
+                    {"boxId": str(v17_box["boxId"]), "spendingProof": {"proofBytes": "", "extension": v17_ext}},
+                ] + [{"boxId": str(b["boxId"]), "spendingProof": {"proofBytes": "", "extension": {}}} for b in sel_s],
+                "dataInputs": [{"boxId": str(relay_box["boxId"])}],
+                "outputs": outputs,
+            },
         }
