@@ -241,6 +241,10 @@ class AutonomousBankEngine:
         except Exception:
             self._v12_vm_proofs = {}
         try:
+            self._v13_vm_proofs = _load_bundled_json("V13_INDUSTRIAL_VM_PROOFS.json")
+        except Exception:
+            self._v13_vm_proofs = {}
+        try:
             self._testnet_proofs = _load_bundled_json("ERGO_TESTNET_LIVE_PROOFS.json")
         except Exception:
             self._testnet_proofs = {}
@@ -949,6 +953,8 @@ class AutonomousBankEngine:
                 "compiler": self._manifest.get("compiler"),
                 "v12_autonomous_bank_vault": self._contract_meta("v12_autonomous_bank_vault.es"),
                 "v12_discount_claim": self._contract_meta("v12_discount_claim.es"),
+                "v13_work_escrow_bill": self._contract_meta("v13_work_escrow_bill.es"),
+                "v13_clearing_syndicate_pool": self._contract_meta("v13_clearing_syndicate_pool.es"),
                 "v09_acceptance_vault": self._contract_meta("v09_acceptance_vault.es"),
                 "v03r_anti_omission_reserve": self._contract_meta("v03r_anti_omission_reserve.es"),
                 "v12_vm_proofs_passed": (
@@ -957,6 +963,16 @@ class AutonomousBankEngine:
                     else "pending"
                 ),
                 "v12_adversarial_rejections": int(self._v12_vm_proofs.get("adversarial_rejections", 0)),
+                "v13_vm_proofs_passed": (
+                    f"{self._v13_vm_proofs.get('cases_passed', 0)}/{self._v13_vm_proofs.get('cases_total', 0)}"
+                    if self._v13_vm_proofs
+                    else "pending"
+                ),
+                "v13_adversarial_rejections": int(self._v13_vm_proofs.get("adversarial_rejections", 0)),
+                "total_ergo6_vm_proofs": (
+                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0))}/"
+                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0))}"
+                ),
                 "public_testnet_confirmed_txs": int(
                     self._testnet_proofs.get("summary", {}).get("confirmed_protocol_transactions", 16)
                 ),
@@ -966,14 +982,89 @@ class AutonomousBankEngine:
             "mainnet": mn,
             "desks": {
                 "status": "GET /bank/status",
+                "proof_of_reserves": "GET /bank/reserves.json",
                 "mainnet_dashboard": "GET /bank/mainnet",
                 "prepare_mainnet_genesis": "POST /bank/mainnet/prepare-genesis",
+                "prepare_mainnet_withdraw": "POST /bank/mainnet/prepare-withdraw",
+                "prepare_mainnet_real_bill": "POST /bank/mainnet/prepare-real-bill",
                 "broadcast_mainnet_tx": "POST /bank/mainnet/broadcast",
                 "underwrite": "POST /bank/quote/underwrite",
                 "discount": "POST /bank/quote/discount",
                 "clearing": "POST /bank/clear/quote",
             },
         }
+
+    def proof_of_reserves(self) -> dict[str, Any]:
+        """Return a Schnorr-signed institutional Proof-of-Reserves & Real-Bills Clearing Attestation."""
+        mn = self.mainnet_client.scan_live_state()
+        cons = mn.get("consensus", {})
+        tot = mn.get("onchain_totals_nanoerg", {})
+        v12_p = int(self._v12_vm_proofs.get("cases_passed", 0))
+        v13_p = int(self._v13_vm_proofs.get("cases_passed", 0))
+        attestation = {
+            "schema": "valun-proof-of-reserves/1",
+            "attested_at": int(time.time()),
+            "network": str(mn.get("network") or "offline"),
+            "mainnet_height": int(mn.get("mainnet_height") or 0),
+            "consensus_sources_reachable": int(cons.get("sources_reachable", 0)),
+            "dual_node_verified": bool(cons.get("dual_node_verified")),
+            "invariants_clean": bool(cons.get("invariants_clean", True)),
+            "bank_hot_pubkey": self.bank_hot_pubkey33.hex(),
+            "avl_digest_hex": self._get_avl_digest_hex(),
+            "onchain_totals_nanoerg": {k: int(v) for k, v in tot.items()},
+            "ergo6_vm_proofs_total": 14 + v12_p + v13_p,
+            "covenant_blake2b256": {
+                k: str(v.get("ergo_tree_blake2b256", ""))
+                for k, v in mn.get("contracts", {}).items()
+            },
+        }
+        digest_hex, sig_hex = self._sign_payload("valun/bank/proof-of-reserves/1", attestation)
+        return {
+            "ok": True,
+            "attestation": attestation,
+            "digest_hex": digest_hex,
+            "signature_hex": sig_hex,
+            "contracts": mn.get("contracts", {}),
+            "live_vaults": mn.get("live_vaults", []),
+            "live_v13_bills": mn.get("live_v13_bills", []),
+            "live_v13_pools": mn.get("live_v13_pools", []),
+        }
+
+    def prepare_mainnet_withdraw(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Build an exact Action 4 Sovereign Cold-Key Withdrawal TX from a live Mainnet V12 Vault."""
+        owner_addr = str(payload.get("owner_address", "")).strip()
+        if not owner_addr:
+            raise BankEngineError("owner_address (Mainnet 9... P2PK) is required", error_code="E_MISSING_OWNER_ADDRESS")
+        try:
+            return self.mainnet_client.build_mainnet_v12_withdraw_tx(
+                owner_address=owner_addr,
+                vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+                provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
+                creation_height=int(payload["creation_height"]) if payload.get("creation_height") is not None else None,
+            )
+        except ErgoMainnetError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+    def prepare_mainnet_real_bill(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Build an exact EIP-12 & Ergo 6.0.8 TX minting a live Mainnet V13 Negotiable Real Bill."""
+        buyer_addr = str(payload.get("buyer_address", "")).strip()
+        if not buyer_addr:
+            raise BankEngineError("buyer_address (Mainnet 9... P2PK) is required", error_code="E_MISSING_BUYER_ADDRESS")
+        try:
+            return self.mainnet_client.build_mainnet_v13_work_bill_tx(
+                buyer_address=buyer_addr,
+                bank_hot_pubkey33=self.bank_hot_pubkey33,
+                face_nanoerg=int(payload.get("face_nanoerg", 0)),
+                predicate_spec=str(payload.get("predicate_spec", "")),
+                beneficiary_address=str(payload["beneficiary_address"]).strip() if payload.get("beneficiary_address") else None,
+                maturity_blocks=int(payload.get("maturity_blocks", 720)),
+                min_factor_floor_bps=int(payload.get("min_factor_floor_bps", 9500)),
+                witness_pubkeys_hex=payload.get("witness_pubkeys_hex") if isinstance(payload.get("witness_pubkeys_hex"), list) else None,
+                provided_utxos=payload.get("utxos") if isinstance(payload.get("utxos"), list) else None,
+                creation_height=int(payload["creation_height"]) if payload.get("creation_height") is not None else None,
+            )
+        except ErgoMainnetError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
 
     def mainnet_status(self, *, force: bool = False) -> dict[str, Any]:
         """Live Ergo Mainnet dual-node consensus, UTXO balances, and invariant monitor report."""

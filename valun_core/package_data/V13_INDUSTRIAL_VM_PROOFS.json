@@ -1,0 +1,141 @@
+{
+  "schema": "valun-v13-industrial-vm-proofs/1",
+  "compiler": "ergo-6.0.8 (sigmastate offline /script/p2sAddress)",
+  "cases_total": 15,
+  "cases_passed": 15,
+  "adversarial_rejections": 7,
+  "contracts": {
+    "v13_work_escrow_bill": {
+      "ergo_tree_bytes": 509,
+      "ergo_tree_blake2b256": "d080dce8e444d2f1aaa957726aca7fb8b3b2fa5f214ecc55d4c16238ebd8385a",
+      "p2s_address": "a3UNMenCGvnVLpGt1f7K8ct6JLTz4RYcWLezhsNqNS1mBsv5LkxFgMTRP684g4DHQUNkm31rihYMoH6TKS7oLFdyuU6wJuVQEEpdoc76Da7SSBXYcqVFGnLQk9y7kTjhN6Stn2AnSKAEXfqQ6f9RzFD6ZMrqGbtoCRAn9vTR5qbppumPW4TCPRPUYorXfnBjzqczSfgrzeMoN6CFowXNvjWzpWkHzzWFBPTnpdHqAfcvpjqCwqqXrn7qF26Kvxh2TggjBLY4NrYB3wR6zEApT1AtiMEuFa9B812YMoebKh5KAU7bGkF1NzvUfqkRnv7mnr5ZsB5RHn8SbT6G2b1HwU5S9AvhKck37LPwpgM4eP5oRBoejMPUE961mVJxCYrvPCXMY368xG9Y5WgDSKkR8jdSuaibjdu9LndrWaD9RZwXDYMoUgnYGTtDbgySjotXS9okAyYroJNZYQcUxy1SaGtBXhuiadHjZYYffE6sAwgs9pn9fC48uaUo6WDPRZrVvejZ2uT1nFfRzvFp2mCKCP9BjVcQBAdApvzSuwuhx3ZtcUz1Zp4D4W4LhvTgsPktaUJeHRTF9Sj1M5XdZ4UvdmFv99uptxDD1P9GzSpDaDyuDu4BJ8ab1U6UQ39hUVgoExDwMkNt9zrqjZuW6kEhnHYSZnkuym3vvoxoahrydhRUyb7YGCC1RcoHrxdhq"
+    },
+    "v13_clearing_syndicate_pool": {
+      "ergo_tree_bytes": 757,
+      "ergo_tree_blake2b256": "42e17a36f8741be4dcb2c356a44e1ca04e9e30608808c5b3c1fb445082721ec2",
+      "p2s_address": "A8Yu7TfHqB9GzSGV9yp9dm68TSRQDUHr3g5svA6kF8FLccpQiX7PN3Qw4FduGfdsHT1BWcJJwCWjL92JDkCfBVXX4Soby8XHwACNADYtfDiLQTtgn5GrYYj9uNNrWAkr62bBpxXF4TrKqdEku36U7id8bpV9wyD84sQkowU9SQRmbyyCmok4UBZw68sV1nuLdWt3nXC65nRoS4ZMzwr1Bgbw53pWyPLhzA95xMoPCq3jNbL6ViMsZqzpHNny5MQ7N9P7ZgcT4HgLrh92fEKV4ZVTG1wRSYm1BsRmdvE85WzrGsWabFji7vv69R6kwWoFvncSdfTQfDkwm4H2hbrszPJ8YJczBxaM8vzDMoTFG36sGMKUBUebSKt6n6MzMvFWPbR7GKMy1cpoWvs2ADNyLJAZUG4M49Vyqyrh8xVV7C1vFb1Ch6G2yfsuAo9GtsTs36gQp3MPdZ23Z5L8JvvfnVrWnNEDLECQuGXGaEKxxwFhTRkZm5smUk9X6VW9aevCQwVUaBJGf3HznNhs9onCecFgYqDHjttMmD17RKsMfBKC3FqzSvX73Ya89dQ9VKVxb7Tkgzv7KtNHSKeHNk3xb7w6jDoDkVCS7NzygcaHDEii7CSRFBh3m7AJMFrTnmksntYcBzQSCaqX9iR8EkqhEfkCPQEfgfkArgevq3zgffUqphTFryrD5gGgMbwjzgaNDW7R2hRuVbjeKa6aFg1YTQK3BhMrzLoH1R79rPEHecquzAtRpzCEGFUdYWeW3dnUTb4TwadwHYt9AEd9bGLcf4weW3XySm1dnuWDUu2Kf4rq3b4982e46ujyXHWscLQ5XZNVdf25kZQEUA4Xp7mHQW9mz2Y9F2z6oo5e2KuwtjSo3hnBD91CJqB8u6jG5ZXDHhHxxbk2oZFwsuBUNnyufJa3gqRVRphiDus64tgHfvnUEe8cPEwwH4ofTtTViAstGz6zpcXtUCEHpvkMqcokbAPgy1bVzWx4fDxDpp1PNAv8vEBHw8UdkFZ9RJuhMV4ZDjBdGraqwsJ3ygvu"
+    }
+  },
+  "cases": [
+    {
+      "case": "v13_bill_action0_atomic_factor_endorse",
+      "contract": "v13_work_escrow_bill.es",
+      "adversarial": false,
+      "passed": true,
+      "cost": 301,
+      "result": "{\"op\": -51, \"h\": \"03c697c4e3f826982c4e2f777ebcff80efdb48ae0253c5a454e17d36c19cfa6b1c\"}"
+    },
+    {
+      "case": "v13_bill_reject_fire_sale_below_floor",
+      "contract": "v13_work_escrow_bill.es",
+      "adversarial": true,
+      "passed": true,
+      "cost": 301,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v13_bill_reject_predicate_mutation",
+      "contract": "v13_work_escrow_bill.es",
+      "adversarial": true,
+      "passed": true,
+      "cost": 231,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v13_bill_action1_permissionless_2of3_sigma_settle",
+      "contract": "v13_work_escrow_bill.es",
+      "adversarial": false,
+      "passed": true,
+      "cost": 256,
+      "result": "Compound(-104; {\"op\": -51, \"h\": \"0256da51733bc45a000d678a5234dbd29edcc5ce1d53180202f7f1a4c2c663e131\"},{\"op\": -51, \"h\": \"03393180f3cdf93ed05172ca52f5c762da98db538740a80e249a69d8da87608074\"},{\"op\": -51, \"h\": \"034b88f9019f2607bc853dd1a5ef05ebb725c1c06c67522fd65c894cd389aa3fdc\"})"
+    },
+    {
+      "case": "v13_bill_block_witness_diversion_without_beneficiary_sig",
+      "contract": "v13_work_escrow_bill.es",
+      "adversarial": true,
+      "passed": true,
+      "cost": 246,
+      "result": "Compound(-106; Compound(-104; {\"op\": -51, \"h\": \"0256da51733bc45a000d678a5234dbd29edcc5ce1d53180202f7f1a4c2c663e131\"},{\"op\": -51, \"h\": \"03393180f3cdf93ed05172ca52f5c762da98db538740a80e249a69d8da87608074\"},{\"op\": -51, \"h\": \"034b88f9019f2607bc853dd1a5ef05ebb725c1c06c67522fd65c894cd389aa3fdc\"}),{\"op\": -51, \"h\": \"03f91f4d617aa2580c7261ca8d96b83b31e43f9d947c7edbaf7b3bcdf1bdd81796\"})"
+    },
+    {
+      "case": "v13_bill_action2_buyer_maturity_reclaim",
+      "contract": "v13_work_escrow_bill.es",
+      "adversarial": false,
+      "passed": true,
+      "cost": 132,
+      "result": "{\"op\": -51, \"h\": \"032b92e1ccf9287524682b88e785f80ddd497b3b408600ee4aba744b7093a91654\"}"
+    },
+    {
+      "case": "v13_bill_reject_early_buyer_rug",
+      "contract": "v13_work_escrow_bill.es",
+      "adversarial": true,
+      "passed": true,
+      "cost": 132,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v13_bill_action3_cooperative_close",
+      "contract": "v13_work_escrow_bill.es",
+      "adversarial": false,
+      "passed": true,
+      "cost": 128,
+      "result": "Compound(-106; {\"op\": -51, \"h\": \"032b92e1ccf9287524682b88e785f80ddd497b3b408600ee4aba744b7093a91654\"},{\"op\": -51, \"h\": \"03c697c4e3f826982c4e2f777ebcff80efdb48ae0253c5a454e17d36c19cfa6b1c\"})"
+    },
+    {
+      "case": "v13_pool_action0_permissionless_lp_deposit",
+      "contract": "v13_clearing_syndicate_pool.es",
+      "adversarial": false,
+      "passed": true,
+      "cost": 267,
+      "result": "TrivialProp(True)"
+    },
+    {
+      "case": "v13_pool_reject_share_inflation_attack",
+      "contract": "v13_clearing_syndicate_pool.es",
+      "adversarial": true,
+      "passed": true,
+      "cost": 267,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v13_pool_action1_permissionless_profit_inclusive_redeem",
+      "contract": "v13_clearing_syndicate_pool.es",
+      "adversarial": false,
+      "passed": true,
+      "cost": 272,
+      "result": "TrivialProp(True)"
+    },
+    {
+      "case": "v13_pool_reject_over_redemption_drain",
+      "contract": "v13_clearing_syndicate_pool.es",
+      "adversarial": true,
+      "passed": true,
+      "cost": 272,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v13_pool_action2_syndicated_v13_bill_factoring",
+      "contract": "v13_clearing_syndicate_pool.es",
+      "adversarial": false,
+      "passed": true,
+      "cost": 288,
+      "result": "{\"op\": -51, \"h\": \"03f91f4d617aa2580c7261ca8d96b83b31e43f9d947c7edbaf7b3bcdf1bdd81796\"}"
+    },
+    {
+      "case": "v13_pool_reject_rogue_manager_non_v13_drain",
+      "contract": "v13_clearing_syndicate_pool.es",
+      "adversarial": true,
+      "passed": true,
+      "cost": 262,
+      "result": "TrivialProp(False)"
+    },
+    {
+      "case": "v13_pool_action3_settlement_nav_compounding",
+      "contract": "v13_clearing_syndicate_pool.es",
+      "adversarial": false,
+      "passed": true,
+      "cost": 267,
+      "result": "{\"op\": -51, \"h\": \"03f91f4d617aa2580c7261ca8d96b83b31e43f9d947c7edbaf7b3bcdf1bdd81796\"}"
+    }
+  ]
+}

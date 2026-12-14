@@ -15,6 +15,8 @@ EXPECTED_CONTRACTS = (
     "v09_acceptance_vault.es",
     "v12_autonomous_bank_vault.es",
     "v12_discount_claim.es",
+    "v13_clearing_syndicate_pool.es",
+    "v13_work_escrow_bill.es",
     "v19_demo1_backed_redemption.es",
     "v19_demo3_customer_order.es",
     "v19_demo3_house_guarantee.es",

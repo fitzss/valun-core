@@ -359,6 +359,7 @@ class ValunNode:
             get_status=self.get_public_status,
             get_bank_status=self.bank_engine.status,
             get_mainnet_status=self.bank_engine.mainnet_status,
+            get_proof_of_reserves=self.bank_engine.proof_of_reserves,
             on_bank_post=self._on_http_bank_post,
         )
         if auto_start:
@@ -497,6 +498,10 @@ class ValunNode:
                 return 200, self.bank_engine.quote_clearing(edges=edges)
             if path == "/bank/mainnet/prepare-genesis":
                 return 200, self.bank_engine.prepare_mainnet_genesis(payload)
+            if path == "/bank/mainnet/prepare-withdraw":
+                return 200, self.bank_engine.prepare_mainnet_withdraw(payload)
+            if path == "/bank/mainnet/prepare-real-bill":
+                return 200, self.bank_engine.prepare_mainnet_real_bill(payload)
             if path == "/bank/mainnet/broadcast":
                 return 200, self.bank_engine.broadcast_mainnet_tx(payload)
             return 404, {"ok": False, "error": "E_NOT_FOUND", "path": path}

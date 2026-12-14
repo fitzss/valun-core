@@ -1113,6 +1113,7 @@ class DirectPeerTransport:
         get_status: Callable[[], dict[str, Any]] | None = None,
         get_bank_status: Callable[[], dict[str, Any]] | None = None,
         get_mainnet_status: Callable[[], dict[str, Any]] | None = None,
+        get_proof_of_reserves: Callable[[], dict[str, Any]] | None = None,
         on_bank_post: Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     ) -> None:
         self.host = host
@@ -1122,6 +1123,7 @@ class DirectPeerTransport:
         self._get_status = get_status
         self._get_bank_status = get_bank_status
         self._get_mainnet_status = get_mainnet_status
+        self._get_proof_of_reserves = get_proof_of_reserves
         self._on_bank_post = on_bank_post
         self._server: _ValunThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -1154,6 +1156,7 @@ class DirectPeerTransport:
             get_status = self._get_status
             get_bank_status = self._get_bank_status
             get_mainnet_status = self._get_mainnet_status
+            get_proof_of_reserves = self._get_proof_of_reserves
             handle_bank_post = self._on_bank_post
 
             class _Handler(BaseHTTPRequestHandler):
@@ -1262,6 +1265,12 @@ class DirectPeerTransport:
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
+                    if path == "/bank/reserves.json" and get_proof_of_reserves is not None:
+                        try:
+                            self._send_json(200, get_proof_of_reserves())
+                        except Exception as exc:
+                            self._send_json(500, {"ok": False, "error": str(exc)})
+                        return
                     if path in ("/bank", "/bank/status") and get_bank_status is not None:
                         try:
                             bstat = get_bank_status()
@@ -1292,6 +1301,8 @@ class DirectPeerTransport:
                             "/bank/quote/discount",
                             "/bank/clear/quote",
                             "/bank/mainnet/prepare-genesis",
+                            "/bank/mainnet/prepare-withdraw",
+                            "/bank/mainnet/prepare-real-bill",
                             "/bank/mainnet/broadcast",
                         )
                         and handle_bank_post is not None

@@ -366,14 +366,21 @@ def verify_bundled_contracts() -> dict[str, Any]:
     v03c_src = _load_package_bytes("v03c_prepaid_channel.es")
     v12_src = _load_package_bytes("v12_autonomous_bank_vault.es")
     v12_claim_src = _load_package_bytes("v12_discount_claim.es")
+    v13_bill_src = _load_package_bytes("v13_work_escrow_bill.es")
+    v13_pool_src = _load_package_bytes("v13_clearing_syndicate_pool.es")
     v12_vm = _load_package_json("V12_BANK_VM_PROOFS.json")
+    v13_vm = _load_package_json("V13_INDUSTRIAL_VM_PROOFS.json")
     assert hashlib.sha256(v03r_src).hexdigest() == manifest["contracts"]["v03r_anti_omission_reserve.es"]["source_sha256"]
     assert hashlib.sha256(v03c_src).hexdigest() == manifest["contracts"]["v03c_prepaid_channel.es"]["source_sha256"]
     assert hashlib.sha256(v12_src).hexdigest() == manifest["contracts"]["v12_autonomous_bank_vault.es"]["source_sha256"]
     assert hashlib.sha256(v12_claim_src).hexdigest() == manifest["contracts"]["v12_discount_claim.es"]["source_sha256"]
+    assert hashlib.sha256(v13_bill_src).hexdigest() == manifest["contracts"]["v13_work_escrow_bill.es"]["source_sha256"]
+    assert hashlib.sha256(v13_pool_src).hexdigest() == manifest["contracts"]["v13_clearing_syndicate_pool.es"]["source_sha256"]
     assert vm["cases_passed"] == vm["cases_total"] == 14
     assert v12_vm["cases_passed"] == v12_vm["cases_total"] == 12
     assert v12_vm["adversarial_rejections"] == 5
+    assert v13_vm["cases_passed"] == v13_vm["cases_total"] == 15
+    assert v13_vm["adversarial_rejections"] == 7
     assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
     assert chain["summary"]["all_invariants_passed"] is True
@@ -395,6 +402,11 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v12_discount_claim_ergotree_bytes": manifest["contracts"]["v12_discount_claim.es"]["ergo_tree_bytes"],
         "v12_bank_vm_proofs_passed": f"{v12_vm['cases_passed']}/{v12_vm['cases_total']}",
         "v12_bank_adversarial_rejections": v12_vm["adversarial_rejections"],
+        "v13_work_bill_ergotree_bytes": manifest["contracts"]["v13_work_escrow_bill.es"]["ergo_tree_bytes"],
+        "v13_syndicate_pool_ergotree_bytes": manifest["contracts"]["v13_clearing_syndicate_pool.es"]["ergo_tree_bytes"],
+        "v13_industrial_vm_proofs_passed": f"{v13_vm['cases_passed']}/{v13_vm['cases_total']}",
+        "v13_industrial_adversarial_rejections": v13_vm["adversarial_rejections"],
+        "total_ergo6_vm_proofs_passed": f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed']}/{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total']}",
         "vm_proofs_passed": f"{vm['cases_passed']}/{vm['cases_total']}",
         "chain_proofs_mined_txs": chain["summary"]["confirmed_protocol_transactions"],
         "chain_proofs_negative_rejected": chain["summary"]["negative_attacks_rejected"],
@@ -936,6 +948,44 @@ def _cmd_mainnet(args: argparse.Namespace) -> int:
             print(f"  Next step          : Sign eip12_unsigned_tx (Nautilus) or ergo_node_unsigned_tx (cold Ergo node), then run `valun mainnet broadcast --signed-tx <signed.json>`.")
         return 0
 
+    if args.mainnet_cmd == "withdraw":
+        payload_w: dict[str, Any] = {"owner_address": args.owner_address}
+        if args.vault_box_id:
+            payload_w["vault_box_id"] = args.vault_box_id
+        res = (
+            _http_json_call(f"{bank_url}/bank/mainnet/prepare-withdraw", payload_w)
+            if bank_url
+            else ErgoMainnetClient().build_mainnet_v12_withdraw_tx(
+                owner_address=args.owner_address, vault_box_id=args.vault_box_id
+            )
+        )
+        if args.out:
+            pathlib.Path(args.out).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.mainnet_cmd == "bill":
+        face_nano = int(round(float(args.amount_erg) * 1_000_000_000))
+        payload_b: dict[str, Any] = {
+            "buyer_address": args.buyer_address,
+            "face_nanoerg": face_nano,
+            "predicate_spec": args.spec,
+            "maturity_blocks": int(args.maturity_blocks),
+            "min_factor_floor_bps": int(args.floor_bps),
+        }
+        if args.beneficiary_address:
+            payload_b["beneficiary_address"] = args.beneficiary_address
+        res = _http_json_call(f"{bank_url}/bank/mainnet/prepare-real-bill", payload_b)
+        if args.out:
+            pathlib.Path(args.out).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.mainnet_cmd == "reserves":
+        res = _http_json_call(f"{bank_url}/bank/reserves.json")
+        print(json.dumps(res, indent=2))
+        return 0
+
     if args.mainnet_cmd == "broadcast":
         signed_tx = json.loads(pathlib.Path(args.signed_tx).read_text(encoding="utf-8"))
         if bank_url:
@@ -1068,6 +1118,28 @@ def main(argv: list[str] | None = None) -> int:
     p_mn_w.add_argument("--interval", type=float, default=20.0, help="Polling interval in seconds (default 20)")
     p_mn_w.add_argument("--once", action="store_true", help="Run a single watchdog sweep and exit (0=clean, 2=alerts)")
     p_mn_w.set_defaults(func=_cmd_mainnet)
+
+    p_mn_wd = mn_sub.add_parser("withdraw", help="Build exact Action 4 Sovereign Cold-Key Withdrawal TX from a live Mainnet V12 Vault")
+    p_mn_wd.add_argument("--owner-address", required=True, help="Owner cold Ergo Mainnet P2PK address matching R4 ownerColdPk")
+    p_mn_wd.add_argument("--vault-box-id", default=None, help="Optional specific V12 vault boxId")
+    p_mn_wd.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL (pass empty string for direct Mainnet RPC)")
+    p_mn_wd.add_argument("--out", default=None, help="Optional output JSON file path")
+    p_mn_wd.set_defaults(func=_cmd_mainnet)
+
+    p_mn_bill = mn_sub.add_parser("bill", help="Build exact EIP-12 & Ergo 6.0.8 TX minting a live Mainnet V13 Negotiable Industrial Real Bill")
+    p_mn_bill.add_argument("--buyer-address", required=True, help="Buyer Ergo Mainnet P2PK address (starts with 9)")
+    p_mn_bill.add_argument("--beneficiary-address", default=None, help="Worker/agent Ergo Mainnet P2PK address (defaults to buyer)")
+    p_mn_bill.add_argument("--amount-erg", type=float, default=0.1, help="Bill face value in ERG (0.05 to 25.0, default 0.1)")
+    p_mn_bill.add_argument("--spec", required=True, help="Deterministic work/compute predicate spec hashed into R6")
+    p_mn_bill.add_argument("--maturity-blocks", type=int, default=720, help="Blocks until unilateral buyer reclaim (default 720 ~24h)")
+    p_mn_bill.add_argument("--floor-bps", type=int, default=9500, help="Anti-fire-sale minimum factoring floor in bps (default 9500)")
+    p_mn_bill.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL")
+    p_mn_bill.add_argument("--out", default=None, help="Optional output JSON file path")
+    p_mn_bill.set_defaults(func=_cmd_mainnet)
+
+    p_mn_res = mn_sub.add_parser("reserves", help="Fetch live Schnorr-signed institutional Proof-of-Reserves attestation")
+    p_mn_res.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL")
+    p_mn_res.set_defaults(func=_cmd_mainnet)
 
     p_setup = sub.add_parser("setup", help="1-command safe MCP setup for Claude Code or Cursor ($0 default spend cap)")
     p_setup.add_argument("target", choices=["claude", "cursor", "print"], help="Client to configure (claude, cursor, or print)")

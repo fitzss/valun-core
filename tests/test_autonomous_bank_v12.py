@@ -15,8 +15,9 @@ from valun_core.ergo_mainnet import (
     _B58_ALPHABET,
     decode_mainnet_p2pk_address,
     decode_v12_vault_box,
+    decode_v13_work_bill_box,
 )
-from valun_core.ergo_tx import p2pk_ergo_tree_hex
+from valun_core.ergo_tx import DEFAULT_TX_FEE_NANOERG, p2pk_ergo_tree_hex
 from valun_core.node import ValunNode
 from valun_core.schnorr import KeyPair, schnorr_verify
 from valun_core.valun_cli import verify_bundled_contracts
@@ -62,6 +63,11 @@ def test_v12_contracts_vm_proofs_and_mainnet_genesis_bundle() -> None:
     assert res["v12_discount_claim_ergotree_bytes"] == 67
     assert res["v12_bank_vm_proofs_passed"] == "12/12"
     assert res["v12_bank_adversarial_rejections"] == 5
+    assert res["v13_work_bill_ergotree_bytes"] == 509
+    assert res["v13_syndicate_pool_ergotree_bytes"] == 757
+    assert res["v13_industrial_vm_proofs_passed"] == "15/15"
+    assert res["v13_industrial_adversarial_rejections"] == 7
+    assert res["total_ergo6_vm_proofs_passed"] == "41/41"
 
     genesis = json.loads((ROOT / "contracts" / "V12_MAINNET_BANK_GENESIS.json").read_text(encoding="utf-8"))
     assert genesis["status"] == "STAGED_AWAITING_OWNER_COLD_KEY_FUNDING"
@@ -350,8 +356,74 @@ def test_ergo_mainnet_p2pk_decoder_genesis_builder_watchdog_and_endpoints(tmp_pa
         st_h, html_body = _http_json(f"{base}/bank", accept="text/html")
         assert st_h == 200 and isinstance(html_body, str)
         assert "Connect Nautilus &amp; Deploy V12 Vault" in html_body
+        assert "Action 4 Reclaim ERG" in html_body
+        assert "Mint V13 Real Bill (Nautilus)" in html_body
+        assert "Signed Proof-of-Reserves JSON" in html_body
         assert "explorer.ergoplatform.com/en/addresses/" in html_body
         assert "innerHTML" not in html_body
+
+        # 6. Action 4 Sovereign Cold-Key Withdraw TX (exact Ergo Sigma SByte(4) = "0204")
+        fake_vault_input = {
+            "boxId": "55" * 32,
+            "transactionId": "66" * 32,
+            "index": 0,
+            "ergoTree": v12_out["ergoTree"],
+            "creationHeight": 1_937_715,
+            "value": v12_out["value"],
+            "assets": v12_out["assets"],
+            "additionalRegisters": v12_out["additionalRegisters"],
+        }
+        st_wd, wd_resp = _http_json(
+            f"{base}/bank/mainnet/prepare-withdraw",
+            {"owner_address": owner_mainnet_addr, "vault_box": fake_vault_input, "creation_height": 1_937_720},
+        )
+        assert st_wd == 200 and wd_resp["ok"] is True and wd_resp["action"] == 4
+        assert wd_resp["eip12_unsigned_tx"]["inputs"][0]["extension"] == {"0": "0204"}
+        assert wd_resp["summary"]["returned_tokens"] == 1
+        assert wd_resp["summary"]["owner_reclaim_nanoerg"] == 1_000_000_000 - DEFAULT_TX_FEE_NANOERG
+
+        other_addr = _encode_ergo_p2pk(KeyPair.generate().pubkey, prefix=0x01)
+        st_wd_bad, wd_bad = _http_json(
+            f"{base}/bank/mainnet/prepare-withdraw",
+            {"owner_address": other_addr, "vault_box": fake_vault_input, "creation_height": 1_937_720},
+        )
+        assert st_wd_bad == 400 and wd_bad["error"] == "E_OWNER_KEY_MISMATCH"
+
+        # 7. V13 Negotiable Industrial Real Bill Mint TX + register roundtrip
+        st_bill, bill_resp = _http_json(
+            f"{base}/bank/mainnet/prepare-real-bill",
+            {
+                "buyer_address": owner_mainnet_addr,
+                "beneficiary_address": other_addr,
+                "face_nanoerg": 100_000_000,
+                "predicate_spec": "repo:fitzss/valun-core#fail-to-pass-1",
+                "utxos": synthetic_utxos,
+                "creation_height": 1_937_720,
+            },
+        )
+        assert st_bill == 200 and bill_resp["ok"] is True
+        assert bill_resp["summary"]["preserved_non_erg_tokens"] == 1
+        bill_out0 = bill_resp["ergo_node_unsigned_tx"]["outputs"][0]
+        dec_bill = decode_v13_work_bill_box({
+            "boxId": "77" * 32,
+            "transactionId": "88" * 32,
+            "value": bill_out0["value"],
+            "creationHeight": bill_out0["creationHeight"],
+            "additionalRegisters": bill_out0["additionalRegisters"],
+        })
+        assert dec_bill["valid_v13_bill"] is True
+        assert dec_bill["bill_id"] == bill_resp["bill_id_hex"]
+        assert dec_bill["endorsement_count"] == 0
+        assert dec_bill["min_factor_floor_nanoerg"] == 95_000_000
+
+        # 8. Schnorr-signed Public Proof-of-Reserves (`GET /bank/reserves.json`)
+        st_res, por = _http_json(f"{base}/bank/reserves.json")
+        assert st_res == 200 and por["ok"] is True
+        assert por["attestation"]["ergo6_vm_proofs_total"] == 41
+        assert "v13_work_escrow_bill" in por["contracts"]
+        assert "v13_clearing_syndicate_pool" in por["contracts"]
+        por_digest = domain_hash_cbor("valun/bank/proof-of-reserves/1", por["attestation"])
+        assert schnorr_verify(bytes.fromhex(por["signature_hex"]), por_digest, bank_kp.pubkey)
 
         # Keep GET / Peer Observatory lean (< 8,000 bytes)
         st_root, obs_html = _http_json(f"{base}/", accept="text/html")
