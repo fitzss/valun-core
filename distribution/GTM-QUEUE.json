@@ -82,7 +82,7 @@
           "media": "C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-frontier-16x9.mp4"
         },
         {
-          "text": "Start in a disposable project with no funds. Keep the keys and ledger out of the agent’s shell.\n\nuvx valun-core setup claude\n\nFor Cursor, use\nuvx valun-core setup cursor\n\nRestart the client and try the one-cent request. Which check stopped it?"
+          "text": "Keep keys and limits outside your agent’s shell ($0 default cap, v0.9.0):\n\nuvx valun-core setup claude\nuvx valun-core setup cursor\nuvx valun-core privacy demo\n\nhttps://fitzss.github.io/valun-core/\n\nTry the one-cent request. Which check stopped it?"
         }
       ]
     },
@@ -129,6 +129,27 @@
       ]
     },
     {
+      "id": "v090-btc-spv-0b-launch",
+      "status": "held_for_web_sync",
+      "hold_reason": "Hold until GTM_CONTEXT.md confirms Session 2 fixed /privacy (0 Vaults / 0.000 ERG) and updated #mainnet-live to 26 Mainnet TXs & 103/103 VM proofs.",
+      "mainnet_funded_tx": "881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a",
+      "posts": [
+        {
+          "text": "A real Bitcoin Mainnet Taproot TX (5,671 sats, #978,288) just cleared an Ergo Mainnet V17 dark bank—with a 0-byte proof on both inputs.\n\nZero bridge multisig. Zero custodian. Zero oracle.\n\nvalun-core v0.9.0 is live on PyPI & MCP. 26 Mainnet TXs · 103/103 VM proofs.",
+          "media": "C:/Users/fitzd/GITBILLS-X-LAUNCH/valun-v090-zero-byte-bridge-16x9.mp4"
+        },
+        {
+          "text": "Verify the live cross-chain receipts yourself:\n\nBitcoin Taproot TX (#978,288):\nhttps://mempool.space/tx/8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41\n\nErgo L1 0 B SPV clear (#1,938,248, V17 lineage df41443ff8ab):\nhttps://explorer.ergoplatform.com/en/transactions/881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a"
+        },
+        {
+          "text": "Install v0.9.0 ($0 agent spend cap outside the model, 14 covenants):\n\nuvx valun-core setup claude\nuvx valun-core privacy demo\nuvx valun-core spv verify-btc --offline\nuvx valun-core bank batch-settle\nuvx valun-core keeper status\n\nhttps://fitzss.github.io/valun-core/"
+        },
+        {
+          "text": "Small operator-funded Mainnet canary (~0.0500 ERG across 8 live boxes; 0.0085 ERG across 5 treasury payouts; earlier 16/16 proofs were Ergo Testnet).\n\nLive labs & PyPI v0.9.0:\nhttps://valun-peer.fly.dev/privacy\nhttps://valun-peer.fly.dev/bank\nhttps://pypi.org/project/valun-core/0.9.0/"
+        }
+      ]
+    },
+    {
       "id": "staged-human-signoff-replies",
       "status": "staged_for_approval",
       "posts": [
@@ -136,7 +157,7 @@
           "target": "@upwindstrategy",
           "status": "staged_for_approval",
           "in_reply_to": null,
-          "text": "@upwindstrategy We tested V14 against the BitcoinHeaderRelay ABI in ergo-bitcoin-spv. We read the AVL tree from the first data input and paired the payment with the coinbase proof. Which relay upgrade would you test for compatibility first?"
+          "text": "@upwindstrategy We deployed your MIT BitcoinHeaderRelay ABI (NFT 18ebfc47…) live on Ergo Mainnet and settled real Bitcoin Taproot TX 8b6e37e1… (#978,288) into our V17 bank with a 0 B proof (881ecf2a…). Which relay upgrade should we align on next?"
         },
         {
           "target": "@chepurnoy",

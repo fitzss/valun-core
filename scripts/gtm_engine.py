@@ -124,6 +124,15 @@ BANNED = re.compile(
     r"\b(?:i hope this finds you well|game changer|revolutionary|guaranteed yield|"
     r"fdic|token launch|ico|100x|risk free backing|custodial pool|staking pool)\b"
 )
+AI_AGENT_COPY = re.compile(
+    r"\b(?:ai\s+agents?|claude\s+code|cursor|\$0\s+(?:spend\s+)?cap|mandateguard|prompt\s+injection)\b",
+    re.I,
+)
+STALE_METRICS = re.compile(
+    r"\b(?:67\s*/\s*67|unspent\s+v15\s+vault|0c480f6d|7977a774)\b",
+    re.I,
+)
+HELD_WEB_SYNC = "held_for_web_sync"
 FUNDING = re.compile(
     r"\b(?:lock(?:ed|s|ing)?|settl(?:e[ds]?|ing|ement)|fund(?:ed|s|ing)?|"
     r"deposited|staked|secured|holds?|holding|backed|tvl|live)\b"
@@ -464,14 +473,26 @@ def inspect_copy(text, is_root, history, args, *, funded_tx=None):
             "voice": "passed", "funding_tx": tx, "evidence": "passed"}
 
 
+def check_cold_audit_rules(texts):
+    joined = "\n".join(texts)
+    if AI_AGENT_COPY.search(joined) and re.search(r"#mainnet-live\b", joined, re.I):
+        raise GuardError("AI-agent / $0-cap posts must link https://fitzss.github.io/valun-core/ instead of #mainnet-live")
+    if STALE_METRICS.search(joined):
+        raise GuardError("Stale metric or spent V15 box cited; use current GTM_CONTEXT.md figures (26+ TXs, 103/103 VM proofs, V17 df41443ff8ab)")
+
+
 def plan(slot, history, args, *, lint=False):
     """Validate the complete chain before any account access, upload or post."""
     posts = slot["posts"]
     if not isinstance(posts, list) or not posts:
         raise GuardError("Expected a nonempty posts array")
     staged = slot.get("status") == STAGED
+    if args.execute and slot.get("status") == HELD_WEB_SYNC:
+        raise GuardError("Slot is held pending Session 2 web fixes (/privacy & #mainnet-live). Confirm GTM_CONTEXT.md first.")
     if args.execute and slot.get("status", "ready") not in ("ready", "scheduled"):
         raise GuardError("Slot is staged, already posted or interrupted. Review manually.")
+    raw_texts = [item if isinstance(item, str) else item["text"] for item in posts]
+    check_cold_audit_rules(raw_texts)
     if slot.get("status") == "scheduled" or "scheduled_at" in slot:
         due = datetime.fromisoformat(slot["scheduled_at"])
         if due.tzinfo is None:

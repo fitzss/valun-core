@@ -512,3 +512,41 @@ def test_status_json_isolates_public_endpoints_and_reports_partial_failures(work
     assert report["tweets"][0]["public_metrics"]["like_count"] == 20 and report["mentions"]
     g.print_status(report)
     assert "3/3" in capsys.readouterr().out
+
+
+def test_cold_audit_guardrails_block_wrong_anchor_stale_metrics_and_held_web_sync(workspace, monkeypatch, capsys):
+    # 1) AI-agent / $0-cap thread must not route to #mainnet-live
+    write_queue([{
+        "id": "bad-anchor",
+        "status": "ready",
+        "posts": [
+            {"text": "Lock Claude Code behind a $0 spend cap outside the model."},
+            {"text": "Try uvx valun-core setup claude https://fitzss.github.io/valun-core/#mainnet-live"},
+        ],
+    }])
+    assert g.main(["run-slot", "bad-anchor"]) == 1
+    assert "#mainnet-live" in capsys.readouterr().err
+
+    # 2) Stale 67/67 VM proof count is rejected in unpublished slots
+    write_queue([{
+        "id": "stale-vm",
+        "status": "ready",
+        "posts": [{"text": "Ergo L1 covenants passed 67/67 VM proofs."}],
+    }])
+    assert g.main(["run-slot", "stale-vm"]) == 1
+    assert "Stale metric" in capsys.readouterr().err
+
+    # 3) Clean AI-agent thread routing to root portal passes dry-run, and held_for_web_sync blocks --execute
+    write_queue([{
+        "id": "held-launch",
+        "status": g.HELD_WEB_SYNC,
+        "mainnet_funded_tx": "881ecf2a3ad51cb002b4c87c8ebe5bdb3c4d223225b3218430fcfca623d6796a",
+        "posts": [
+            {"text": "A real Bitcoin Taproot TX just cleared an Ergo Mainnet V17 dark bank with a 0-byte proof. 26 Mainnet TXs, 103/103 VM proofs."},
+            {"text": "Install v0.9.0 ($0 cap outside the model):\nuvx valun-core setup claude\nuvx valun-core privacy demo\nhttps://fitzss.github.io/valun-core/"},
+        ],
+    }])
+    assert g.main(["run-slot", "held-launch"]) == 0
+    capsys.readouterr()
+    assert g.main(["run-slot", "held-launch", "--execute"]) == 1
+    assert "Session 2 web fixes" in capsys.readouterr().err
