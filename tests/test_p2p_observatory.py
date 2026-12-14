@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 import html
+import http.client
 import json
 import pathlib
+import re
+import socket
 import urllib.request
 
 import pytest
@@ -56,6 +59,8 @@ def test_root_browser_accept_returns_html_observatory(tmp_path: pathlib.Path) ->
         assert node.bank_pubkey33.hex() in text
         assert f"uvx valun-core connect {node.endpoint_url}" in text
         assert "og-card.png" in text
+        assert '<a href="/privacy">V15 ZK Dark-Pool Lab · 4 Live secp256k1 Proofs</a>' in text
+        assert '<a href="/bank">Mainnet Clearing Bank · V14 BTC-SPV &amp; Nautilus Console</a>' in text
         # Browser GET must not increment inbound P2P envelopes
         assert node.get_public_status()["inbound_envelopes"] == 0
     finally:
@@ -109,6 +114,85 @@ def test_health_and_card_always_stay_json_and_cbor_even_with_html_accept(tmp_pat
         assert PeerCard.from_cbor(body_c).verify() is True
     finally:
         node.stop()
+
+
+@pytest.mark.parametrize(
+    "path,accept,content_type",
+    [
+        ("/", "text/html", "text/html"),
+        ("/bank", "text/html", "text/html"),
+        ("/privacy", "text/html", "text/html"),
+        ("/", "*/*", "application/json"),
+        ("/bank", "application/json", "application/json"),
+        ("/privacy", "application/json", "application/json"),
+        ("/health", "text/html", "application/json"),
+        ("/bank/status", "text/html", "application/json"),
+        ("/bank/mainnet", "text/html", "application/json"),
+        ("/bank/reserves.json", "text/html", "application/json"),
+        ("/valun/p2p/card", "text/html", "application/cbor"),
+        ("/valun/p2p/card.json", "text/html", "application/json"),
+        ("/unknown", "text/html", "application/cbor"),
+    ],
+)
+def test_head_matches_get(tmp_path: pathlib.Path, path: str, accept: str, content_type: str) -> None:
+    # HTTP clients discard HEAD bodies automatically. Read to EOF to catch stray bytes on the wire.
+    def request(method: str) -> tuple[int, dict[str, str], bytes]:
+        with socket.create_connection(("127.0.0.1", node.transport.port), timeout=5) as sock:
+            sock.sendall(
+                f"{method} {path} HTTP/1.1\r\nHost: localhost\r\nAccept: {accept}\r\nConnection: close\r\n\r\n".encode("ascii")
+            )
+            with sock.makefile("rb") as stream:
+                status = int(stream.readline().split()[1])
+                headers = {k.lower(): v for k, v in http.client.parse_headers(stream).items() if k.lower() != "date"}
+                return status, headers, stream.read()
+
+    with _make_node(tmp_path) as node:
+        get_status, get_headers, get_body = request("GET")
+        status, headers, body = request("HEAD")
+        assert status == get_status == (404 if path == "/unknown" else 200)
+        assert body == b""
+        assert int(headers["content-length"]) == len(get_body) > 0
+        assert headers["content-type"].split(";")[0] == content_type
+        assert headers["access-control-allow-methods"] == "GET, HEAD, POST, OPTIONS"
+        assert headers == get_headers
+
+
+@pytest.mark.parametrize("page", ["bank", "privacy"])
+def test_social_cards_and_quickstarts(tmp_path: pathlib.Path, page: str) -> None:
+    with _make_node(tmp_path) as node:
+        status, _, body = _get(f"{node.endpoint_url}/{page}", accept="text/html")
+    assert status == 200
+    text = body.decode("utf-8")
+    url = f"https://valun-peer.fly.dev/{page}"
+    image = f"https://fitzss.github.io/valun-core/assets/og-{page}.png"
+    assert f'<link rel="canonical" href="{url}">' in text
+    assert '<link rel="icon" href="data:image/svg+xml,' in text
+    assert '<meta property="og:type" content="website">' in text
+    assert '<meta property="og:site_name" content="Valun Core">' in text
+    assert f'<meta property="og:url" content="{url}">' in text
+    assert f'<meta property="og:image" content="{image}">' in text
+    assert '<meta property="og:image:width" content="1200">' in text
+    assert '<meta property="og:image:height" content="630">' in text
+    assert '<meta name="twitter:card" content="summary_large_image">' in text
+    assert f'<meta name="twitter:image" content="{image}">' in text
+    for field in ("title", "description"):
+        value = re.search(fr'<meta property="og:{field}" content="([^"]+)">', text)
+        assert value is not None
+        assert f'<meta name="twitter:{field}" content="{value[1]}">' in text
+    assert '<meta name="description" content="' in text
+    assert "innerHTML" not in text
+    assert f'data-copy="{page}-cmd"' in text
+    assert "navigator.clipboard.writeText" in text
+    if page == "bank":
+        assert re.findall(r'<div class="sec">(\d+)\.', text) == ["1", "2", "3", "4", "5"]
+        assert "4. Live Interactive Revenue Desks" in text
+        assert "5. Compiled Ergo 6.0.8 Mainnet Institutional Stack" in text
+        assert "uvx valun-core mainnet status --bank-url https://valun-peer.fly.dev" in text
+    else:
+        assert 'id="btn-run-all"' in text
+        assert "uvx valun-core privacy demo" in text
+        for lab in ("shield", "audit", "split", "solvency"):
+            assert text.index(f'id="verdict-{lab}"') < text.index(f'id="out-{lab}"')
 
 
 def test_observatory_xss_escaping_and_shell_metachar_suppression() -> None:
@@ -174,6 +258,7 @@ def test_transport_without_status_callback_still_serves_html_or_json() -> None:
         st_h, hdr_h, body_h = _get(f"{url}/", accept="text/html")
         assert st_h == 200 and "text/html" in hdr_h["content-type"]
         assert "minimal-peer" in body_h.decode("utf-8")
+        assert "v0.7.0" in body_h.decode("utf-8")
     finally:
         transport.stop()
 

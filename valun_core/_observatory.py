@@ -1,4 +1,4 @@
-"""Browser presentation for the direct P2P transport (`GET /` when Accept prefers text/html).
+"""Browser presentation for the direct P2P transport (/, /bank and /privacy).
 
 Zero external runtime dependencies, strict `html.escape()` on every dynamic field,
 and cached verification of immutable signed PeerCards.
@@ -48,8 +48,57 @@ def _verified(card: Any) -> bool:
     return bool(card.verify())
 
 
+def _page_head(path: str, title: str, description: str, image: str, *, stroke: str = "34D399") -> str:
+    """Use stable public URLs for previews, independent of request headers and peer data."""
+    url = html.escape("https://valun-peer.fly.dev" + path)
+    image = html.escape("https://fitzss.github.io/valun-core/assets/" + image)
+    title, description = html.escape(title), html.escape(description)
+    return f"""<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#05070B">
+<title>{title}</title>
+<meta name="description" content="{description}">
+<link rel="canonical" href="{url}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Valun Core">
+<meta property="og:url" content="{url}">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{description}">
+<meta property="og:image" content="{image}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{title}">
+<meta name="twitter:description" content="{description}">
+<meta name="twitter:image" content="{image}">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2305070B'/%3E%3Cpath d='M16 4 27 10v12L16 28 5 22V10Z' fill='none' stroke='%23{html.escape(stroke)}' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%2334D399'/%3E%3C/svg%3E">
+"""
+
+
+_TERMINAL_CSS = """
+.terminal{display:flex;align-items:center;gap:12px;padding:8px 10px 8px 16px;border-radius:12px;background:#04070D;border:1px solid var(--line)}
+.terminal code{flex:1;min-width:0;overflow-wrap:anywhere;user-select:all;font:14px/1.5 ui-monospace,monospace}
+"""
+
+_COPY_JS = """
+const by=id=>document.getElementById(id);
+for(const b of document.querySelectorAll('[data-copy]')){
+  const el=by(b.dataset.copy),label=b.textContent;
+  if(el.id==='cmd'&&!el.textContent.startsWith('uvx '))continue;
+  b.hidden=false;
+  b.onclick=async()=>{
+    try{await navigator.clipboard.writeText(el.textContent);b.textContent='Copied ✓';}
+    catch{getSelection().selectAllChildren(el);b.textContent='Select & copy';}
+    setTimeout(()=>b.textContent=label,2000);
+  };
+}
+"""
+
+
 def observatory(status: dict[str, Any], card: Any) -> bytes:
-    """Render the Live Node Observatory HTML document as UTF-8 bytes (< 7 KB, zero external deps)."""
+    """Render the Live Node Observatory HTML document as UTF-8 bytes."""
     esc = html.escape
     key = card.bank_pubkey33.hex()
     url = card.endpoint_url
@@ -85,35 +134,22 @@ def observatory(status: dict[str, Any], card: Any) -> bytes:
         return esc(str(val) if type(val) is int and 0 <= val < 2**64 else "—")
 
     digest = str(status.get("avl_digest_hex") or "—")[:12]
-    version = str(status.get("version") or "0.2.3")[:24]
+    version = str(status.get("version") or "0.7.0")[:24]
 
-    head = """<!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#05070B">
-<title>Valun Core | Live Public Peer</title>
-<meta name="description" content="Inspect a live Valun underwriting peer and request signed quotes from your terminal in 2 seconds.">
-<meta property="og:title" content="Valun Core | Live Public Peer">
-<meta property="og:type" content="website">
-<meta property="og:description" content="Compare an unbacked bill (0% no bid) against a guaranteed work bill (100% at par, 95 bps) over live HTTPS. Zero signup.">
-<meta property="og:image" content="https://fitzss.github.io/valun-core/assets/og-card.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Valun Core | Live Public Peer">
-<meta name="twitter:description" content="Live Valun Acceptance House peer. Run one terminal command for a real signed quote.">
-<meta name="twitter:image" content="https://fitzss.github.io/valun-core/assets/og-card.png">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2305070B'/%3E%3Cpath d='M16 4 27 10v12L16 28 5 22V10Z' fill='none' stroke='%2334D399' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%2334D399'/%3E%3C/svg%3E">
-<style>
-:root{--bg:#05070B;--panel:#0A0F17;--line:rgba(248,250,252,.12);--fg:#F8FAFC;--muted:#94A3B8;--em:#34D399;--em2:#6EE7B7}
+    head = _page_head(
+        "/",
+        "Valun Core | Live Public Peer",
+        "Compare signed quotes for unbacked and work-backed bills from your terminal. No funds move.",
+        "og-card.png",
+    ) + """<style>
+:root{--bg:#05070B;--panel:#0A0F17;--line:#ffffff20;--fg:#F8FAFC;--muted:#94A3B8;--em:#34D399;--em2:#6EE7B7;--mono:ui-monospace,monospace}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:radial-gradient(ellipse 80% 45% at 50% 0%,rgba(52,211,153,.10),transparent 65%),var(--bg);
 color:var(--fg);font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;padding:clamp(24px,5vh,56px) 20px;overflow-wrap:anywhere}
 .wrap{max-width:760px;margin:0 auto;position:relative}
 a{color:var(--em2);text-decoration:none}a:hover{text-decoration:underline}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
-padding-bottom:18px;border-bottom:1px solid var(--line);font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase}
+padding-bottom:18px;border-bottom:1px solid var(--line);font:600 12px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase}
 .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;
 background:rgba(52,211,153,.10);border:1px solid rgba(52,211,153,.38);color:var(--em2)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--em);box-shadow:0 0 10px var(--em)}
@@ -122,21 +158,25 @@ h1 em{color:var(--em2);font-style:italic}
 .lead{margin:0 0 22px;color:var(--muted);max-width:600px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:18px 0 24px}
 article{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
-article strong{display:block;font:700 28px/1.15 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);font-variant-numeric:tabular-nums}
+article strong{display:block;font:700 28px/1.15 var(--mono);font-variant-numeric:tabular-nums}
 article strong.ok{color:var(--em2)}
 #digest{font-size:21px;line-height:1.52}
-article span{display:block;margin-top:4px;font:500 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.lbl{display:block;margin:20px 0 8px;font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+article span,.lbl{display:block;margin-top:4px;font:500 12px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.lbl{margin:20px 0 8px;font-weight:600}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
 background:#070B12;border:1px solid rgba(52,211,153,.38);border-radius:10px;padding:14px 16px}
 .row.dim{border-color:var(--line)}
-code{font:500 14px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);flex:1 1 220px;user-select:all}
+code{font:500 14px/1.55 var(--mono);color:var(--fg);flex:1 1 220px;user-select:all}
 button{background:var(--em);color:#04100C;border:0;border-radius:8px;font:700 13px/1 system-ui,sans-serif;
 min-height:40px;padding:0 16px;cursor:pointer;white-space:nowrap}
 button:hover{background:var(--em2)}
-.note{margin:10px 0 0;font:400 13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.note,nav{margin:10px 0 0;font:13px/1.5 var(--mono);color:var(--muted)}
+div.grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr))}
+.grid a{display:flex;align-items:center;gap:8px;padding:14px;background:#08271f;border:1px solid;border-radius:10px;font:600 15px/1.5 system-ui;text-wrap:balance}
+.grid a:after{content:"→";margin-left:auto}
+.grid a:first-child{background:#211937;color:#ddd6fe}
 nav{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;
-margin-top:32px;padding-top:18px;border-top:1px solid var(--line);font:500 13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+margin-top:32px;padding-top:18px;border-top:1px solid var(--line)}
 nav .links{display:flex;gap:18px;flex-wrap:wrap}
 </style></head><body><div class="wrap">
 """
@@ -154,13 +194,15 @@ nav .links{display:flex;gap:18px;flex-wrap:wrap}
 <span class="lbl">Connect from your terminal · zero signup · no funds move</span>
 <div class="row"><code id="cmd">{esc(cmd)}</code><button hidden data-copy="cmd">Copy command</button></div>
 <p class="note">Quotes only. Verifies peer signature, proves a local bug fix (FAIL → PASS), and returns a signed guarantee.</p>
+<div class="grid">
+<a href="/privacy">V15 ZK Dark-Pool Lab · 4 Live secp256k1 Proofs</a>
+<a href="/bank">Mainnet Clearing Bank · V14 BTC-SPV &amp; Nautilus Console</a>
+</div>
 <span class="lbl">Schnorr public key · {esc(mark)}</span>
 <div class="row dim"><code id="key">{esc(key)}</code><button hidden data-copy="key">Copy key</button></div>
 <p class="note">Capabilities: {esc(caps)}</p>
 </main>
 <nav><div class="links">
-<a href="/bank">Smart-Contract Bank ↗</a>
-<a href="/privacy">ZK Dark-Pool ↗</a>
 <a href="https://fitzss.github.io/valun-core/">Portal ↗</a>
 <a href="/health">Health</a>
 <a href="/bank/status">Bank JSON</a>
@@ -168,18 +210,7 @@ nav .links{display:flex;gap:18px;flex-wrap:wrap}
 </div><span>MIT · Pure Python Stdlib</span></nav>
 """
 
-    script = """<script>
-const by=id=>document.getElementById(id);
-for(const b of document.querySelectorAll('[data-copy]')){
-  const el=by(b.dataset.copy),label=b.textContent;
-  if(el.id==='cmd'&&!el.textContent.startsWith('uvx '))continue;
-  b.hidden=false;
-  b.onclick=async()=>{
-    try{await navigator.clipboard.writeText(el.textContent);b.textContent='Copied ✓';}
-    catch{getSelection().selectAllChildren(el);b.textContent='Select & copy';}
-    setTimeout(()=>b.textContent=label,2000);
-  };
-}
+    script = "<script>" + _COPY_JS + """
 async function refresh(){
   if(!document.hidden){
     try{
@@ -279,12 +310,14 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
             f'<a href="{esc(exp)}" target="_blank" rel="noopener"><code>{esc(addr_disp)}</code> ↗</a></div>'
         )
 
-    page = f"""<!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#05070B">
-<title>Valun Autonomous Clearing Bank | Live Ergo Mainnet V12 Console</title>
-<style>
+    page = _page_head(
+        "/bank",
+        "Valun Mainnet Bank | Hal Finney 2010 Bitcoin-Settled Free Banking",
+        "Live Ergo Mainnet status and 67/67 Ergo 6.0.8 Sigma VM proofs. V14 Bitcoin-SPV Real Bills "
+        "tested on BTC #980,061 with a 0B proof and a gasless default claim for a 0.000 ERG agent. MIT.",
+        "og-bank.png",
+    ) + f"""<style>
+{_TERMINAL_CSS}
 :root{{--bg:#05070B;--panel:#0A0F17;--line:rgba(248,250,252,.12);--fg:#F8FAFC;--muted:#94A3B8;--em:#34D399;--em2:#6EE7B7;--gold:#E5B969}}
 *{{box-sizing:border-box}}
 body{{margin:0;min-height:100vh;background:radial-gradient(ellipse 85% 40% at 50% 0%,rgba(52,211,153,.11),transparent 65%),var(--bg);
@@ -321,6 +354,8 @@ button{{background:var(--em);color:#04100C;border:0;border-radius:8px;font:700 1
 button:hover{{background:var(--em2)}}
 button.alt{{background:transparent;color:var(--em2);border:1px solid rgba(52,211,153,.45)}}
 button.alt:hover{{background:rgba(52,211,153,.12)}}
+.controls button,.desk button{{max-width:100%;white-space:normal;line-height:1.4}}
+.field input{{min-width:0}}
 pre{{margin:14px 0 0;padding:16px;border-radius:10px;background:#04070D;border:1px solid var(--line);color:#CBD5E1;
 font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:96px}}
 .txlink{{margin-top:10px;font:600 13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}}
@@ -333,6 +368,8 @@ font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute
 <h1>Autonomous <em>Smart-Contract Bank.</em></h1>
 <p class="sub"><strong>Hal Finney 2010 Bitcoin-Backed Free Banking on Ergo 6.0.8 Mainnet:</strong> <strong>V14 Bitcoin-Settled Real Bill</strong> ({esc(str(v14.get("ergo_tree_bytes", 3396)))}B Sigma v6 — settles in native BTC via MIT <code>a-shannon/ergo-bitcoin-spv</code> BitcoinHeaderRelay with 0B proof &amp; 0.000 ERG gasless agent default claim) + <strong>V12 Two-Key Bank Vault</strong> ({esc(str(v12.get("ergo_tree_bytes", 1041)))}B) + <strong>V13 Commercial Paper &amp; Syndicate</strong> ({esc(str(v13b.get("ergo_tree_bytes", 509)))}B / {esc(str(v13p.get("ergo_tree_bytes", 757)))}B). <strong>{esc(total_vm)}</strong> real Ergo 6.0.8 Sigma VM proofs ({esc(str(total_adv))} exploits rejected in consensus). {esc(lead_status)}</p>
 
+<div class="terminal"><code id="bank-cmd">uvx valun-core mainnet status --bank-url https://valun-peer.fly.dev</code>
+<button type="button" hidden data-copy="bank-cmd">Copy</button></div>
 <section class="grid">
 <div class="card"><strong class="em">{esc(_erg(bs.get("reserve_equity")))}</strong><span>Reserve Equity ({esc(str(bs.get("source", "local-bank-book")))})</span></div>
 <div class="card"><strong class="gold">{esc(_erg(mn_tot.get("total_institutional_tvl_nanoerg", 0)))}</strong><span>On-Chain Mainnet TVL (V12+V13+V09+V03R)</span></div>
@@ -388,7 +425,7 @@ CLI: uvx valun-core mainnet btc-bill --debtor-address &lt;9F_ADDR&gt; --btc-addr
 uvx valun-core mainnet bill --buyer-address &lt;9F_ADDR&gt; --amount-erg 0.1 --spec "repo:owner/name#issue-1"</pre>
 </section>
 
-<div class="sec">3. Live Interactive Revenue Desks (Real Schnorr Signatures + Unsigned Ergo V12 TX Blueprints)</div>
+<div class="sec">4. Live Interactive Revenue Desks (Real Schnorr Signatures + Unsigned Ergo V12 TX Blueprints)</div>
 <section class="desks">
 <div class="desk"><div><h3>1. Work-Backed Underwriting</h3><p>Price a 1.0 ERG FAIL→PASS bug-fix guarantee (V12 Action 0 → V09 BillVault) &amp; inspect the on-chain fee enforcement.</p></div>
 <button type="button" data-desk="underwrite">Quote 1.0 ERG Underwrite</button></div>
@@ -400,7 +437,7 @@ uvx valun-core mainnet bill --buyer-address &lt;9F_ADDR&gt; --amount-erg 0.1 --s
 
 <pre id="out">Click any live desk above to request a real Schnorr-signed quote + Ergo V12 smart-contract transaction blueprint from this node.</pre>
 
-<div class="sec">4. Compiled Ergo 6.0.8 Mainnet Institutional Stack &amp; Live Proof-of-Reserves Watchdog</div>
+<div class="sec">5. Compiled Ergo 6.0.8 Mainnet Institutional Stack &amp; Live Proof-of-Reserves Watchdog</div>
 <div class="meta">
 {_contract_row("V12 Bank Vault", v12, "v12_autonomous_bank_vault")}
 {_contract_row("V12 DiscountClaim", v12c, "v12_discount_claim")}
@@ -418,6 +455,7 @@ uvx valun-core mainnet bill --buyer-address &lt;9F_ADDR&gt; --amount-erg 0.1 --s
 <nav><div><a href="/">Peer Observatory</a> · <a href="/privacy">V15 ZK Dark-Pool Lab</a> · <a href="/bank/reserves.json">Signed Proof-of-Reserves JSON</a> · <a href="/bank/mainnet">Live /bank/mainnet JSON</a> · <a href="/bank/status">Raw /bank/status JSON</a> · <a href="https://github.com/fitzss/valun-core">GitHub ↗</a></div>
 <span>Hal Finney 2010 · MIT ergo-bitcoin-spv Compatible · {esc(total_vm)} Sigma VM Proofs · Non-Custodial EIP-12</span></nav>
 <script>
+{_COPY_JS}
 const out=document.getElementById('out');
 const dOut=document.getElementById('deploy-out');
 const txLink=document.getElementById('tx-link');
@@ -662,12 +700,15 @@ def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
             f'<a href="{esc(exp)}" target="_blank" rel="noopener"><code>{esc(addr_disp)}</code> ↗</a></div>'
         )
 
-    page = f"""<!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#05070B">
-<title>Valun V15 | Zero-Knowledge Dark-Pool Clearing &amp; Public Solvency</title>
-<style>
+    page = _page_head(
+        "/privacy",
+        "Valun V15 | Zero-Knowledge Dark-Pool Clearing & Public Solvency",
+        "768B Ergo 6.0.8 Sigma L1 dark-pool bills: Pedersen splits, 1-of-4 ring factoring, "
+        "Chaum-Pedersen viewing-key audits, anti-FTX public solvency. Zero SNARKs, zero trusted setup.",
+        "og-privacy.png",
+        stroke="A78BFA",
+    ) + f"""<style>
+{_TERMINAL_CSS}
 :root{{--bg:#05070B;--panel:#0A0F17;--line:rgba(248,250,252,.12);--fg:#F8FAFC;--muted:#94A3B8;--em:#34D399;--em2:#6EE7B7;--gold:#E5B969;--vio:#A78BFA}}
 *{{box-sizing:border-box}}
 body{{margin:0;min-height:100vh;background:radial-gradient(ellipse 85% 45% at 50% 0%,rgba(167,139,250,.11),transparent 58%),radial-gradient(ellipse 65% 35% at 85% 10%,rgba(52,211,153,.09),transparent 60%),var(--bg);
@@ -687,8 +728,19 @@ h1 em{{color:var(--em2);font-style:italic}}
 .card strong.em{{color:var(--em2)}}.card strong.gold{{color:var(--gold)}}.card strong.vio{{color:#DDD6FE}}
 .card span{{display:block;margin-top:4px;font:500 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}}
 .sec{{margin-top:26px;font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}}
-.labs{{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:14px;margin-top:12px}}
-.lab{{background:#070C14;border:1px solid rgba(167,139,250,.32);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px}}
+.actions{{display:flex;gap:14px;align-items:stretch;flex-wrap:wrap;margin-top:12px}}
+.actions .terminal{{flex:1 1 340px;min-width:0}}
+#btn-run-all{{flex:1 1 270px;min-height:52px;font-size:15px}}
+.verdict{{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.03em;color:#ddd6fe;background:#211937;
+padding:7px 12px;border-radius:12px;align-self:flex-start;overflow-wrap:anywhere}}
+.verdict:empty{{display:none}}
+.verdict.pass{{color:var(--em2);background:#08271f}}
+.verdict.fail{{color:#fecaca;background:#351a24}}
+#summary{{margin-top:12px;text-align:center;font-size:14px;border:1px solid;padding:12px}}
+summary{{cursor:pointer;color:var(--muted);font:13px/1.6 ui-monospace,monospace}}
+summary:hover{{color:var(--fg)}}
+.labs{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:14px;margin-top:14px}}
+.lab{{min-width:0;background:#070C14;border:1px solid rgba(167,139,250,.32);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px}}
 .lab h3{{margin:0;font:600 17px/1.25 system-ui,sans-serif;color:var(--fg)}}
 .lab p{{margin:0;font-size:13.5px;color:var(--muted)}}
 .controls{{display:flex;gap:10px;flex-wrap:wrap;align-items:end}}
@@ -700,6 +752,9 @@ button{{background:var(--em);color:#04100C;border:0;border-radius:8px;font:700 1
 button:hover{{background:var(--em2)}}
 button.vio{{background:var(--vio);color:#0B0617}}
 button.vio:hover{{background:#C4B5FD}}
+.lab button,#btn-run-all{{max-width:100%;white-space:normal;line-height:1.4}}
+button:disabled{{cursor:wait;opacity:.65}}
+input{{min-width:0}}
 pre{{margin:0;padding:14px;border-radius:10px;background:#04070D;border:1px solid var(--line);color:#CBD5E1;
 font:12px/1.48 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;white-space:pre-wrap;word-break:break-word;max-height:310px}}
 .meta{{font:12px/1.75 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);margin-top:12px;background:#070B12;border:1px solid var(--line);border-radius:10px;padding:14px;overflow-wrap:anywhere}}
@@ -709,16 +764,23 @@ font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute
 <header><div><a href="/">← PEER OBSERVATORY</a> · <a href="/bank">SMART-CONTRACT BANK →</a></div>
 <span class="pill"><span class="dot"></span><span>V15 ZK DARK-POOL · ERGO 6.0.8 SIGMA · {esc(v15_proofs)} L1 PROOFS · 0 TRUSTED SETUP</span></span></header>
 <h1>Private Dark-Pool Clearing. <em>Public Mathematical Solvency.</em></h1>
-<p class="sub">Transparent ledgers leak every client, margin, and supplier to competitors; Monero hides solvency and invites FTX-style fraud; Zcash requires heavy zk-SNARK circuits. <strong>Valun V15</strong> runs natively inside unmodified <strong>Ergo 6.0.8 Sigma L1</strong>: homomorphic Pedersen commitments (<code>C = v·H + r·G</code>), unlinkable DH stealth keys, <strong>1-of-4 Anonymous Acceptance House Ring Signatures</strong> (<code>SigmaOr</code>), Zcash-style Read-Only Viewing Keys with native Chaum-Pedersen <code>proveDHTuple</code> auditor proofs, and <strong>Public Zero-Knowledge Reserve Solvency</strong> over an encrypted customer book.</p>
+<p class="sub">Shield and audit a bill, test a split and check reserves across five hidden bills.
+The peer receives your inputs and generates demo keys. Use sample data only. No wallet or funds required.</p>
 
 <section class="grid">
 <div class="card"><strong class="vio">{esc(str(v15b.get("ergo_tree_bytes", 768)))}B / {esc(str(v15v.get("ergo_tree_bytes", 582)))}B</strong><span>V15 Bill / Solvency Vault ErgoTree</span></div>
 <div class="card"><strong class="em">329 / 297 / 316 / 449</strong><span>Ergo 6.0.8 JIT Cost (Split · Ring · DHT · Solvency)</span></div>
 <div class="card"><strong class="gold">{esc(v15_proofs)} V15 · {esc(total_vm)} Total</strong><span>Unmodified Ergo 6.0.8 Sigma VM Proofs</span></div>
-<div class="card"><strong class="em">0 Bytes Leaked</strong><span>Amounts · Counterparties · Underwriting House</span></div>
+<div class="card"><strong class="em">Hidden on-chain</strong><span>Amounts · Counterparties · Underwriting House</span></div>
 </section>
 
-<div class="sec">Interactive Live Zero-Knowledge Proof Workbench (Real secp256k1 Cryptography — Zero Mocks)</div>
+<div class="sec">Live secp256k1 proofs · Inspect each JSON receipt</div>
+<div class="actions">
+<button type="button" id="btn-run-all">Run All 4 Live ZK Proofs (~1s)</button>
+<div class="terminal"><code id="privacy-cmd">uvx valun-core privacy demo</code>
+<button type="button" class="vio" hidden data-copy="privacy-cmd">Copy</button></div>
+</div>
+<div id="summary" class="verdict" role="status"></div>
 <section class="labs">
 
 <div class="lab">
@@ -729,16 +791,18 @@ font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute
 <div class="field"><label for="zk-spec">Private Work / Trade Spec</label><input id="zk-spec" type="text" value="gpu-cluster-clearing-epoch-15"></div>
 <button type="button" class="vio" id="btn-shield">Shield Bill &amp; Ring Sign</button>
 </div>
-<pre id="out-shield">Click "Shield Bill &amp; Ring Sign" to inspect zero-leakage R4..R9 box registers + 1-of-4 house ring proof.</pre>
+<div id="verdict-shield" class="verdict" role="status"></div>
+<details hidden><summary>JSON receipt</summary><pre id="out-shield"></pre></details>
 </div>
 
 <div class="lab">
 <div><h3>2. Zcash-Style Viewing-Key Decrypt &amp; Auditor Cert</h3>
-<p>Uses ONLY the Read-Only Viewing Key (no spend key!) to decrypt <code>R9</code>, verify the Pedersen opening, and mint a stateless <strong>Chaum-Pedersen <code>proveDHTuple</code></strong> single-bill auditor certificate without exposing <code>view_sk</code>.</p></div>
+<p>The peer uses the demo viewing key to decrypt <code>R9</code> and verify the Pedersen opening. The auditor receives a <strong>Chaum-Pedersen <code>proveDHTuple</code></strong> certificate without the viewing key. Run this lab directly to shield a bill first.</p></div>
 <div class="controls">
 <button type="button" id="btn-audit">Decrypt &amp; Issue Chaum-Pedersen Audit Cert</button>
 </div>
-<pre id="out-audit">First click Step 1 (or click directly — we will auto-shield a bill and verify its Chaum-Pedersen DHTuple audit cert).</pre>
+<div id="verdict-audit" class="verdict" role="status"></div>
+<details hidden><summary>JSON receipt</summary><pre id="out-audit"></pre></details>
 </div>
 
 <div class="lab">
@@ -749,18 +813,20 @@ font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute
 <div class="field"><label for="sp-0">Split A (ERG)</label><input id="sp-0" type="number" step="0.1" min="0.1" value="0.6"></div>
 <button type="button" class="vio" id="btn-split">Prove ZK Split + Attack Test</button>
 </div>
-<pre id="out-split">Zero amounts appear in the proof — Ergo 6.0.8 enforces this on-chain at JIT cost 329.</pre>
+<div id="verdict-split" class="verdict" role="status"></div>
+<details hidden><summary>JSON receipt</summary><pre id="out-split"></pre></details>
 </div>
 
 <div class="lab">
 <div><h3>4. Dark-Pool Aggregate Bank Solvency (Anti-FTX Proof)</h3>
-<p>Homomorphically sums <code>5</code> encrypted customer bills (<code>6.0 ERG</code> hidden across 5 commitments) into vault register <code>R6</code> and proves <code>10.0 ERG ≥ 6.0 + 2.0 floor</code> while disclosing <strong>0 individual clients</strong> + rejecting off-book omission.</p></div>
+<p>Five hidden bills total <code>6.0 ERG</code>. Test whether reserves cover that sum plus the floor, then see what happens when the bank omits a bill. The proof discloses the total while keeping each bill amount private.</p></div>
 <div class="controls">
 <div class="field"><label for="sv-res">Bank Reserve (ERG)</label><input id="sv-res" type="number" step="0.5" min="1.0" value="10.0"></div>
 <div class="field"><label for="sv-flr">Min Floor (ERG)</label><input id="sv-flr" type="number" step="0.5" min="0.5" value="2.0"></div>
 <button type="button" id="btn-solvency">Prove Public ZK Solvency</button>
 </div>
-<pre id="out-solvency">Click to prove 100%+ bank solvency over 5 hidden dark-pool bills AND test FTX off-book omission rejection.</pre>
+<div id="verdict-solvency" class="verdict" role="status"></div>
+<details hidden><summary>JSON receipt</summary><pre id="out-solvency"></pre></details>
 </div>
 
 </section>
@@ -770,71 +836,129 @@ font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute
 {_c_row("V15 ZK Dark-Pool Bill", v15b, "v15_zk_dark_pool_bill")}
 {_c_row("V15 ZK Solvency Vault", v15v, "v15_zk_solvency_vault")}
 <div><strong>NUMS Pedersen Generator H:</strong> <code>{esc(nums_h)}</code> (<code>0x02 || sha256("valun/v15/pedersen-H/1:" || 0x02)</code> — zero trapdoor!)</div>
-<div><strong>Terminal Proof (1 Command):</strong> <code>uvx valun-core privacy demo</code> · <strong>Peer Key:</strong> <code>{esc(card.bank_pubkey33.hex())}</code></div>
+<div><strong>Peer Key:</strong> <code>{esc(card.bank_pubkey33.hex())}</code></div>
 </div>
 
 <nav><div><a href="/">Peer Observatory</a> · <a href="/bank">Smart-Contract Bank</a> · <a href="/bank/reserves.json">Signed Proof-of-Reserves JSON</a> · <a href="https://github.com/fitzss/valun-core">GitHub ↗</a></div>
 <span>Native Ergo 6.0.8 Sigma Protocols · Zero Trusted Setup · Zero zk-SNARK Circuits · MIT</span></nav>
 
 <script>
+{_COPY_JS}"""
+    script = """
 let lastShield=null;
-const outShield=document.getElementById('out-shield');
-const outAudit=document.getElementById('out-audit');
-const outSplit=document.getElementById('out-split');
-const outSolv=document.getElementById('out-solvency');
+const nano=id=>Math.round(Number(by(id).value)*1e9);
+const labs={
+  shield:{
+    path:'/bank/privacy/shield-bill',
+    payload:()=>({amount_nanoerg:nano('zk-amt'),work_spec:by('zk-spec').value.trim()||'confidential-trade'}),
+    verified:j=>j.nums_pedersen_h_verified===true && j.public_onchain_box_registers?.R5_stealth_one_time_pubkey_hex
+      && j.public_leakage_audit?.amount_visible_onchain===false
+      && j.anonymous_1of4_house_ring_sig?.ring_size===4 && j.anonymous_1of4_house_ring_sig.verified===true,
+    success:'STEALTH + 1-OF-4 RING VERIFIED'
+  },
+  audit:{
+    path:'/bank/privacy/view-decrypt',
+    payload:()=>{
+      const vk=lastShield?.demo_recipient_read_only_viewing_key;
+      if(!vk)throw Error('Shield a bill first');
+      return {
+        view_secret_hex:vk.view_secret_hex,spend_pubkey_hex:vk.spend_pubkey_hex,
+        public_registers:lastShield.public_onchain_box_registers,expected_work_spec:lastShield.work_spec_echo_private
+      };
+    },
+    verified:j=>j.decrypted?.pedersen_commitment_verified===true && j.decrypted.work_spec_matches===true
+      && j.audit_cert_stateless_verified===true && j.master_view_key_exposed_to_auditor===false,
+    success:'DHTUPLE AUDIT PASS · VIEW_SK NEVER EXPOSED TO AUDITOR'
+  },
+  split:{
+    path:'/bank/privacy/zk-conservation',
+    payload:()=>{
+      const total=nano('sp-in'),a=nano('sp-0');
+      return {v_in_nanoerg:total,v_out0_nanoerg:a,v_out1_nanoerg:total-a};
+    },
+    verified:j=>j.conservation_verified===true && j.adversarial_inflation_attack_rejected===true,
+    success:'SPLIT VERIFIED · +0.10 ERG INFLATION REJECTED'
+  },
+  solvency:{
+    path:'/bank/privacy/zk-solvency',
+    payload:()=>({reserve_nanoerg:nano('sv-res'),min_reserve_floor_nanoerg:nano('sv-flr')}),
+    verified:j=>j.solvency_verified===true && j.proof?.bill_count===5
+      && j.individual_clients_or_amounts_disclosed===0 && j.ftx_off_book_omission_rejected===true,
+    success:'SOLVENT OVER 5 HIDDEN BILLS · FTX OMISSION REJECTED'
+  }
+};
 
-async function postJson(url,body){{
-  const r=await fetch(url,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
-  return await r.json();
-}}
+function verdict(el,message='',state=''){
+  el.className='verdict '+state;
+  el.textContent=message;
+}
 
-async function runShield(){{
-  outShield.textContent='Generating stealth keypair, Pedersen commitment C=v*H+r*G, viewing envelope & 1-of-4 CDS ring signature...';
-  const amt=Math.round(Number(document.getElementById('zk-amt').value)*1e9);
-  const spec=document.getElementById('zk-spec').value.trim()||'confidential-trade';
-  const j=await postJson('/bank/privacy/shield-bill',{{amount_nanoerg:amt,work_spec:spec}});
-  if(j.ok)lastShield=j;
-  outShield.textContent=JSON.stringify(j,null,2);
-  return j;
-}}
+function resetLab(name){
+  verdict(by('verdict-'+name));
+  const out=by('out-'+name);
+  out.textContent='';
+  out.parentElement.hidden=true;
+  out.parentElement.open=false;
+  if(name==='shield'){
+    lastShield=null;
+    resetLab('audit');
+  }
+}
 
-document.getElementById('btn-shield').onclick=()=>runShield().catch(e=>{{outShield.textContent='Error: '+e;}});
+async function runLab(name){
+  const lab=labs[name],pill=by('verdict-'+name),out=by('out-'+name);
+  verdict(pill,'VERIFYING…');
+  try{
+    const response=await fetch(lab.path,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(lab.payload()),signal:AbortSignal.timeout?.(15000)
+    });
+    const receipt=await response.json();
+    out.textContent=JSON.stringify(receipt,null,2);
+    out.parentElement.hidden=false;
+    if(!response.ok||receipt?.ok!==true||!lab.verified(receipt)){
+      throw Error(receipt?.message||receipt?.error||'Check the JSON receipt');
+    }
+    if(name==='shield')lastShield=receipt;
+    verdict(pill,lab.success,'pass');
+    return true;
+  }catch(e){
+    verdict(pill,'NOT VERIFIED · '+e.message,'fail');
+    return false;
+  }
+}
 
-document.getElementById('btn-audit').onclick=async()=>{{
-  try{{
-    if(!lastShield)await runShield();
-    if(!lastShield||!lastShield.demo_recipient_read_only_viewing_key)throw new Error('No shielded bill available');
-    outAudit.textContent='Decrypting R9 with Read-Only Viewing Key & verifying Chaum-Pedersen proveDHTuple auditor certificate...';
-    const vk=lastShield.demo_recipient_read_only_viewing_key;
-    const j=await postJson('/bank/privacy/view-decrypt',{{
-      view_secret_hex:vk.view_secret_hex,
-      spend_pubkey_hex:vk.spend_pubkey_hex,
-      public_registers:lastShield.public_onchain_box_registers,
-      expected_work_spec:lastShield.work_spec_echo_private
-    }});
-    outAudit.textContent=JSON.stringify(j,null,2);
-  }}catch(e){{outAudit.textContent='Error: '+e;}}
-}};
+const summary=by('summary');
+const controls=document.querySelectorAll('#btn-run-all,.lab button,.lab input');
+async function run(name){
+  const all=!name;
+  const steps=all?Object.keys(labs):name==='audit'&&!lastShield?['shield','audit']:[name];
+  for(const el of controls)el.disabled=true;
+  try{
+    verdict(summary);
+    steps.forEach(resetLab);
+    let passed=0;
+    for(const [i,step] of steps.entries()){
+      if(all)verdict(summary,'VERIFYING '+(i+1)+'/4 · '+step.toUpperCase());
+      if(await runLab(step))passed++;
+    }
+    if(all){
+      if(passed===4)verdict(summary,'4/4 LIVE SECP256K1 ZK PROOFS VERIFIED · 2 ADVERSARIAL ATTACKS REJECTED','pass');
+      else verdict(summary,passed+'/4 VERIFIED · Review the failed checks below.','fail');
+    }
+  }finally{
+    for(const el of controls)el.disabled=false;
+  }
+}
 
-document.getElementById('btn-split').onclick=async()=>{{
-  try{{
-    outSplit.textContent='Proving homomorphic Pedersen conservation C_in == C_out0 * C_out1 * deltaR + running inflation attack...';
-    const vIn=Math.round(Number(document.getElementById('sp-in').value)*1e9);
-    const v0=Math.round(Number(document.getElementById('sp-0').value)*1e9);
-    const v1=vIn-v0;
-    const j=await postJson('/bank/privacy/zk-conservation',{{v_in_nanoerg:vIn,v_out0_nanoerg:v0,v_out1_nanoerg:v1}});
-    outSplit.textContent=JSON.stringify(j,null,2);
-  }}catch(e){{outSplit.textContent='Error: '+e;}}
-}};
-
-document.getElementById('btn-solvency').onclick=async()=>{{
-  try{{
-    outSolv.textContent='Summing 5 encrypted dark-pool bill commitments homomorphically & verifying solvency + FTX omission attack...';
-    const res=Math.round(Number(document.getElementById('sv-res').value)*1e9);
-    const flr=Math.round(Number(document.getElementById('sv-flr').value)*1e9);
-    const j=await postJson('/bank/privacy/zk-solvency',{{reserve_nanoerg:res,min_reserve_floor_nanoerg:flr}});
-    outSolv.textContent=JSON.stringify(j,null,2);
-  }}catch(e){{outSolv.textContent='Error: '+e;}}
-}};
+by('btn-run-all').onclick=()=>run();
+for(const name of Object.keys(labs)){
+  const button=by('btn-'+name);
+  button.onclick=()=>run(name);
+  button.closest('.lab').oninput=()=>{
+    verdict(summary);
+    resetLab(name);
+  };
+}
 </script></div></body></html>"""
-    return page.encode("utf-8")
+    return (page + script).encode("utf-8")

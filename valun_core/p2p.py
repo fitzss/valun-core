@@ -1172,16 +1172,20 @@ class DirectPeerTransport:
 
                 def _send_cors_headers(self) -> None:
                     self.send_header("Access-Control-Allow-Origin", "*")
-                    self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                    self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
                     self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
+
+                def _finish_response(self, body: bytes) -> None:
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    if self.command != "HEAD":
+                        self.wfile.write(body)
 
                 def _send_cbor(self, status: int, body: bytes) -> None:
                     self.send_response(status)
                     self._send_cors_headers()
                     self.send_header("Content-Type", CBOR_CONTENT_TYPE)
-                    self.send_header("Content-Length", str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
+                    self._finish_response(body)
 
                 def _send_json(self, status: int, payload: dict[str, Any]) -> None:
                     body = json.dumps(payload, sort_keys=True).encode("utf-8")
@@ -1189,15 +1193,26 @@ class DirectPeerTransport:
                     self._send_cors_headers()
                     self.send_header("Content-Type", "application/json; charset=utf-8")
                     self.send_header("Cache-Control", "no-store")
-                    self.send_header("Content-Length", str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
+                    self._finish_response(body)
+
+                def _send_html(self, body: bytes) -> None:
+                    self.send_response(200)
+                    self._send_cors_headers()
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Vary", "Accept")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self._finish_response(body)
 
                 def do_OPTIONS(self) -> None:
                     self.send_response(204)
                     self._send_cors_headers()
                     self.send_header("Content-Length", "0")
                     self.end_headers()
+
+                def do_HEAD(self) -> None:
+                    # Keep GET negotiation and error responses identical. Only the final write differs.
+                    self.do_GET()
 
                 def do_GET(self) -> None:
                     path = urllib.parse.urlsplit(self.path).path
@@ -1231,16 +1246,7 @@ class DirectPeerTransport:
                         try:
                             if path == "/" and prefers_html(self.headers):
                                 status = get_status() if get_status is not None else {"ok": True}
-                                body = observatory(status, get_card())
-                                self.send_response(200)
-                                self._send_cors_headers()
-                                self.send_header("Content-Type", "text/html; charset=utf-8")
-                                self.send_header("Cache-Control", "no-store")
-                                self.send_header("Vary", "Accept")
-                                self.send_header("X-Content-Type-Options", "nosniff")
-                                self.send_header("Content-Length", str(len(body)))
-                                self.end_headers()
-                                self.wfile.write(body)
+                                self._send_html(observatory(status, get_card()))
                                 return
                             if get_status is not None:
                                 self._send_json(200, get_status())
@@ -1275,16 +1281,7 @@ class DirectPeerTransport:
                         try:
                             bstat = get_bank_status()
                             if prefers_html(self.headers):
-                                body = privacy_lab(bstat, get_card())
-                                self.send_response(200)
-                                self._send_cors_headers()
-                                self.send_header("Content-Type", "text/html; charset=utf-8")
-                                self.send_header("Cache-Control", "no-store")
-                                self.send_header("Vary", "Accept")
-                                self.send_header("X-Content-Type-Options", "nosniff")
-                                self.send_header("Content-Length", str(len(body)))
-                                self.end_headers()
-                                self.wfile.write(body)
+                                self._send_html(privacy_lab(bstat, get_card()))
                                 return
                             sc = bstat.get("smart_contracts", {})
                             self._send_json(
@@ -1314,16 +1311,7 @@ class DirectPeerTransport:
                         try:
                             bstat = get_bank_status()
                             if path == "/bank" and prefers_html(self.headers):
-                                body = bank_console(bstat, get_card())
-                                self.send_response(200)
-                                self._send_cors_headers()
-                                self.send_header("Content-Type", "text/html; charset=utf-8")
-                                self.send_header("Cache-Control", "no-store")
-                                self.send_header("Vary", "Accept")
-                                self.send_header("X-Content-Type-Options", "nosniff")
-                                self.send_header("Content-Length", str(len(body)))
-                                self.end_headers()
-                                self.wfile.write(body)
+                                self._send_html(bank_console(bstat, get_card()))
                                 return
                             self._send_json(200, bstat)
                         except Exception as exc:
