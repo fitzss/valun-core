@@ -30,9 +30,12 @@ Live Ergo Chain Observer:
 
 from __future__ import annotations
 
+import hmac
 import importlib.resources
 import json
+import os
 import sqlite3
+import struct
 import threading
 import time
 import urllib.error
@@ -44,20 +47,30 @@ from .acceptance_house import PROOF_ACCEPTANCE, SpecialistHouseProfile
 from .cbor import blake2b256, check_atomic_u64, domain_hash_cbor
 from .clearing import ClearingEdge, solve_canonical_circulation
 from .discounting import v08_purchase_amount, v08_risk_1_bid_bps
-from .ergo_mainnet import ErgoMainnetClient, ErgoMainnetError
+from .ergo_mainnet import (
+    ErgoMainnetClient,
+    ErgoMainnetError,
+    decode_mainnet_p2pk_address,
+    decode_sigma_coll_byte,
+    decode_sigma_coll_long,
+    decode_sigma_group_element,
+)
+from .ergo_sigma_prover import ProtocolBoundedBankSigner, SigmaProverError
 from .mainnet_scale import get_scale_health
 from .ergo_tx import (
     DEFAULT_TX_FEE_NANOERG,
     ERGO_MINER_FEE_TREE_HEX,
+    compute_ergo_box_id,
     p2pk_ergo_tree_hex,
     sigma_byte,
     sigma_coll_byte,
+    sigma_coll_group_element,
     sigma_coll_int,
     sigma_coll_long,
     sigma_group_element,
     sigma_long,
 )
-from .schnorr import KeyPair, validate_pubkey
+from .schnorr import G, KeyPair, N, _point_add, _point_mul, decode_point, encode_point, validate_pubkey
 from .treasury import (
     HIGH_WATER_TRIGGER_NANOERG,
     OPERATING_FLOAT_FLOOR_NANOERG,
@@ -76,6 +89,8 @@ from .treasury import (
 from .zk_privacy import (
     NUMS_H_HEX,
     StealthIdentity,
+    _hash_to_scalar,
+    _note_stream_pad,
     create_selective_disclosure_audit_cert,
     create_shielded_dark_pool_bill,
     decrypt_with_viewing_key,
@@ -144,6 +159,16 @@ CREATE TABLE IF NOT EXISTS bank_revenue_events (
     loss_nanoerg INTEGER NOT NULL,
     tx_ref TEXT,
     created_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS bank_v15_vault_state (
+    vault_box_id TEXT PRIMARY KEY,
+    vault_nft_id TEXT NOT NULL,
+    active_bills INTEGER NOT NULL,
+    total_liabilities_nanoerg INTEGER NOT NULL,
+    r_liab_scalar_hex TEXT NOT NULL,
+    c_liab_hex TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
 ) STRICT;
 """
 
@@ -256,6 +281,7 @@ class AutonomousBankEngine:
         mainnet_client: ErgoMainnetClient | None = None,
         get_avl_digest_hex: Callable[[], str] | None = None,
         house_profile: SpecialistHouseProfile | None = None,
+        hot_signer: ProtocolBoundedBankSigner | None = None,
     ) -> None:
         validate_pubkey(bank_hot_pubkey33)
         self._conn = conn
@@ -263,6 +289,7 @@ class AutonomousBankEngine:
         self.bank_hot_pubkey33 = bytes(bank_hot_pubkey33)
         self._sign_fn = sign_fn
         self._derive_blinding_fn = derive_blinding_fn
+        self._hot_signer = hot_signer
         # Separate owner cold key defaults to deterministic derived pubkey if not explicitly configured
         if owner_cold_pubkey33 is not None:
             validate_pubkey(owner_cold_pubkey33)
@@ -1075,6 +1102,9 @@ class AutonomousBankEngine:
                 "prepare_mainnet_zk_bill": "POST /bank/mainnet/prepare-zk-bill",
                 "audit_mainnet_zk_bills": "POST /bank/mainnet/audit-zk-bills",
                 "broadcast_mainnet_tx": "POST /bank/mainnet/broadcast",
+                "hot_sign_v15_underwrite": "POST /bank/mainnet/hot-sign/v15-underwrite",
+                "hot_sign_v15_solvency": "POST /bank/mainnet/hot-sign/v15-solvency",
+                "hot_sign_v12_toll_anchor": "POST /bank/mainnet/hot-sign/v12-toll-anchor",
                 "underwrite": "POST /bank/quote/underwrite",
                 "discount": "POST /bank/quote/discount",
                 "clearing": "POST /bank/clear/quote",
@@ -1586,4 +1616,679 @@ class AutonomousBankEngine:
             "bilateral_amounts_disclosed": 0,
             "reserve_erg_outflow_nanoerg": 0,
             "proof": proof,
+        }
+
+    # ------------------------------------------------------------------
+    # Autonomous Protocol-Bounded `bankHotPk` Ergo 6.0.8 L1 Sigma Signers
+    # ------------------------------------------------------------------
+
+    def _require_hot_signer(self) -> ProtocolBoundedBankSigner:
+        if self._hot_signer is None:
+            raise BankEngineError(
+                "protocol-bounded bankHotPk Ergo L1 signer is not configured on this node",
+                error_code="E_HOT_SIGNER_DISABLED",
+            )
+        return self._hot_signer
+
+    def _normalize_box_regs(self, raw_regs: Any) -> dict[str, str]:
+        out: dict[str, str] = {}
+        if isinstance(raw_regs, dict):
+            for k, v in raw_regs.items():
+                if isinstance(v, dict) and isinstance(v.get("serializedValue"), str):
+                    out[str(k)] = v["serializedValue"]
+                elif isinstance(v, str):
+                    out[str(k)] = v
+        return out
+
+    def _derive_scalar(self, domain: bytes, context: bytes) -> int:
+        if self._derive_blinding_fn is not None:
+            s = int(self._derive_blinding_fn(domain, context)) % N
+            if s != 0:
+                return s
+        s = int.from_bytes(blake2b256(domain + self.bank_hot_pubkey33 + context), "big") % N
+        return s if s != 0 else 1
+
+    def _resolve_v15_vault_blinding(
+        self,
+        *,
+        vault_box_id: str,
+        vault_nft_id32: bytes,
+        c_liab33: bytes,
+        active_bills: int,
+        explicit_total_liab: int | None = None,
+        explicit_r_liab_hex: str | None = None,
+    ) -> tuple[int, int]:
+        """Resolve exact `(total_liab_nanoerg, r_liab_scalar)` matching `R6 = C_liab` deterministically."""
+        # 1. Explicit witness override (must match R6 = L*H + r*G algebraically!)
+        if explicit_total_liab is not None and explicit_r_liab_hex:
+            r_sc = int(explicit_r_liab_hex, 16) % N
+            c_chk, _ = pedersen_commit(int(explicit_total_liab), r_sc)
+            if c_chk != c_liab33:
+                raise BankEngineError("explicit (total_liab, r_liab) does not match vault R6", error_code="E_BAD_RLIAB")
+            return int(explicit_total_liab), r_sc
+
+        # 2. Local SQLite vault state table (persists across Action 0 transitions)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT total_liabilities_nanoerg, r_liab_scalar_hex, c_liab_hex FROM bank_v15_vault_state WHERE vault_box_id = ?",
+                (vault_box_id,),
+            ).fetchone()
+            if row is not None and str(row["c_liab_hex"]) == c_liab33.hex():
+                return int(row["total_liabilities_nanoerg"]), int(str(row["r_liab_scalar_hex"]), 16)
+
+        # 3. Deterministic genesis derivation for active_bills == 0 (`C_liab_0 = 0*H + r_0*G`)
+        if active_bills == 0:
+            r0 = self._derive_scalar(b"valun/v15/vault-genesis-r0/1", bytes(vault_nft_id32))
+            c0, _ = pedersen_commit(0, r0)
+            if c0 == c_liab33:
+                return 0, r0
+
+        raise BankEngineError(
+            "cannot resolve aggregate blinding r_liab for this V15 vault box (pass recorded state or genesis vault)",
+            error_code="E_UNKNOWN_V15_RLIAB",
+        )
+
+    def _record_v15_vault_state(
+        self,
+        *,
+        vault_box_id: str,
+        vault_nft_id: str,
+        active_bills: int,
+        total_liab: int,
+        r_liab: int,
+        c_liab33: bytes,
+    ) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO bank_v15_vault_state (
+                    vault_box_id, vault_nft_id, active_bills, total_liabilities_nanoerg,
+                    r_liab_scalar_hex, c_liab_hex, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(vault_box_id) DO UPDATE SET
+                    active_bills = excluded.active_bills,
+                    total_liabilities_nanoerg = excluded.total_liabilities_nanoerg,
+                    r_liab_scalar_hex = excluded.r_liab_scalar_hex,
+                    c_liab_hex = excluded.c_liab_hex,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    vault_box_id,
+                    vault_nft_id,
+                    int(active_bills),
+                    int(total_liab),
+                    f"{int(r_liab):064x}",
+                    c_liab33.hex(),
+                    int(time.time()),
+                ),
+            )
+            self._conn.commit()
+
+    def _select_live_vault_box(
+        self,
+        *,
+        p2s_address: str,
+        provided_vault_box: dict[str, Any] | None,
+        vault_box_id: str | None,
+    ) -> dict[str, Any]:
+        if provided_vault_box is not None:
+            return provided_vault_box
+        boxes = self.mainnet_client.fetch_unspent_boxes(p2s_address, limit=25)
+        for b in boxes:
+            if vault_box_id and str(b.get("boxId")) != vault_box_id:
+                continue
+            regs = self._normalize_box_regs(b.get("additionalRegisters"))
+            r4_hex = regs.get("R4")
+            if not r4_hex:
+                continue
+            try:
+                keys66 = decode_sigma_coll_byte(r4_hex)
+            except Exception:
+                continue
+            if len(keys66) == 66 and keys66[33:66] == self.bank_hot_pubkey33:
+                return b
+        raise BankEngineError(
+            "no unspent live Mainnet vault box matching this node's bankHotPk found",
+            error_code="E_VAULT_NOT_FOUND",
+        )
+
+    def hot_sign_v15_underwrite(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Autonomously sign V15 Solvency Vault Action 0 (`BLINDED UNDERWRITE`) via pure-Python Ergo L1 Sigma Prover.
+
+        Produces exact 88-byte `CAND(ProveDlog(deltaR), ProveDlog(bankHotPk))` proof on INPUTS(0) and
+        a statelessly verified V16 64-bit ZK Range Proof on the spawned V15 Shielded Dark-Pool Bill!
+        """
+        signer = self._require_hot_signer()
+        vault_box = self._select_live_vault_box(
+            p2s_address=self.mainnet_client.v15_solvency_vault_meta["p2s_address"],
+            provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
+            vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+        )
+        v_regs = self._normalize_box_regs(vault_box.get("additionalRegisters"))
+        meta = decode_sigma_coll_long(v_regs["R5"])
+        min_floor, max_bills, active_bills = meta
+        c_liab_in33 = decode_sigma_group_element(v_regs["R6"])
+        nft_id_hex = str(vault_box["assets"][0]["tokenId"])
+        nft_id32 = bytes.fromhex(nft_id_hex)
+        vault_val = int(vault_box["value"])
+
+        total_liab_in, r_liab_in = self._resolve_v15_vault_blinding(
+            vault_box_id=str(vault_box["boxId"]),
+            vault_nft_id32=nft_id32,
+            c_liab33=c_liab_in33,
+            active_bills=active_bills,
+            explicit_total_liab=int(payload["current_total_liabilities_nanoerg"]) if payload.get("current_total_liabilities_nanoerg") is not None else None,
+            explicit_r_liab_hex=str(payload["current_r_liab_hex"]).strip() if payload.get("current_r_liab_hex") else None,
+        )
+
+        hidden_face = int(payload.get("hidden_face_nanoerg", 10_000_000))
+        bill_collateral = int(payload.get("bill_collateral_nanoerg", 1_500_000))
+        work_spec = str(payload.get("work_spec") or "valun-v15-autonomous-mainnet-dark-bill").strip()
+        if hidden_face <= 0 or bill_collateral < 1_000_000:
+            raise BankEngineError("hidden_face_nanoerg > 0 and bill_collateral_nanoerg >= 1_000_000 required", error_code="E_BAD_BILL_PARAMS")
+
+        sponsor_utxos = payload.get("sponsor_utxos") if isinstance(payload.get("sponsor_utxos"), list) else []
+        sponsor_addr = str(payload.get("sponsor_address") or "").strip() or None
+        self_funded = len(sponsor_utxos) == 0 and not sponsor_addr
+
+        # Security guardrail: self-funded vault outflow fails closed on live Mainnet unless VALUN_OPERATOR_TOKEN matches!
+        if self_funded:
+            expected_tok = os.environ.get("VALUN_OPERATOR_TOKEN", "").strip()
+            provided_tok = str(payload.get("operator_token") or "").strip()
+            is_live_mainnet_node = bool(self.mainnet_client.primary_url or self.mainnet_client.secondary_url)
+            if is_live_mainnet_node and not expected_tok:
+                raise BankEngineError(
+                    "self-funded V15 Action 0 is locked until VALUN_OPERATOR_TOKEN is configured (supply sponsor_utxos for zero-outflow underwriting)",
+                    error_code="E_OPERATOR_TOKEN_NOT_CONFIGURED",
+                )
+            if expected_tok and not hmac.compare_digest(expected_tok, provided_tok):
+                raise BankEngineError(
+                    "self-funded V15 Action 0 requires valid operator_token (supply sponsor_utxos for permissionless zero-outflow underwriting)",
+                    error_code="E_OPERATOR_AUTH_REQUIRED",
+                )
+            outflow = bill_collateral + DEFAULT_TX_FEE_NANOERG
+            if outflow > 3_500_000:
+                raise BankEngineError("self-funded canary outflow exceeds 0.0035 ERG hard cap", error_code="E_SELF_FUND_CAP")
+            new_vault_val = vault_val - outflow
+        else:
+            new_vault_val = vault_val
+
+        new_total_liab = total_liab_in + hidden_face
+        if new_vault_val < new_total_liab + min_floor:
+            raise BankEngineError(
+                f"underwriting would breach 100%+ solvency floor: new_vault={new_vault_val} < {new_total_liab} + {min_floor}",
+                error_code="E_SOLVENCY_FLOOR_BREACH",
+            )
+
+        # Deterministically derive bill blinding & deltaR so aggregate r_liab_out is ALWAYS recoverable!
+        box_id_bytes = bytes.fromhex(str(vault_box["boxId"]))
+        r_bill = self._derive_scalar(b"valun/v15/action0-bill-r/1", box_id_bytes + blake2b256(work_spec.encode()))
+        delta_r = self._derive_scalar(b"valun/v15/action0-delta-r/1", box_id_bytes + hidden_face.to_bytes(8, "big"))
+        r_liab_out = (r_liab_in + r_bill + delta_r) % N
+        if r_liab_out == 0:
+            delta_r = (delta_r + 1) % N or 1
+            r_liab_out = (r_liab_in + r_bill + delta_r) % N
+
+        delta_r_pt33 = encode_point(_point_mul(delta_r, G))
+        c_bill33, _ = pedersen_commit(hidden_face, r_bill)
+        c_liab_out_pt = _point_add(_point_add(decode_point(c_liab_in33), decode_point(c_bill33)), decode_point(delta_r_pt33))
+        assert c_liab_out_pt is not None
+        c_liab_out33 = encode_point(c_liab_out_pt)
+        # Double-check homomorphic identity C_liab_out == new_total_liab*H + r_liab_out*G!
+        c_liab_check, _ = pedersen_commit(new_total_liab, r_liab_out)
+        assert c_liab_check == c_liab_out33
+
+        # Build recipient V15 Shielded Bill registers (with Zcash-style viewing key)
+        spend_hex = str(payload.get("recipient_spend_pubkey_hex") or "").strip()
+        view_hex = str(payload.get("recipient_view_pubkey_hex") or "").strip()
+        demo_vk: dict[str, str] | None = None
+        if spend_hex and view_hex:
+            recip_spend_pk = bytes.fromhex(spend_hex)
+            recip_view_pk = bytes.fromhex(view_hex)
+            validate_pubkey(recip_spend_pk)
+            validate_pubkey(recip_view_pk)
+        else:
+            demo_id = StealthIdentity.generate()
+            recip_spend_pk = demo_id.spend_kp.pubkey
+            recip_view_pk = demo_id.view_kp.pubkey
+            demo_vk = demo_id.export_read_only_viewing_key()
+
+        ephem_kp = KeyPair.generate()
+        shared_pt = _point_mul(int.from_bytes(ephem_kp.secret_bytes, "big"), decode_point(recip_view_pk))
+        assert shared_pt is not None
+        shared_s33 = encode_point(shared_pt)
+        tweak = _hash_to_scalar(b"valun/v15/stealth-tweak/1", shared_s33)
+        stealth_pt = _point_add(_point_mul(tweak, G), decode_point(recip_spend_pk))
+        assert stealth_pt is not None
+        stealth_pk33 = encode_point(stealth_pt)
+        salt16 = blake2b256(b"valun/v15/salt/1:" + box_id_bytes)[:16]
+        salted_spec_hash = blake2b256(salt16 + work_spec.encode("utf-8"))
+        payload56 = struct.pack(">Q", hidden_face) + r_bill.to_bytes(32, "big") + salt16
+        mac16 = blake2b256(b"valun/v15/note-mac/1:" + shared_s33 + payload56)[:16]
+        plain72 = payload56 + mac16
+        enc_note = bytes(a ^ b for a, b in zip(plain72, _note_stream_pad(shared_s33, len(plain72))))
+        ring_pks = [KeyPair.from_seed(f"valun/v15/live-house-ring/{i}".encode()).pubkey for i in range(4)]
+
+        # Generate & statelessly verify V16 64-bit ZK Range Proof on the newly underwritten bill!
+        range_proof = prove_pedersen_range64(value=hidden_face, blinding=r_bill)
+        assert verify_pedersen_range64(range_proof) is True
+
+        height = (
+            int(payload["creation_height"])
+            if payload.get("creation_height") is not None
+            else self.mainnet_client._resolve_live_height()
+        )
+        v15_bill_regs = {
+            "R4": sigma_coll_byte(ephem_kp.pubkey),
+            "R5": sigma_group_element(stealth_pk33),
+            "R6": sigma_group_element(c_bill33),
+            "R7": sigma_coll_group_element(ring_pks),
+            "R8": sigma_coll_byte(salted_spec_hash),
+            "R9": sigma_coll_byte(enc_note),
+        }
+        v15_vault_out = {
+            "value": new_vault_val,
+            "ergoTree": str(vault_box["ergoTree"]),
+            "assets": [{"tokenId": str(a["tokenId"]), "amount": int(a["amount"])} for a in vault_box["assets"]],
+            "creationHeight": height,
+            "additionalRegisters": {
+                "R4": v_regs["R4"],
+                "R5": sigma_coll_long([min_floor, max_bills, active_bills + 1]),
+                "R6": sigma_group_element(c_liab_out33),
+                "R7": v_regs["R7"],
+            },
+        }
+        v15_bill_out = {
+            "value": bill_collateral,
+            "ergoTree": self.mainnet_client.v15_dark_bill_meta["ergo_tree_hex"],
+            "assets": [],
+            "creationHeight": height,
+            "additionalRegisters": v15_bill_regs,
+        }
+        fee_out = {
+            "value": DEFAULT_TX_FEE_NANOERG,
+            "ergoTree": ERGO_MINER_FEE_TREE_HEX,
+            "assets": [],
+            "creationHeight": height,
+            "additionalRegisters": {},
+        }
+
+        inputs: list[dict[str, Any]] = [
+            {
+                "boxId": str(vault_box["boxId"]),
+                "extension": {"0": sigma_byte(0), "1": sigma_group_element(delta_r_pt33)},
+            }
+        ]
+        outputs: list[dict[str, Any]] = [v15_vault_out, v15_bill_out]
+        if not self_funded:
+            s_boxes = sponsor_utxos or self.mainnet_client.fetch_unspent_boxes(sponsor_addr or "", limit=25)
+            pure_s = [b for b in s_boxes if not (b.get("assets") or [])]
+            pure_s.sort(key=lambda b: int(b["value"]), reverse=True)
+            need_s = bill_collateral + DEFAULT_TX_FEE_NANOERG
+            sel_s: list[dict[str, Any]] = []
+            tot_s = 0
+            for b in pure_s:
+                sel_s.append(b)
+                tot_s += int(b["value"])
+                if tot_s >= need_s:
+                    break
+            if tot_s < need_s:
+                raise BankEngineError(f"insufficient sponsor ERG: have {tot_s}, need {need_s}", error_code="E_INSUFFICIENT_SPONSOR")
+            for b in sel_s:
+                inputs.append({"boxId": str(b["boxId"]), "extension": {}})
+            s_change = tot_s - need_s
+            if s_change >= 1_000_000:
+                s_tree = str(sel_s[0]["ergoTree"])
+                outputs.append({"value": s_change, "ergoTree": s_tree, "assets": [], "creationHeight": height, "additionalRegisters": {}})
+            elif s_change > 0:
+                v15_vault_out["value"] += s_change
+        outputs.append(fee_out)
+
+        unsigned_tx = {"inputs": inputs, "dataInputs": [], "outputs": outputs}
+        try:
+            sig_res = signer.sign_v15_blinded_underwrite(
+                vault_box=vault_box,
+                unsigned_tx=unsigned_tx,
+                delta_r_scalar=delta_r,
+            )
+        except SigmaProverError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+        tx_id = sig_res["tx_id"]
+        new_vault_box_id = compute_ergo_box_id(
+            value=int(v15_vault_out["value"]),
+            ergo_tree_hex=v15_vault_out["ergoTree"],
+            creation_height=height,
+            assets=v15_vault_out["assets"],
+            registers=v15_vault_out["additionalRegisters"],
+            tx_id_hex=tx_id,
+            index=0,
+        ).hex()
+        new_bill_box_id = compute_ergo_box_id(
+            value=int(v15_bill_out["value"]),
+            ergo_tree_hex=v15_bill_out["ergoTree"],
+            creation_height=height,
+            assets=[],
+            registers=v15_bill_out["additionalRegisters"],
+            tx_id_hex=tx_id,
+            index=1,
+        ).hex()
+
+        self._record_v15_vault_state(
+            vault_box_id=new_vault_box_id,
+            vault_nft_id=nft_id_hex,
+            active_bills=active_bills + 1,
+            total_liab=new_total_liab,
+            r_liab=r_liab_out,
+            c_liab33=c_liab_out33,
+        )
+
+        signed_inputs = [
+            {
+                "boxId": str(vault_box["boxId"]),
+                "spendingProof": {"proofBytes": sig_res["proof_bytes_hex"], "extension": sig_res["extension"]},
+            }
+        ]
+        for extra_in in inputs[1:]:
+            signed_inputs.append({"boxId": extra_in["boxId"], "spendingProof": {"proofBytes": "", "extension": {}}})
+
+        signed_tx = {"id": tx_id, "inputs": signed_inputs, "dataInputs": [], "outputs": outputs}
+        broadcast_res: dict[str, Any] | None = None
+        if bool(payload.get("auto_broadcast", False)):
+            if len(inputs) != 1:
+                raise BankEngineError("auto_broadcast only applies to 1-input self-funded V15 Action 0; co-sign sponsor inputs first", error_code="E_NEEDS_COSIGN")
+            try:
+                broadcast_res = self.mainnet_client.broadcast_signed_tx(signed_tx)
+            except ErgoMainnetError as exc:
+                raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+        return {
+            "ok": True,
+            "schema": "valun-v15-hot-sign-underwrite/1",
+            "tx_id": tx_id,
+            "fully_signed": len(inputs) == 1,
+            "sigma_proof": sig_res,
+            "new_vault_box_id": new_vault_box_id,
+            "new_vault_box": {**v15_vault_out, "boxId": new_vault_box_id, "transactionId": tx_id, "index": 0},
+            "new_bill_box_id": new_bill_box_id,
+            "active_bills_after": active_bills + 1,
+            "hidden_face_nanoerg": hidden_face,
+            "aggregate_liabilities_nanoerg": new_total_liab,
+            "c_liab_out_hex": c_liab_out33.hex(),
+            "v16_range64_bill_root_hex": range_proof["e_root_hex"],
+            "v16_range64_verified": True,
+            "demo_recipient_read_only_viewing_key": demo_vk,
+            "signed_tx" if len(inputs) == 1 else "partially_signed_tx": signed_tx,
+            "unsigned_tx": unsigned_tx,
+            "broadcast": broadcast_res,
+        }
+
+    def hot_sign_v15_solvency(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Autonomously sign V15 Solvency Vault Action 1 (`PUBLIC ZK SOLVENCY ATTESTATION`, ZERO vault outflow!).
+
+        Produces exact 88-byte `CAND(ProveDlog(rLiabPoint), ProveDlog(bankHotPk))` proof on INPUTS(0).
+        """
+        signer = self._require_hot_signer()
+        vault_box = self._select_live_vault_box(
+            p2s_address=self.mainnet_client.v15_solvency_vault_meta["p2s_address"],
+            provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
+            vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+        )
+        v_regs = self._normalize_box_regs(vault_box.get("additionalRegisters"))
+        meta = decode_sigma_coll_long(v_regs["R5"])
+        min_floor, max_bills, active_bills = meta
+        c_liab33 = decode_sigma_group_element(v_regs["R6"])
+        nft_id_hex = str(vault_box["assets"][0]["tokenId"])
+        vault_val = int(vault_box["value"])
+
+        total_liab, r_liab = self._resolve_v15_vault_blinding(
+            vault_box_id=str(vault_box["boxId"]),
+            vault_nft_id32=bytes.fromhex(nft_id_hex),
+            c_liab33=c_liab33,
+            active_bills=active_bills,
+            explicit_total_liab=int(payload["disclosed_total_liabilities_nanoerg"]) if payload.get("disclosed_total_liabilities_nanoerg") is not None else None,
+            explicit_r_liab_hex=str(payload["r_liab_hex"]).strip() if payload.get("r_liab_hex") else None,
+        )
+        r_liab_pt33 = encode_point(_point_mul(r_liab, G))
+
+        sponsor_utxos = payload.get("sponsor_utxos") if isinstance(payload.get("sponsor_utxos"), list) else []
+        sponsor_addr = str(payload.get("sponsor_address") or "").strip() or None
+        s_boxes = sponsor_utxos or (self.mainnet_client.fetch_unspent_boxes(sponsor_addr, limit=25) if sponsor_addr else [])
+        pure_s = [b for b in s_boxes if not (b.get("assets") or [])]
+        pure_s.sort(key=lambda b: int(b["value"]), reverse=True)
+        sel_s: list[dict[str, Any]] = []
+        tot_s = 0
+        for b in pure_s:
+            sel_s.append(b)
+            tot_s += int(b["value"])
+            if tot_s >= DEFAULT_TX_FEE_NANOERG:
+                break
+        if tot_s < DEFAULT_TX_FEE_NANOERG:
+            raise BankEngineError(
+                "V15 Action 1 (zero vault outflow) requires sponsor_utxos or sponsor_address with >= 1,000,000 nanoERG for miner fee",
+                error_code="E_SPONSOR_FEE_REQUIRED",
+            )
+
+        height = (
+            int(payload["creation_height"])
+            if payload.get("creation_height") is not None
+            else self.mainnet_client._resolve_live_height()
+        )
+        v15_vault_out = {
+            "value": vault_val,
+            "ergoTree": str(vault_box["ergoTree"]),
+            "assets": [{"tokenId": str(a["tokenId"]), "amount": int(a["amount"])} for a in vault_box["assets"]],
+            "creationHeight": height,
+            "additionalRegisters": {
+                "R4": v_regs["R4"],
+                "R5": v_regs["R5"],
+                "R6": v_regs["R6"],
+                "R7": v_regs["R7"],
+            },
+        }
+        outputs: list[dict[str, Any]] = [v15_vault_out]
+        s_change = tot_s - DEFAULT_TX_FEE_NANOERG
+        if s_change >= 1_000_000:
+            outputs.append({"value": s_change, "ergoTree": str(sel_s[0]["ergoTree"]), "assets": [], "creationHeight": height, "additionalRegisters": {}})
+        elif s_change > 0:
+            v15_vault_out["value"] += s_change
+        outputs.append({"value": DEFAULT_TX_FEE_NANOERG, "ergoTree": ERGO_MINER_FEE_TREE_HEX, "assets": [], "creationHeight": height, "additionalRegisters": {}})
+
+        inputs = [
+            {
+                "boxId": str(vault_box["boxId"]),
+                "extension": {
+                    "0": sigma_byte(1),
+                    "1": sigma_group_element(r_liab_pt33),
+                    "2": sigma_long(total_liab),
+                },
+            }
+        ] + [{"boxId": str(b["boxId"]), "extension": {}} for b in sel_s]
+        unsigned_tx = {"inputs": inputs, "dataInputs": [], "outputs": outputs}
+
+        try:
+            sig_res = signer.sign_v15_public_solvency_attest(
+                vault_box=vault_box,
+                unsigned_tx=unsigned_tx,
+                r_liab_scalar=r_liab,
+                disclosed_total_liabilities_nanoerg=total_liab,
+            )
+        except SigmaProverError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+        tx_id = sig_res["tx_id"]
+        refreshed_vault_id = compute_ergo_box_id(
+            value=int(v15_vault_out["value"]),
+            ergo_tree_hex=v15_vault_out["ergoTree"],
+            creation_height=height,
+            assets=v15_vault_out["assets"],
+            registers=v15_vault_out["additionalRegisters"],
+            tx_id_hex=tx_id,
+            index=0,
+        ).hex()
+        self._record_v15_vault_state(
+            vault_box_id=refreshed_vault_id,
+            vault_nft_id=nft_id_hex,
+            active_bills=active_bills,
+            total_liab=total_liab,
+            r_liab=r_liab,
+            c_liab33=c_liab33,
+        )
+
+        partially_signed_tx = {
+            "id": tx_id,
+            "inputs": [
+                {"boxId": str(vault_box["boxId"]), "spendingProof": {"proofBytes": sig_res["proof_bytes_hex"], "extension": sig_res["extension"]}}
+            ] + [{"boxId": str(b["boxId"]), "spendingProof": {"proofBytes": "", "extension": {}}} for b in sel_s],
+            "dataInputs": [],
+            "outputs": outputs,
+        }
+        return {
+            "ok": True,
+            "schema": "valun-v15-hot-sign-solvency/1",
+            "tx_id": tx_id,
+            "sigma_proof": sig_res,
+            "refreshed_vault_box_id": refreshed_vault_id,
+            "vault_reserve_nanoerg": vault_val,
+            "min_reserve_floor_nanoerg": min_floor,
+            "active_hidden_bills": active_bills,
+            "disclosed_total_liabilities_nanoerg": total_liab,
+            "excess_solvency_buffer_nanoerg": vault_val - total_liab - min_floor,
+            "partially_signed_tx": partially_signed_tx,
+            "unsigned_tx": unsigned_tx,
+            "sponsor_inputs_needing_p2pk_sig": [str(b["boxId"]) for b in sel_s],
+        }
+
+    def hot_sign_v12_toll_anchor(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Autonomously sign V12 Autonomous Bank Vault Action 3 (`CLEARING TOLL + SCOREX AVL+ ANCHOR`).
+
+        Enforces ZERO vault outflow (`selfOut.value >= SELF.value + toll`) and automatically attaches
+        an atomic `OWNER_TREASURY_ADDRESS` fee-split output whenever `gross_toll >= 2_000_000 nanoERG`!
+        """
+        signer = self._require_hot_signer()
+        vault_box = self._select_live_vault_box(
+            p2s_address=self.mainnet_client.v12_vault_meta["p2s_address"],
+            provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
+            vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+        )
+        v_regs = self._normalize_box_regs(vault_box.get("additionalRegisters"))
+        r7_acct = decode_sigma_coll_long(v_regs["R7"])
+        active, cum_fees, cum_losses, total_settled = r7_acct
+        vault_val = int(vault_box["value"])
+
+        gross_toll = int(payload.get("toll_collected_nanoerg", 0))
+        cleared_count = int(payload.get("cleared_count", 3))
+        if gross_toll < 0 or cleared_count < 0:
+            raise BankEngineError("toll_collected_nanoerg and cleared_count must be non-negative", error_code="E_BAD_TOLL")
+
+        # Automatic atomic OWNER_TREASURY_ADDRESS fee split when realized toll satisfies Ergo dust box floor!
+        fee_split = compute_settlement_fee_split(gross_toll)
+        if fee_split["direct_onchain_output_ready"] and payload.get("enable_atomic_owner_split", True):
+            owner_out_nano = int(fee_split["owner_treasury_nanoerg"])
+            vault_toll_nano = gross_toll - owner_out_nano
+        else:
+            owner_out_nano = 0
+            vault_toll_nano = gross_toll
+
+        avl_hex = str(payload.get("avl_digest_hex") or self._get_avl_digest_hex()).strip()
+        raw_avl = bytes.fromhex(avl_hex[:64].ljust(64, "0"))
+
+        sponsor_utxos = payload.get("sponsor_utxos") if isinstance(payload.get("sponsor_utxos"), list) else []
+        sponsor_addr = str(payload.get("sponsor_address") or "").strip() or None
+        s_boxes = sponsor_utxos or (self.mainnet_client.fetch_unspent_boxes(sponsor_addr, limit=25) if sponsor_addr else [])
+        pure_s = [b for b in s_boxes if not (b.get("assets") or [])]
+        pure_s.sort(key=lambda b: int(b["value"]), reverse=True)
+        need_s = gross_toll + DEFAULT_TX_FEE_NANOERG
+        sel_s: list[dict[str, Any]] = []
+        tot_s = 0
+        for b in pure_s:
+            sel_s.append(b)
+            tot_s += int(b["value"])
+            if tot_s >= need_s:
+                break
+        if tot_s < need_s:
+            raise BankEngineError(
+                f"V12 Action 3 requires sponsor ERG >= {need_s} (toll {gross_toll} + fee {DEFAULT_TX_FEE_NANOERG}), found {tot_s}",
+                error_code="E_SPONSOR_FEE_REQUIRED",
+            )
+
+        height = (
+            int(payload["creation_height"])
+            if payload.get("creation_height") is not None
+            else self.mainnet_client._resolve_live_height()
+        )
+        v12_vault_out = {
+            "value": vault_val + vault_toll_nano,
+            "ergoTree": str(vault_box["ergoTree"]),
+            "assets": [{"tokenId": str(a["tokenId"]), "amount": int(a["amount"])} for a in vault_box["assets"]],
+            "creationHeight": height,
+            "additionalRegisters": {
+                "R4": v_regs["R4"],
+                "R5": v_regs["R5"],
+                "R6": v_regs["R6"],
+                "R7": sigma_coll_long([active, cum_fees + vault_toll_nano, cum_losses, total_settled + cleared_count]),
+                "R8": sigma_coll_byte(raw_avl),
+            },
+        }
+        outputs: list[dict[str, Any]] = [v12_vault_out]
+        if owner_out_nano >= 1_000_000:
+            outputs.append({
+                "value": owner_out_nano,
+                "ergoTree": OWNER_TREASURY_ERGO_TREE_HEX,
+                "assets": [],
+                "creationHeight": height,
+                "additionalRegisters": {},
+            })
+        s_change = tot_s - need_s
+        if s_change >= 1_000_000:
+            outputs.append({"value": s_change, "ergoTree": str(sel_s[0]["ergoTree"]), "assets": [], "creationHeight": height, "additionalRegisters": {}})
+        elif s_change > 0:
+            v12_vault_out["value"] += s_change
+        outputs.append({"value": DEFAULT_TX_FEE_NANOERG, "ergoTree": ERGO_MINER_FEE_TREE_HEX, "assets": [], "creationHeight": height, "additionalRegisters": {}})
+
+        inputs = [
+            {
+                "boxId": str(vault_box["boxId"]),
+                "extension": {
+                    "0": sigma_byte(3),
+                    "1": sigma_long(vault_toll_nano),
+                    "2": sigma_long(cleared_count),
+                },
+            }
+        ] + [{"boxId": str(b["boxId"]), "extension": {}} for b in sel_s]
+        unsigned_tx = {"inputs": inputs, "dataInputs": [], "outputs": outputs}
+
+        try:
+            sig_res = signer.sign_v12_clearing_toll_anchor(
+                vault_box=vault_box,
+                unsigned_tx=unsigned_tx,
+                toll_collected_nanoerg=vault_toll_nano,
+                cleared_count=cleared_count,
+            )
+        except SigmaProverError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+        tx_id = sig_res["tx_id"]
+        partially_signed_tx = {
+            "id": tx_id,
+            "inputs": [
+                {"boxId": str(vault_box["boxId"]), "spendingProof": {"proofBytes": sig_res["proof_bytes_hex"], "extension": sig_res["extension"]}}
+            ] + [{"boxId": str(b["boxId"]), "spendingProof": {"proofBytes": "", "extension": {}}} for b in sel_s],
+            "dataInputs": [],
+            "outputs": outputs,
+        }
+        return {
+            "ok": True,
+            "schema": "valun-v12-hot-sign-toll-anchor/1",
+            "tx_id": tx_id,
+            "sigma_proof": sig_res,
+            "vault_toll_compounded_nanoerg": vault_toll_nano,
+            "atomic_owner_treasury_payout_nanoerg": owner_out_nano,
+            "owner_treasury_address": OWNER_TREASURY_ADDRESS,
+            "cleared_count_added": cleared_count,
+            "total_deals_settled_after": total_settled + cleared_count,
+            "avl_digest_anchored_hex": raw_avl.hex(),
+            "partially_signed_tx": partially_signed_tx,
+            "unsigned_tx": unsigned_tx,
+            "sponsor_inputs_needing_p2pk_sig": [str(b["boxId"]) for b in sel_s],
         }

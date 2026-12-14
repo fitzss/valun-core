@@ -41,6 +41,7 @@ def load_persistent_mainnet_registry() -> dict[str, Any]:
     """Load all persisted, confirmed Ergo Mainnet proof bundles across genesis, treasury & ZK transitions."""
     genesis = _load_json_from_repo_or_pkg("ERGO_MAINNET_LIVE_PROOFS.json") or {}
     zk_transitions = _load_json_from_repo_or_pkg("V15_MAINNET_ZK_TRANSITIONS.json") or {}
+    hot_ops = _load_json_from_repo_or_pkg("BANK_HOT_MAINNET_OPS.json") or {}
     payouts = load_payout_log()
     dust = get_verified_dust_test(payouts)
 
@@ -72,6 +73,15 @@ def load_persistent_mainnet_registry() -> dict[str, Any]:
                 "inclusion_height": info.get("inclusion_height") or zk_transitions.get("inclusion_height"),
                 "explorer_url": info.get("explorer_url") or f"{ERGO_EXPLORER_WEB}/transactions/{info['tx_id']}",
             })
+    for name, info in (hot_ops.get("confirmed_autonomous_ops") or {}).items():
+        if isinstance(info, dict) and info.get("tx_id"):
+            confirmed_tx_ids.append({
+                "category": "autonomous_bank_hot_op",
+                "name": name,
+                "tx_id": info["tx_id"],
+                "inclusion_height": info.get("inclusion_height") or hot_ops.get("inclusion_height"),
+                "explorer_url": info.get("explorer_url") or f"{ERGO_EXPLORER_WEB}/transactions/{info['tx_id']}",
+            })
 
     return {
         "schema": "valun-persistent-mainnet-registry/1",
@@ -80,8 +90,10 @@ def load_persistent_mainnet_registry() -> dict[str, Any]:
         "treasury_dust_verified": dust is not None,
         "genesis_block_height": genesis.get("inclusion_height"),
         "v15_zk_transitions_block_height": zk_transitions.get("inclusion_height"),
+        "autonomous_bank_hot_ops_block_height": hot_ops.get("inclusion_height"),
         "confirmed_mainnet_transactions": confirmed_tx_ids,
         "v15_zk_transitions": zk_transitions,
+        "autonomous_bank_hot_ops": hot_ops,
     }
 
 

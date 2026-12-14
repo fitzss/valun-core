@@ -1,0 +1,57 @@
+{
+  "schema": "valun-autonomous-bank-hot-mainnet-ops/1",
+  "executed_at_utc": "2026-12-14T15:34:36Z",
+  "network": "ergo-mainnet",
+  "signer_engine": "valun_core.ergo_sigma_prover.ProtocolBoundedBankSigner (pure-Python Ergo 6.0.8 L1 Sigma Prover on Fly.io)",
+  "bank_hot_pubkey": "033d1c517e718c20f6492cf6e33812fb4dc5fb360cbdfc28ef3e5b768c75098eb8",
+  "owner_cold_key_exposed_to_server": false,
+  "inclusion_height": 1938090,
+  "confirmed_autonomous_ops": {
+    "tx10_v15_vault_action0_blinded_underwrite": {
+      "contract": "v15_zk_solvency_vault.es (582B)",
+      "action": "Action 0 \u2014 Homomorphic Blinded Underwrite (0 -> 1 active hidden bills)",
+      "sigma_proof": "CAND(ProveDlog(deltaR), ProveDlog(bankHotPk))",
+      "proof_bytes_len": 88,
+      "tx_id": "c03324c688e3a08b3f66d9fcb150f3ba4c477c62548ea06b03d21089446a7274",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/c03324c688e3a08b3f66d9fcb150f3ba4c477c62548ea06b03d21089446a7274",
+      "inclusion_height": 1938089,
+      "block_id": "2de1ca7201d5d5e1e93d6ab75583f8a7091e611fd35ad8ec033be3f526d517d6",
+      "new_vault_box_id": "a033a76456264aff162ed3c5897e195d1594d7ceb6014b613dc12a41effe02cc",
+      "spawned_shielded_bill_box_id": "255e351d6a27553b783d6606909f7aef9d9a9048dacf6e4b100c9b98e9ebd9f5",
+      "hidden_face_committed_nanoerg": 10000000,
+      "c_liab_out_hex": "02c92400ec0752af286c0fd7b5c400c019df09dca249d7bc802909495b585c734d",
+      "v16_range64_bill_root_hex": "76a1ddc308258ad115a27f203f45c164b379eaf46efb27852bf492724a8ebbd4",
+      "self_funded_100pct_autonomous_fly_io_tx": true
+    },
+    "tx11_v15_vault_action1_public_zk_solvency": {
+      "contract": "v15_zk_solvency_vault.es (582B)",
+      "action": "Action 1 \u2014 Public Zero-Knowledge Aggregate Solvency Attestation (0 ERG outflow)",
+      "sigma_proof": "CAND(ProveDlog(rLiabPoint), ProveDlog(bankHotPk))",
+      "proof_bytes_len": 88,
+      "tx_id": "d7a337b5b9527f694535a28e9fe48823645eb612b418ee6b1280a1a284701f12",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/d7a337b5b9527f694535a28e9fe48823645eb612b418ee6b1280a1a284701f12",
+      "inclusion_height": 1938090,
+      "block_id": "1fe1f027754bf79433a99e68b1f15eb9c028ff994797802995c4cda54681dae2",
+      "refreshed_vault_box_id": "2260d10e2a82e0b0f242529a1ad0c4c51de4d86641715b610cb03c99c1fed0c7",
+      "vault_reserve_nanoerg": 22500000,
+      "disclosed_total_liabilities_nanoerg": 10000000,
+      "min_reserve_floor_nanoerg": 5000000,
+      "excess_solvency_buffer_nanoerg": 7500000,
+      "individual_clients_or_amounts_disclosed": 0
+    },
+    "tx12_v12_vault_action3_clearing_avl_anchor": {
+      "contract": "v12_autonomous_bank_vault.es (1,041B)",
+      "action": "Action 3 \u2014 Multilateral Clearing Accounting & Scorex AVL+ Book Anchor",
+      "sigma_proof": "ProveDlog(bankHotPk)",
+      "proof_bytes_len": 56,
+      "tx_id": "ab09448254575fdde6d397efb5d96ea661ecf7f1b58675ee4357d41b592bd302",
+      "explorer_url": "https://explorer.ergoplatform.com/en/transactions/ab09448254575fdde6d397efb5d96ea661ecf7f1b58675ee4357d41b592bd302",
+      "inclusion_height": 1938090,
+      "block_id": "1fe1f027754bf79433a99e68b1f15eb9c028ff994797802995c4cda54681dae2",
+      "cleared_count_added": 3,
+      "total_deals_settled_after": 3,
+      "avl_digest_anchored_hex": "4ec61f485b98eb87153f7c57db4f5ecd75556fddbc403b41acf8441fde8e1609",
+      "owner_treasury_address": "9gbECjw7whGSfskdZyaHN42Qh7JMs3muXUozg6BW4kNXGR2Ghe4"
+    }
+  }
+}

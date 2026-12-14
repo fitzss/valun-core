@@ -25,6 +25,7 @@ from .acceptance_house import (
 from .avl import ScorexAvlTree
 from .bank_engine import AutonomousBankEngine, BankEngineError, BankRiskConfig
 from .ergo_mainnet import ErgoMainnetClient
+from .ergo_sigma_prover import ProtocolBoundedBankSigner
 from .cbor import (
     CborError,
     blake2b256,
@@ -353,6 +354,14 @@ class ValunNode:
             me = os.environ.get("VALUN_ERGO_MAINNET_EXPLORER", "").strip() or None
             resolved_mainnet = ErgoMainnetClient(primary_url=mp, secondary_url=ms, explorer_api_url=me)
 
+        hot_signer = ProtocolBoundedBankSigner(
+            bank_hot_secret32=bank_keypair.secret_bytes,
+            bank_hot_pubkey33=bank_keypair.pubkey,
+            v15_vault_ergo_tree_hex=resolved_mainnet.v15_solvency_vault_meta["ergo_tree_hex"],
+            v15_bill_ergo_tree_hex=resolved_mainnet.v15_dark_bill_meta["ergo_tree_hex"],
+            v12_vault_ergo_tree_hex=resolved_mainnet.v12_vault_meta["ergo_tree_hex"],
+        )
+
         self.bank_engine = AutonomousBankEngine(
             self.ledger._conn,
             bank_hot_pubkey33=bank_keypair.pubkey,
@@ -364,6 +373,7 @@ class ValunNode:
             mainnet_client=resolved_mainnet,
             get_avl_digest_hex=lambda: self.avl_digest_hex,
             house_profile=house_profile,
+            hot_signer=hot_signer,
         )
 
         self.transport = DirectPeerTransport(
@@ -484,6 +494,9 @@ class ValunNode:
                 "bank_mainnet_prepare_zk_vault_withdraw": "/bank/mainnet/prepare-zk-vault-withdraw",
                 "bank_mainnet_prepare_zk_bill": "/bank/mainnet/prepare-zk-bill",
                 "bank_mainnet_audit_zk_bills": "/bank/mainnet/audit-zk-bills",
+                "bank_mainnet_hot_sign_v15_underwrite": "/bank/mainnet/hot-sign/v15-underwrite",
+                "bank_mainnet_hot_sign_v15_solvency": "/bank/mainnet/hot-sign/v15-solvency",
+                "bank_mainnet_hot_sign_v12_toll_anchor": "/bank/mainnet/hot-sign/v12-toll-anchor",
                 "bank_mainnet_broadcast": "/bank/mainnet/broadcast",
                 "bank_quote_underwrite": "/bank/quote/underwrite",
                 "bank_quote_discount": "/bank/quote/discount",
@@ -543,6 +556,12 @@ class ValunNode:
                 return 200, self.bank_engine.prepare_mainnet_zk_bill(payload)
             if path == "/bank/mainnet/audit-zk-bills":
                 return 200, self.bank_engine.audit_mainnet_zk_bills(payload)
+            if path == "/bank/mainnet/hot-sign/v15-underwrite":
+                return 200, self.bank_engine.hot_sign_v15_underwrite(payload)
+            if path == "/bank/mainnet/hot-sign/v15-solvency":
+                return 200, self.bank_engine.hot_sign_v15_solvency(payload)
+            if path == "/bank/mainnet/hot-sign/v12-toll-anchor":
+                return 200, self.bank_engine.hot_sign_v12_toll_anchor(payload)
             if path == "/bank/mainnet/broadcast":
                 return 200, self.bank_engine.broadcast_mainnet_tx(payload)
             if path == "/bank/treasury/prepare-sweep":
