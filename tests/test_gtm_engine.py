@@ -202,10 +202,11 @@ def test_opt_in_overrides_are_independent(workspace, text, override):
 
 
 def test_complete_queue_lint_and_seed_ids(capsys):
-    assert g.main(["lint", "--queue", str(g.QUEUE), "--skip-media-check"]) == 0
-    assert "PASS 13 posts" in capsys.readouterr().out
-    assert [row["tweet_id"] for row in g.read_log(g.LOG)[:5]] == SEEDS
     slots = {s["id"]: s for s in g.slots_in(g.read_json(g.QUEUE))}
+    expected = sum(len(s["posts"]) for s in slots.values() if s.get("status") != "posted")
+    assert g.main(["lint", "--queue", str(g.QUEUE), "--skip-media-check"]) == 0
+    assert f"PASS {expected} posts" in capsys.readouterr().out
+    assert [row["tweet_id"] for row in g.read_log(g.LOG)[:5]] == SEEDS
     assert slots["mars-reply-rescue"]["in_reply_to"] == SEEDS[-1]
     assert slots["thesis-reply-commands"]["in_reply_to"] == SEEDS[-2]
     assert [len(slots[name]["posts"]) for name in ("v15-zk-darkpool-launch", "v14-finney-btc-spv-launch")] == [3, 3]
