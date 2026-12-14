@@ -79,7 +79,7 @@ from .real_bill import (
     VerificationProfile,
     WitnessAttestation,
 )
-from .schnorr import KeyPair, basis_debt_key, schnorr_sign, schnorr_verify, validate_pubkey
+from .schnorr import KeyPair, N, basis_debt_key, schnorr_sign, schnorr_verify, validate_pubkey
 
 DEFAULT_CLEARING_DOMAIN_ID = blake2b256(b"valun/p2p/clearing-domain/1")
 DEFAULT_MIN_ACCEPT_BID_BPS = 8_000  # V08-LIMIT-1 hard local gate (< 8000 bps suspends unsecured)
@@ -148,6 +148,20 @@ def _make_transport_signer(secret_bytes: bytes, pubkey: bytes) -> Callable[[byte
         return schnorr_sign(bytes(digest), _s, _pub)
 
     return _sign
+
+
+def _make_blinding_deriver(secret_bytes: bytes) -> Callable[[bytes, bytes], int]:
+    """Capture K_bank secret scalar strictly inside a private closure for deterministic V15 Pedersen blindings."""
+    _s = bytes(secret_bytes)
+
+    def _derive(domain: bytes, tag: bytes) -> int:
+        for ctr in range(256):
+            val = int.from_bytes(blake2b256(b"valun/v15/blinding-kdf/1:" + _s + domain + bytes([ctr]) + tag), "big") % N
+            if 1 <= val < N:
+                return val
+        raise RuntimeError("failed to derive non-zero blinding scalar")
+
+    return _derive
 
 
 def _normalize_asset_hex(asset_id: str | bytes) -> str:
@@ -343,6 +357,7 @@ class ValunNode:
             self.ledger._conn,
             bank_hot_pubkey33=bank_keypair.pubkey,
             sign_fn=self._transport_sign,
+            derive_blinding_fn=_make_blinding_deriver(bank_keypair.secret_bytes),
             owner_cold_pubkey33=owner_pubkey,
             config=bank_risk_config,
             ergo_node_url=resolved_ergo_url,
@@ -460,6 +475,10 @@ class ValunNode:
                 "bank_status": "/bank/status",
                 "bank_mainnet": "/bank/mainnet",
                 "bank_mainnet_prepare_genesis": "/bank/mainnet/prepare-genesis",
+                "bank_mainnet_prepare_zk_vault": "/bank/mainnet/prepare-zk-vault",
+                "bank_mainnet_prepare_zk_vault_withdraw": "/bank/mainnet/prepare-zk-vault-withdraw",
+                "bank_mainnet_prepare_zk_bill": "/bank/mainnet/prepare-zk-bill",
+                "bank_mainnet_audit_zk_bills": "/bank/mainnet/audit-zk-bills",
                 "bank_mainnet_broadcast": "/bank/mainnet/broadcast",
                 "bank_quote_underwrite": "/bank/quote/underwrite",
                 "bank_quote_discount": "/bank/quote/discount",
@@ -509,6 +528,14 @@ class ValunNode:
                 return 200, self.bank_engine.prepare_mainnet_real_bill(payload)
             if path == "/bank/mainnet/prepare-btc-bill":
                 return 200, self.bank_engine.prepare_mainnet_btc_bill(payload)
+            if path == "/bank/mainnet/prepare-zk-vault":
+                return 200, self.bank_engine.prepare_mainnet_zk_vault(payload)
+            if path == "/bank/mainnet/prepare-zk-vault-withdraw":
+                return 200, self.bank_engine.prepare_mainnet_zk_vault_withdraw(payload)
+            if path == "/bank/mainnet/prepare-zk-bill":
+                return 200, self.bank_engine.prepare_mainnet_zk_bill(payload)
+            if path == "/bank/mainnet/audit-zk-bills":
+                return 200, self.bank_engine.audit_mainnet_zk_bills(payload)
             if path == "/bank/mainnet/broadcast":
                 return 200, self.bank_engine.broadcast_mainnet_tx(payload)
             if path == "/bank/privacy/shield-bill":

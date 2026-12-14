@@ -340,20 +340,23 @@ font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute
 <div class="card"><strong>{esc(str(ee.get("underwriting_reference_bps", 95)))} / {esc(str(ee.get("discount_liquidity_spread_bps", 150)))} / {esc(str(ee.get("clearing_toll_bps", 10)))} bps</strong><span>Underwrite · Discount · Clearing · {esc(str(ee.get("total_quotes_signed", 0)))} quotes</span></div>
 </section>
 
-<div class="sec">1. V12 Sovereign Bank Vault — 1-Click Nautilus Deploy &amp; Action 4 Cold-Key Reclaim</div>
+<div class="sec">1. V12 Sovereign Bank Vault &amp; V15 ZK Solvency Vault — 1-Click Nautilus Mainnet Deploy &amp; Cold-Key Reclaim</div>
 <section class="deploy">
-<h3>Deploy, Fund &amp; Reclaim Live V12 Mainnet Bank Vault</h3>
-<p>Non-custodial two-key treasury: your cold key never leaves Nautilus. Deploy mints the EIP-4 singleton Bank NFT (<code>inputs[0].boxId</code>), pins V09/V12 covenants in <code>R5</code>, locks <code>ownerColdPk != bankHotPk</code> in <code>R4</code>, and preserves all non-ERG tokens. <strong>Action 4 Reclaim</strong> lets your cold key withdraw 100% of vault ERG + Bank NFT back to your wallet at any block.</p>
+<h3>Deploy, Fund &amp; Reclaim Live V12 Mainnet Bank Vault (1,041B) or V15 ZK Dark-Pool Vault (582B)</h3>
+<p>Non-custodial two-key treasury: your cold key never leaves Nautilus. Deploy mints the EIP-4 singleton Vault NFT (<code>inputs[0].boxId</code>), pins covenants in registers, enforces <code>ownerColdPk != bankHotPk</code>, and preserves all non-ERG tokens. <strong>Reclaim</strong> returns 100% of vault ERG + Vault NFT back to your cold wallet at any block (V12 Action 4 / V15 Action 2).</p>
 <div class="controls">
 <div class="field"><label for="erg-amt">Genesis ERG (0.2–25.0)</label><input id="erg-amt" type="number" step="0.1" min="0.2" max="25.0" value="0.5"></div>
 <div class="field grow"><label for="owner-addr">Mainnet Cold P2PK Address (auto-filled by Nautilus)</label><input id="owner-addr" type="text" placeholder="9f... (optional for unsigned preview)"></div>
-<button type="button" id="btn-nautilus">Connect Nautilus &amp; Deploy V12 Vault</button>
-<button type="button" class="alt" id="btn-withdraw">Action 4 Reclaim ERG</button>
-<button type="button" class="alt" id="btn-preview">Preview Unsigned TX</button>
+<button type="button" id="btn-nautilus">Deploy V12 Vault (Nautilus)</button>
+<button type="button" id="btn-nautilus-v15">Deploy V15 ZK Vault (Nautilus)</button>
+<button type="button" class="alt" id="btn-withdraw">V12 Action 4 Reclaim</button>
+<button type="button" class="alt" id="btn-withdraw-v15">V15 Action 2 Reclaim</button>
+<button type="button" class="alt" id="btn-preview">Preview V12 TX</button>
+<button type="button" class="alt" id="btn-preview-v15">Preview V15 ZK TX</button>
 </div>
 <div id="tx-link" class="txlink"></div>
-<pre id="deploy-out">Ready. Click "Connect Nautilus &amp; Deploy V12 Vault" (recommended canary: 0.5–1.0 ERG), or from terminal:
-uvx valun-core mainnet prepare --owner-address &lt;YOUR_9F_MAINNET_ADDRESS&gt; --amount-erg 0.5</pre>
+<pre id="deploy-out">Ready. Click "Deploy V12 Vault (Nautilus)" or "Deploy V15 ZK Vault (Nautilus)" (recommended canary: 0.5–1.0 ERG), or open /privacy to mint &amp; audit shielded Mainnet bills:
+uvx valun-core mainnet zk-vault --owner-address &lt;YOUR_9F_MAINNET_ADDRESS&gt; --amount-erg 0.5</pre>
 </section>
 
 <div class="sec">2. V14 Bitcoin-Settled Free-Banking Real Bill — Native BTC SPV (0B Proof) + 0.000 ERG Agent Default Claim</div>
@@ -412,7 +415,7 @@ uvx valun-core mainnet bill --buyer-address &lt;9F_ADDR&gt; --amount-erg 0.1 --s
 {_contract_row("V09 BillVault", v09, "v09_acceptance_vault")}
 {_contract_row("V03R Reserve", v03r, "v03r_anti_omission_reserve")}
 {_contract_row("V03C Channel", v03c, "v03c_prepaid_channel")}
-<div><strong>Bank Hot Key:</strong> <code>{esc(card.bank_pubkey33.hex())}</code> · <strong>Mainnet Live:</strong> V12=<code>{esc(str(mn_tot.get("v12_bank_vaults_count", 0)))}</code> ({esc(_erg(mn_tot.get("v12_bank_vaults_nanoerg", 0)))}) · V14 BTC Bills=<code>{esc(str(mn_tot.get("v14_btc_bills_count", 0)))}</code> · V13 Bills=<code>{esc(str(mn_tot.get("v13_work_bills_count", 0)))}</code> · <strong>Gross Logged:</strong> <code>{esc(str(rev.get("gross_revenue", 0)))} nanoERG</code></div>
+<div><strong>Bank Hot Key:</strong> <code>{esc(card.bank_pubkey33.hex())}</code> · <strong>Mainnet Live:</strong> V12=<code>{esc(str(mn_tot.get("v12_bank_vaults_count", 0)))}</code> ({esc(_erg(mn_tot.get("v12_bank_vaults_nanoerg", 0)))}) · V15 ZK Vaults=<code>{esc(str(mn_tot.get("v15_solvency_vaults_count", 0)))}</code> ({esc(_erg(mn_tot.get("v15_solvency_vaults_nanoerg", 0)))}) · V15 Bills=<code>{esc(str(mn_tot.get("v15_dark_pool_bills_count", 0)))}</code> · V14 BTC=<code>{esc(str(mn_tot.get("v14_btc_bills_count", 0)))}</code> · V13=<code>{esc(str(mn_tot.get("v13_work_bills_count", 0)))}</code> · <strong>Gross Logged:</strong> <code>{esc(str(rev.get("gross_revenue", 0)))} nanoERG</code></div>
 </div>
 
 <nav><div><a href="/">Peer Observatory</a> · <a href="/privacy">V15 ZK Dark-Pool Lab</a> · <a href="/bank/reserves.json">Signed Proof-of-Reserves JSON</a> · <a href="/bank/mainnet">Live /bank/mainnet JSON</a> · <a href="/bank/status">Raw /bank/status JSON</a> · <a href="https://github.com/fitzss/valun-core">GitHub ↗</a></div>
@@ -538,6 +541,70 @@ document.getElementById('btn-withdraw').onclick=async()=>{{
   }}catch(e){{dOut.textContent='Action 4 withdraw error: '+e.message;}}
 }};
 
+document.getElementById('btn-preview-v15').onclick=async()=>{{
+  setLink(txLink,'');
+  try{{
+    const owner=addrEl.value.trim();
+    if(!owner)throw new Error('Enter a Mainnet P2PK address (starts with 9) or click Deploy V15 ZK Vault.');
+    dOut.textContent='Building exact EIP-12 unsigned Mainnet 582B V15 ZK Solvency Vault Genesis TX...';
+    const r=await fetch('/bank/mainnet/prepare-zk-vault',{{
+      method:'POST',headers:{{'Content-Type':'application/json'}},
+      body:JSON.stringify({{owner_address:owner,vault_funding_nanoerg:fundingNano()}})
+    }});
+    dOut.textContent=JSON.stringify(await r.json(),null,2);
+  }}catch(e){{dOut.textContent='V15 preview error: '+e.message;}}
+}};
+
+document.getElementById('btn-nautilus-v15').onclick=async()=>{{
+  setLink(txLink,'');
+  try{{
+    const fund=fundingNano();
+    if(!window.ergoConnector||!window.ergoConnector.nautilus){{
+      throw new Error('Nautilus Wallet extension not detected. Or run: uvx valun-core mainnet zk-vault --owner-address <9f...> --amount-erg '+(fund/1e9));
+    }}
+    dOut.textContent='1/4 Connecting Nautilus Wallet to deploy 582B V15 ZK Solvency Vault...';
+    if(!await window.ergoConnector.nautilus.connect())throw new Error('Nautilus connection declined');
+    const owner=await ergo.get_change_address();
+    addrEl.value=owner;
+    const utxos=await ergo.get_utxos();
+    const height=await ergo.get_current_height();
+    dOut.textContent='2/4 Preparing EIP-12 Mainnet V15 ZK Solvency Vault TX at #'+height+'...';
+    const prepResp=await fetch('/bank/mainnet/prepare-zk-vault',{{
+      method:'POST',headers:{{'Content-Type':'application/json'}},
+      body:JSON.stringify({{owner_address:owner,vault_funding_nanoerg:fund,utxos:utxos,creation_height:height}})
+    }});
+    const prep=await prepResp.json();
+    if(!prepResp.ok||!prep.ok)throw new Error(prep.message||prep.error||'prepare-zk-vault failed');
+    const txId=await signAndBroadcast(prep.eip12_unsigned_tx,dOut);
+    setLink(txLink,txId,'LIVE V15 ZK SOLVENCY VAULT GENESIS TX: ');
+    dOut.textContent=JSON.stringify({{ok:true,tx_id:txId,vault_nft_id:prep.vault_nft_id,summary:prep.summary}},null,2);
+  }}catch(e){{dOut.textContent='V15 vault deploy error: '+e.message;}}
+}};
+
+document.getElementById('btn-withdraw-v15').onclick=async()=>{{
+  setLink(txLink,'');
+  try{{
+    if(!window.ergoConnector||!window.ergoConnector.nautilus){{
+      throw new Error('Nautilus Wallet extension not detected. Or run: uvx valun-core mainnet zk-withdraw --owner-address <9f...>');
+    }}
+    dOut.textContent='1/3 Connecting Nautilus for V15 Action 2 Sovereign Cold-Key Reclaim...';
+    if(!await window.ergoConnector.nautilus.connect())throw new Error('Nautilus connection declined');
+    const owner=await ergo.get_change_address();
+    addrEl.value=owner;
+    const height=await ergo.get_current_height();
+    dOut.textContent='2/3 Locating your live V15 ZK Solvency Vault UTXO on Ergo Mainnet...';
+    const prepResp=await fetch('/bank/mainnet/prepare-zk-vault-withdraw',{{
+      method:'POST',headers:{{'Content-Type':'application/json'}},
+      body:JSON.stringify({{owner_address:owner,creation_height:height}})
+    }});
+    const prep=await prepResp.json();
+    if(!prepResp.ok||!prep.ok)throw new Error(prep.message||prep.error||'prepare-zk-vault-withdraw failed');
+    const txId=await signAndBroadcast(prep.eip12_unsigned_tx,dOut);
+    setLink(txLink,txId,'LIVE V15 ACTION 2 RECLAIM TX: ');
+    dOut.textContent=JSON.stringify({{ok:true,tx_id:txId,vault_box_id:prep.vault_box_id,summary:prep.summary}},null,2);
+  }}catch(e){{dOut.textContent='V15 withdraw error: '+e.message;}}
+}};
+
 document.getElementById('btn-preview-bill').onclick=async()=>{{
   setLink(bLink,'');
   try{{
@@ -643,12 +710,20 @@ def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     esc = html.escape
     sc = bank_status.get("smart_contracts", {})
     mn = bank_status.get("mainnet", {})
+    mn_tot = mn.get("onchain_totals_nanoerg", {})
     mn_contracts = mn.get("contracts", {})
+    nh = bank_status.get("network_honesty", {})
     v15b = sc.get("v15_zk_dark_pool_bill", {})
     v15v = sc.get("v15_zk_solvency_vault", {})
     nums_h = str(sc.get("v15_nums_pedersen_h_hex") or "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53")
     v15_proofs = str(sc.get("v15_vm_proofs_passed", "14/14"))
     total_vm = str(sc.get("total_ergo6_vm_proofs", "67/67"))
+    mn_height = nh.get("mainnet_height")
+    height_txt = f"#{int(mn_height):,}" if mn_height else "OFFLINE"
+    v15_v_cnt = int(mn_tot.get("v15_solvency_vaults_count", 0))
+    v15_v_erg = int(mn_tot.get("v15_solvency_vaults_nanoerg", 0)) / 1_000_000_000
+    v15_b_cnt = int(mn_tot.get("v15_dark_pool_bills_count", 0))
+    v15_b_erg = int(mn_tot.get("v15_dark_pool_bills_nanoerg", 0)) / 1_000_000_000
 
     def _c_row(label: str, sc_meta: dict[str, Any], mn_key: str) -> str:
         mc = mn_contracts.get(mn_key, {})
@@ -700,7 +775,13 @@ button{{background:var(--em);color:#04100C;border:0;border-radius:8px;font:700 1
 button:hover{{background:var(--em2)}}
 button.vio{{background:var(--vio);color:#0B0617}}
 button.vio:hover{{background:#C4B5FD}}
-pre{{margin:0;padding:14px;border-radius:10px;background:#04070D;border:1px solid var(--line);color:#CBD5E1;
+button.alt{{background:transparent;color:var(--em2);border:1px solid rgba(52,211,153,.45)}}
+button.alt:hover{{background:rgba(52,211,153,.12)}}
+.deploy{{margin-top:12px;background:linear-gradient(135deg,rgba(167,139,250,.10),rgba(52,211,153,.07)),#070C14;border:1px solid rgba(167,139,250,.45);border-radius:14px;padding:20px}}
+.deploy h3{{margin:0 0 6px;font:600 17px/1.25 system-ui,sans-serif;color:var(--fg)}}
+.deploy p{{margin:0 0 12px;font-size:13.5px;color:var(--muted)}}
+.txlink{{margin-top:10px;font:600 13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}}
+pre{{margin:10px 0 0;padding:14px;border-radius:10px;background:#04070D;border:1px solid var(--line);color:#CBD5E1;
 font:12px/1.48 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;white-space:pre-wrap;word-break:break-word;max-height:310px}}
 .meta{{font:12px/1.75 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);margin-top:12px;background:#070B12;border:1px solid var(--line);border-radius:10px;padding:14px;overflow-wrap:anywhere}}
 nav{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:28px;padding-top:16px;border-top:1px solid var(--line);
@@ -713,9 +794,45 @@ font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute
 
 <section class="grid">
 <div class="card"><strong class="vio">{esc(str(v15b.get("ergo_tree_bytes", 768)))}B / {esc(str(v15v.get("ergo_tree_bytes", 582)))}B</strong><span>V15 Bill / Solvency Vault ErgoTree</span></div>
-<div class="card"><strong class="em">329 / 297 / 316 / 449</strong><span>Ergo 6.0.8 JIT Cost (Split · Ring · DHT · Solvency)</span></div>
-<div class="card"><strong class="gold">{esc(v15_proofs)} V15 · {esc(total_vm)} Total</strong><span>Unmodified Ergo 6.0.8 Sigma VM Proofs</span></div>
-<div class="card"><strong class="em">0 Bytes Leaked</strong><span>Amounts · Counterparties · Underwriting House</span></div>
+<div class="card"><strong class="em">{esc(str(v15_v_cnt))} Vaults ({esc(f"{v15_v_erg:,.3f}")} ERG)</strong><span>Live Ergo Mainnet V15 Solvency Vaults ({esc(height_txt)})</span></div>
+<div class="card"><strong class="gold">{esc(str(v15_b_cnt))} Bills ({esc(f"{v15_b_erg:,.3f}")} ERG)</strong><span>Live Ergo Mainnet Shielded V15 Bills</span></div>
+<div class="card"><strong class="em">{esc(v15_proofs)} V15 · {esc(total_vm)} Total</strong><span>Unmodified Ergo 6.0.8 Sigma VM Proofs (0 Bytes Leaked)</span></div>
+</section>
+
+<div class="sec">Live Ergo Mainnet Deployment — 1-Click Nautilus V15 Solvency Vault &amp; Shielded Bill Mint + On-Chain Auditor</div>
+<section class="deploy">
+<h3>A. Deploy &amp; Reclaim Live Mainnet 582B V15 Dark-Pool Solvency Vault (Non-Custodial EIP-12)</h3>
+<p>Locks real ERG reserves behind the <code>582B</code> V15 Solvency Vault with EIP-4 singleton NFT, two-key separation (<code>ownerColdPk != bankHotPk</code>), homomorphic aggregate liability commitment <code>R6</code>, and pinned <code>v15_zk_dark_pool_bill.es</code> hash in <code>R7</code>. <strong>Action 2 Reclaim</strong> returns 100% ERG + Vault NFT to your cold wallet at any block.</p>
+<div class="controls">
+<div class="field"><label for="mn-v15-amt">Vault ERG (0.2–25.0)</label><input id="mn-v15-amt" type="number" step="0.1" min="0.2" max="25.0" value="0.5"></div>
+<div class="field" style="flex:2 1 260px"><label for="mn-v15-owner">Mainnet Cold P2PK Address (auto-filled by Nautilus)</label><input id="mn-v15-owner" type="text" placeholder="9f... (optional for preview)"></div>
+<button type="button" class="vio" id="btn-mn-vault">Connect Nautilus &amp; Deploy V15 Vault</button>
+<button type="button" class="alt" id="btn-mn-vault-wd">Action 2 Reclaim ERG</button>
+<button type="button" class="alt" id="btn-mn-vault-prev">Preview Vault TX</button>
+</div>
+<div id="mn-vault-link" class="txlink"></div>
+<pre id="out-mn-vault">Ready. Deploy a live Mainnet V15 Solvency Vault alongside your V12 canary (0.5–1.0 ERG), or from terminal:
+uvx valun-core mainnet zk-vault --owner-address &lt;YOUR_9F_ADDR&gt; --amount-erg 0.5</pre>
+</section>
+
+<section class="deploy">
+<h3>B. Mint a Real Mainnet Shielded Dark-Pool Bill (768B) &amp; Audit Live On-Chain Boxes via Viewing Key</h3>
+<p>Counterparties mint a real Ergo Mainnet V15 UTXO with <strong>zero plaintext amount, identity, or work spec on Explorer</strong> — then paste ONLY their Read-Only Viewing Key below to scan live Mainnet UTXOs, decrypt hidden face values against <code>R6</code>, and export a stateless Chaum-Pedersen <code>proveDHTuple</code> Auditor Certificate.</p>
+<div class="controls">
+<div class="field"><label for="mn-b-hidden">Hidden Face (ERG, R6)</label><input id="mn-b-hidden" type="number" step="0.01" min="0.001" value="0.05"></div>
+<div class="field"><label for="mn-b-box">Box Collateral (ERG)</label><input id="mn-b-box" type="number" step="0.005" min="0.005" max="25.0" value="0.01"></div>
+<div class="field" style="flex:2 1 220px"><label for="mn-b-spec">Private Spec (salted hash in R8)</label><input id="mn-b-spec" type="text" value="mainnet-dark-pool-settlement-1"></div>
+<button type="button" id="btn-mn-bill">Mint Shielded Bill (Nautilus)</button>
+<button type="button" class="alt" id="btn-mn-bill-prev">Preview Bill TX</button>
+</div>
+<div class="controls" style="margin-top:10px">
+<div class="field" style="flex:2 1 240px"><label for="mn-vk-sec">Read-Only Viewing Secret (64-hex, auto-filled on mint)</label><input id="mn-vk-sec" type="text" placeholder="64-hex view_secret_hex (never spends!)"></div>
+<div class="field" style="flex:2 1 240px"><label for="mn-vk-spend">Recipient Stealth Spend Pubkey (66-hex)</label><input id="mn-vk-spend" type="text" placeholder="66-hex spend_pubkey_hex"></div>
+<button type="button" class="vio" id="btn-mn-audit">Scan &amp; Audit Live Mainnet Bills</button>
+</div>
+<div id="mn-bill-link" class="txlink"></div>
+<pre id="out-mn-bill">Mint a real hidden Mainnet V15 bill (from 0.01 ERG) or scan existing live Mainnet V15 boxes with any Read-Only Viewing Key:
+uvx valun-core mainnet zk-audit --view-secret &lt;64HEX&gt; --spend-pubkey &lt;66HEX&gt;</pre>
 </section>
 
 <div class="sec">Interactive Live Zero-Knowledge Proof Workbench (Real secp256k1 Cryptography — Zero Mocks)</div>
@@ -787,6 +904,149 @@ async function postJson(url,body){{
   const r=await fetch(url,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
   return await r.json();
 }}
+
+function setTxLink(el,txId,label){{
+  while(el.firstChild)el.removeChild(el.firstChild);
+  if(!txId)return;
+  const a=document.createElement('a');
+  a.href='https://explorer.ergoplatform.com/en/transactions/'+encodeURIComponent(txId);
+  a.target='_blank';a.rel='noopener';
+  a.textContent=(label||'LIVE ERGO MAINNET TX: ')+txId+' ↗';
+  el.appendChild(a);
+}}
+
+async function signAndSubmitNautilus(eip12Tx,statusEl){{
+  statusEl.textContent='Waiting for your non-custodial signature inside Nautilus Wallet...';
+  const signed=await ergo.sign_tx(eip12Tx);
+  statusEl.textContent='Broadcasting signed Ergo Mainnet TX...';
+  try{{
+    return await ergo.submit_tx(signed);
+  }}catch(_e){{
+    const bj=await postJson('/bank/mainnet/broadcast',{{signed_tx:signed}});
+    if(!bj.ok)throw new Error(bj.message||bj.error||'dual-node broadcast failed');
+    return bj.tx_id;
+  }}
+}}
+
+const outMnVault=document.getElementById('out-mn-vault');
+const linkMnVault=document.getElementById('mn-vault-link');
+const mnOwnerEl=document.getElementById('mn-v15-owner');
+const mnAmtEl=document.getElementById('mn-v15-amt');
+const outMnBill=document.getElementById('out-mn-bill');
+const linkMnBill=document.getElementById('mn-bill-link');
+
+document.getElementById('btn-mn-vault-prev').onclick=async()=>{{
+  setTxLink(linkMnVault,'');
+  try{{
+    const owner=mnOwnerEl.value.trim();
+    if(!owner)throw new Error('Enter a Mainnet 9... address or click Connect Nautilus & Deploy V15 Vault.');
+    outMnVault.textContent='Preparing unsigned EIP-12 Mainnet 582B V15 Solvency Vault TX...';
+    const j=await postJson('/bank/mainnet/prepare-zk-vault',{{owner_address:owner,vault_funding_nanoerg:Math.round(Number(mnAmtEl.value)*1e9)}});
+    outMnVault.textContent=JSON.stringify(j,null,2);
+  }}catch(e){{outMnVault.textContent='Preview error: '+e.message;}}
+}};
+
+document.getElementById('btn-mn-vault').onclick=async()=>{{
+  setTxLink(linkMnVault,'');
+  try{{
+    const fund=Math.round(Number(mnAmtEl.value)*1e9);
+    if(!window.ergoConnector||!window.ergoConnector.nautilus)throw new Error('Nautilus Wallet not detected. Use CLI: uvx valun-core mainnet zk-vault --owner-address <9f...> --amount-erg '+(fund/1e9));
+    outMnVault.textContent='1/4 Connecting Nautilus Wallet (Ergo Mainnet)...';
+    if(!await window.ergoConnector.nautilus.connect())throw new Error('Nautilus connection declined');
+    const owner=await ergo.get_change_address();
+    mnOwnerEl.value=owner;
+    const utxos=await ergo.get_utxos();
+    const height=await ergo.get_current_height();
+    outMnVault.textContent='2/4 Preparing EIP-12 V15 Solvency Vault Genesis TX at #'+height+'...';
+    const prep=await postJson('/bank/mainnet/prepare-zk-vault',{{owner_address:owner,vault_funding_nanoerg:fund,utxos:utxos,creation_height:height}});
+    if(!prep.ok)throw new Error(prep.message||prep.error||'prepare-zk-vault failed');
+    const txId=await signAndSubmitNautilus(prep.eip12_unsigned_tx,outMnVault);
+    setTxLink(linkMnVault,txId,'LIVE V15 ZK SOLVENCY VAULT GENESIS TX: ');
+    outMnVault.textContent=JSON.stringify({{ok:true,tx_id:txId,vault_nft_id:prep.vault_nft_id,summary:prep.summary}},null,2);
+  }}catch(e){{outMnVault.textContent='Deploy error: '+e.message;}}
+}};
+
+document.getElementById('btn-mn-vault-wd').onclick=async()=>{{
+  setTxLink(linkMnVault,'');
+  try{{
+    if(!window.ergoConnector||!window.ergoConnector.nautilus)throw new Error('Nautilus Wallet not detected. Use CLI: uvx valun-core mainnet zk-withdraw --owner-address <9f...>');
+    outMnVault.textContent='1/3 Connecting Nautilus for Action 2 Sovereign Cold-Key Reclaim...';
+    if(!await window.ergoConnector.nautilus.connect())throw new Error('Nautilus connection declined');
+    const owner=await ergo.get_change_address();
+    mnOwnerEl.value=owner;
+    const height=await ergo.get_current_height();
+    outMnVault.textContent='2/3 Locating your live Mainnet V15 Solvency Vault UTXO...';
+    const prep=await postJson('/bank/mainnet/prepare-zk-vault-withdraw',{{owner_address:owner,creation_height:height}});
+    if(!prep.ok)throw new Error(prep.message||prep.error||'prepare-zk-vault-withdraw failed');
+    const txId=await signAndSubmitNautilus(prep.eip12_unsigned_tx,outMnVault);
+    setTxLink(linkMnVault,txId,'LIVE V15 ACTION 2 RECLAIM TX: ');
+    outMnVault.textContent=JSON.stringify({{ok:true,tx_id:txId,vault_box_id:prep.vault_box_id,summary:prep.summary}},null,2);
+  }}catch(e){{outMnVault.textContent='Action 2 reclaim error: '+e.message;}}
+}};
+
+document.getElementById('btn-mn-bill-prev').onclick=async()=>{{
+  setTxLink(linkMnBill,'');
+  try{{
+    const funder=mnOwnerEl.value.trim();
+    if(!funder)throw new Error('Enter your Mainnet 9... address above or click Mint Shielded Bill (Nautilus).');
+    outMnBill.textContent='Building EIP-12 unsigned Mainnet 768B V15 Shielded Dark-Pool Bill TX...';
+    const j=await postJson('/bank/mainnet/prepare-zk-bill',{{
+      funder_address:funder,
+      hidden_face_nanoerg:Math.round(Number(document.getElementById('mn-b-hidden').value)*1e9),
+      box_collateral_nanoerg:Math.round(Number(document.getElementById('mn-b-box').value)*1e9),
+      work_spec:document.getElementById('mn-b-spec').value.trim()||'mainnet-dark-pool-bill'
+    }});
+    if(j.demo_recipient_read_only_viewing_key){{
+      document.getElementById('mn-vk-sec').value=j.demo_recipient_read_only_viewing_key.view_secret_hex;
+      document.getElementById('mn-vk-spend').value=j.demo_recipient_read_only_viewing_key.spend_pubkey_hex;
+    }}
+    outMnBill.textContent=JSON.stringify(j,null,2);
+  }}catch(e){{outMnBill.textContent='Bill preview error: '+e.message;}}
+}};
+
+document.getElementById('btn-mn-bill').onclick=async()=>{{
+  setTxLink(linkMnBill,'');
+  try{{
+    if(!window.ergoConnector||!window.ergoConnector.nautilus)throw new Error('Nautilus Wallet not detected. Use CLI: uvx valun-core mainnet zk-bill --funder-address <9f...>');
+    outMnBill.textContent='1/4 Connecting Nautilus Wallet to mint real Mainnet Shielded V15 Bill...';
+    if(!await window.ergoConnector.nautilus.connect())throw new Error('Nautilus connection declined');
+    const funder=await ergo.get_change_address();
+    mnOwnerEl.value=funder;
+    const utxos=await ergo.get_utxos();
+    const height=await ergo.get_current_height();
+    outMnBill.textContent='2/4 Building zero-leakage R4..R9 Shielded Bill TX at #'+height+'...';
+    const prep=await postJson('/bank/mainnet/prepare-zk-bill',{{
+      funder_address:funder,
+      hidden_face_nanoerg:Math.round(Number(document.getElementById('mn-b-hidden').value)*1e9),
+      box_collateral_nanoerg:Math.round(Number(document.getElementById('mn-b-box').value)*1e9),
+      work_spec:document.getElementById('mn-b-spec').value.trim()||'mainnet-dark-pool-bill',
+      utxos:utxos,creation_height:height
+    }});
+    if(!prep.ok)throw new Error(prep.message||prep.error||'prepare-zk-bill failed');
+    if(prep.demo_recipient_read_only_viewing_key){{
+      document.getElementById('mn-vk-sec').value=prep.demo_recipient_read_only_viewing_key.view_secret_hex;
+      document.getElementById('mn-vk-spend').value=prep.demo_recipient_read_only_viewing_key.spend_pubkey_hex;
+    }}
+    const txId=await signAndSubmitNautilus(prep.eip12_unsigned_tx,outMnBill);
+    setTxLink(linkMnBill,txId,'LIVE MAINNET SHIELDED V15 BILL TX (SAVE YOUR VIEWING KEY ABOVE!): ');
+    outMnBill.textContent=JSON.stringify({{ok:true,tx_id:txId,public_leakage_audit:prep.public_leakage_audit,demo_recipient_read_only_viewing_key:prep.demo_recipient_read_only_viewing_key,summary:prep.summary}},null,2);
+  }}catch(e){{outMnBill.textContent='Shielded bill mint error: '+e.message;}}
+}};
+
+document.getElementById('btn-mn-audit').onclick=async()=>{{
+  try{{
+    const vs=document.getElementById('mn-vk-sec').value.trim();
+    const sp=document.getElementById('mn-vk-spend').value.trim();
+    if(!vs||!sp)throw new Error('Paste both Read-Only Viewing Secret (64-hex) and Stealth Spend Pubkey (66-hex).');
+    outMnBill.textContent='Scanning live Ergo Mainnet V15 Dark-Pool Bill UTXOs with Read-Only Viewing Key...';
+    const j=await postJson('/bank/mainnet/audit-zk-bills',{{
+      view_secret_hex:vs,
+      spend_pubkey_hex:sp,
+      expected_work_spec:document.getElementById('mn-b-spec').value.trim()||undefined
+    }});
+    outMnBill.textContent=JSON.stringify(j,null,2);
+  }}catch(e){{outMnBill.textContent='Mainnet audit error: '+e.message;}}
+}};
 
 async function runShield(){{
   outShield.textContent='Generating stealth keypair, Pedersen commitment C=v*H+r*G, viewing envelope & 1-of-4 CDS ring signature...';

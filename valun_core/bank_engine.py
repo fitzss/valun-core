@@ -226,6 +226,7 @@ class AutonomousBankEngine:
         *,
         bank_hot_pubkey33: bytes,
         sign_fn: Callable[[bytes], bytes],
+        derive_blinding_fn: Callable[[bytes, bytes], int] | None = None,
         owner_cold_pubkey33: bytes | None = None,
         config: BankRiskConfig | None = None,
         ergo_node_url: str | None = None,
@@ -238,6 +239,7 @@ class AutonomousBankEngine:
         self._lock = threading.RLock()
         self.bank_hot_pubkey33 = bytes(bank_hot_pubkey33)
         self._sign_fn = sign_fn
+        self._derive_blinding_fn = derive_blinding_fn
         # Separate owner cold key defaults to deterministic derived pubkey if not explicitly configured
         if owner_cold_pubkey33 is not None:
             validate_pubkey(owner_cold_pubkey33)
@@ -1028,6 +1030,10 @@ class AutonomousBankEngine:
                 "prepare_mainnet_withdraw": "POST /bank/mainnet/prepare-withdraw",
                 "prepare_mainnet_real_bill": "POST /bank/mainnet/prepare-real-bill",
                 "prepare_mainnet_btc_bill": "POST /bank/mainnet/prepare-btc-bill",
+                "prepare_mainnet_zk_vault": "POST /bank/mainnet/prepare-zk-vault",
+                "prepare_mainnet_zk_vault_withdraw": "POST /bank/mainnet/prepare-zk-vault-withdraw",
+                "prepare_mainnet_zk_bill": "POST /bank/mainnet/prepare-zk-bill",
+                "audit_mainnet_zk_bills": "POST /bank/mainnet/audit-zk-bills",
                 "broadcast_mainnet_tx": "POST /bank/mainnet/broadcast",
                 "underwrite": "POST /bank/quote/underwrite",
                 "discount": "POST /bank/quote/discount",
@@ -1077,6 +1083,8 @@ class AutonomousBankEngine:
             "live_v13_bills": mn.get("live_v13_bills", []),
             "live_v13_pools": mn.get("live_v13_pools", []),
             "live_v14_btc_bills": mn.get("live_v14_btc_bills", []),
+            "live_v15_solvency_vaults": mn.get("live_v15_solvency_vaults", []),
+            "live_v15_dark_bills": mn.get("live_v15_dark_bills", []),
         }
 
     def prepare_mainnet_btc_bill(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1180,6 +1188,93 @@ class AutonomousBankEngine:
             raise BankEngineError("signed_tx must include inputs and outputs", error_code="E_INVALID_SIGNED_TX")
         try:
             return self.mainnet_client.broadcast_signed_tx(signed_tx)
+        except ErgoMainnetError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+    def _derive_v15_genesis_c_liab(self, vault_nft_id32: bytes) -> bytes:
+        """Deterministically derive `C_liab_0 = 0*H + r_0*G` using the isolated hot-key blinding KDF (zero r_0 leak!)."""
+        if self._derive_blinding_fn is not None:
+            r0 = int(self._derive_blinding_fn(b"valun/v15/vault-genesis-r0/1", bytes(vault_nft_id32)))
+            c0, _ = pedersen_commit(0, r0)
+            return c0
+        c0, _ = pedersen_commit(0)
+        return c0
+
+    def prepare_mainnet_zk_vault(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Build exact EIP-12 & Ergo 6.0.8 Mainnet Genesis TX for the 582B V15 Dark-Pool Solvency Vault."""
+        owner_addr = str(payload.get("owner_address", "")).strip()
+        if not owner_addr:
+            raise BankEngineError("owner_address (Mainnet 9... P2PK) is required", error_code="E_MISSING_OWNER_ADDRESS")
+        fund_nano = int(payload.get("vault_funding_nanoerg", 500_000_000))
+        try:
+            return self.mainnet_client.build_mainnet_v15_solvency_vault_tx(
+                owner_address=owner_addr,
+                bank_hot_pubkey33=self.bank_hot_pubkey33,
+                vault_funding_nanoerg=fund_nano,
+                min_reserve_floor_nanoerg=int(payload["min_reserve_floor_nanoerg"]) if payload.get("min_reserve_floor_nanoerg") is not None else None,
+                max_active_bills=int(payload.get("max_active_bills", 100)),
+                derive_c_liab_fn=self._derive_v15_genesis_c_liab,
+                provided_utxos=payload.get("utxos") if isinstance(payload.get("utxos"), list) else None,
+                creation_height=int(payload["creation_height"]) if payload.get("creation_height") is not None else None,
+            )
+        except ErgoMainnetError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+    def prepare_mainnet_zk_vault_withdraw(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Build exact Action 2 Sovereign Cold-Key Withdrawal TX (`extension: 0202`) for a live Mainnet V15 Vault."""
+        owner_addr = str(payload.get("owner_address", "")).strip()
+        if not owner_addr:
+            raise BankEngineError("owner_address (Mainnet 9... P2PK) is required", error_code="E_MISSING_OWNER_ADDRESS")
+        try:
+            return self.mainnet_client.build_mainnet_v15_vault_withdraw_tx(
+                owner_address=owner_addr,
+                vault_box_id=str(payload["vault_box_id"]).strip() if payload.get("vault_box_id") else None,
+                provided_vault_box=payload.get("vault_box") if isinstance(payload.get("vault_box"), dict) else None,
+                creation_height=int(payload["creation_height"]) if payload.get("creation_height") is not None else None,
+            )
+        except ErgoMainnetError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+    def prepare_mainnet_zk_bill(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Build exact EIP-12 & Ergo 6.0.8 Mainnet TX minting a real 768B V15 Shielded Dark-Pool Bill."""
+        funder_addr = str(payload.get("funder_address", "")).strip()
+        if not funder_addr:
+            raise BankEngineError("funder_address (Mainnet 9... P2PK) is required", error_code="E_MISSING_FUNDER_ADDRESS")
+        spend_hex = str(payload.get("recipient_spend_pubkey_hex") or "").strip()
+        view_hex = str(payload.get("recipient_view_pubkey_hex") or "").strip()
+        spend_pk = bytes.fromhex(spend_hex) if spend_hex else None
+        view_pk = bytes.fromhex(view_hex) if view_hex else None
+        ring_hex = payload.get("ring_pubkeys_hex")
+        ring_pks = [bytes.fromhex(str(h)) for h in ring_hex] if isinstance(ring_hex, list) else None
+        try:
+            return self.mainnet_client.build_mainnet_v15_dark_bill_tx(
+                funder_address=funder_addr,
+                hidden_face_nanoerg=int(payload.get("hidden_face_nanoerg", 50_000_000)),
+                box_collateral_nanoerg=int(payload.get("box_collateral_nanoerg", 10_000_000)),
+                work_spec=str(payload.get("work_spec") or "confidential-mainnet-commercial-bill"),
+                recipient_spend_pubkey33=spend_pk,
+                recipient_view_pubkey33=view_pk,
+                ring_pubkeys33=ring_pks,
+                provided_utxos=payload.get("utxos") if isinstance(payload.get("utxos"), list) else None,
+                creation_height=int(payload["creation_height"]) if payload.get("creation_height") is not None else None,
+            )
+        except ErgoMainnetError as exc:
+            raise BankEngineError(str(exc), error_code=exc.error_code) from exc
+
+    def audit_mainnet_zk_bills(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Scan live Mainnet V15 Dark-Pool Bill UTXOs with ONLY a Read-Only Viewing Key & issue Chaum-Pedersen Audit Certs."""
+        view_sec_hex = str(payload.get("view_secret_hex") or "").strip()
+        spend_pk_hex = str(payload.get("spend_pubkey_hex") or "").strip()
+        if not view_sec_hex or not spend_pk_hex:
+            raise BankEngineError("view_secret_hex (64 hex) and spend_pubkey_hex (66 hex) are required", error_code="E_ZK_VIEW_PARAMS")
+        try:
+            return self.mainnet_client.audit_mainnet_v15_dark_bills(
+                view_secret_bytes=bytes.fromhex(view_sec_hex),
+                spend_pubkey33=bytes.fromhex(spend_pk_hex),
+                expected_work_spec=str(payload["expected_work_spec"]).strip() if payload.get("expected_work_spec") else None,
+                box_id=str(payload["box_id"]).strip() if payload.get("box_id") else None,
+                provided_boxes=payload.get("boxes") if isinstance(payload.get("boxes"), list) else None,
+            )
         except ErgoMainnetError as exc:
             raise BankEngineError(str(exc), error_code=exc.error_code) from exc
 

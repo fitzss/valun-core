@@ -364,8 +364,10 @@ def test_ergo_mainnet_p2pk_decoder_genesis_builder_watchdog_and_endpoints(tmp_pa
 
         st_h, html_body = _http_json(f"{base}/bank", accept="text/html")
         assert st_h == 200 and isinstance(html_body, str)
-        assert "Connect Nautilus &amp; Deploy V12 Vault" in html_body
-        assert "Action 4 Reclaim ERG" in html_body
+        assert "Deploy V12 Vault (Nautilus)" in html_body
+        assert "Deploy V15 ZK Vault (Nautilus)" in html_body
+        assert "V12 Action 4 Reclaim" in html_body
+        assert "V15 Action 2 Reclaim" in html_body
         assert "Mint V13 Real Bill (Nautilus)" in html_body
         assert "Signed Proof-of-Reserves JSON" in html_body
         assert "explorer.ergoplatform.com/en/addresses/" in html_body

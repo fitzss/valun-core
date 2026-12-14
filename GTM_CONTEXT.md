@@ -1,6 +1,6 @@
 # VALUN CORE — Autonomous GTM & Marketing Context (`GTM_CONTEXT.md`)
 
-> **Last Updated:** `2026-12-13T22:40-05:00` · **Shipped Release:** `valun-core v0.7.0` (`bcd2003`, live on PyPI + GitHub Release + Fly.io)
+> **Last Updated:** `2026-12-13T23:00-05:00` · **Shipped Release:** `valun-core v0.8.0` (live on PyPI + GitHub Release + Fly.io)
 > **Purpose:** Single source of truth for the dedicated GTM/Marketing Antigravity session and Grok Bot single-turn X drops. Engineering updates this file on every major release or live Mainnet milestone.
 
 ---
@@ -13,8 +13,8 @@
   - **Live Ergo Mainnet Quorum:** `3/3` sources (`213.239.193.208:9053`, `159.65.11.55:9053`, `https://api.ergoplatform.com/api/v1`), verified at Mainnet height **`#1,937,788`**, tracking **`10`** compiled Ergo `6.0.8` Mainnet covenants.
   - **Note on Telemetry Counter:** `unique_external_senders` and `inbound_envelopes` on `/health` reside in container SQLite and reset to `0` on image redeploys (currently `0` immediately post-`v0.7.0` deploy).
 - **Interactive Portal & Static Verifier (GitHub Pages):** `https://fitzss.github.io/valun-core/`
-- **PyPI Package (`0` runtime deps, Python 3.12+, MIT):** `https://pypi.org/project/valun-core/` (`v0.7.0` live; `Release` CI green)
-- **Official MCP Registry:** `io.github.fitzss/valun-core` (`server.json` at `0.7.0`, `uvx valun-core mcp`)
+- **PyPI Package (`0` runtime deps, Python 3.12+, MIT):** `https://pypi.org/project/valun-core/` (`v0.8.0` live; `Release` CI green)
+- **Official MCP Registry:** `io.github.fitzss/valun-core` (`server.json` at `0.8.0`, `uvx valun-core mcp`)
 - **Canonical Git Repo:** `https://github.com/fitzss/valun-core` (local checkout `C:\Users\fitzd\valun-core`, branch `main`)
 
 ### Hard Evidence Honesty & Operational Guardrails (NEVER VIOLATE)
@@ -33,12 +33,13 @@
 
 | Surface | Live URL / Command | Cold-Viewer "Aha" Moment |
 |---|---|---|
-| **V15 ZK Dark-Pool Lab** | `https://valun-peer.fly.dev/privacy` | 4 live secp256k1 ZK desks: shield a dark-pool bill + 1-of-4 ring sig, decrypt via Read-Only Viewing Key + Chaum-Pedersen `proveDHTuple` auditor cert, run Pedersen split vs. inflation attack, prove anti-FTX aggregate solvency over 5 hidden bills. |
-| **Mainnet Bank Console** | `https://valun-peer.fly.dev/bank` | Live Ergo Mainnet 3-source consensus desk, 1-click Nautilus V12 Vault Deploy & Action 4 Cold-Key Reclaim, V14 Native BTC-Settled Real Bill mint, V13 Commercial Paper mint, 3 live Schnorr-signed revenue desks. |
+| **V15 ZK Dark-Pool Lab** | `https://valun-peer.fly.dev/privacy` | **Live Ergo Mainnet 1-click Nautilus deployer** for the `582B` V15 Solvency Vault + Action 2 Cold-Key Reclaim + 1-click Shielded Mainnet Bill (`768B`) mint + **Live Mainnet On-Chain Viewing-Key Auditor** (`POST /bank/mainnet/audit-zk-bills`), plus 4 interactive secp256k1 ZK desks. |
+| **Mainnet Bank Console** | `https://valun-peer.fly.dev/bank` | Live Ergo Mainnet 3-source consensus desk, 1-click Nautilus V12 Vault (`1,041B`) & V15 ZK Vault (`582B`) Deploy + Cold-Key Reclaim (V12 Action 4 / V15 Action 2), V14 Native BTC-Settled Real Bill mint, V13 Commercial Paper mint, 3 live Schnorr-signed revenue desks. |
 | **Live Public Peer** | `https://valun-peer.fly.dev/` | Live peer observatory + copyable 2-second `connect` command + `Distinct senders` counter. |
 | **Interactive Portal** | `https://fitzss.github.io/valun-core/` | 3 browser labs + 16/16 public Ergo Testnet receipts + `1200×630` Faraday OG card (always link with trailing `/`). |
 | **Signed Proof-of-Reserves** | `https://valun-peer.fly.dev/bank/reserves.json` | Schnorr-signed institutional attestation (`67` VM proofs, `10` Mainnet covenants, live height, AVL+ root). |
-| **Live JSON APIs** | `GET /health`, `/bank/status`, `/bank/mainnet`, `/privacy` (Accept JSON), `POST /bank/privacy/{shield-bill,view-decrypt,zk-conservation,zk-solvency}`, `POST /bank/quote/{underwrite,discount}`, `POST /bank/clear/quote` | Programmatic inspection & live demos for agents/devs. |
+| **Live JSON APIs** | `GET /health`, `/bank/status`, `/bank/mainnet`, `/privacy` (Accept JSON), `POST /bank/mainnet/{prepare-zk-vault,prepare-zk-vault-withdraw,prepare-zk-bill,audit-zk-bills}`, `POST /bank/privacy/{shield-bill,view-decrypt,zk-conservation,zk-solvency}`, `POST /bank/quote/{underwrite,discount}`, `POST /bank/clear/quote` | Programmatic Mainnet deployment, on-chain viewing-key auditing & live demos for agents/devs. |
+| **Mainnet V15 CLI** | `uvx valun-core mainnet zk-vault --owner-address <9f...> --amount-erg 0.5` / `zk-bill` / `zk-audit` / `zk-withdraw` | Non-custodial Mainnet EIP-12 & Ergo-Node builders for V15 Solvency Vault, shielded bills, cold-key reclaim & live on-chain viewing-key audit. |
 | **2-Sec P2P Wire Test** | `uvx valun-core connect https://valun-peer.fly.dev` | Verifies Schnorr PeerCard, runs local FAIL→PASS proof, compares 0% unbacked wildcat vs. 100% par work-backed quote (`95 bps` fee). Zero signup, no funds move. |
 | **2-Sec V15 ZK Proof** | `uvx valun-core privacy demo` | Runs full V15 stealth + viewing key + Chaum-Pedersen `DHTuple` + 1-of-4 ring + Pedersen conservation/inflation rejection + 5-bill dark-pool solvency offline in ~2s. |
 | **Verify All 67 VM Proofs** | `uvx valun-core contracts` | Audits bundled hashes of all compiled Ergo `6.0.8` covenants, `67/67` VM proofs, and `16/16` Testnet receipts. |

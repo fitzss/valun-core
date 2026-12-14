@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/fitzss/valun-core/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/fitzss/valun-core/ci.yml?branch=main&amp;label=CI&amp;style=flat-square"></a>
-  <a href="https://pypi.org/project/valun-core/"><img alt="PyPI 0.7.0" src="https://img.shields.io/badge/PyPI-0.7.0-2563eb?style=flat-square"></a>
+  <a href="https://pypi.org/project/valun-core/"><img alt="PyPI 0.8.0" src="https://img.shields.io/badge/PyPI-0.8.0-2563eb?style=flat-square"></a>
   <a href="https://github.com/fitzss/valun-core/blob/main/LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-475569?style=flat-square"></a>
   <a href="https://registry.modelcontextprotocol.io/v0/servers?search=valun-core"><img alt="Official MCP Registry" src="https://img.shields.io/badge/Official-MCP%20Registry-334155?style=flat-square"></a>
   <a href="https://fitzss.github.io/valun-core/"><img alt="Live Portal" src="https://img.shields.io/badge/Live-Portal-047857?style=flat-square"></a>

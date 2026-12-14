@@ -1,3 +1,3 @@
 """valun-core: State-Independent Digital Free-Banking Monetary Kernel (MIT)."""
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"

@@ -9,7 +9,14 @@ import sys
 import urllib.error
 import urllib.request
 
-from valun_core.ergo_mainnet import ErgoMainnetClient
+from valun_core.cbor import blake2b256
+from valun_core.ergo_mainnet import (
+    ErgoMainnetClient,
+    _B58_ALPHABET,
+    decode_v15_dark_bill_box,
+    decode_v15_solvency_vault_box,
+)
+from valun_core.ergo_tx import DEFAULT_TX_FEE_NANOERG, p2pk_ergo_tree_hex
 from valun_core.node import ValunNode
 from valun_core.schnorr import KeyPair
 from valun_core.valun_cli import run_privacy_demo
@@ -258,5 +265,195 @@ def test_v15_live_http_privacy_workbench_endpoints_and_cli(tmp_path: pathlib.Pat
         c_proof = REPO_ROOT / "contracts" / "V15_ZK_PRIVACY_VM_PROOFS.json"
         p_proof = REPO_ROOT / "valun_core" / "package_data" / "V15_ZK_PRIVACY_VM_PROOFS.json"
         assert c_proof.read_bytes() == p_proof.read_bytes()
+    finally:
+        node.stop()
+
+
+def _encode_p2pk(pubkey33: bytes) -> str:
+    body = b"\x01" + pubkey33
+    raw = body + blake2b256(body)[:4]
+    num = int.from_bytes(raw, "big")
+    chars: list[str] = []
+    while num > 0:
+        num, rem = divmod(num, 58)
+        chars.append(_B58_ALPHABET[rem])
+    for b in raw:
+        if b == 0:
+            chars.append("1")
+        else:
+            break
+    return "".join(reversed(chars))
+
+
+def test_v15_mainnet_solvency_vault_genesis_reclaim_shielded_bill_and_onchain_audit(tmp_path: pathlib.Path) -> None:
+    owner_kp = KeyPair.from_seed(b"v15-mainnet-owner-cold")
+    other_kp = KeyPair.from_seed(b"v15-mainnet-other-user")
+    bank_kp = KeyPair.from_seed(b"v15-mainnet-bank-hot")
+    owner_addr = _encode_p2pk(owner_kp.pubkey)
+    other_addr = _encode_p2pk(other_kp.pubkey)
+
+    client = ErgoMainnetClient(primary_url=None, secondary_url=None, explorer_api_url=None)
+    existing_tok = "cd" * 32
+    utxo_id = "22" * 32
+    utxos = [
+        {
+            "boxId": utxo_id,
+            "transactionId": "33" * 32,
+            "index": 0,
+            "ergoTree": p2pk_ergo_tree_hex(owner_kp.pubkey),
+            "creationHeight": 1_937_780,
+            "value": 2_000_000_000,
+            "assets": [{"tokenId": existing_tok, "amount": 7}],
+            "additionalRegisters": {},
+        }
+    ]
+
+    node = ValunNode(
+        peer_id="test-v15-mainnet-deploy",
+        db_path=tmp_path / "v15mn.sqlite3",
+        owner_pubkey=owner_kp.pubkey,
+        bank_keypair=bank_kp,
+        host="127.0.0.1",
+        port=0,
+        ergo_node_url="",
+        mainnet_client=client,
+        auto_start=True,
+    )
+    try:
+        base = node.endpoint_url
+
+        # 1. Prepare 582B V15 Solvency Vault Genesis TX (preserves non-ERG token, deterministic C_liab, EIP-4 NFT)
+        st_v, zv = _http_req(
+            f"{base}/bank/mainnet/prepare-zk-vault",
+            {"owner_address": owner_addr, "vault_funding_nanoerg": 500_000_000, "utxos": utxos, "creation_height": 1_937_800},
+        )
+        assert st_v == 200 and zv["ok"] is True
+        assert zv["vault_nft_id"] == utxo_id
+        assert zv["summary"]["preserved_non_erg_tokens"] == 1
+        assert zv["summary"]["two_key_separation"] is True
+
+        # Second call with same inputs produces identical deterministic genesis C_liab (survives container restarts!)
+        st_v2, zv2 = _http_req(
+            f"{base}/bank/mainnet/prepare-zk-vault",
+            {"owner_address": owner_addr, "vault_funding_nanoerg": 500_000_000, "utxos": utxos, "creation_height": 1_937_800},
+        )
+        assert st_v2 == 200 and zv2["summary"]["genesis_c_liab_hex"] == zv["summary"]["genesis_c_liab_hex"]
+
+        # Decode generated vault output via watchdog decoder -> invariants clean!
+        vault_out0 = zv["ergo_node_unsigned_tx"]["outputs"][0]
+        change_out1 = zv["ergo_node_unsigned_tx"]["outputs"][1]
+        assert change_out1["assets"] == [{"tokenId": existing_tok, "amount": 7}]
+        live_vault_box = {
+            "boxId": "44" * 32,
+            "transactionId": "55" * 32,
+            "index": 0,
+            "ergoTree": vault_out0["ergoTree"],
+            "creationHeight": vault_out0["creationHeight"],
+            "value": vault_out0["value"],
+            "assets": vault_out0["assets"],
+            "additionalRegisters": vault_out0["additionalRegisters"],
+        }
+        dec_v = decode_v15_solvency_vault_box(live_vault_box, expected_v15_bill_hash=client.v15_dark_bill_meta["ergo_tree_blake2b256"])
+        assert dec_v["valid_v15_vault"] is True and dec_v["invariants_ok"] is True
+        assert dec_v["owner_cold_pubkey"] == owner_kp.pubkey.hex()
+        assert dec_v["bank_hot_pubkey"] == bank_kp.pubkey.hex()
+        assert dec_v["v15_bill_hash_matches"] is True
+        # Tampered expected bill hash triggers watchdog alert
+        dec_bad = decode_v15_solvency_vault_box(live_vault_box, expected_v15_bill_hash="00" * 32)
+        assert dec_bad["invariants_ok"] is False and "R7_V15_BILL_HASH_MISMATCH" in dec_bad["alerts"]
+
+        # 2. Action 2 Sovereign Cold-Key Withdrawal (`extension: {"0": "0202"}`)
+        st_wd, wd = _http_req(
+            f"{base}/bank/mainnet/prepare-zk-vault-withdraw",
+            {"owner_address": owner_addr, "vault_box": live_vault_box, "creation_height": 1_937_805},
+        )
+        assert st_wd == 200 and wd["ok"] is True and wd["action"] == 2
+        assert wd["eip12_unsigned_tx"]["inputs"][0]["extension"] == {"0": "0202"}
+        assert wd["summary"]["owner_reclaim_nanoerg"] == 500_000_000 - DEFAULT_TX_FEE_NANOERG
+        assert wd["summary"]["returned_tokens"] == 1
+
+        # Wrong owner rejected
+        st_wdb, wdb = _http_req(
+            f"{base}/bank/mainnet/prepare-zk-vault-withdraw",
+            {"owner_address": other_addr, "vault_box": live_vault_box, "creation_height": 1_937_805},
+        )
+        assert st_wdb == 400 and wdb["error"] == "E_OWNER_KEY_MISMATCH"
+
+        # 3. Mint Real Mainnet 768B V15 Shielded Dark-Pool Bill + Decoy Bill -> On-Chain Viewing-Key Audit!
+        st_b1, zb1 = _http_req(
+            f"{base}/bank/mainnet/prepare-zk-bill",
+            {
+                "funder_address": owner_addr,
+                "hidden_face_nanoerg": 75_000_000,
+                "box_collateral_nanoerg": 10_000_000,
+                "work_spec": "mainnet-dark-pool-gpu-settlement-1",
+                "utxos": utxos,
+                "creation_height": 1_937_810,
+            },
+        )
+        assert st_b1 == 200 and zb1["ok"] is True
+        assert zb1["public_leakage_audit"]["amount_visible_onchain"] is False
+        assert zb1["anonymous_1of4_house_ring_sig"]["verified"] is True
+        vk1 = zb1["demo_recipient_read_only_viewing_key"]
+        bill_out1 = zb1["ergo_node_unsigned_tx"]["outputs"][0]
+
+        st_b2, zb2 = _http_req(
+            f"{base}/bank/mainnet/prepare-zk-bill",
+            {
+                "funder_address": owner_addr,
+                "hidden_face_nanoerg": 333_000_000,
+                "box_collateral_nanoerg": 10_000_000,
+                "work_spec": "unrelated-decoy-client-bill",
+                "utxos": utxos,
+                "creation_height": 1_937_811,
+            },
+        )
+        assert st_b2 == 200 and zb2["ok"] is True
+        bill_out2 = zb2["ergo_node_unsigned_tx"]["outputs"][0]
+
+        live_bill1 = {
+            "boxId": "66" * 32,
+            "transactionId": "77" * 32,
+            "value": bill_out1["value"],
+            "creationHeight": bill_out1["creationHeight"],
+            "additionalRegisters": bill_out1["additionalRegisters"],
+        }
+        live_bill2 = {
+            "boxId": "88" * 32,
+            "transactionId": "99" * 32,
+            "value": bill_out2["value"],
+            "creationHeight": bill_out2["creationHeight"],
+            "additionalRegisters": bill_out2["additionalRegisters"],
+        }
+        assert decode_v15_dark_bill_box(live_bill1)["valid_v15_bill"] is True
+
+        # Audit both live Mainnet boxes with ONLY vk1 -> matches ONLY live_bill1, decrypts 75M, verifies Chaum-Pedersen cert!
+        st_au, au = _http_req(
+            f"{base}/bank/mainnet/audit-zk-bills",
+            {
+                "view_secret_hex": vk1["view_secret_hex"],
+                "spend_pubkey_hex": vk1["spend_pubkey_hex"],
+                "expected_work_spec": "mainnet-dark-pool-gpu-settlement-1",
+                "boxes": [live_bill1, live_bill2],
+            },
+        )
+        assert st_au == 200 and au["ok"] is True
+        assert au["total_mainnet_v15_bills_scanned"] == 2
+        assert au["matched_bills_count"] == 1
+        assert au["total_hidden_face_nanoerg_matched"] == 75_000_000
+        assert au["spend_key_required"] is False
+        assert au["master_view_key_exposed_to_auditor"] is False
+        m0 = au["matched_bills"][0]
+        assert m0["box_id"] == "66" * 32
+        assert m0["decrypted"]["work_spec_matches"] is True
+        assert m0["audit_cert_stateless_verified"] is True
+
+        # Verify /privacy HTML renders all 1-click Nautilus V15 deployment & auditor controls with zero innerHTML
+        st_phtml, phtml = _http_req(f"{base}/privacy", accept="text/html")
+        assert st_phtml == 200 and isinstance(phtml, str)
+        assert "Connect Nautilus &amp; Deploy V15 Vault" in phtml
+        assert "Mint Shielded Bill (Nautilus)" in phtml
+        assert "Scan &amp; Audit Live Mainnet Bills" in phtml
+        assert "innerHTML" not in phtml
     finally:
         node.stop()

@@ -1044,6 +1044,75 @@ def _cmd_mainnet(args: argparse.Namespace) -> int:
         print(json.dumps(res, indent=2))
         return 0
 
+    if args.mainnet_cmd == "zk-vault":
+        fund_nano = int(round(float(args.amount_erg) * 1_000_000_000))
+        payload_zv: dict[str, Any] = {
+            "owner_address": args.owner_address,
+            "vault_funding_nanoerg": fund_nano,
+            "max_active_bills": int(args.max_bills),
+        }
+        if args.floor_erg is not None:
+            payload_zv["min_reserve_floor_nanoerg"] = int(round(float(args.floor_erg) * 1_000_000_000))
+        res = _http_json_call(f"{bank_url}/bank/mainnet/prepare-zk-vault", payload_zv)
+        if args.out:
+            pathlib.Path(args.out).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.mainnet_cmd == "zk-withdraw":
+        payload_zw: dict[str, Any] = {"owner_address": args.owner_address}
+        if args.vault_box_id:
+            payload_zw["vault_box_id"] = args.vault_box_id
+        res = (
+            _http_json_call(f"{bank_url}/bank/mainnet/prepare-zk-vault-withdraw", payload_zw)
+            if bank_url
+            else ErgoMainnetClient().build_mainnet_v15_vault_withdraw_tx(
+                owner_address=args.owner_address, vault_box_id=args.vault_box_id
+            )
+        )
+        if args.out:
+            pathlib.Path(args.out).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.mainnet_cmd == "zk-bill":
+        payload_zb: dict[str, Any] = {
+            "funder_address": args.funder_address,
+            "hidden_face_nanoerg": int(round(float(args.hidden_erg) * 1_000_000_000)),
+            "box_collateral_nanoerg": int(round(float(args.box_erg) * 1_000_000_000)),
+            "work_spec": args.spec,
+        }
+        if args.recipient_spend_pubkey and args.recipient_view_pubkey:
+            payload_zb["recipient_spend_pubkey_hex"] = args.recipient_spend_pubkey
+            payload_zb["recipient_view_pubkey_hex"] = args.recipient_view_pubkey
+        res = _http_json_call(f"{bank_url}/bank/mainnet/prepare-zk-bill", payload_zb)
+        if args.out:
+            pathlib.Path(args.out).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.mainnet_cmd == "zk-audit":
+        payload_za: dict[str, Any] = {
+            "view_secret_hex": args.view_secret,
+            "spend_pubkey_hex": args.spend_pubkey,
+        }
+        if args.spec:
+            payload_za["expected_work_spec"] = args.spec
+        if args.box_id:
+            payload_za["box_id"] = args.box_id
+        res = (
+            _http_json_call(f"{bank_url}/bank/mainnet/audit-zk-bills", payload_za)
+            if bank_url
+            else ErgoMainnetClient().audit_mainnet_v15_dark_bills(
+                view_secret_bytes=bytes.fromhex(args.view_secret),
+                spend_pubkey33=bytes.fromhex(args.spend_pubkey),
+                expected_work_spec=args.spec,
+                box_id=args.box_id,
+            )
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+
     if args.mainnet_cmd == "reserves":
         res = _http_json_call(f"{bank_url}/bank/reserves.json")
         print(json.dumps(res, indent=2))
@@ -1320,6 +1389,41 @@ def main(argv: list[str] | None = None) -> int:
     p_mn_btc.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL")
     p_mn_btc.add_argument("--out", default=None, help="Optional output JSON file path")
     p_mn_btc.set_defaults(func=_cmd_mainnet)
+
+    p_mn_zv = mn_sub.add_parser("zk-vault", help="Build EIP-12 & Ergo 6.0.8 Mainnet Genesis TX for the 582B V15 ZK Solvency Vault")
+    p_mn_zv.add_argument("--owner-address", required=True, help="Owner cold Ergo Mainnet P2PK address (starts with 9)")
+    p_mn_zv.add_argument("--amount-erg", type=float, default=0.5, help="Vault ERG funding (0.2 to 25.0, default 0.5)")
+    p_mn_zv.add_argument("--floor-erg", type=float, default=None, help="Optional minimum solvency reserve floor in ERG")
+    p_mn_zv.add_argument("--max-bills", type=int, default=100, help="Max concurrent shielded bills (default 100)")
+    p_mn_zv.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL")
+    p_mn_zv.add_argument("--out", default=None, help="Optional output JSON file path")
+    p_mn_zv.set_defaults(func=_cmd_mainnet)
+
+    p_mn_zw = mn_sub.add_parser("zk-withdraw", help="Build Action 2 Sovereign Cold-Key Withdrawal TX from a live Mainnet V15 ZK Vault")
+    p_mn_zw.add_argument("--owner-address", required=True, help="Owner cold Ergo Mainnet P2PK address matching R4 ownerColdPk")
+    p_mn_zw.add_argument("--vault-box-id", default=None, help="Optional specific V15 vault boxId")
+    p_mn_zw.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL (empty string for direct RPC)")
+    p_mn_zw.add_argument("--out", default=None, help="Optional output JSON file path")
+    p_mn_zw.set_defaults(func=_cmd_mainnet)
+
+    p_mn_zb = mn_sub.add_parser("zk-bill", help="Build EIP-12 & Ergo 6.0.8 Mainnet TX minting a 768B V15 Shielded Dark-Pool Bill")
+    p_mn_zb.add_argument("--funder-address", required=True, help="Funder Ergo Mainnet P2PK address (starts with 9)")
+    p_mn_zb.add_argument("--hidden-erg", type=float, default=0.05, help="Hidden bill face value committed in R6 Pedersen C (default 0.05)")
+    p_mn_zb.add_argument("--box-erg", type=float, default=0.01, help="On-chain Ergo box collateral value (>= 0.005, default 0.01)")
+    p_mn_zb.add_argument("--spec", default="confidential-mainnet-commercial-bill", help="Private work/trade spec (salted blake2b256 in R8)")
+    p_mn_zb.add_argument("--recipient-spend-pubkey", default=None, help="Optional 66-hex recipient stealth spend pubkey")
+    p_mn_zb.add_argument("--recipient-view-pubkey", default=None, help="Optional 66-hex recipient stealth view pubkey")
+    p_mn_zb.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL")
+    p_mn_zb.add_argument("--out", default=None, help="Optional output JSON file path")
+    p_mn_zb.set_defaults(func=_cmd_mainnet)
+
+    p_mn_za = mn_sub.add_parser("zk-audit", help="Scan live Mainnet V15 Dark-Pool Bills with ONLY a Read-Only Viewing Key + Chaum-Pedersen Audit Cert")
+    p_mn_za.add_argument("--view-secret", required=True, help="64-hex Zcash-style Read-Only Viewing Key secret scalar")
+    p_mn_za.add_argument("--spend-pubkey", required=True, help="66-hex recipient stealth spend pubkey")
+    p_mn_za.add_argument("--spec", default=None, help="Optional expected work spec to verify against salted R8 hash")
+    p_mn_za.add_argument("--box-id", default=None, help="Optional specific Mainnet V15 boxId to audit")
+    p_mn_za.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL (empty string for direct RPC)")
+    p_mn_za.set_defaults(func=_cmd_mainnet)
 
     p_mn_res = mn_sub.add_parser("reserves", help="Fetch live Schnorr-signed institutional Proof-of-Reserves attestation")
     p_mn_res.add_argument("--bank-url", default="https://valun-peer.fly.dev", help="Live bank URL")
