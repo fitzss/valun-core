@@ -13,14 +13,14 @@
       "case": "pos_action0_6header_gasless_claim_0B",
       "expected": "TRUE",
       "passed": true,
-      "cost": 370,
+      "cost": 368,
       "sigma_prop": "{\"op\": -45, \"condition\": true}"
     },
     {
       "case": "pos_action0_3header_partial_claim_0B",
       "expected": "TRUE",
       "passed": true,
-      "cost": 370,
+      "cost": 368,
       "sigma_prop": "{\"op\": -45, \"condition\": true}"
     },
     {
@@ -48,42 +48,42 @@
       "case": "adv1_stale_branch_below_high_water_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 311,
+      "cost": 309,
       "sigma_prop": "{\"op\": -46, \"condition\": false}"
     },
     {
       "case": "adv2_duplicate_replay_same_height_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 314,
+      "cost": 312,
       "sigma_prop": "{\"op\": -46, \"condition\": false}"
     },
     {
       "case": "adv3_empty_loop_spam_zero_headers_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 305,
+      "cost": 303,
       "sigma_prop": "{\"op\": -46, \"condition\": false}"
     },
     {
       "case": "adv4_non_increasing_chainwork_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 305,
+      "cost": 303,
       "sigma_prop": "{\"op\": -46, \"condition\": false}"
     },
     {
       "case": "adv5_overclaim_by_1_nanoerg_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 388,
+      "cost": 386,
       "sigma_prop": "{\"op\": -46, \"condition\": false}"
     },
     {
       "case": "adv6_breach_min_reserve_floor_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 377,
+      "cost": 375,
       "sigma_prop": "{\"op\": -46, \"condition\": false}"
     },
     {
@@ -97,7 +97,7 @@
       "case": "adv8_tampered_high_water_counter_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 373,
+      "cost": 371,
       "sigma_prop": "{\"op\": -46, \"condition\": false}"
     },
     {

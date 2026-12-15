@@ -228,7 +228,7 @@ def test_opt_in_issuance_and_bank_work_preflight(monkeypatch):
     with closing(sqlite3.connect(":memory:")) as conn:
         engine = AutonomousBankEngine(conn, bank_hot_pubkey33=debtor.pubkey, sign_fn=debtor.sign, mainnet_client=client)
         mint = engine.prepare_mainnet_btc_bill(args)
-        assert mint["exceeds_ergo_proposition_limit"] is True
+        assert mint["exceeds_ergo_proposition_limit"] is False
         bill = mint["ergo_node_unsigned_tx"]["outputs"][0]
         assert bill["additionalRegisters"]["R4"] == sigma_coll_byte(terms.scriptpubkey(G_X))
         assert mint["summary"]["taproot_commitment"] == terms.commitment().hex()

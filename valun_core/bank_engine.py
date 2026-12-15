@@ -1118,11 +1118,16 @@ class AutonomousBankEngine:
                 ),
                 "v13_adversarial_rejections": int(self._v13_vm_proofs.get("adversarial_rejections", 0)),
                 "v14_vm_proofs_passed": (
-                    f"{self._v14_vm_proofs.get('cases_passed', 0)}/{self._v14_vm_proofs.get('cases_total', 0)}"
+                    f"{int(self._v14_vm_proofs.get('all_cases', {}).get('cases_passed', self._v14_vm_proofs.get('cases_passed', 0)))}/{int(self._v14_vm_proofs.get('all_cases', {}).get('cases_total', self._v14_vm_proofs.get('cases_total', 0)))}"
                     if self._v14_vm_proofs
                     else "pending"
                 ),
-                "v14_adversarial_rejections": int(self._v14_vm_proofs.get("adversarial_rejections", 0)),
+                "v14_adversarial_rejections": int(
+                    self._v14_vm_proofs.get("all_cases", {}).get(
+                        "adversarial_rejections",
+                        self._v14_vm_proofs.get("adversarial_rejections", 0),
+                    )
+                ),
                 "v14b_vm_proofs_passed": (
                     f"{self._v14b_vm_proofs.get('cases_passed', 0)}/{self._v14b_vm_proofs.get('cases_total', 0)}"
                     if self._v14b_vm_proofs
@@ -1130,33 +1135,50 @@ class AutonomousBankEngine:
                 ),
                 "v14b_adversarial_rejections": int(self._v14b_vm_proofs.get("adversarial_rejections", 0)),
                 "v15_vm_proofs_passed": (
-                    f"{self._v15_vm_proofs.get('cases_passed', 0)}/{self._v15_vm_proofs.get('cases_total', 0)}"
+                    f"{int(self._v15_vm_proofs.get('cases_passed', 0)) + int(self._v15_vm_proofs.get('recovery', {}).get('cases_passed', 0))}/{int(self._v15_vm_proofs.get('cases_total', 0)) + int(self._v15_vm_proofs.get('recovery', {}).get('cases_total', 0))}"
                     if self._v15_vm_proofs
                     else "pending"
                 ),
-                "v15_adversarial_rejections": int(self._v15_vm_proofs.get("adversarial_rejections", 0)),
+                "v15_adversarial_rejections": (
+                    int(self._v15_vm_proofs.get("adversarial_rejections", 0))
+                    + int(self._v15_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
+                ),
                 "v16_vm_proofs_passed": (
-                    f"{self._v16_vm_proofs.get('cases_passed', 0)}/{self._v16_vm_proofs.get('cases_total', 0)}"
+                    f"{int(self._v16_vm_proofs.get('cases_passed', 0)) + int(self._v16_vm_proofs.get('recovery', {}).get('cases_passed', 0))}/{int(self._v16_vm_proofs.get('cases_total', 0)) + int(self._v16_vm_proofs.get('recovery', {}).get('cases_total', 0))}"
                     if self._v16_vm_proofs
                     else "pending"
                 ),
-                "v16_adversarial_rejections": int(self._v16_vm_proofs.get("adversarial_rejections", 0)),
+                "v16_adversarial_rejections": (
+                    int(self._v16_vm_proofs.get("adversarial_rejections", 0))
+                    + int(self._v16_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
+                ),
                 "v17_vm_proofs_passed": (
-                    f"{self._v17_vm_proofs.get('cases_passed', 0)}/{self._v17_vm_proofs.get('cases_total', 0)}"
+                    f"{int(self._v17_vm_proofs.get('cases_passed', 0)) + int(self._v17_vm_proofs.get('recovery', {}).get('cases_passed', 0))}/{int(self._v17_vm_proofs.get('cases_total', 0)) + int(self._v17_vm_proofs.get('recovery', {}).get('cases_total', 0))}"
                     if self._v17_vm_proofs
                     else "pending"
                 ),
-                "v17_adversarial_rejections": int(self._v17_vm_proofs.get("adversarial_rejections", 0)),
+                "v17_adversarial_rejections": (
+                    int(self._v17_vm_proofs.get("adversarial_rejections", 0))
+                    + int(self._v17_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
+                ),
                 "v18_vm_proofs_passed": (
-                    f"{self._v18_vm_proofs.get('cases_passed', 0)}/{self._v18_vm_proofs.get('cases_total', 0)}"
+                    f"{int(self._v18_vm_proofs.get('combined_vm', {}).get('cases_passed', self._v18_vm_proofs.get('cases_passed', 0))) + int(self._v18_vm_proofs.get('recovery', {}).get('cases_passed', 0))}/{int(self._v18_vm_proofs.get('combined_vm', {}).get('cases_total', self._v18_vm_proofs.get('cases_total', 0))) + int(self._v18_vm_proofs.get('recovery', {}).get('cases_total', 0))}"
                     if self._v18_vm_proofs
                     else "pending"
                 ),
-                "v18_adversarial_rejections": int(self._v18_vm_proofs.get("adversarial_rejections", 0)),
+                "v18_adversarial_rejections": (
+                    int(
+                        self._v18_vm_proofs.get("combined_vm", {}).get(
+                            "adversarial_rejections",
+                            self._v18_vm_proofs.get("adversarial_rejections", 0),
+                        )
+                    )
+                    + int(self._v18_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
+                ),
                 "v15_nums_pedersen_h_hex": NUMS_H_HEX,
                 "total_ergo6_vm_proofs": (
-                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0)) + int(self._v14_vm_proofs.get('cases_passed', 0)) + int(self._v14b_vm_proofs.get('cases_passed', 0)) + int(self._v15_vm_proofs.get('cases_passed', 0)) + int(self._v16_vm_proofs.get('cases_passed', 0)) + int(self._v17_vm_proofs.get('cases_passed', 0)) + int(self._v18_vm_proofs.get('cases_passed', 0))}/"
-                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0)) + int(self._v14_vm_proofs.get('cases_total', 0)) + int(self._v14b_vm_proofs.get('cases_total', 0)) + int(self._v15_vm_proofs.get('cases_total', 0)) + int(self._v16_vm_proofs.get('cases_total', 0)) + int(self._v17_vm_proofs.get('cases_total', 0)) + int(self._v18_vm_proofs.get('cases_total', 0))}"
+                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0)) + int(self._v14_vm_proofs.get('all_cases', {}).get('cases_passed', self._v14_vm_proofs.get('cases_passed', 0))) + int(self._v14b_vm_proofs.get('cases_passed', 0)) + int(self._v15_vm_proofs.get('cases_passed', 0)) + int(self._v15_vm_proofs.get('recovery', {}).get('cases_passed', 0)) + int(self._v16_vm_proofs.get('cases_passed', 0)) + int(self._v16_vm_proofs.get('recovery', {}).get('cases_passed', 0)) + int(self._v17_vm_proofs.get('cases_passed', 0)) + int(self._v17_vm_proofs.get('recovery', {}).get('cases_passed', 0)) + int(self._v18_vm_proofs.get('combined_vm', {}).get('cases_passed', self._v18_vm_proofs.get('cases_passed', 0))) + int(self._v18_vm_proofs.get('recovery', {}).get('cases_passed', 0))}/"
+                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0)) + int(self._v14_vm_proofs.get('all_cases', {}).get('cases_total', self._v14_vm_proofs.get('cases_total', 0))) + int(self._v14b_vm_proofs.get('cases_total', 0)) + int(self._v15_vm_proofs.get('cases_total', 0)) + int(self._v15_vm_proofs.get('recovery', {}).get('cases_total', 0)) + int(self._v16_vm_proofs.get('cases_total', 0)) + int(self._v16_vm_proofs.get('recovery', {}).get('cases_total', 0)) + int(self._v17_vm_proofs.get('cases_total', 0)) + int(self._v17_vm_proofs.get('recovery', {}).get('cases_total', 0)) + int(self._v18_vm_proofs.get('combined_vm', {}).get('cases_total', self._v18_vm_proofs.get('cases_total', 0))) + int(self._v18_vm_proofs.get('recovery', {}).get('cases_total', 0))}"
                 ),
                 "public_testnet_confirmed_txs": int(
                     self._testnet_proofs.get("summary", {}).get("confirmed_protocol_transactions", 16)
@@ -1233,25 +1255,22 @@ class AutonomousBankEngine:
         tot = mn.get("onchain_totals_nanoerg", {})
         v12_p = int(self._v12_vm_proofs.get("cases_passed", 0))
         v13_p = int(self._v13_vm_proofs.get("cases_passed", 0))
-        v14_p = int(self._v14_vm_proofs.get("cases_passed", 0))
+        v14_p = int(self._v14_vm_proofs.get("all_cases", {}).get("cases_passed", self._v14_vm_proofs.get("cases_passed", 0)))
         v14b_p = int(self._v14b_vm_proofs.get("cases_passed", 0))
-        v15_p = int(self._v15_vm_proofs.get("cases_passed", 0))
-        v16_p = int(self._v16_vm_proofs.get("cases_passed", 0))
-        v17_p = int(self._v17_vm_proofs.get("cases_passed", 0))
-        v18_p = int(self._v18_vm_proofs.get("cases_passed", 0))
+        v15_p = int(self._v15_vm_proofs.get("cases_passed", 0)) + int(self._v15_vm_proofs.get("recovery", {}).get("cases_passed", 0))
+        v16_p = int(self._v16_vm_proofs.get("cases_passed", 0)) + int(self._v16_vm_proofs.get("recovery", {}).get("cases_passed", 0))
+        v17_p = int(self._v17_vm_proofs.get("cases_passed", 0)) + int(self._v17_vm_proofs.get("recovery", {}).get("cases_passed", 0))
+        v18_p = int(self._v18_vm_proofs.get("combined_vm", {}).get("cases_passed", self._v18_vm_proofs.get("cases_passed", 0))) + int(self._v18_vm_proofs.get("recovery", {}).get("cases_passed", 0))
         total_vm_passed = 14 + v12_p + v13_p + v14_p + v14b_p + v15_p + v16_p + v17_p + v18_p
-        total_adv_rej = sum(
-            int(doc.get("adversarial_rejections", 0))
-            for doc in (
-                self._v12_vm_proofs,
-                self._v13_vm_proofs,
-                self._v14_vm_proofs,
-                self._v14b_vm_proofs,
-                self._v15_vm_proofs,
-                self._v16_vm_proofs,
-                self._v17_vm_proofs,
-                self._v18_vm_proofs,
-            )
+        total_adv_rej = (
+            int(self._v12_vm_proofs.get("adversarial_rejections", 0))
+            + int(self._v13_vm_proofs.get("adversarial_rejections", 0))
+            + int(self._v14_vm_proofs.get("all_cases", {}).get("adversarial_rejections", self._v14_vm_proofs.get("adversarial_rejections", 0)))
+            + int(self._v14b_vm_proofs.get("adversarial_rejections", 0))
+            + int(self._v15_vm_proofs.get("adversarial_rejections", 0)) + int(self._v15_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
+            + int(self._v16_vm_proofs.get("adversarial_rejections", 0)) + int(self._v16_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
+            + int(self._v17_vm_proofs.get("adversarial_rejections", 0)) + int(self._v17_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
+            + int(self._v18_vm_proofs.get("combined_vm", {}).get("adversarial_rejections", self._v18_vm_proofs.get("adversarial_rejections", 0))) + int(self._v18_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
         )
         attestation = {
             "schema": "valun-proof-of-reserves/1",

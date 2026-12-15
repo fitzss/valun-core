@@ -659,7 +659,7 @@
   },
   "v17_compatibility": {
     "verifier": "contracts/verify_v17_batch_btc_vm.py (unmodified main)",
-    "verifier_sha256": "61ea782f4439af146dcbc0cf4281636fcdbbdd9dbadb65493f98f690ce0b5511",
+    "verifier_sha256": "7dd0ba014b8dc9b61de722485021bebb76b7e151a19418b3363328c145f3f201",
     "v14_ergo_tree_blake2b256": "9e4b6f782027a153354f4a7ac1c8d72745e73234691c1c58869f66c298f646bc",
     "ergo_jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
     "cases_total": 33,
@@ -712,7 +712,7 @@
         "name": "v17_action2_owner_cold_sovereign_control",
         "expect_ok": true,
         "passed": true,
-        "cost": 213,
+        "cost": 226,
         "sigma_result": "ProveDlog(02942646c0b0...)"
       },
       {
@@ -903,10 +903,10 @@
       "version": 17,
       "engine": "ergo-6.0.8 /script/executeWithContext treeVersion=1 (Sigma reductions)",
       "ergo_jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
-      "cases_total": 54,
-      "cases_passed": 54,
-      "positive_cases": 13,
-      "adversarial_rejections": 41,
+      "cases_total": 62,
+      "cases_passed": 62,
+      "positive_cases": 17,
+      "adversarial_rejections": 45,
       "bilateral_required": 0
     }
   }

@@ -207,7 +207,7 @@ function setTxLink(el,txId,label){
 def _adversarial_rejections(sc: dict[str, Any]) -> int:
     counts = [n for key, n in sc.items()
               if key.endswith("_adversarial_rejections") and type(n) is int and n >= 0]
-    return sum(counts) if counts else 5 + 7 + 13 + 12 + 10 + 16 + 21 + 19
+    return sum(counts) if counts else 5 + 7 + 52 + 12 + 57 + 60 + 66 + 45
 
 
 def observatory(status: dict[str, Any], card: Any) -> bytes:
@@ -309,7 +309,7 @@ nav{border-top:var(--line);padding-top:16px;margin-top:24px}
 <a href="/privacy">V15 ZK Dark-Pool Lab · 4 Live secp256k1 Proofs</a>
 <a href="/bank">Mainnet Clearing Bank · V14 BTC-SPV &amp; Nautilus Console</a>
 </div>
-<p class="note">181/181 VM proofs · <span id="adv">{total_adv} exploits rejected</span> · 16 covenants · <a href="/bank#boxes">0 B Bitcoin-SPV clearing</a></p>
+<p class="note">485/485 VM proofs · <span id="adv">{total_adv} exploits rejected</span> · 19 covenants (all ≤ 4,096 B) · <a href="/bank#boxes">0 B Bitcoin-SPV clearing</a></p>
 <span class="lbl">Schnorr public key · {esc(mark)}</span>
 <div class="row"><code id="key">{esc(key)}</code><button hidden data-copy="key">Copy key</button></div>
 <p class="note">Capabilities: {esc(caps)}</p>
@@ -743,7 +743,7 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
         "v03r_anti_omission_reserve": "V03R Reserve",
         "v03c_prepaid_channel": "V03C Channel",
     }
-    total_vm = str(sc.get("total_ergo6_vm_proofs", "181/181"))
+    total_vm = str(sc.get("total_ergo6_vm_proofs", "485/485"))
     total_adv = _adversarial_rejections(sc)
     tx_count = _confirmed_tx_count(bank_status)
 
@@ -1554,8 +1554,8 @@ def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     v15b = sc.get("v15_zk_dark_pool_bill", {})
     v15v = sc.get("v15_zk_solvency_vault", {})
     nums_h = str(sc.get("v15_nums_pedersen_h_hex") or "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53")
-    v15_proofs = str(sc.get("v15_vm_proofs_passed", "17/17"))
-    total_vm = str(sc.get("total_ergo6_vm_proofs", "181/181"))
+    v15_proofs = str(sc.get("v15_vm_proofs_passed", "82/82"))
+    total_vm = str(sc.get("total_ergo6_vm_proofs", "485/485"))
     tx_count = _confirmed_tx_count(bank_status)
     tx_label = f" · {tx_count} confirmed Mainnet TXs" if tx_count is not None else ""
     live = _mainnet_live(mn, nh)
@@ -2206,7 +2206,7 @@ by('btn-v18-net').onclick=async()=>{
     by('v18-k-comp').textContent=Number(m.compression_pct??98).toFixed(1)+'%';
     by('v18-k-base').textContent='$'+(m.base_money_moved_usd??0).toFixed(2);
     by('v18-k-range').textContent=edgeCount+'× Range64 PASS';
-    by('v18-k-cov').textContent=(cov.ergo_tree_bytes||2405)+' B · 31/31 VM';
+    by('v18-k-cov').textContent=(cov.ergo_tree_bytes||1761)+' B · 95/95 VM';
     by('v18-l0').textContent='A→B: $50K residual (was $2.50M)';
     by('v18-l1').textContent='B→C: $100K';
     by('v18-l1-sub').textContent='(was $2.55M)';
@@ -2218,7 +2218,7 @@ by('btn-v18-net').onclick=async()=>{
     by('v18-e2').setAttribute('marker-end','url(#v18-arr-dim)');
     by('v18-center-top').textContent='$10.00M → $200K (-98.0%)';
     by('v18-center-sub').textContent='$0 base money · 1 atomic L1 TX';
-    const hash=String(cov.ergo_tree_blake2b256||'44b9190f342ca535').slice(0,16)+'…';
+    const hash=String(cov.ergo_tree_blake2b256||'ae40797bf7bb7c85').slice(0,16)+'…';
     const cDeltaHex=String(j.proof.c_delta_hex||'').slice(0,18)+'…';
     meta.textContent='Browser checked '+edgeCount+'/'+edgeCount+' masked Pedersen edge equations locally (C_delta '+cDeltaHex+') · Covenant '+
       (cov.file||'v18_zk_cycle_netting.es')+' ('+hash+') · Peer adversarial transcripts rejected: '+
