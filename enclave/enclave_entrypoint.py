@@ -93,6 +93,7 @@ def supervise(state, command, ram, tls_mode):
         if tls_mode != "off":
             node_env["VALUN_TRUST_LOCAL_PROXY_HEADER"] = "1"
         if state:
+            node_env["VALUN_ENCLAVE_MODE"] = "1"
             node_env["VALUN_NODE_SEED"] = state.seed.hex()
             del state.seed
         children.append(subprocess.Popen(command, env=node_env, stdout=subprocess.DEVNULL,
@@ -133,6 +134,9 @@ def main():
     production = bool(key or audience or Path(seal.TEE_SOCKET).exists())
     if production and not (key and audience):
         raise ValueError("Both KMS and WIF configuration are required")
+    owner_cold_pk = os.getenv("VALUN_OWNER_COLD_PUBKEY_HEX", "").strip()
+    if production and not re.fullmatch(r"(?:02|03)[0-9a-fA-F]{64}", owner_cold_pk):
+        raise ValueError("VALUN_OWNER_COLD_PUBKEY_HEX (66-hex compressed secp256k1 pubkey) is required in production enclave mode")
     url = os.environ["VALUN_PUBLIC_URL"]
     ram = ram_directory(production)
     db = ram / "valun.db"
@@ -142,6 +146,8 @@ def main():
     command = [sys.executable, "-I", "-m", "valun_core", "node", "start",
                "--name", os.environ["VALUN_NODE_NAME"], "--host", "127.0.0.1",
                "--port", "8080", "--public-url", url, "--acceptance-house", "--db", str(db)]
+    if owner_cold_pk:
+        command.extend(["--owner-pubkey", owner_cold_pk])
     return supervise(state, command, ram, os.getenv("VALUN_TLS_MODE", "acme"))
 
 

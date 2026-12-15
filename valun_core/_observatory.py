@@ -2321,8 +2321,11 @@ by('btn-tdx-verify').onclick=async()=>{
     const eph=res.ephemeral_pubkey_hex?res.ephemeral_pubkey_hex.slice(0,18)+'…':'none';
     const root=res.state_root_hex?res.state_root_hex.slice(0,16)+'…':'none';
     const srNote=res.state_receipt_verified?'Schnorr state_receipt VERIFIED (root '+root+')':'no state_receipt';
-    meta.textContent='hwmodel='+res.hwmodel+' · '+(res.binding_formula||'valun-tee-bind/2')+' · ephemeral='+eph+' · peer='+res.peer_pubkey_hex.slice(0,18)+'… · '+srNote+(res.pki_available?' · x5c PKI available':'');
-    verdict(pill,'VERIFIED IN BROWSER (WebCrypto RS256'+(res.state_receipt_verified?' + Schnorr state_receipt':'')+') · '+res.hwmodel+' · '+(res.binding_formula||'valun-tee-bind/2')+' bound','pass');
+    const l1Note=res.l1_anchor_verified
+      ?' · L1 anchor VERIFIED (NFT '+String(res.l1_vault_nft_id||'').slice(0,12)+'… @ #'+res.l1_anchor_height+')'
+      :' · L1 boot anchor: unanchored/preview (l1_anchor_verified=false)';
+    meta.textContent='hwmodel='+res.hwmodel+' · '+(res.binding_formula||'valun-tee-bind/2')+' · ephemeral='+eph+' · peer='+res.peer_pubkey_hex.slice(0,18)+'… · '+srNote+l1Note+(res.pki_available?' · x5c PKI available':'');
+    verdict(pill,'VERIFIED IN BROWSER (WebCrypto RS256'+(res.state_receipt_verified?' + Schnorr state_receipt':'')+(res.l1_anchor_verified?' + L1 anchor':'')+') · '+res.hwmodel+' · '+(res.binding_formula||'valun-tee-bind/2')+' bound','pass');
   }catch(e){
     const code=e?.code||'E_FETCH';
     const fallback={

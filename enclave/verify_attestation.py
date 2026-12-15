@@ -32,8 +32,10 @@ if __package__:
     from .tee_attestation import (
         EPHEMERAL_KEY_ALG,
         STATE_RECEIPT_SCHEMA,
+        STATE_RECEIPT_SCHEMA_V2,
         _b64url,
         _json_object,
+        _opt_hex32,
         _peer_bytes,
         build_state_receipt_message,
         compute_binding_hash,
@@ -45,8 +47,10 @@ else:
     from tee_attestation import (
         EPHEMERAL_KEY_ALG,
         STATE_RECEIPT_SCHEMA,
+        STATE_RECEIPT_SCHEMA_V2,
         _b64url,
         _json_object,
+        _opt_hex32,
         _peer_bytes,
         build_state_receipt_message,
         compute_binding_hash,
@@ -103,6 +107,13 @@ class AttestationVerificationResult:
     ephemeral_pubkey_sha256: str | None = None
     state_root_hex: str | None = None
     state_signature_verified: bool = False
+    state_receipt_schema: str | None = None
+    l1_vault_nft_id: str | None = None
+    l1_vault_r8_hex: str | None = None
+    l1_anchor_height: int | None = None
+    l1_anchor_block_hash: str | None = None
+    l1_anchor_verified: bool = False
+    l1_client_crosscheck_verified: bool = False
     token_type: str = "OIDC"
     pki_verified: bool = False
     ok: bool = True
@@ -338,11 +349,26 @@ def _verify_pki_x5c_and_signature(
 
     now_dt = datetime.fromtimestamp(now, tz=timezone.utc)
     skew = timedelta(seconds=clock_skew_sec)
+    recognized_critical_oids = frozenset({
+        x509.oid.ExtensionOID.BASIC_CONSTRAINTS,
+        x509.oid.ExtensionOID.KEY_USAGE,
+        x509.oid.ExtensionOID.EXTENDED_KEY_USAGE,
+        x509.oid.ExtensionOID.SUBJECT_KEY_IDENTIFIER,
+        x509.oid.ExtensionOID.AUTHORITY_KEY_IDENTIFIER,
+        x509.oid.ExtensionOID.SUBJECT_ALTERNATIVE_NAME,
+    })
     for idx, cert in enumerate(chain):
         nvb = cert.not_valid_before_utc
         nva = cert.not_valid_after_utc
         if now_dt + skew < nvb or now_dt - skew > nva:
             raise AttestationVerificationError("E_PKI_EXPIRED", f"certificate {idx} outside validity window")
+        # RFC 5280 §4.2: fail closed on any unrecognized critical X.509 extension.
+        for ext in cert.extensions:
+            if ext.critical and ext.oid not in recognized_critical_oids:
+                raise AttestationVerificationError(
+                    "E_PKI_CHAIN",
+                    f"certificate {idx} carries unrecognized critical extension {ext.oid.dotted_string}",
+                )
         is_leaf = idx == 0
         try:
             bc = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
@@ -351,6 +377,12 @@ def _verify_pki_x5c_and_signature(
         if is_leaf:
             if bc is not None and bc.ca:
                 raise AttestationVerificationError("E_PKI_CHAIN", "leaf certificate must not be a CA")
+            try:
+                ku = cert.extensions.get_extension_for_class(x509.KeyUsage).value
+                if not ku.digital_signature:
+                    raise AttestationVerificationError("E_PKI_CHAIN", "leaf certificate KeyUsage lacks digitalSignature")
+            except x509.ExtensionNotFound:
+                pass
         else:
             if bc is None or not bc.ca:
                 raise AttestationVerificationError("E_PKI_CHAIN", f"issuer certificate {idx} lacks CA BasicConstraints")
@@ -358,10 +390,13 @@ def _verify_pki_x5c_and_signature(
                 raise AttestationVerificationError("E_PKI_CHAIN", f"issuer certificate {idx} pathLenConstraint violated")
             try:
                 ku = cert.extensions.get_extension_for_class(x509.KeyUsage).value
-                if not ku.key_cert_sign:
-                    raise AttestationVerificationError("E_PKI_CHAIN", f"issuer certificate {idx} lacks keyCertSign")
-            except x509.ExtensionNotFound:
-                pass
+            except x509.ExtensionNotFound as exc:
+                raise AttestationVerificationError(
+                    "E_PKI_CHAIN",
+                    f"issuer certificate {idx} missing mandatory KeyUsage(keyCertSign)",
+                ) from exc
+            if not ku.key_cert_sign:
+                raise AttestationVerificationError("E_PKI_CHAIN", f"issuer certificate {idx} lacks keyCertSign")
 
     for idx in range(len(chain) - 1):
         child, parent = chain[idx], chain[idx + 1]
@@ -483,10 +518,11 @@ def _verify_state_receipt(
     expected_state_root: str | None,
     now: int,
     clock_skew_sec: int,
-) -> str:
+) -> tuple[str, dict[str, Any]]:
     if not isinstance(state_receipt, dict):
         raise AttestationVerificationError("E_STATE_SIG", "state_receipt must be a JSON object")
-    if state_receipt.get("schema") != STATE_RECEIPT_SCHEMA:
+    schema = state_receipt.get("schema")
+    if schema not in (STATE_RECEIPT_SCHEMA, STATE_RECEIPT_SCHEMA_V2):
         raise AttestationVerificationError("E_STATE_SIG", "unexpected state_receipt schema")
     if state_receipt.get("signature_alg") != EPHEMERAL_KEY_ALG:
         raise AttestationVerificationError("E_STATE_SIG", "unexpected state_receipt signature_alg")
@@ -510,21 +546,122 @@ def _verify_state_receipt(
     sig_hex = state_receipt.get("signature_hex")
     if not isinstance(sig_hex, str) or not re.fullmatch(r"[0-9a-fA-F]{130}", sig_hex):
         raise AttestationVerificationError("E_STATE_SIG", "malformed 65-byte Schnorr signature_hex")
+    l1_meta: dict[str, Any] = {
+        "schema": schema,
+        "l1_vault_nft_id": None,
+        "l1_vault_r8_hex": None,
+        "l1_anchor_height": None,
+        "l1_anchor_block_hash": None,
+        "l1_anchor_verified": False,
+    }
     try:
-        msg = build_state_receipt_message(
-            caller_nonce_hex=caller_nonce_hex,
-            peer_pubkey_hex=peer_pubkey_hex,
-            ephemeral_pubkey_hex=ephemeral_pubkey_hex,
-            state_root_hex=state_root_norm,
-            audience=expected_audience,
-            issued_at=issued_at,
-        )
+        if schema == STATE_RECEIPT_SCHEMA_V2:
+            l1_nft = _opt_hex32(state_receipt.get("l1_vault_nft_id"), "l1_vault_nft_id")
+            l1_r8 = _opt_hex32(state_receipt.get("l1_vault_r8_hex"), "l1_vault_r8_hex")
+            l1_bh = _opt_hex32(state_receipt.get("l1_anchor_block_hash"), "l1_anchor_block_hash")
+            l1_h = state_receipt.get("l1_anchor_height")
+            l1_ok = state_receipt.get("l1_anchor_verified")
+            if l1_h is not None and (type(l1_h) is not int or l1_h < 0):
+                raise ValueError("l1_anchor_height must be a nonnegative integer or None")
+            if not isinstance(l1_ok, bool):
+                raise ValueError("l1_anchor_verified must be boolean")
+            msg = build_state_receipt_message(
+                caller_nonce_hex=caller_nonce_hex,
+                peer_pubkey_hex=peer_pubkey_hex,
+                ephemeral_pubkey_hex=ephemeral_pubkey_hex,
+                state_root_hex=state_root_norm,
+                audience=expected_audience,
+                issued_at=issued_at,
+                schema=STATE_RECEIPT_SCHEMA_V2,
+                l1_vault_nft_id=l1_nft,
+                l1_vault_r8_hex=l1_r8,
+                l1_anchor_height=l1_h,
+                l1_anchor_block_hash=l1_bh,
+                l1_anchor_verified=l1_ok,
+            )
+            l1_meta.update({
+                "l1_vault_nft_id": l1_nft,
+                "l1_vault_r8_hex": l1_r8,
+                "l1_anchor_height": l1_h,
+                "l1_anchor_block_hash": l1_bh,
+                "l1_anchor_verified": l1_ok,
+            })
+        else:
+            msg = build_state_receipt_message(
+                caller_nonce_hex=caller_nonce_hex,
+                peer_pubkey_hex=peer_pubkey_hex,
+                ephemeral_pubkey_hex=ephemeral_pubkey_hex,
+                state_root_hex=state_root_norm,
+                audience=expected_audience,
+                issued_at=issued_at,
+            )
         eph_bytes = _peer_bytes(ephemeral_pubkey_hex)
     except ValueError as exc:
         raise AttestationVerificationError("E_STATE_SIG", str(exc)) from exc
     if not verify_schnorr_signature(bytes.fromhex(sig_hex), msg, eph_bytes):
         raise AttestationVerificationError("E_STATE_SIG", "invalid in-enclave ephemeral Schnorr state signature")
-    return state_root_norm
+    return state_root_norm, l1_meta
+
+
+def _crosscheck_l1_anchor(
+    *,
+    l1_meta: dict[str, Any],
+    state_root_hex: str | None,
+    peer_pubkey_hex: str,
+    expected_vault_nft_id: str | None = None,
+    require_l1_anchor: bool = False,
+    live_l1_vault: dict[str, Any] | None = None,
+    live_l1_height: int | None = None,
+    max_anchor_age_blocks: int = 30,
+) -> bool:
+    """Enforce ProVerif/Tamarin TDX_L1_ANCHOR_SPEC §5.2 client-side anti-rollback cross-checks."""
+    must_check = require_l1_anchor or (expected_vault_nft_id is not None) or (live_l1_vault is not None)
+    if not must_check:
+        return False
+    if l1_meta.get("schema") != STATE_RECEIPT_SCHEMA_V2 or l1_meta.get("l1_anchor_verified") is not True:
+        raise AttestationVerificationError(
+            "E_L1_ANCHOR_UNVERIFIED",
+            "enclave did not attest a verified Ergo L1 boot anchor (state_receipt/2 l1_anchor_verified=true required)",
+        )
+    attested_nft = l1_meta.get("l1_vault_nft_id")
+    attested_r8 = l1_meta.get("l1_vault_r8_hex")
+    attested_h = l1_meta.get("l1_anchor_height")
+    if not attested_nft or not attested_r8 or type(attested_h) is not int:
+        raise AttestationVerificationError("E_L1_ANCHOR_UNVERIFIED", "incomplete L1 anchor fields in state_receipt/2")
+    if expected_vault_nft_id is not None:
+        exp_nft = _opt_hex32(expected_vault_nft_id, "expected_vault_nft_id")
+        if not _equal_text(attested_nft.lower(), str(exp_nft).lower()):
+            raise AttestationVerificationError("E_L1_VAULT_MISMATCH", "state_receipt l1_vault_nft_id mismatch")
+    if live_l1_vault is None:
+        return False
+    live_nft = str(live_l1_vault.get("vault_nft_id") or "").lower()
+    live_hot_pk = str(live_l1_vault.get("bank_hot_pubkey") or "").lower()
+    live_r8 = str(live_l1_vault.get("avl_digest_r8") or "").lower()
+    if not _equal_text(live_nft, attested_nft.lower()):
+        raise AttestationVerificationError("E_L1_VAULT_MISMATCH", "live Ergo L1 vault NFT mismatch")
+    if not _equal_text(live_hot_pk, peer_pubkey_hex.lower()):
+        raise AttestationVerificationError(
+            "E_HOTKEY_ROTATED_OR_MISMATCH",
+            "live Ergo L1 V17 vault R4 bankHotPk does not match attested peer_pubkey_hex",
+        )
+    if not _equal_text(live_r8, attested_r8.lower()):
+        raise AttestationVerificationError(
+            "E_L1_STATE_ROLLBACK",
+            "attested l1_vault_r8_hex does not match current confirmed Ergo L1 V17_Vault.R8 (rollback detected)",
+        )
+    if state_root_hex is not None and live_r8 != ("00" * 32):
+        if not _equal_text(state_root_hex[:64].lower(), live_r8):
+            raise AttestationVerificationError(
+                "E_L1_STATE_ROLLBACK",
+                "attested AVL+ state_root_hex[:64] diverges from confirmed Ergo L1 V17_Vault.R8",
+            )
+    if live_l1_height is not None and max_anchor_age_blocks >= 0:
+        if int(live_l1_height) - int(attested_h) > int(max_anchor_age_blocks):
+            raise AttestationVerificationError(
+                "E_L1_ANCHOR_STALE",
+                f"attested l1_anchor_height {attested_h} is stale vs live Ergo L1 height {live_l1_height}",
+            )
+    return True
 
 
 def verify_attestation_token(
@@ -540,6 +677,11 @@ def verify_attestation_token(
     ephemeral_pubkey: bytes | str | None = None,
     state_receipt: dict[str, Any] | None = None,
     expected_state_root: str | None = None,
+    expected_vault_nft_id: str | None = None,
+    require_l1_anchor: bool = False,
+    live_l1_vault: dict[str, Any] | None = None,
+    live_l1_height: int | None = None,
+    max_anchor_age_blocks: int = 30,
     token_type: str = "auto",
     pki_root_pem: bytes | None = None,
     allow_unpinned_digest: bool = False,
@@ -602,10 +744,18 @@ def verify_attestation_token(
 
     verified_state_root: str | None = None
     state_sig_ok = False
+    l1_meta: dict[str, Any] = {
+        "schema": None,
+        "l1_vault_nft_id": None,
+        "l1_vault_r8_hex": None,
+        "l1_anchor_height": None,
+        "l1_anchor_block_hash": None,
+        "l1_anchor_verified": False,
+    }
     if state_receipt is not None:
         if eph_hex is None:
             raise AttestationVerificationError("E_STATE_SIG", "state_receipt requires ephemeral_pubkey")
-        verified_state_root = _verify_state_receipt(
+        verified_state_root, l1_meta = _verify_state_receipt(
             state_receipt,
             caller_nonce_hex=nonce_hex,
             peer_pubkey_hex=peer_hex,
@@ -616,6 +766,16 @@ def verify_attestation_token(
             clock_skew_sec=clock_skew_sec,
         )
         state_sig_ok = True
+    l1_crosscheck_ok = _crosscheck_l1_anchor(
+        l1_meta=l1_meta,
+        state_root_hex=verified_state_root,
+        peer_pubkey_hex=peer_hex,
+        expected_vault_nft_id=expected_vault_nft_id,
+        require_l1_anchor=require_l1_anchor,
+        live_l1_vault=live_l1_vault,
+        live_l1_height=live_l1_height,
+        max_anchor_age_blocks=max_anchor_age_blocks,
+    )
 
     return AttestationVerificationResult(
         issuer=claims["iss"],
@@ -637,9 +797,36 @@ def verify_attestation_token(
         ephemeral_pubkey_sha256=eph_sha,
         state_root_hex=verified_state_root,
         state_signature_verified=state_sig_ok,
+        state_receipt_schema=l1_meta["schema"],
+        l1_vault_nft_id=l1_meta["l1_vault_nft_id"],
+        l1_vault_r8_hex=l1_meta["l1_vault_r8_hex"],
+        l1_anchor_height=l1_meta["l1_anchor_height"],
+        l1_anchor_block_hash=l1_meta["l1_anchor_block_hash"],
+        l1_anchor_verified=bool(l1_meta["l1_anchor_verified"]),
+        l1_client_crosscheck_verified=l1_crosscheck_ok,
         token_type=resolved_type,
         pki_verified=(resolved_type == "PKI"),
     )
+
+
+def _fetch_live_v17_vault_for_crosscheck(vault_nft_id: str) -> tuple[dict[str, Any], int | None]:
+    """Independently fetch and decode the live Ergo L1 V17 vault box for client-side anti-rollback cross-check."""
+    from valun_core.ergo_mainnet import ErgoMainnetClient, decode_v17_dark_bank_box
+
+    client = ErgoMainnetClient()
+    boxes = client.fetch_unspent_boxes_by_token_id(vault_nft_id, limit=5)
+    if not boxes:
+        raise AttestationVerificationError("E_L1_VAULT_MISMATCH", f"no unspent Ergo L1 box found for NFT {vault_nft_id}")
+    decoded = decode_v17_dark_bank_box(
+        boxes[0],
+        expected_v17_bill_hash=client.v17_batch_bill_meta["ergo_tree_blake2b256"],
+        expected_v14_bill_hash=client.v14_btc_bill_meta["ergo_tree_blake2b256"],
+    )
+    if not decoded.get("valid_v17_dark_bank") or not decoded.get("invariants_ok"):
+        raise AttestationVerificationError("E_L1_VAULT_MISMATCH", "live Ergo L1 V17 vault failed invariant decode")
+    info = client.fetch_explorer_state()
+    height = info.get("full_height") if isinstance(info, dict) and info.get("reachable") else None
+    return decoded, int(height) if isinstance(height, int) else None
 
 
 def verify_remote_enclave(
@@ -648,6 +835,11 @@ def verify_remote_enclave(
     expected_digest: str | None = None,
     expected_pubkey: str | None = None,
     expected_audience: str | None = None,
+    expected_vault_nft_id: str | None = None,
+    require_l1_anchor: bool = False,
+    live_l1_vault: dict[str, Any] | None = None,
+    live_l1_height: int | None = None,
+    max_anchor_age_blocks: int = 30,
     cross_check_card: bool = True,
     cross_check_health: bool = True,
     timeout: float = 15.0,
@@ -695,6 +887,10 @@ def verify_remote_enclave(
             raise AttestationVerificationError("E_EPHEMERAL", "/health tee_ephemeral_pubkey mismatch")
 
     aud = expected_audience if expected_audience is not None else DEFAULT_AUDIENCE
+    resolved_vault = live_l1_vault
+    resolved_height = live_l1_height
+    if expected_vault_nft_id is not None and resolved_vault is None:
+        resolved_vault, resolved_height = _fetch_live_v17_vault_for_crosscheck(expected_vault_nft_id)
     primary = verify_attestation_token(
         token,
         expected_digest=expected_digest,
@@ -705,6 +901,11 @@ def verify_remote_enclave(
         ephemeral_pubkey=eph_key,
         state_receipt=state_receipt,
         expected_state_root=expected_state_root,
+        expected_vault_nft_id=expected_vault_nft_id,
+        require_l1_anchor=require_l1_anchor,
+        live_l1_vault=resolved_vault,
+        live_l1_height=resolved_height,
+        max_anchor_age_blocks=max_anchor_age_blocks,
         token_type=token_type,
         pki_root_pem=pki_root_pem,
         allow_unpinned_digest=allow_unpinned_digest,
@@ -722,6 +923,11 @@ def verify_remote_enclave(
             ephemeral_pubkey=eph_key,
             state_receipt=state_receipt,
             expected_state_root=expected_state_root,
+            expected_vault_nft_id=expected_vault_nft_id,
+            require_l1_anchor=require_l1_anchor,
+            live_l1_vault=resolved_vault,
+            live_l1_height=resolved_height,
+            max_anchor_age_blocks=max_anchor_age_blocks,
             token_type="pki",
             pki_root_pem=pki_root_pem,
         )
@@ -737,6 +943,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--url", dest="url_flag", help="enclave base URL (alias for positional base_url)")
     parser.add_argument("--expected-digest", default=None, help="pinned sha256:<64-hex> OCI image digest")
     parser.add_argument("--expected-pubkey")
+    parser.add_argument("--expected-vault-nft-id", default=None, help="expected 64-hex Ergo L1 V17 vault singleton NFT ID for anti-rollback cross-check")
+    parser.add_argument("--require-l1-anchor", action="store_true", help="fail closed unless enclave attests a verified Ergo L1 boot anchor (state_receipt/2)")
     parser.add_argument("--audience", default=None)
     parser.add_argument("--token-type", choices=("auto", "oidc", "pki"), default="auto")
     parser.add_argument("--skip-card-check", action="store_true")
@@ -786,6 +994,8 @@ def main(argv: list[str] | None = None) -> int:
                 target_url,
                 expected_digest=expected_digest,
                 expected_pubkey=args.expected_pubkey,
+                expected_vault_nft_id=args.expected_vault_nft_id,
+                require_l1_anchor=bool(args.require_l1_anchor),
                 expected_audience=audience,
                 cross_check_card=not args.skip_card_check,
                 cross_check_health=not args.skip_health_check,

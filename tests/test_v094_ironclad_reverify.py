@@ -675,8 +675,10 @@ def test_v094_02_enclave_caddy_proxy_ip_attestation_throttle_and_root_mcp_docker
 
 def test_v094_persistent_volume_node_restart_is_idempotent(tmp_path: pathlib.Path) -> None:
     """Restarting `valun-core node start` against an already-initialized SQLite DB must not crash on mandate_seq=1."""
+    from valun_core.schnorr import KeyPair
     from valun_core.valun_cli import main as cli_main
 
+    cold_owner = KeyPair.from_seed(b"offline-cold-owner-v095-rc3-test")
     db_file = tmp_path / "persisted_peer.db"
     argv = [
         "node",
@@ -688,6 +690,8 @@ def test_v094_persistent_volume_node_restart_is_idempotent(tmp_path: pathlib.Pat
         "--port",
         "0",
         "--acceptance-house",
+        "--owner-pubkey",
+        cold_owner.pubkey.hex(),
         "--db",
         str(db_file),
         "--duration-sec",

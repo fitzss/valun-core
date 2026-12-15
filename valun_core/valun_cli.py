@@ -40,7 +40,7 @@ from .ledger import (
     OwnerMandate,
 )
 from .mcp_server import main as mcp_main
-from .schnorr import KeyPair
+from .schnorr import KeyPair, validate_pubkey
 from .zk_privacy import (
     NUMS_H_HEX,
     StealthIdentity,
@@ -911,12 +911,73 @@ def _load_or_create_node_seed(args: argparse.Namespace) -> bytes:
     return raw
 
 
+def _resolve_owner_cold_identity(
+    args: argparse.Namespace,
+    *,
+    bank_kp: KeyPair,
+    seed_bytes: bytes,
+) -> tuple[bytes, KeyPair | None, bool]:
+    """Enforce hardware separation between ownerColdPk and hot bankHotSk (`VALUN_NODE_SEED`).
+
+    Production/enclave daemons MUST supply ONLY the cold public key (`--owner-pubkey` /
+    `VALUN_OWNER_COLD_PUBKEY_HEX`) so `ownerColdSk` NEVER exists in hot/enclave RAM.
+    Dev-only shared-seed derivation requires explicit opt-in (`--dev-unsafe-shared-cold-seed`
+    or `VALUN_ALLOW_DEV_SHARED_COLD_SEED=1`) and is unconditionally forbidden inside enclaves.
+    """
+    from enclave.tee_attestation import is_confidential_space_socket_available
+
+    in_enclave = bool(
+        os.environ.get("VALUN_ENCLAVE_MODE", "").strip().lower() in ("1", "true", "yes")
+        or os.environ.get("VALUN_KMS_KEY_RESOURCE", "").strip()
+        or os.environ.get("VALUN_WIF_AUDIENCE", "").strip()
+        or is_confidential_space_socket_available()
+    )
+    raw_owner_hex = (
+        getattr(args, "owner_pubkey", None)
+        or os.environ.get("VALUN_OWNER_COLD_PUBKEY_HEX", "").strip()
+        or None
+    )
+    if raw_owner_hex is not None:
+        cleaned = str(raw_owner_hex).strip()
+        try:
+            owner_pk = bytes.fromhex(cleaned)
+        except ValueError as exc:
+            raise SystemExit("E_COLD_KEY_SEPARATION: ownerColdPk must be 66 hex chars (33-byte compressed pubkey)") from exc
+        try:
+            validate_pubkey(owner_pk)
+        except ValueError as exc:
+            raise SystemExit(f"E_COLD_KEY_SEPARATION: invalid secp256k1 ownerColdPk: {exc}") from exc
+        if owner_pk == bank_kp.pubkey:
+            raise SystemExit("E_COLD_KEY_SEPARATION: ownerColdPk must be distinct from bankHotPk")
+        return owner_pk, None, True
+
+    allow_dev_shared = bool(getattr(args, "dev_unsafe_shared_cold_seed", False)) or (
+        os.environ.get("VALUN_ALLOW_DEV_SHARED_COLD_SEED", "").strip().lower() in ("1", "true", "yes")
+    )
+    if in_enclave:
+        raise SystemExit(
+            "E_COLD_KEY_SEPARATION: VALUN_OWNER_COLD_PUBKEY_HEX (--owner-pubkey) is mandatory in enclave mode; "
+            "deriving ownerColdSk from VALUN_NODE_SEED is forbidden"
+        )
+    if not allow_dev_shared:
+        raise SystemExit(
+            "E_COLD_KEY_SEPARATION: supply --owner-pubkey / VALUN_OWNER_COLD_PUBKEY_HEX (public key only) so "
+            "ownerColdSk never enters hot RAM, or pass --dev-unsafe-shared-cold-seed for offline local dev only"
+        )
+    owner_kp = KeyPair.from_seed(seed_bytes, domain="valun/owner/1")
+    if owner_kp.pubkey == bank_kp.pubkey:
+        raise SystemExit("E_COLD_KEY_SEPARATION: derived ownerColdPk collided with bankHotPk")
+    return owner_kp.pubkey, owner_kp, False
+
+
 def _cmd_node_start(args: argparse.Namespace) -> int:
     from .node import ValunNode
 
     seed_bytes = _load_or_create_node_seed(args)
-    owner_kp = KeyPair.from_seed(seed_bytes, domain="valun/owner/1")
     bank_kp = KeyPair.from_seed(seed_bytes, domain="valun/bank/1")
+    owner_pubkey, owner_kp, cold_key_isolated = _resolve_owner_cold_identity(
+        args, bank_kp=bank_kp, seed_bytes=seed_bytes
+    )
     erg_bytes = bytes.fromhex(ERG_ASSET_ID)
     is_house = bool(getattr(args, "acceptance_house", False))
     # Public --acceptance-house defaults support 1M+ concurrent live `valun-core connect` sessions
@@ -947,8 +1008,9 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
     node = ValunNode(
         peer_id=args.name,
         db_path=pathlib.Path(args.db),
-        owner_pubkey=owner_kp.pubkey,
+        owner_pubkey=owner_pubkey,
         bank_keypair=bank_kp,
+        cold_key_isolated=cold_key_isolated,
         host=args.host,
         port=args.port,
         public_url=getattr(args, "public_url", None),
@@ -958,17 +1020,18 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
         auto_start=True,
     )
     if node.guard.current_mandate().mandate_seq == 0:
-        mandate = _make_signed_mandate(
-            owner_kp,
-            bank_kp,
-            max_single=house_per_bill if is_house else 50_000,
-            max_outstanding=house_agg_limit if is_house else 300_000,
-            max_24h=house_agg_limit if is_house else 300_000,
-            unsecured_incoming_max=0,
-            house_endorse_authorized=is_house,
-        )
-        node.install_mandate(mandate)
-        if init_reserve > 0:
+        if owner_kp is not None:
+            mandate = _make_signed_mandate(
+                owner_kp,
+                bank_kp,
+                max_single=house_per_bill if is_house else 50_000,
+                max_outstanding=house_agg_limit if is_house else 300_000,
+                max_24h=house_agg_limit if is_house else 300_000,
+                unsecured_incoming_max=0,
+                house_endorse_authorized=is_house,
+            )
+            node.install_mandate(mandate)
+        if init_reserve > 0 and node.ledger.reserve_balance(ERG_ASSET_ID) == 0:
             node.fund_reserve(ERG_ASSET_ID, init_reserve)
     card = node.get_peer_card()
     info = {
@@ -976,7 +1039,9 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
         "peer_id": args.name,
         "endpoint_url": node.endpoint_url,
         "bank_pubkey": node.bank_pubkey33.hex(),
-        "owner_pubkey": owner_kp.pubkey.hex(),
+        "owner_pubkey": owner_pubkey.hex(),
+        "cold_key_isolated": cold_key_isolated,
+        "l1_boot_anchor": node.l1_boot_anchor,
         "capabilities": list(card.capabilities),
         "acceptance_house_active": is_house,
         "peer_card_cbor_hex": card.to_cbor().hex(),
@@ -2287,7 +2352,9 @@ def main(argv: list[str] | None = None) -> int:
     p_start.add_argument("--ergo-node-url", default=None, help="Optional Ergo REST node URL for live chain sync (e.g. http://176.9.15.237:9052)")
     p_start.add_argument("--acceptance-house", action="store_true", help="Enable competing FIFO-INTERVAL-1 Acceptance House role")
     p_start.add_argument("--db", default="valun_node.db", help="SQLite WAL ledger file path")
-    p_start.add_argument("--seed", default=None, help="Optional 64-hex deterministic seed (dev/test only)")
+    p_start.add_argument("--owner-pubkey", default=None, help="66-hex compressed secp256k1 ownerColdPk (public key only; required in production/enclave)")
+    p_start.add_argument("--dev-unsafe-shared-cold-seed", action="store_true", help="Offline local dev ONLY: derive ownerColdSk from VALUN_NODE_SEED (forbidden in enclaves)")
+    p_start.add_argument("--seed", default=None, help="Optional 64-hex deterministic hot bank seed (dev/test only)")
     p_start.add_argument("--duration-sec", type=float, default=None, help="Optional auto-stop duration in seconds")
     p_start.set_defaults(func=_cmd_node_start)
 

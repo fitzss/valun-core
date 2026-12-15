@@ -28,7 +28,10 @@ EPHEMERAL_BINDING_FORMULA = (
 )
 STATE_RECEIPT_SCHEMA = "valun-tee-state-receipt/1"
 STATE_RECEIPT_DOMAIN_PREFIX = b"valun-tee-state-receipt/1:"
+STATE_RECEIPT_SCHEMA_V2 = "valun-tee-state-receipt/2"
+STATE_RECEIPT_DOMAIN_PREFIX_V2 = b"valun-tee-state-receipt/2:"
 EPHEMERAL_KEY_ALG = "secp256k1-schnorr-v1"
+_SECP256K1_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
 NONCE_MIN_BYTES = 10
 NONCE_MAX_BYTES = 74
 MAX_NONCES = 6
@@ -55,8 +58,21 @@ def _peer_bytes(value: bytes | str) -> bytes:
     if isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{66}", value):
         value = bytes.fromhex(value)
     if isinstance(value, bytes) and len(value) == 33 and value[0] in (2, 3):
-        return value
+        x = int.from_bytes(value[1:], "big")
+        if 0 < x < _SECP256K1_P:
+            rhs = (pow(x, 3, _SECP256K1_P) + 7) % _SECP256K1_P
+            if pow(rhs, (_SECP256K1_P - 1) // 2, _SECP256K1_P) == 1:
+                return value
+        raise ValueError("peer key is not a valid point on secp256k1")
     raise ValueError("peer key must be 33 compressed secp256k1 bytes starting with 02 or 03")
+
+
+def _opt_hex32(value: str | None, name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+        raise ValueError(f"{name} must be a 64-char hex string or None")
+    return value.lower()
 
 
 def _state_root_hex(value: str) -> str:
@@ -110,8 +126,14 @@ def build_state_receipt_message(
     state_root_hex: str,
     audience: str,
     issued_at: int,
+    schema: str | None = None,
+    l1_vault_nft_id: str | None = None,
+    l1_vault_r8_hex: str | None = None,
+    l1_anchor_height: int | None = None,
+    l1_anchor_block_hash: str | None = None,
+    l1_anchor_verified: bool | None = None,
 ) -> bytes:
-    """Canonical domain-separated message signed by the RAM-only in-enclave ephemeral key."""
+    """Canonical domain-separated message signed by the RAM-only in-enclave ephemeral key (v1 or L1-anchored v2)."""
     nonce = _nonce_bytes(caller_nonce_hex).hex()
     peer = _peer_bytes(peer_pubkey_hex).hex()
     ephemeral = _peer_bytes(ephemeral_pubkey_hex).hex()
@@ -120,20 +142,51 @@ def build_state_receipt_message(
         raise ValueError("audience must be a nonempty string")
     if type(issued_at) is not int or issued_at < 0:
         raise ValueError("issued_at must be a nonnegative integer")
+    use_v2 = (
+        schema == STATE_RECEIPT_SCHEMA_V2
+        or (
+            schema is None
+            and any(
+                x is not None
+                for x in (l1_vault_nft_id, l1_vault_r8_hex, l1_anchor_height, l1_anchor_block_hash, l1_anchor_verified)
+            )
+        )
+    )
+    if schema is not None and schema not in (STATE_RECEIPT_SCHEMA, STATE_RECEIPT_SCHEMA_V2):
+        raise ValueError(f"unsupported state receipt schema {schema!r}")
+    payload_obj: dict[str, Any] = {
+        "audience": audience,
+        "caller_nonce_hex": nonce,
+        "ephemeral_pubkey_hex": ephemeral,
+        "issued_at": issued_at,
+        "peer_pubkey_hex": peer,
+        "schema": STATE_RECEIPT_SCHEMA_V2 if use_v2 else STATE_RECEIPT_SCHEMA,
+        "state_root_hex": root,
+    }
+    if use_v2:
+        nft = _opt_hex32(l1_vault_nft_id, "l1_vault_nft_id")
+        r8 = _opt_hex32(l1_vault_r8_hex, "l1_vault_r8_hex")
+        bhash = _opt_hex32(l1_anchor_block_hash, "l1_anchor_block_hash")
+        if l1_anchor_height is not None and (type(l1_anchor_height) is not int or l1_anchor_height < 0):
+            raise ValueError("l1_anchor_height must be a nonnegative integer or None")
+        if not isinstance(l1_anchor_verified, bool):
+            raise ValueError("l1_anchor_verified must be a boolean for state_receipt/2")
+        payload_obj.update({
+            "l1_anchor_block_hash": bhash,
+            "l1_anchor_height": l1_anchor_height,
+            "l1_anchor_verified": l1_anchor_verified,
+            "l1_vault_nft_id": nft,
+            "l1_vault_r8_hex": r8,
+        })
+        prefix = STATE_RECEIPT_DOMAIN_PREFIX_V2
+    else:
+        prefix = STATE_RECEIPT_DOMAIN_PREFIX
     body = json.dumps(
-        {
-            "audience": audience,
-            "caller_nonce_hex": nonce,
-            "ephemeral_pubkey_hex": ephemeral,
-            "issued_at": issued_at,
-            "peer_pubkey_hex": peer,
-            "schema": STATE_RECEIPT_SCHEMA,
-            "state_root_hex": root,
-        },
+        payload_obj,
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
-    return STATE_RECEIPT_DOMAIN_PREFIX + body
+    return prefix + body
 
 
 def _b64url(value: str) -> bytes:
@@ -246,6 +299,7 @@ def build_attestation_payload(
     ephemeral_pubkey: bytes | str | None = None,
     ephemeral_sign_fn: Callable[[bytes], bytes] | None = None,
     state_root_hex: str | None = None,
+    l1_boot_anchor: dict[str, Any] | None = None,
     token_type: str = "OIDC",
     include_pki: bool = False,
 ) -> tuple[int, dict[str, Any]]:
@@ -269,26 +323,64 @@ def build_attestation_payload(
         if ephemeral_sign_fn is not None and state_root_hex is not None:
             norm_root = _state_root_hex(state_root_hex)
             issued_at = int(time.time())
-            msg = build_state_receipt_message(
-                caller_nonce_hex=nonce.hex(),
-                peer_pubkey_hex=key.hex(),
-                ephemeral_pubkey_hex=eph_key.hex(),
-                state_root_hex=norm_root,
-                audience=aud,
-                issued_at=issued_at,
-            )
-            sig = bytes(ephemeral_sign_fn(msg))
-            state_receipt = {
-                "schema": STATE_RECEIPT_SCHEMA,
-                "audience": aud,
-                "caller_nonce_hex": nonce.hex(),
-                "peer_pubkey_hex": key.hex(),
-                "ephemeral_pubkey_hex": eph_key.hex(),
-                "state_root_hex": norm_root,
-                "issued_at": issued_at,
-                "signature_alg": EPHEMERAL_KEY_ALG,
-                "signature_hex": sig.hex(),
-            }
+            if l1_boot_anchor is not None:
+                l1_nft = _opt_hex32(l1_boot_anchor.get("vault_nft_id"), "l1_vault_nft_id")
+                l1_r8 = _opt_hex32(l1_boot_anchor.get("vault_r8_hex"), "l1_vault_r8_hex")
+                l1_bh = _opt_hex32(l1_boot_anchor.get("anchor_block_hash"), "l1_anchor_block_hash")
+                l1_h = l1_boot_anchor.get("anchor_height")
+                l1_ok = bool(l1_boot_anchor.get("verified", False))
+                msg = build_state_receipt_message(
+                    caller_nonce_hex=nonce.hex(),
+                    peer_pubkey_hex=key.hex(),
+                    ephemeral_pubkey_hex=eph_key.hex(),
+                    state_root_hex=norm_root,
+                    audience=aud,
+                    issued_at=issued_at,
+                    schema=STATE_RECEIPT_SCHEMA_V2,
+                    l1_vault_nft_id=l1_nft,
+                    l1_vault_r8_hex=l1_r8,
+                    l1_anchor_height=l1_h,
+                    l1_anchor_block_hash=l1_bh,
+                    l1_anchor_verified=l1_ok,
+                )
+                sig = bytes(ephemeral_sign_fn(msg))
+                state_receipt = {
+                    "schema": STATE_RECEIPT_SCHEMA_V2,
+                    "audience": aud,
+                    "caller_nonce_hex": nonce.hex(),
+                    "peer_pubkey_hex": key.hex(),
+                    "ephemeral_pubkey_hex": eph_key.hex(),
+                    "state_root_hex": norm_root,
+                    "l1_vault_nft_id": l1_nft,
+                    "l1_vault_r8_hex": l1_r8,
+                    "l1_anchor_height": l1_h,
+                    "l1_anchor_block_hash": l1_bh,
+                    "l1_anchor_verified": l1_ok,
+                    "issued_at": issued_at,
+                    "signature_alg": EPHEMERAL_KEY_ALG,
+                    "signature_hex": sig.hex(),
+                }
+            else:
+                msg = build_state_receipt_message(
+                    caller_nonce_hex=nonce.hex(),
+                    peer_pubkey_hex=key.hex(),
+                    ephemeral_pubkey_hex=eph_key.hex(),
+                    state_root_hex=norm_root,
+                    audience=aud,
+                    issued_at=issued_at,
+                )
+                sig = bytes(ephemeral_sign_fn(msg))
+                state_receipt = {
+                    "schema": STATE_RECEIPT_SCHEMA,
+                    "audience": aud,
+                    "caller_nonce_hex": nonce.hex(),
+                    "peer_pubkey_hex": key.hex(),
+                    "ephemeral_pubkey_hex": eph_key.hex(),
+                    "state_root_hex": norm_root,
+                    "issued_at": issued_at,
+                    "signature_alg": EPHEMERAL_KEY_ALG,
+                    "signature_hex": sig.hex(),
+                }
         payload: dict[str, Any] = {
             "ok": True,
             "schema": "valun-tee-attestation/2",
@@ -310,6 +402,7 @@ def build_attestation_payload(
                 "ephemeral_pubkey_sha256": eph_fp.hex(),
             },
             "state_receipt": state_receipt,
+            "l1_boot_anchor": dict(l1_boot_anchor) if l1_boot_anchor is not None else None,
             "audience": aud,
             "token_type": "PKI" if mode == "PKI" else "OIDC",
             "token": None,
@@ -376,6 +469,7 @@ def handle_bank_attestation_query(
     ephemeral_pubkey: bytes | str | None = None,
     ephemeral_sign_fn: Callable[[bytes], bytes] | None = None,
     state_root_hex: str | None = None,
+    l1_boot_anchor: dict[str, Any] | None = None,
     default_include_pki: bool | None = None,
 ) -> tuple[int, dict[str, Any]]:
     qs = parse_qs(query_string.lstrip("?"), keep_blank_values=True)
@@ -397,6 +491,7 @@ def handle_bank_attestation_query(
         ephemeral_pubkey=ephemeral_pubkey,
         ephemeral_sign_fn=ephemeral_sign_fn,
         state_root_hex=state_root_hex,
+        l1_boot_anchor=l1_boot_anchor,
         token_type=token_type,
         include_pki=include_pki,
     )
@@ -408,6 +503,7 @@ def create_fastapi_attestation_router(
     get_ephemeral_pubkey: Callable[[], bytes | str] | None = None,
     ephemeral_sign_fn: Callable[[bytes], bytes] | None = None,
     get_state_root_hex: Callable[[], str] | None = None,
+    get_l1_boot_anchor: Callable[[], dict[str, Any] | None] | None = None,
 ):
     """Optional adapter. Importing the module itself needs only the standard library."""
     from fastapi import APIRouter, Request
@@ -421,6 +517,7 @@ def create_fastapi_attestation_router(
             nonce = ""
         eph_pub = get_ephemeral_pubkey() if get_ephemeral_pubkey is not None else None
         root_hex = get_state_root_hex() if get_state_root_hex is not None else None
+        l1_anchor = get_l1_boot_anchor() if get_l1_boot_anchor is not None else None
         mode = token_type.strip().upper() if token_type else ("BOTH" if eph_pub is not None else "OIDC")
         status, payload = build_attestation_payload(
             nonce,
@@ -430,6 +527,7 @@ def create_fastapi_attestation_router(
             ephemeral_pubkey=eph_pub,
             ephemeral_sign_fn=ephemeral_sign_fn,
             state_root_hex=root_hex,
+            l1_boot_anchor=l1_anchor,
             token_type=mode,
             include_pki=mode in ("PKI", "BOTH"),
         )

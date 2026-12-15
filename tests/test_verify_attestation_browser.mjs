@@ -7,11 +7,13 @@ import {
   DEFAULT_HWMODEL,
   EXPECTED_ISSUER,
   STATE_RECEIPT_SCHEMA,
+  STATE_RECEIPT_SCHEMA_V2,
   AttestationVerificationError,
   buildStateReceiptMessage,
   computeBindingHash,
   computeEphemeralBindingHash,
   verifyAttestationToken,
+  verifyRemoteEnclave,
 } from "../enclave/verify_attestation_browser.js";
 
 globalThis.crypto ??= webcrypto;
@@ -296,4 +298,148 @@ test("10. rejects duplicate JSON member smuggling in JWT claims (E_JWT)", async 
     }),
     (err) => err instanceof AttestationVerificationError && err.code === "E_JWT",
   );
+});
+
+test("11. rejects empty ephemeralPubkey string (no silent v1 downgrade) and off-curve pubkey (E_BINDING_INPUT)", async () => {
+  const { privateKey, jwks, kid } = await keyPromise;
+  const binding = await computeBindingHash(CALLER_NONCE, PEER_PUBKEY);
+  const token = await signJwt(privateKey, { alg: "RS256", kid }, baseClaims(binding));
+  await assert.rejects(
+    verifyAttestationToken(token, {
+      expectedDigest: EXPECTED_DIGEST,
+      callerNonce: CALLER_NONCE,
+      peerPubkey: PEER_PUBKEY,
+      ephemeralPubkey: "",
+      jwks,
+      nowTs: NOW_TS,
+    }),
+    (err) => err instanceof AttestationVerificationError && err.code === "E_BINDING_INPUT",
+  );
+  // x = 5 is off-curve on secp256k1 (5^3 + 7 = 132 is a non-residue mod P)
+  const offCurve = "02" + "0".repeat(62) + "05";
+  await assert.rejects(
+    computeBindingHash(CALLER_NONCE, offCurve),
+    (err) => err instanceof AttestationVerificationError && err.code === "E_BINDING_INPUT",
+  );
+});
+
+test("12. buildStateReceiptMessage supports valun-tee-state-receipt/2 canonically", () => {
+  const nft = "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16";
+  const r8 = "ab".repeat(32);
+  const receipt = {
+    audience: DEFAULT_AUDIENCE,
+    caller_nonce_hex: CALLER_NONCE,
+    ephemeral_pubkey_hex: EPHEMERAL_PUBKEY,
+    issued_at: NOW_TS,
+    l1_anchor_block_hash: "cd".repeat(32),
+    l1_anchor_height: 1_938_505,
+    l1_anchor_verified: true,
+    l1_vault_nft_id: nft,
+    l1_vault_r8_hex: r8,
+    peer_pubkey_hex: PEER_PUBKEY,
+    schema: STATE_RECEIPT_SCHEMA_V2,
+    state_root_hex: r8 + "00",
+  };
+  const msg = new TextDecoder().decode(buildStateReceiptMessage(receipt));
+  assert(msg.startsWith("valun-tee-state-receipt/2:{"));
+  assert(msg.includes(`"l1_vault_nft_id":"${nft}"`));
+  assert(msg.includes('"l1_anchor_verified":true'));
+});
+
+test("13. verifyRemoteEnclave fails closed on stripped state_receipt, missing verifySchnorr, and L1 rollback", async () => {
+  const { privateKey, jwks, kid } = await keyPromise;
+  const nft = "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16";
+  const r8 = "ab".repeat(32);
+  const stateRoot = r8 + "00";
+  const origFetch = globalThis.fetch;
+  let mode = "stripped";
+  globalThis.fetch = async (url) => {
+    const s = String(url);
+    if (s.includes("/valun/p2p/card.json")) {
+      return new Response(JSON.stringify({ bank_pubkey: PEER_PUBKEY }), { status: 200 });
+    }
+    const nonce = new URL(s).searchParams.get("nonce");
+    const binding = await computeEphemeralBindingHash(nonce, PEER_PUBKEY, EPHEMERAL_PUBKEY);
+    const token = await signJwt(privateKey, { alg: "RS256", kid }, baseClaims(binding));
+    const sr = mode === "stripped" ? null : {
+      schema: STATE_RECEIPT_SCHEMA_V2,
+      audience: DEFAULT_AUDIENCE,
+      caller_nonce_hex: nonce,
+      peer_pubkey_hex: PEER_PUBKEY,
+      ephemeral_pubkey_hex: EPHEMERAL_PUBKEY,
+      state_root_hex: stateRoot,
+      l1_vault_nft_id: nft,
+      l1_vault_r8_hex: r8,
+      l1_anchor_height: 1_938_500,
+      l1_anchor_block_hash: "cd".repeat(32),
+      l1_anchor_verified: mode !== "unverified",
+      issued_at: NOW_TS,
+      signature_alg: "secp256k1-schnorr-v1",
+      signature_hex: "aa".repeat(65),
+    };
+    return new Response(JSON.stringify({
+      ok: true,
+      enclave_mode: true,
+      peer_pubkey_hex: PEER_PUBKEY,
+      ephemeral_pubkey_hex: EPHEMERAL_PUBKEY,
+      token,
+      state_receipt: sr,
+    }), { status: 200 });
+  };
+  try {
+    // Default requireStateReceipt=true rejects null state_receipt
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_STATE_RECEIPT",
+    );
+    // Default requireStateReceipt=true rejects omitted verifySchnorr callback
+    mode = "v2";
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS,
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_STATE_RECEIPT",
+    );
+    // Matching live L1 vault passes full client cross-check
+    const okRes = await verifyRemoteEnclave("https://enclave.valun.tech", {
+      expectedDigest: EXPECTED_DIGEST,
+      jwks,
+      nowTs: NOW_TS,
+      verifySchnorr: () => true,
+      expectedVaultNftId: nft,
+      liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: r8 },
+      liveChainHeight: 1_938_510,
+    });
+    assert.equal(okRes.l1_anchor_verified, true);
+    assert.equal(okRes.l1_client_crosscheck_verified, true);
+    // L1 rollback rejected with E_L1_STATE_ROLLBACK
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST,
+        jwks,
+        nowTs: NOW_TS,
+        verifySchnorr: () => true,
+        expectedVaultNftId: nft,
+        liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: "ff".repeat(32) },
+        liveChainHeight: 1_938_510,
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_L1_STATE_ROLLBACK",
+    );
+    // Unanchored enclave rejected with E_L1_ANCHOR_UNVERIFIED when expectedVaultNftId set
+    mode = "unverified";
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST,
+        jwks,
+        nowTs: NOW_TS,
+        verifySchnorr: () => true,
+        expectedVaultNftId: nft,
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_L1_ANCHOR_UNVERIFIED",
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

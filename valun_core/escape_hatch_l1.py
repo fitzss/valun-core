@@ -100,10 +100,19 @@ def build_unilateral_settlement(
         if (funding["assets"] or funding["ergoTree"] != recipient or
                 funding["boxId"] in (vault["boxId"], bill["boxId"])):
             raise ValueError("funding must be a token-free bearer input")
-        change += funding["value"]
+        funding_val = funding.get("value")
+        if type(funding_val) is not int or funding_val <= 0 or funding_val >= (1 << 63):
+            raise ValueError("funding value must be a positive int64")
+        change += funding_val
         inputs.append({"boxId": funding["boxId"], "extension": {}})
     if not 0 < fee <= MAX_FEE or change < 0:
         raise ValueError("invalid or unfunded miner fee")
+    if 0 < change < 100_000:
+        if fee + change <= MAX_FEE:
+            fee += change
+            change = 0
+        else:
+            raise ValueError("change output would be below minimum box value (100000 nanoERG)")
 
     def plain(tree: str, amount: int) -> dict:
         return {"value": amount, "ergoTree": tree, "creationHeight": height,

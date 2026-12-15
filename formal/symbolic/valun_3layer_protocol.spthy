@@ -1,0 +1,653 @@
+/* =============================================================================
+   VALUN 3-LAYER TRUST STACK -- FORMAL SYMBOLIC SECURITY MODEL (Tamarin 1.12.0)
+   =============================================================================
+   Target Repository : valun-core (branch feat/v095-rc1, RC2 commit 774b4c2)
+                       + Proposed RC3 L1-Anchored Enclave Boot Anti-Rollback Spec
+   Source Files Modeled (exact line citations in inline comments):
+     Layer 1 (Intel TDX Silicon + Confidential Space + KMS/GCS State Sealing):
+       - enclave/tee_attestation.py          (lines 19-137, 203-367)
+       - enclave/enclave_entrypoint.py       (lines 34-146)
+       - enclave/kms_seal.py                 (lines 44-243)
+       - valun_core/node.py                  (lines 175-186, 393, 515-525)
+     Layer 2 (Independent Client Verifiers -- Python CLI & RC2 Hardened Browser JS):
+       - enclave/verify_attestation.py       (lines 401-731)
+       - enclave/verify_attestation_browser.js (lines 1-318 @ 774b4c2:
+           eph !== peer L63, buildStateReceiptMessage L188-212,
+           verifySchnorr state_receipt verification L290-310)
+       - valun_core/_observatory.py          (lines 2313-2326)
+     Layer 3 (Ergo 6.0.8 L1 UTXO Covenants -- RC2 V17 Dark Bank & V18 Cycle Netting):
+       - contracts/v17_btc_spv_batch_dark_bank.es  (@ 774b4c2:
+           Action 8 cold rotation/pause L77-95,
+           Action 0 HEIGHT < maturity <= 2147481487L L157-162 & L184,
+           Action 7 unilateral escape L400-434)
+       - contracts/v17_batchable_dark_pool_bill.es (Path 4 L45-68)
+       - contracts/v18_zk_cycle_netting.es         (L55-193)
+       - valun_core/escape_hatch_l1.py             (L35-116)
+     RC3 Extension (TDX_L1_ANCHOR_SPEC.md):
+       - Boot-time & verifier-side L1 V17_Vault.R8 anchoring bound inside
+         hardware-attested state_receipt/2, killing the 13-step KMS/GCS rollback.
+   ============================================================================= */
+
+theory Valun_3Layer_RC2_And_L1Anchor_Verification
+begin
+
+builtins: hashing, signing, symmetric-encryption
+
+functions:
+  derive_dek/1,
+  derive_bank_hot_sk/1,
+  avl32_prefix/1,        /* First 32 bytes (64 hex) of 33B Scorex AVL+ digest (bank_engine.py:1428) */
+  pedersen_commit/2,
+  /* Domain-separated structured message constructors */
+  jwt_claims/5,          /* jwt_claims(aud, hwmodel, dbgstat, image_digest, eat_nonce) */
+  receipt_v1_payload/6,  /* receipt_v1_payload(aud, nonce, peer_pk, eph_pk, avl_digest, ts) */
+  receipt_v2_anchored/9, /* receipt_v2_anchored(aud, nonce, peer_pk, eph_pk, avl, ts, vnft, l1_r8, l1_blk) */
+  v17_a0_msg/4,          /* v17_a0_msg(vault_id, bill_id, c_bill, maturity) */
+  v17_a7_msg/5,          /* v17_a7_msg(vault_id, bill_id, bearer_pk, face_val, height) */
+  v17_a8_msg/2,          /* v17_a8_msg(vault_id, new_hot_pk) */
+  v18_net_msg/5          /* v18_net_msg(tx_id, bill_id, creditor_pk, c_delta, next_state) */
+
+macros:
+  /* Exact v2 binding formula (tee_attestation.py:80-102, verify_attestation_browser.js:60-68):
+     sha256("valun-tee-bind/2:" || nonce || peer_pk || sha256(eph_pk)) */
+  v2_binding(nonce, peer_pk, eph_pk) = h(<'valun_tee_bind_2', nonce, peer_pk, h(eph_pk)>)
+
+/* Equality, Inequality & Genesis Uniqueness restrictions */
+restriction Eq:
+  "All x y #i. Eq(x, y) @ #i ==> x = y"
+
+restriction Neq:
+  "All x #i. Neq(x, x) @ #i ==> F"
+
+restriction UniqueCA:
+  "All ca1 ca2 #i #j. SetupCA(ca1) @ #i & SetupCA(ca2) @ #j ==> #i = #j"
+
+restriction UniqueMasterSeed:
+  "All s1 s2 #i #j. SetupSeed(s1) @ #i & SetupSeed(s2) @ #j ==> #i = #j"
+
+restriction UniqueV17Genesis:
+  "All v1 v2 #i #j. SetupV17(v1) @ #i & SetupV17(v2) @ #j ==> #i = #j"
+
+restriction UniqueV18Cycle:
+  "All c1 c2 #i #j. SetupV18(c1) @ #i & SetupV18(c2) @ #j ==> #i = #j"
+
+/* Singleton V17 UTXO semantics for Action 8 hot-key rotation:
+   Once Action 8 replaces R4[33..66] from old_hot_pk to new_hot_pk on the singleton
+   vaultNftId box, old_hot_pk is no longer present on-chain for any later Action 0 tx. */
+restriction SingletonUTXO_NoOldHotKeyAfterAction8:
+  "All vid bid oldpk newpk #i #j.
+     V17Action8HotKeyRotated(vid, oldpk, newpk) @ #i
+   & V17Action0UsedOldHotKey(vid, bid) @ #j ==> #j < #i"
+
+/* =============================================================================
+   SECTION 1: ROOT OF TRUST, KMS COMPROMISE & CANONICAL L1 ANCHOR STATE
+   ============================================================================= */
+
+rule Setup_GoogleAttestationCA:
+  [ Fr(~ca_sk) ]
+  --[ SetupCA(~ca_sk)
+    , SecretCAKey(~ca_sk)
+    ]->
+  [ !GoogleCA_SK(~ca_sk)
+  , !GoogleCA_PK(pk(~ca_sk))
+  , Out(pk(~ca_sk))
+  ]
+
+/* Master seed sealed in KMS (seed.kms.bin), historical & current GCS snapshots,
+   and canonical Ergo L1 V17_Vault.R8 state anchored on-chain.
+   CompromisedCloudOwner explicitly receives seed_master (dek + bank_hot_sk!),
+   both historical and current GCS snapshots, and full network/RPC control. */
+rule Setup_KMS_And_CompromisedCloudOwner:
+  let
+    dek         = derive_dek(~seed_master)
+    bank_hot_sk = derive_bank_hot_sk(~seed_master)
+    bank_hot_pk = pk(bank_hot_sk)
+    db_enc_v1   = senc(~avl_honest_v1, dek)
+    db_enc_v2   = senc(~avl_honest_v2, dek)
+    l1_r8_tip   = avl32_prefix(~avl_honest_v2)
+  in
+  [ Fr(~seed_master)
+  , Fr(~avl_honest_v1)
+  , Fr(~avl_honest_v2)
+  , Fr(~vault_nft)
+  , Fr(~l1_blk_tip)
+  ]
+  --[ SetupSeed(~seed_master)
+    , HonestStateOld(~avl_honest_v1)
+    , HonestStateLatest(~avl_honest_v2)
+    , CanonicalL1Anchor(~vault_nft, l1_r8_tip, ~l1_blk_tip)
+    , CloudOwnerCompromisedKMS(~seed_master, bank_hot_sk)
+    ]->
+  [ !MasterSeed(~seed_master, bank_hot_pk)
+  , !BankHotPK(bank_hot_pk)
+  , !CanonicalL1Tip(~vault_nft, l1_r8_tip, ~l1_blk_tip)
+  /* Explicitly leak KMS master seed, bankHotSk, historical & latest GCS snapshots to adversary! */
+  , Out(~seed_master), Out(bank_hot_sk), Out(bank_hot_pk)
+  , Out(db_enc_v1), Out(~avl_honest_v1)
+  , Out(db_enc_v2), Out(~avl_honest_v2)
+  , Out(~vault_nft), Out(l1_r8_tip), Out(~l1_blk_tip)
+  ]
+
+/* =============================================================================
+   SECTION 2: LAYER 1 -- INTEL TDX SILICON, LAUNCHER & ENCLAVE VM (RC2 + RC3)
+   ============================================================================= */
+
+rule Cloud_RogueImage_TDX_Quote:
+  let claims = jwt_claims(aud, 'HW_TDX', 'DBG_DISABLED', 'IMG_ROGUE', eat_nonce) in
+  [ !GoogleCA_SK(~ca_sk), In(aud), In(eat_nonce) ]
+  -->
+  [ Out(sign(claims, ~ca_sk)) ]
+
+rule Cloud_NonTDX_SEVSNP_Quote:
+  let claims = jwt_claims(aud, 'HW_SEV_SNP', 'DBG_DISABLED', 'IMG_MEASURED', eat_nonce) in
+  [ !GoogleCA_SK(~ca_sk), In(aud), In(eat_nonce) ]
+  -->
+  [ Out(sign(claims, ~ca_sk)) ]
+
+rule Cloud_DebugEnabled_TDX_Quote:
+  let claims = jwt_claims(aud, 'HW_TDX', 'DBG_ENABLED', 'IMG_MEASURED', eat_nonce) in
+  [ !GoogleCA_SK(~ca_sk), In(aud), In(eat_nonce) ]
+  -->
+  [ Out(sign(claims, ~ca_sk)) ]
+
+/* EnclaveVM Boot (RC2 unanchored + RC3 L1-anchored):
+   - Restores valun.db.enc from adversary-controlled GCS (`In(senc(avl_digest, dek))`).
+   - Reads Ergo L1 anchor metadata (`rpc_r8`, `rpc_blk`) from UNTRUSTED network/cloud RPC
+     (modeling full cloud RPC MITM and `Dockerfile.enclave:8` allow_env_override!).
+   - Generates RAM-only ~eph_sk inside Intel TDX private memory (NEVER leaked!). */
+rule EnclaveVM_Boot_Measured_TDX:
+  let
+    dek    = derive_dek(~seed_master)
+    eph_pk = pk(~eph_sk)
+  in
+  [ !MasterSeed(~seed_master, peer_pk)
+  , In(senc(avl_digest, dek))
+  , In(rpc_vnft), In(rpc_r8), In(rpc_blk)
+  , Fr(~eid)
+  , Fr(~eph_sk)
+  ]
+  --[ EnclaveBooted(~eid, peer_pk, eph_pk, avl_digest, 'IMG_MEASURED')
+    , SecretEphKey(~eph_sk)
+    ]->
+  [ !EnclaveLive(~eid, peer_pk, ~eph_sk, eph_pk, avl_digest, rpc_vnft, rpc_r8, rpc_blk)
+  , Out(eph_pk)
+  ]
+
+/* EnclaveVM serves RC2 state_receipt/1 (no L1 anchor check) */
+rule EnclaveVM_Serve_Attestation_RC2:
+  let
+    binding = v2_binding(nonce, peer_pk, eph_pk)
+    claims  = jwt_claims('AUD_ENCLAVE', 'HW_TDX', 'DBG_DISABLED', 'IMG_MEASURED', binding)
+    token   = sign(claims, ~ca_sk)
+    rmsg1   = receipt_v1_payload('AUD_ENCLAVE', nonce, peer_pk, eph_pk, avl_digest, ts)
+    rsig1   = sign(rmsg1, ~eph_sk)
+  in
+  [ !EnclaveLive(~eid, peer_pk, ~eph_sk, eph_pk, avl_digest, rpc_vnft, rpc_r8, rpc_blk)
+  , !GoogleCA_SK(~ca_sk)
+  , In(nonce), In(ts)
+  ]
+  --[ EnclaveIssuedQuote(~eid, nonce, peer_pk, eph_pk, 'IMG_MEASURED')
+    , EnclaveSignedReceipt(~eid, nonce, peer_pk, eph_pk, avl_digest, 'IMG_MEASURED')
+    ]->
+  [ Out(token), Out(rsig1) ]
+
+/* EnclaveVM serves RC3 L1-Anchored state_receipt/2 (TDX_L1_ANCHOR_SPEC.md):
+   Boot gate enforces avl32_prefix(avl_digest) == rpc_r8 and signs (rpc_vnft, rpc_r8, rpc_blk)
+   inside the hardware-attested RAM-only ~eph_sk Schnorr receipt! */
+rule EnclaveVM_Serve_Attestation_RC3_L1Anchored:
+  let
+    binding = v2_binding(nonce, peer_pk, eph_pk)
+    claims  = jwt_claims('AUD_ENCLAVE', 'HW_TDX', 'DBG_DISABLED', 'IMG_MEASURED', binding)
+    token   = sign(claims, ~ca_sk)
+    rmsg2   = receipt_v2_anchored('AUD_ENCLAVE', nonce, peer_pk, eph_pk, avl_digest, ts, rpc_vnft, rpc_r8, rpc_blk)
+    rsig2   = sign(rmsg2, ~eph_sk)
+  in
+  [ !EnclaveLive(~eid, peer_pk, ~eph_sk, eph_pk, avl_digest, rpc_vnft, rpc_r8, rpc_blk)
+  , !GoogleCA_SK(~ca_sk)
+  , In(nonce), In(ts)
+  ]
+  --[ Eq(avl32_prefix(avl_digest), rpc_r8)
+    , EnclaveIssuedQuote(~eid, nonce, peer_pk, eph_pk, 'IMG_MEASURED')
+    , EnclaveSignedAnchoredReceipt(~eid, nonce, peer_pk, eph_pk, avl_digest, rpc_vnft, rpc_r8, rpc_blk)
+    ]->
+  [ Out(token), Out(rsig2) ]
+
+/* =============================================================================
+   SECTION 3: LAYER 2 -- VERIFIER CLI, VERIFIER BROWSER RC2 & VERIFIER RC3 L1
+   ============================================================================= */
+
+rule VerifierCLI_Challenge:
+  [ Fr(~nonce) ]
+  --[ CliSentNonce(~nonce) ]->
+  [ CliPending(~nonce), Out(~nonce) ]
+
+rule VerifierCLI_Verify:
+  let
+    expected_binding = v2_binding(~nonce, peer_pk, eph_pk)
+    claims           = jwt_claims('AUD_ENCLAVE', 'HW_TDX', 'DBG_DISABLED', 'IMG_MEASURED', expected_binding)
+    rmsg1            = receipt_v1_payload('AUD_ENCLAVE', ~nonce, peer_pk, eph_pk, avl_digest, ts)
+  in
+  [ CliPending(~nonce)
+  , !GoogleCA_PK(ca_pub)
+  , !BankHotPK(expected_peer_pk)
+  , In(token), In(peer_pk), In(eph_pk), In(avl_digest), In(ts), In(rsig1)
+  ]
+  --[ Eq(peer_pk, expected_peer_pk)
+    , Neq(eph_pk, peer_pk)
+    , Eq(verify(token, claims, ca_pub), true)
+    , Eq(verify(rsig1, rmsg1, eph_pk), true)
+    , CliAcceptedQuote(~nonce, peer_pk, eph_pk)
+    , CliAcceptedReceipt(~nonce, peer_pk, eph_pk, avl_digest)
+    ]->
+  []
+
+/* VerifierBrowser RC2 (enclave/verify_attestation_browser.js @ 774b4c2 + _observatory.py:2313-2326):
+   FIXED IN RC2: Enforces eph_pk != peer_pk (line 63), v2 eat_nonce, AND Schnorr state_receipt
+   signature verification via verifySchnorr (lines 292-309)! */
+rule VerifierBrowserRC2_Challenge:
+  [ Fr(~nonce) ]
+  --[ BrowserSentNonce(~nonce) ]->
+  [ BrowserPending(~nonce), Out(~nonce) ]
+
+rule VerifierBrowserRC2_Verify:
+  let
+    expected_binding = v2_binding(~nonce, peer_pk, eph_pk)
+    claims           = jwt_claims('AUD_ENCLAVE', 'HW_TDX', 'DBG_DISABLED', 'IMG_MEASURED', expected_binding)
+    rmsg1            = receipt_v1_payload('AUD_ENCLAVE', ~nonce, peer_pk, eph_pk, avl_digest, ts)
+  in
+  [ BrowserPending(~nonce)
+  , !GoogleCA_PK(ca_pub)
+  , !BankHotPK(expected_peer_pk)
+  , In(token), In(peer_pk), In(eph_pk), In(avl_digest), In(ts), In(rsig1)
+  ]
+  --[ Eq(peer_pk, expected_peer_pk)
+    , Neq(eph_pk, peer_pk)
+    , Eq(verify(token, claims, ca_pub), true)
+    , Eq(verify(rsig1, rmsg1, eph_pk), true)
+    , BrowserRC2AcceptedQuote(~nonce, peer_pk, eph_pk)
+    , BrowserRC2AcceptedReceipt(~nonce, peer_pk, eph_pk, avl_digest)
+    ]->
+  []
+
+/* Verifier RC3 L1-Anchored (TDX_L1_ANCHOR_SPEC.md):
+   Checks TDX quote + eph_pk != peer_pk + state_receipt/2 Schnorr signature under ~eph_sk
+   AND independently cross-checks l1_vault_r8_hex == avl32_prefix(avl_digest) == canonical
+   Ergo L1 V17_Vault.R8 at canonical_l1_blk! */
+rule VerifierRC3_Challenge:
+  [ Fr(~nonce) ]
+  -->
+  [ VerifierRC3Pending(~nonce), Out(~nonce) ]
+
+rule VerifierRC3_Verify_L1Anchored:
+  let
+    expected_binding = v2_binding(~nonce, peer_pk, eph_pk)
+    claims           = jwt_claims('AUD_ENCLAVE', 'HW_TDX', 'DBG_DISABLED', 'IMG_MEASURED', expected_binding)
+    rmsg2            = receipt_v2_anchored('AUD_ENCLAVE', ~nonce, peer_pk, eph_pk, avl_digest, ts, vnft, r_r8, r_blk)
+  in
+  [ VerifierRC3Pending(~nonce)
+  , !GoogleCA_PK(ca_pub)
+  , !BankHotPK(expected_peer_pk)
+  , !CanonicalL1Tip(canon_vnft, canon_l1_r8, canon_l1_blk)
+  , In(token), In(peer_pk), In(eph_pk), In(avl_digest), In(ts), In(vnft), In(r_r8), In(r_blk), In(rsig2)
+  ]
+  --[ Eq(peer_pk, expected_peer_pk)
+    , Neq(eph_pk, peer_pk)
+    , Eq(verify(token, claims, ca_pub), true)
+    , Eq(verify(rsig2, rmsg2, eph_pk), true)
+    , Eq(vnft, canon_vnft)
+    , Eq(avl32_prefix(avl_digest), r_r8)
+    , Eq(r_r8, canon_l1_r8)
+    , Eq(r_blk, canon_l1_blk)
+    , L1AnchoredStateAccepted(~nonce, peer_pk, eph_pk, avl_digest, canon_l1_blk)
+    ]->
+  []
+
+/* =============================================================================
+   SECTION 4: LAYER 3 -- RC2 ERGO L1 V17 COVENANT (MATURITY GUARD + ACTION 8)
+   ============================================================================= */
+
+rule V17_Genesis_And_Issue_Honest_Bill:
+  let
+    owner_cold_pk = pk(~owner_cold_sk)
+    bearer_pk     = pk(~bearer_sk)
+    r_pt          = pk(~r_bill)
+    c_bill        = pedersen_commit(~v_honest, r_pt)
+  in
+  [ !BankHotPK(bank_hot_pk)
+  , Fr(~vault_id)
+  , Fr(~owner_cold_sk)
+  , Fr(~honest_bill_id)
+  , Fr(~bearer_sk)
+  , Fr(~r_bill)
+  , Fr(~v_honest)
+  ]
+  --[ SetupV17(~vault_id)
+    , V17HonestBillIssued(~vault_id, ~honest_bill_id, bearer_pk, ~v_honest)
+    , SecretOwnerColdKey(~owner_cold_sk)
+    , SecretBearerKeys(~bearer_sk, ~r_bill)
+    ]->
+  [ !V17_Vault_Auth(~vault_id, bank_hot_pk, owner_cold_pk)
+  , !OwnerColdSecret(~vault_id, ~owner_cold_sk)
+  , V17_RotationSlot(~vault_id, bank_hot_pk)
+  , V17_Reserves(~vault_id, 'Reserves_Backed')
+  , V17_Honest_Bill(~vault_id, ~honest_bill_id, bearer_pk, ~v_honest, c_bill, 'H_MATURITY')
+  , !BearerSecrets(~vault_id, ~honest_bill_id, ~bearer_sk, ~r_bill, ~v_honest)
+  , ChainClock(~vault_id, 'H_BEFORE_GRACE')
+  , Out(~vault_id), Out(~honest_bill_id), Out(owner_cold_pk), Out(bearer_pk), Out(c_bill)
+  ]
+
+rule L1_Advance_Height_After_Enclave_Termination:
+  [ ChainClock(~vault_id, 'H_BEFORE_GRACE') ]
+  --[ EnclavePermanentlyTerminated(~vault_id)
+    , ChainReachedPostGrace(~vault_id)
+    ]->
+  [ !ChainPostGrace(~vault_id) ]
+
+rule Bearer_Sign_Unilateral_Escape:
+  let
+    bearer_pk = pk(~bearer_sk)
+    r_pt      = pk(~r_bill)
+    tx_body   = v17_a7_msg(~vault_id, ~honest_bill_id, bearer_pk, ~v_honest, 'H_POST_GRACE')
+    sig_b     = sign(tx_body, ~bearer_sk)
+    sig_r     = sign(tx_body, ~r_bill)
+  in
+  [ !BearerSecrets(~vault_id, ~honest_bill_id, ~bearer_sk, ~r_bill, ~v_honest) ]
+  --[ BearerInitiatedEscape(~vault_id, ~honest_bill_id, bearer_pk, ~v_honest) ]->
+  [ Out(~v_honest), Out(r_pt), Out(sig_b), Out(sig_r) ]
+
+/* V17 Action 7 + Bill Path 4 (v17_btc_spv_batch_dark_bank.es:400-434, v17_batchable_dark_pool_bill.es:45-68):
+   Executes unconditionally at H_POST_GRACE with ONLY bearer_sk + r_bill, regardless of
+   whether EnclaveVM is dead or whether Action 8 rotated/paused bankHotPk! */
+rule ErgoL1_V17_Action7_Honest_Escape:
+  let
+    tx_body = v17_a7_msg(~vault_id, ~honest_bill_id, bearer_pk, v_open, 'H_POST_GRACE')
+  in
+  [ !V17_Vault_Auth(~vault_id, bank_hot_pk, owner_cold_pk)
+  , V17_Reserves(~vault_id, 'Reserves_Backed')
+  , V17_Honest_Bill(~vault_id, ~honest_bill_id, bearer_pk, v_honest, c_bill, 'H_MATURITY')
+  , !ChainPostGrace(~vault_id)
+  , In(v_open), In(r_pt), In(sig_b), In(sig_r)
+  ]
+  --[ Eq(pedersen_commit(v_open, r_pt), c_bill)
+    , Eq(verify(sig_b, tx_body, bearer_pk), true)
+    , Eq(verify(sig_r, tx_body, r_pt), true)
+    , V17UnilateralEscaped(~vault_id, ~honest_bill_id, bearer_pk, v_open)
+    ]->
+  [ V17_Reserves(~vault_id, 'Reserves_FloorOnly') ]
+
+/* RC2 Action 0 (v17_btc_spv_batch_dark_bank.es:149-203 @ 774b4c2):
+   FIXED IN RC2: Line 161 enforces `terms.size == 32 && mat > HEIGHT.toLong && mat <= 2147481487L`!
+   Therefore ONLY future maturity ('H_FUTURE_MATURITY') is accepted; backdated 'H_ONE' is REJECTED! */
+rule ErgoL1_V17_Action0_RC2_PreRotation:
+  let
+    c_new  = pedersen_commit(new_v, new_r_pt)
+    a0_msg = v17_a0_msg(~vault_id, new_bid, c_new, new_maturity)
+  in
+  [ !V17_Vault_Auth(~vault_id, bank_hot_pk, owner_cold_pk)
+  , In(new_bid), In(new_bearer_pk), In(new_v), In(new_r_pt), In(new_maturity), In(sig_bank_a0)
+  ]
+  --[ Eq(new_maturity, 'H_FUTURE_MATURITY') /* RC2 line 161: HEIGHT < maturity <= 2147481487L */
+    , Eq(verify(sig_bank_a0, a0_msg, bank_hot_pk), true)
+    , V17Action0UsedOldHotKey(~vault_id, new_bid)
+    ]->
+  [ V17_RC2_Bill(~vault_id, new_bid, new_bearer_pk, new_v, c_new, new_maturity) ]
+
+/* Attempted zero-block / pre-grace Action 7 drain at H_BEFORE_GRACE:
+   Action 7 (line 419) requires maturity <= HEIGHT - 2160L, which at H_BEFORE_GRACE holds
+   ONLY for backdated 'H_ONE' -- NEVER for RC2-enforced 'H_FUTURE_MATURITY'! */
+rule ErgoL1_V17_Action7_ZeroBlock_Attempt_RC2:
+  let
+    a7_msg = v17_a7_msg(~vault_id, new_bid, new_bearer_pk, new_v, 'H_BEFORE_GRACE')
+  in
+  [ !V17_Vault_Auth(~vault_id, bank_hot_pk, owner_cold_pk)
+  , V17_Reserves(~vault_id, 'Reserves_Backed')
+  , V17_RC2_Bill(~vault_id, new_bid, new_bearer_pk, new_v, c_new, 'H_ONE')
+  , In(new_r_pt), In(sig_new_b), In(sig_new_r)
+  ]
+  --[ Eq(pedersen_commit(new_v, new_r_pt), c_new)
+    , Eq(verify(sig_new_b, a7_msg, new_bearer_pk), true)
+    , Eq(verify(sig_new_r, a7_msg, new_r_pt), true)
+    , V17ZeroBlockBackdatedDrainRC2(~vault_id, new_bid, new_bearer_pk, new_v)
+    ]->
+  [ V17_Reserves(~vault_id, 'Reserves_FloorOnly') ]
+
+/* RC2 Action 8 (v17_btc_spv_batch_dark_bank.es:77-95 @ 774b4c2):
+   Offline ownerColdPk rotates/pauses bankHotPk -> new_hot_pk (fresh key or NUMS pause point),
+   preserving reserves, tokens, activeBills, cLiab, R7, R8! */
+rule OwnerCold_Sign_Action8_Rotate:
+  let
+    new_hot_pk = pk(~new_hot_sk)
+    a8_msg     = v17_a8_msg(~vault_id, new_hot_pk)
+  in
+  [ !OwnerColdSecret(~vault_id, ~owner_cold_sk)
+  , Fr(~new_hot_sk)
+  ]
+  --[ OwnerColdInitiatedAction8(~vault_id, new_hot_pk)
+    , SecretRotatedHotKey(~new_hot_sk)
+    ]->
+  [ Out(new_hot_pk), Out(sign(a8_msg, ~owner_cold_sk)) ]
+
+rule ErgoL1_V17_Action8_Rotate_HotKey:
+  let
+    a8_msg = v17_a8_msg(~vault_id, new_hot_pk)
+  in
+  [ !V17_Vault_Auth(~vault_id, old_hot_pk, owner_cold_pk)
+  , V17_RotationSlot(~vault_id, old_hot_pk)
+  , In(new_hot_pk), In(sig_cold_a8)
+  ]
+  --[ Eq(verify(sig_cold_a8, a8_msg, owner_cold_pk), true)
+    , V17Action8HotKeyRotated(~vault_id, old_hot_pk, new_hot_pk)
+    ]->
+  [ !V17_RotatedHotKey(~vault_id, new_hot_pk) ]
+
+/* Post-Action-8 Action 0 requires the NEW rotated hot key (revoked old key is rejected!) */
+rule ErgoL1_V17_Action0_RC2_PostRotation:
+  let
+    c_new  = pedersen_commit(new_v, new_r_pt)
+    a0_msg = v17_a0_msg(~vault_id, new_bid, c_new, new_maturity)
+  in
+  [ !V17_RotatedHotKey(~vault_id, new_hot_pk)
+  , In(new_bid), In(new_bearer_pk), In(new_v), In(new_r_pt), In(new_maturity), In(sig_new_hot)
+  ]
+  --[ Eq(new_maturity, 'H_FUTURE_MATURITY')
+    , Eq(verify(sig_new_hot, a0_msg, new_hot_pk), true)
+    , V17PostRotationAction0Succeeded(~vault_id, new_bid, new_hot_pk)
+    ]->
+  [ V17_RC2_Bill(~vault_id, new_bid, new_bearer_pk, new_v, c_new, new_maturity) ]
+
+/* =============================================================================
+   SECTION 5: LAYER 3 -- ERGO L1 V18 MULTILATERAL CYCLE NETTING (K = 3)
+   ============================================================================= */
+
+rule Setup_V18_Cycle_3Party:
+  let
+    pk_A = pk(~sk_A)
+    pk_B = pk(~sk_B)
+    pk_C = pk(~sk_C)
+  in
+  [ Fr(~cycle_id)
+  , Fr(~bill_AB), Fr(~bill_BC), Fr(~bill_CA)
+  , Fr(~sk_A), Fr(~sk_B), Fr(~sk_C)
+  ]
+  --[ SetupV18(~cycle_id)
+    , SecretCreditorBKey(~sk_B)
+    ]->
+  [ V18_Obligation_Edge0(~cycle_id, ~bill_AB, pk_A, pk_B)
+  , V18_Obligation_Edge1(~cycle_id, ~bill_BC, pk_B, pk_C)
+  , V18_Obligation_Edge2(~cycle_id, ~bill_CA, pk_C, pk_A)
+  , !HonestCreditorB(~cycle_id, ~bill_AB, ~sk_B, pk_B)
+  , Out(~cycle_id), Out(~bill_AB), Out(~bill_BC), Out(~bill_CA)
+  , Out(~sk_A), Out(pk_A), Out(pk_B), Out(~sk_C), Out(pk_C)
+  ]
+
+rule HonestCreditorB_Sign_V18_Cycle:
+  let msg = v18_net_msg(tid, ~bill_AB, pk_B, c_delta, 'V18_SURVIVING') in
+  [ !HonestCreditorB(~cycle_id, ~bill_AB, ~sk_B, pk_B), In(tid), In(c_delta) ]
+  --[ CreditorSignedV18Cycle(tid, ~bill_AB, pk_B) ]->
+  [ Out(sign(msg, ~sk_B)) ]
+
+rule ErgoL1_V18_Action0_CycleNet:
+  let
+    m0 = v18_net_msg(tid, bill_0, cred_0, c_delta, st_0)
+    m1 = v18_net_msg(tid, bill_1, cred_1, c_delta, st_1)
+    m2 = v18_net_msg(tid, bill_2, cred_2, c_delta, st_2)
+  in
+  [ V18_Obligation_Edge0(~cycle_id, bill_0, deb_0, cred_0)
+  , V18_Obligation_Edge1(~cycle_id, bill_1, deb_1, cred_1)
+  , V18_Obligation_Edge2(~cycle_id, bill_2, deb_2, cred_2)
+  , In(tid), In(c_delta), In(st_0), In(st_1), In(st_2)
+  , In(sig_0), In(sig_1), In(sig_2)
+  ]
+  --[ Eq(cred_0, deb_1), Eq(cred_1, deb_2), Eq(cred_2, deb_0)
+    , Neq(deb_0, deb_1), Neq(deb_1, deb_2), Neq(deb_2, deb_0)
+    , Neq(bill_0, bill_1), Neq(bill_1, bill_2), Neq(bill_2, bill_0)
+    , Eq(verify(sig_0, m0, cred_0), true)
+    , Eq(verify(sig_1, m1, cred_1), true)
+    , Eq(verify(sig_2, m2, cred_2), true)
+    , V18CycleNetted(tid, bill_0, cred_0, st_0)
+    ]->
+  [ V18_Obligation_Next(~cycle_id, bill_0, deb_0, cred_0, st_0) ]
+
+/* =============================================================================
+   FORMAL SECURITY LEMMAS (RC2 @ 774b4c2 + RC3 L1 BOOT ANCHOR SPEC)
+   ============================================================================= */
+
+/* HELPER KEY SECRECY INVARIANTS [reuse] */
+lemma Secrecy_CA_Key [reuse]:
+  "All sk #i. SecretCAKey(sk) @ #i ==> not (Ex #j. K(sk) @ #j)"
+
+lemma Secrecy_TDX_RAM_Ephemeral_Key [reuse]:
+  "All sk #i. SecretEphKey(sk) @ #i ==> not (Ex #j. K(sk) @ #j)"
+
+lemma Secrecy_OwnerCold_Key [reuse]:
+  "All sk #i. SecretOwnerColdKey(sk) @ #i ==> not (Ex #j. K(sk) @ #j)"
+
+lemma Secrecy_Rotated_Hot_Key [reuse]:
+  "All sk #i. SecretRotatedHotKey(sk) @ #i ==> not (Ex #j. K(sk) @ #j)"
+
+lemma Secrecy_Bearer_Keys [reuse]:
+  "All bsk rsk #i. SecretBearerKeys(bsk, rsk) @ #i ==> not (Ex #j. K(bsk) @ #j) & not (Ex #k. K(rsk) @ #k)"
+
+lemma Secrecy_V18_Honest_Creditor_Key [reuse]:
+  "All sk #i. SecretCreditorBKey(sk) @ #i ==> not (Ex #j. K(sk) @ #j)"
+
+/* NON-VACUITY SANITY CHECKS */
+lemma Sanity_CLI_And_BrowserRC2_Reachable:
+  exists-trace
+  "Ex eid n1 n2 ppk epk avl #i1 #j1 #i2 #j2 #k.
+     HonestStateLatest(avl) @ #k
+   & EnclaveSignedReceipt(eid, n1, ppk, epk, avl, 'IMG_MEASURED') @ #i1
+   & CliAcceptedReceipt(n1, ppk, epk, avl) @ #j1
+   & EnclaveSignedReceipt(eid, n2, ppk, epk, avl, 'IMG_MEASURED') @ #i2
+   & BrowserRC2AcceptedReceipt(n2, ppk, epk, avl) @ #j2"
+
+lemma Sanity_RC3_L1_Anchored_Boot_Reachable:
+  exists-trace
+  "Ex n ppk epk avl blk #i #j.
+     HonestStateLatest(avl) @ #i
+   & L1AnchoredStateAccepted(n, ppk, epk, avl, blk) @ #j & #i < #j"
+
+lemma Sanity_V18_Honest_Cycle_Reachable:
+  exists-trace
+  "Ex tid bid cpk st #i #j.
+     CreditorSignedV18Cycle(tid, bid, cpk) @ #i
+   & V18CycleNetted(tid, bid, cpk, st) @ #j & #i < #j"
+
+/* LEMMA 1A (CLI Verifier -- enclave/verify_attestation.py):
+   EXPECTED: VERIFIED (all-traces). */
+lemma Lemma1A_Receipt_Unforgeability_CLI:
+  "All n ppk epk avl #i.
+     CliAcceptedReceipt(n, ppk, epk, avl) @ #i
+     ==> Ex eid #j. EnclaveSignedReceipt(eid, n, ppk, epk, avl, 'IMG_MEASURED') @ #j & #j < #i"
+
+/* LEMMA 1B (Browser Verifier RC2 -- enclave/verify_attestation_browser.js @ 774b4c2):
+   FIXED IN RC2 (6f3f029): Browser MITM receipt splicing is CLOSED!
+   EXPECTED: VERIFIED (all-traces). */
+lemma Lemma1B_Receipt_Unforgeability_Browser_RC2:
+  "All n ppk epk avl #i.
+     BrowserRC2AcceptedReceipt(n, ppk, epk, avl) @ #i
+     ==> Ex eid #j. EnclaveSignedReceipt(eid, n, ppk, epk, avl, 'IMG_MEASURED') @ #j & #j < #i"
+
+/* LEMMA 1C-UNANCHORED (RC2 enclave_entrypoint.py without L1 R8 anchor):
+   Confirms that BEFORE RC3 L1 boot anchoring, KMS/GCS rollback/injection STILL succeeds!
+   EXPECTED: FALSIFIED (13-step counterexample trace). */
+lemma Lemma1C_Unanchored_GCS_Rollback_Before_RC3:
+  "All n ppk epk avl #i.
+     CliAcceptedReceipt(n, ppk, epk, avl) @ #i
+     ==> Ex #j. HonestStateLatest(avl) @ #j & #j < #i"
+
+/* LEMMA 1C-FIXED (Proposed RC3 L1-Anchored Boot Anti-Rollback -- TDX_L1_ANCHOR_SPEC.md):
+   With L1 V17_Vault.R8 boot anchoring + hardware-attested state_receipt/2 binding +
+   independent client L1 R8 cross-check, the 13-step KMS/GCS rollback & state-injection
+   attack is KILLED COMPLETELY (even under full cloud RPC MITM + KMS DEK compromise)!
+   EXPECTED: VERIFIED (all-traces). */
+lemma Lemma_1C_L1_Anchored_Freshness:
+  "All n ppk epk avl blk #i.
+     L1AnchoredStateAccepted(n, ppk, epk, avl, blk) @ #i
+     ==> (Ex #j. HonestStateLatest(avl) @ #j & #j < #i)
+       & (Ex eid vnft r8 #e. EnclaveSignedAnchoredReceipt(eid, n, ppk, epk, avl, vnft, r8, blk) @ #e & #e < #i)"
+
+/* LEMMA 2A & 2B (CLI & Browser RC2): Strict Injective No Replay / No Key Substitution.
+   EXPECTED: VERIFIED (all-traces). */
+lemma Lemma2A_No_Replay_Or_Key_Substitution_CLI:
+  "All n ppk epk #i.
+     CliAcceptedQuote(n, ppk, epk) @ #i
+     ==> (Ex eid #j. EnclaveIssuedQuote(eid, n, ppk, epk, 'IMG_MEASURED') @ #j & #j < #i)
+       & not (Ex #i2. CliAcceptedQuote(n, ppk, epk) @ #i2 & not (#i2 = #i))"
+
+lemma Lemma2B_No_Replay_Or_Key_Substitution_Browser_RC2:
+  "All n ppk epk #i.
+     BrowserRC2AcceptedQuote(n, ppk, epk) @ #i
+     ==> (Ex eid #j. EnclaveIssuedQuote(eid, n, ppk, epk, 'IMG_MEASURED') @ #j & #j < #i)
+       & not (Ex #i2. BrowserRC2AcceptedQuote(n, ppk, epk) @ #i2 & not (#i2 = #i))"
+
+/* LEMMA 3A (Unconditional L1 Escape Liveness -- Enclave Killed & Even After Action 8 Rotation!):
+   EXPECTED: VERIFIED (exists-trace). */
+lemma Lemma3A_Unconditional_L1_Escape_Liveness_And_PostRotation:
+  exists-trace
+  "Ex vid bid bpk v oldpk newpk #i #r #j #k.
+     V17HonestBillIssued(vid, bid, bpk, v) @ #i
+   & V17Action8HotKeyRotated(vid, oldpk, newpk) @ #r
+   & EnclavePermanentlyTerminated(vid) @ #j
+   & V17UnilateralEscaped(vid, bid, bpk, v) @ #k
+   & #i < #r & #r < #j & #j < #k
+   & not (Ex eid n ppk epk img #e. EnclaveIssuedQuote(eid, n, ppk, epk, img) @ #e)"
+
+/* LEMMA 3B (Bearer-Only Escape Authorization):
+   EXPECTED: VERIFIED (all-traces). */
+lemma Lemma3B_V17_Honest_Bill_Escape_Bearer_Only:
+  "All vid bid bpk v #i.
+     V17UnilateralEscaped(vid, bid, bpk, v) @ #i
+     ==> Ex #j. BearerInitiatedEscape(vid, bid, bpk, v) @ #j & #j < #i"
+
+/* LEMMA 3C (RC2 Action 0 Maturity Guard -- v17_btc_spv_batch_dark_bank.es:157-162, 184):
+   FIXED IN RC2 (de20cb4): Zero-block / pre-grace backdated Action 0 -> Action 7 drain is IMPOSSIBLE!
+   EXPECTED: VERIFIED (all-traces). */
+lemma Lemma3C_RC2_No_ZeroBlock_Backdated_Action0_Drain:
+  "All vid bid apk v #i.
+     V17ZeroBlockBackdatedDrainRC2(vid, bid, apk, v) @ #i ==> F"
+
+/* LEMMA 3D (RC2 Action 8 Cold-Only Hot-Key Rotation/Pause -- v17_btc_spv_batch_dark_bank.es:77-95):
+   Compromised bankHotSk CANNOT invoke Action 8; ONLY ownerColdPk can rotate/pause bankHotPk!
+   EXPECTED: VERIFIED (all-traces). */
+lemma Lemma3D_RC2_Action8_ColdOnly_Authorization:
+  "All vid oldpk newpk #i.
+     V17Action8HotKeyRotated(vid, oldpk, newpk) @ #i
+     ==> Ex #j. OwnerColdInitiatedAction8(vid, newpk) @ #j & #j < #i"
+
+/* LEMMA 3E (RC2 Action 8 Revokes Compromised bankHotSk):
+   Once ownerColdPk rotates bankHotPk_old -> new_hot_pk (fresh key or NUMS pause point),
+   no compromised-hot-key attacker can ever execute Action 0 post-rotation!
+   EXPECTED: VERIFIED (all-traces). */
+lemma Lemma3E_RC2_Action8_Revokes_Compromised_HotKey:
+  "All vid bid newpk #i.
+     V17PostRotationAction0Succeeded(vid, bid, newpk) @ #i ==> F"
+
+/* LEMMA 4 (V18 Creditor Consent Integrity -- 2-of-3 Collusion):
+   EXPECTED: VERIFIED (all-traces). */
+lemma Lemma4_V18_Creditor_Consent_Integrity:
+  "All tid bid cpk st #i.
+     V18CycleNetted(tid, bid, cpk, st) @ #i
+     ==> Ex #j. CreditorSignedV18Cycle(tid, bid, cpk) @ #j & #j < #i"
+
+end

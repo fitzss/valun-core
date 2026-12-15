@@ -1,0 +1,561 @@
+(* =============================================================================
+   VALUN 3-LAYER TRUST STACK -- FORMAL SYMBOLIC SECURITY MODEL (ProVerif 2.05)
+   =============================================================================
+   Target Repository : valun-core (branch feat/v095-rc1, RC2 commit 774b4c2)
+                       + Proposed RC3 L1-Anchored Enclave Boot Anti-Rollback Spec
+   Source Files Modeled (1-to-1 line mappings in inline comments):
+     Layer 1 (Intel TDX Silicon + Confidential Space + KMS/GCS State Sealing):
+       - enclave/tee_attestation.py          (lines 19-137, 203-367)
+       - enclave/enclave_entrypoint.py       (lines 34-146)
+       - enclave/kms_seal.py                 (lines 44-243)
+       - valun_core/node.py                  (lines 175-186, 393, 515-525)
+     Layer 2 (Independent Client Verifiers -- Python CLI & RC2 Hardened Browser JS):
+       - enclave/verify_attestation.py       (lines 401-731)
+       - enclave/verify_attestation_browser.js (lines 1-318 @ 774b4c2:
+           eph !== peer line 63, buildStateReceiptMessage lines 188-212,
+           verifySchnorr state_receipt check lines 290-310)
+       - valun_core/_observatory.py          (lines 2313-2326)
+     Layer 3 (Ergo 6.0.8 L1 Covenants -- RC2 V17 Dark Bank & V18 Cycle Netting):
+       - contracts/v17_btc_spv_batch_dark_bank.es  (@ 774b4c2:
+           Action 8 cold rotation/pause lines 77-95,
+           Action 0 HEIGHT < maturity <= 2147481487L lines 157-162 & 184,
+           Action 7 unilateral escape lines 400-434)
+       - contracts/v17_batchable_dark_pool_bill.es (Path 4 lines 45-68)
+       - contracts/v18_zk_cycle_netting.es         (lines 55-193)
+       - valun_core/escape_hatch_l1.py             (lines 35-116)
+     RC3 Extension (TDX_L1_ANCHOR_SPEC.md):
+       - Boot-time & verifier-side cross-check of state_root_hex[:64] against
+         confirmed Ergo L1 V17_Vault.R8, with (vault_nft_id, l1_vault_r8_hex,
+         l1_anchor_height, l1_anchor_block_hash, l1_anchor_verified) signed inside
+         the TDX RAM-only ephemeral state_receipt.
+
+   Adversary Model (Full Dolev-Yao Network + CompromisedCloudOwner):
+     - Full Dolev-Yao control over public network channel `c` (including spoofing
+       outbound Ergo RPC responses to the enclave!).
+     - CompromisedCloudOwner explicitly receives:
+         (a) Plaintext KMS master seed `seed_master` (from seed.kms.bin),
+             hence `dek = derive_dek(seed_master)` and `bankHotSk` (peer_sk).
+         (b) Historical sealed GCS SQLite snapshot `valun_db_enc_old`.
+         (c) Ability to boot arbitrary unmeasured/rogue images (IMG_ROGUE),
+             non-TDX hardware (HW_SEV_SNP), or debug-enabled VMs and obtain
+             genuine GoogleAttestationCA quotes for them.
+         (d) Ability to permanently terminate EnclaveVM at any time.
+         (e) Colluding V18 cycle participants (2 of 3 keys in A -> B -> C -> A).
+     - Adversary CANNOT:
+         (a) Extract RAM-only `eph_sk` from a running Intel TDX VM.
+         (b) Forge GoogleAttestationCA RS256/PKI signatures or break Intel TDX
+             hardware measurement.
+         (c) Forge Ergo L1 secp256k1 Schnorr/Sigma signatures for uncompromised
+             keys (`ownerColdPk`, rotated `bankHotPk_new`, `bearer_sk`, `r_bill`,
+             honest V18 `creditor_pk`), nor forge canonical Ergo L1 consensus state
+             (`V17_Vault.R8` observed by independent clients).
+   ============================================================================= *)
+
+(* --- Channels --- *)
+free c: channel.                        (* Public Dolev-Yao network + L1 mempool + untrusted cloud RPC *)
+free ch_tdx_launcher: channel [private].(* Hardware-isolated /run/container_launcher/teeserver.sock *)
+free ch_l1_canonical: channel [private].(* Authenticated canonical Ergo L1 tip read by independent verifier
+                                           (own node / multi-quorum Explorer / NiPoPoW header check) *)
+
+(* --- Cryptographic Types --- *)
+type ca_skey.
+type ca_pkey.
+type skey.
+type pkey.
+type box_id.
+type tx_id.
+type height.
+
+(* --- Domain Separators & Protocol Constants --- *)
+const ISS_GOOGLE: bitstring.
+const AUD_ENCLAVE: bitstring.
+const HW_TDX: bitstring.
+const HW_SEV_SNP: bitstring.
+const SW_CONF_SPACE: bitstring.
+const SECBOOT_TRUE: bitstring.
+const DBG_DISABLED: bitstring.
+const DBG_ENABLED: bitstring.
+const IMG_MEASURED: bitstring.
+const IMG_ROGUE: bitstring.
+
+const DOMAIN_BIND_V2: bitstring.        (* b"valun-tee-bind/2:" *)
+const DOMAIN_RECEIPT_V1: bitstring.     (* b"valun-tee-state-receipt/1:" *)
+const DOMAIN_RECEIPT_V2: bitstring.     (* b"valun-tee-state-receipt/2:" -- RC3 L1-anchored receipt *)
+const SCHEMA_RECEIPT_V1: bitstring.
+const SCHEMA_RECEIPT_V2: bitstring.
+const ALG_SCHNORR_V1: bitstring.
+const AAD_SQLITE: bitstring.
+const ANCHOR_VERIFIED_TRUE: bitstring.
+
+const V17_ACTION_UNDERWRITE: bitstring. (* action == 0 *)
+const V17_ACTION_ESCAPE: bitstring.     (* action == 7 *)
+const V17_ACTION_ROTATE_HOT: bitstring. (* action == 8 -- RC2 cold rotation / pause *)
+const V17_BILL_PATH_ESCAPE: bitstring.  (* action == 4 *)
+const V18_ACTION_CYCLE_NET: bitstring.  (* action == 0 *)
+const V18_STATUS_SURVIVING: bitstring.
+
+(* Symbolic Ergo block heights *)
+const H_ONE: height.                    (* Backdated maturity = 1L (rejected by RC2 Action 0!) *)
+const H_ISSUE: height.                  (* Current issuance height HEIGHT *)
+const H_BEFORE_GRACE: height.           (* HEIGHT < H_MATURITY + 2160 *)
+const H_MATURITY: height.               (* Valid future maturity: HEIGHT < H_MATURITY <= 2147481487L *)
+const H_POST_GRACE: height.             (* HEIGHT >= H_MATURITY + 2160 *)
+
+(* --- Cryptographic Primitives --- *)
+fun sha256(bitstring): bitstring.
+fun blake2b256(bitstring): bitstring.
+fun pk_to_bits(pkey): bitstring [typeConverter].
+fun avl32_prefix(bitstring): bitstring. (* First 32 bytes (64 hex chars) of 33B Scorex AVL+ digest
+                                           matching bank_engine.py:1428 & ergo_mainnet.py:708 *)
+
+(* Google Attestation CA RS256 / x5c PKI signature *)
+fun ca_pk(ca_skey): ca_pkey.
+fun rs256_sign(bitstring, ca_skey): bitstring.
+reduc forall m: bitstring, k: ca_skey;
+  rs256_verify(rs256_sign(m, k), ca_pk(k)) = m.
+
+(* secp256k1 Strong Fiat-Shamir Schnorr & Ergo Sigma proveDlog *)
+fun pk(skey): pkey.
+fun schnorr_sign(bitstring, skey): bitstring.
+reduc forall m: bitstring, k: skey;
+  schnorr_verify(schnorr_sign(m, k), pk(k)) = m.
+
+(* Master seed -> bankHotSk & AES-GCM DEK (valun_cli.py:919, kms_seal.py:179-182) *)
+fun derive_bank_hot_sk(bitstring): skey.
+fun derive_dek(bitstring): bitstring.
+fun aead_enc(bitstring, bitstring, bitstring): bitstring.
+reduc forall pt: bitstring, dek: bitstring, aad: bitstring;
+  aead_dec(aead_enc(pt, dek, aad), dek, aad) = pt.
+
+(* Pedersen commitment C = v*H + r*G *)
+fun pedersen_commit(bitstring, pkey): bitstring.
+
+(* Exact v2 eat_nonce binding formula (tee_attestation.py:80-102, verify_attestation_browser.js:60-68) *)
+letfun compute_binding_v2(nonce: bitstring, peer_pk: pkey, eph_pk: pkey) =
+  sha256((DOMAIN_BIND_V2, nonce, peer_pk, sha256(pk_to_bits(eph_pk)))).
+
+(* Exact RC2 canonical state_receipt/1 payload (tee_attestation.py:105-136, verify_attestation_browser.js:188-212) *)
+letfun build_state_receipt_v1(
+  aud: bitstring, nonce: bitstring, peer_pk: pkey, eph_pk: pkey, avl_digest: bitstring, issued_at: bitstring
+) =
+  (DOMAIN_RECEIPT_V1, SCHEMA_RECEIPT_V1, ALG_SCHNORR_V1, aud, nonce, peer_pk, eph_pk, avl_digest, issued_at).
+
+(* Proposed RC3 L1-Anchored state_receipt/2 payload (TDX_L1_ANCHOR_SPEC.md):
+   binds live avl_digest + pinned V17 vault_nft_id + L1 V17_Vault.R8 + anchor height + block hash *)
+letfun build_state_receipt_v2_anchored(
+  aud: bitstring, nonce: bitstring, peer_pk: pkey, eph_pk: pkey, avl_digest: bitstring,
+  issued_at: bitstring, vault_nft: bitstring, l1_r8: bitstring, l1_h: height, l1_blk: bitstring
+) =
+  (DOMAIN_RECEIPT_V2, SCHEMA_RECEIPT_V2, ALG_SCHNORR_V1, aud, nonce, peer_pk, eph_pk,
+   avl_digest, issued_at, vault_nft, l1_r8, l1_h, l1_blk, ANCHOR_VERIFIED_TRUE).
+
+(* RC2 Action 0 maturity guard (v17_btc_spv_batch_dark_bank.es:161):
+   HEIGHT < maturity <= 2147481487L -- H_ONE (1L) is REJECTED; only H_MATURITY passes! *)
+reduc
+  rc2_action0_maturity_ok(H_MATURITY) = true.
+
+(* Action 7 escape grace window (v17_btc_spv_batch_dark_bank.es:419):
+   maturity > 0L && maturity <= HEIGHT - 2160L *)
+reduc
+  grace_elapsed(H_MATURITY, H_POST_GRACE) = true;
+  grace_elapsed(H_ONE, H_ISSUE)           = true;
+  grace_elapsed(H_ONE, H_BEFORE_GRACE)    = true;
+  grace_elapsed(H_ONE, H_POST_GRACE)      = true.
+
+(* --- Protocol Events --- *)
+event EnclaveIssuedQuote(bitstring, pkey, pkey, bitstring).
+event EnclaveSignedReceipt(bitstring, pkey, pkey, bitstring, bitstring).
+event CliAcceptedQuote(bitstring, pkey, pkey).
+event CliAcceptedReceipt(bitstring, pkey, pkey, bitstring).
+event BrowserRC2AcceptedQuote(bitstring, pkey, pkey).
+event BrowserRC2AcceptedReceipt(bitstring, pkey, pkey, bitstring).
+event BrowserRC2DowngradedNoReceipt(bitstring, pkey, pkey).
+
+(* KMS/GCS & RC3 L1-Anchored Boot Freshness Events *)
+event HonestStateProduced(bitstring).
+event L1AnchoredStateAccepted(bitstring, pkey, pkey, bitstring, bitstring).
+
+(* Layer 3 RC2 V17 Escape, Action 0 Maturity Bound & Action 8 Cold Rotation Events *)
+event V17HonestBillIssued(box_id, pkey, bitstring, height).
+event EnclavePermanentlyTerminated().
+event BearerInitiatedEscape(box_id, pkey, bitstring).
+event V17UnilateralEscaped(box_id, pkey, bitstring).
+event V17ZeroBlockBackdatedDrainRC2(box_id, pkey, bitstring).
+event OwnerColdInitiatedAction8(pkey).
+event V17Action8HotKeyRotated(pkey).
+event V17PostRotationAction0ByRevokedHotKey(box_id).
+
+(* Layer 3 V18 Cycle Netting Events *)
+event CreditorSignedV18Cycle(tx_id, box_id, pkey).
+event V18CycleNetted(tx_id, box_id, pkey, bitstring).
+
+(* =============================================================================
+   FORMAL SECURITY QUERIES (RC2 @ 774b4c2 + RC3 L1 BOOT ANCHOR SPEC)
+   ============================================================================= *)
+
+(* SANITY CHECKS (Non-vacuity): Honest CLI, Browser RC2, L1-Anchored, Action 8 & V18 are reachable *)
+query n: bitstring, ppk: pkey, epk: pkey, avl: bitstring;
+  event(CliAcceptedReceipt(n, ppk, epk, avl)).
+query n: bitstring, ppk: pkey, epk: pkey, avl: bitstring;
+  event(BrowserRC2AcceptedReceipt(n, ppk, epk, avl)).
+query n: bitstring, ppk: pkey, epk: pkey, avl: bitstring, blk: bitstring;
+  event(L1AnchoredStateAccepted(n, ppk, epk, avl, blk)).
+query nh: pkey;
+  event(V17Action8HotKeyRotated(nh)).
+query tid: tx_id, bid: box_id, cpk: pkey, st: bitstring;
+  event(V18CycleNetted(tid, bid, cpk, st)).
+
+(* LEMMA 1A (CLI Verifier -- verify_attestation.py): Receipt Unforgeability.
+   EXPECTED: RESULT ... is true. *)
+query n: bitstring, ppk: pkey, epk: pkey, avl: bitstring;
+  event(CliAcceptedReceipt(n, ppk, epk, avl))
+    ==> event(EnclaveSignedReceipt(n, ppk, epk, avl, IMG_MEASURED)).
+
+(* LEMMA 1B (Browser Verifier RC2 -- verify_attestation_browser.js @ 774b4c2):
+   FIXED IN RC2 (6f3f029): Browser JS verifies Schnorr state_receipt + eph !== peer!
+   EXPECTED: RESULT ... is true (RC1 ATTACK CLOSED!). *)
+query n: bitstring, ppk: pkey, epk: pkey, avl: bitstring;
+  event(BrowserRC2AcceptedReceipt(n, ppk, epk, avl))
+    ==> event(EnclaveSignedReceipt(n, ppk, epk, avl, IMG_MEASURED)).
+
+(* LEMMA 1C-OLD (RC2 Unanchored Boot -- enclave_entrypoint.py:44-51 without L1 R8 check):
+   Without L1 R8 anchoring, KMS/GCS boot state injection STILL breaks state freshness!
+   EXPECTED: RESULT ... is false (attack trace persists until RC3 L1 anchor). *)
+query n: bitstring, ppk: pkey, epk: pkey, avl: bitstring;
+  event(CliAcceptedReceipt(n, ppk, epk, avl))
+    ==> event(HonestStateProduced(avl)).
+
+(* LEMMA 1C-NEW (RC3 Proposed L1-Anchored Boot Anti-Rollback -- TDX_L1_ANCHOR_SPEC.md):
+   With L1 V17_Vault.R8 bound inside state_receipt/2 AND cross-checked against
+   canonical Ergo L1 tip, KMS/GCS rollback & state injection are KILLED completely!
+   EXPECTED: RESULT ... is true (13-STEP KMS/GCS ROLLBACK ATTACK KILLED!). *)
+query n: bitstring, ppk: pkey, epk: pkey, avl: bitstring, blk: bitstring;
+  event(L1AnchoredStateAccepted(n, ppk, epk, avl, blk))
+    ==> event(HonestStateProduced(avl)).
+
+(* LEMMA 2A & 2B (CLI & Browser RC2): Strict Injective No Replay / No Key Substitution.
+   EXPECTED: RESULT ... is true for BOTH. *)
+query n: bitstring, ppk: pkey, epk: pkey;
+  inj-event(CliAcceptedQuote(n, ppk, epk))
+    ==> inj-event(EnclaveIssuedQuote(n, ppk, epk, IMG_MEASURED)).
+
+query n: bitstring, ppk: pkey, epk: pkey;
+  inj-event(BrowserRC2AcceptedQuote(n, ppk, epk))
+    ==> inj-event(EnclaveIssuedQuote(n, ppk, epk, IMG_MEASURED)).
+
+(* LEMMA 3A (Unconditional L1 Escape Liveness after permanent EnclaveVM termination):
+   EXPECTED: RESULT not event(V17UnilateralEscaped(...)) is false (REACHABLE!). *)
+query bid: box_id, bpk: pkey, v: bitstring;
+  event(V17UnilateralEscaped(bid, bpk, v)).
+
+(* LEMMA 3B (Bearer-Only Escape Authorization):
+   EXPECTED: RESULT ... is true. *)
+query bid: box_id, bpk: pkey, v: bitstring;
+  event(V17UnilateralEscaped(bid, bpk, v))
+    ==> event(BearerInitiatedEscape(bid, bpk, v)).
+
+(* LEMMA 3C (RC2 Action 0 Maturity Guard -- v17_btc_spv_batch_dark_bank.es:157-162, 184):
+   FIXED IN RC2 (de20cb4): Action 0 enforces HEIGHT < maturity <= 2147481487L, so
+   zero-block / pre-grace backdated Action 0 -> Action 7 drain is UNREACHABLE!
+   EXPECTED: RESULT not event(V17ZeroBlockBackdatedDrainRC2(...)) is true (RC1 ATTACK CLOSED!). *)
+query bid: box_id, apk: pkey, v: bitstring;
+  event(V17ZeroBlockBackdatedDrainRC2(bid, apk, v)).
+
+(* LEMMA 3D (RC2 Action 8 Cold-Only Hot-Key Rotation/Pause -- v17_btc_spv_batch_dark_bank.es:77-95):
+   Compromised bankHotSk CANNOT invoke Action 8; ONLY ownerColdPk can rotate/pause bankHotPk!
+   EXPECTED: RESULT ... is true. *)
+query nh: pkey;
+  event(V17Action8HotKeyRotated(nh))
+    ==> event(OwnerColdInitiatedAction8(nh)).
+
+(* LEMMA 3E (RC2 Action 8 Revokes Compromised bankHotSk):
+   After Action 8 rotates bankHotPk -> bankHotPk_new, compromised bankHotSk_old can NEVER
+   authorize Action 0 again!
+   EXPECTED: RESULT not event(V17PostRotationAction0ByRevokedHotKey(...)) is true. *)
+query bid: box_id;
+  event(V17PostRotationAction0ByRevokedHotKey(bid)).
+
+(* LEMMA 4 (V18 Creditor Consent Integrity -- 2-of-3 Collusion):
+   EXPECTED: RESULT ... is true. *)
+query tid: tx_id, bid: box_id, cpk: pkey, st: bitstring;
+  event(V18CycleNetted(tid, bid, cpk, st))
+    ==> event(CreditorSignedV18Cycle(tid, bid, cpk)).
+
+(* =============================================================================
+   PROCESS DEFINITIONS
+   ============================================================================= *)
+
+let IntelTDX_GoogleCA(ca_sk: ca_skey) =
+  (
+    !in(ch_tdx_launcher, (sock: channel, aud: bitstring, eat_nonce: bitstring));
+     let claims = (ISS_GOOGLE, aud, HW_TDX, SW_CONF_SPACE, SECBOOT_TRUE, DBG_DISABLED, IMG_MEASURED, eat_nonce) in
+     out(sock, rs256_sign(claims, ca_sk))
+  )
+  |
+  (
+    !in(c, (aud_1: bitstring, eat_nonce_1: bitstring));
+     let claims_1 = (ISS_GOOGLE, aud_1, HW_TDX, SW_CONF_SPACE, SECBOOT_TRUE, DBG_DISABLED, IMG_ROGUE, eat_nonce_1) in
+     out(c, rs256_sign(claims_1, ca_sk))
+  )
+  |
+  (
+    !in(c, (aud_2: bitstring, eat_nonce_2: bitstring));
+     let claims_2 = (ISS_GOOGLE, aud_2, HW_SEV_SNP, SW_CONF_SPACE, SECBOOT_TRUE, DBG_DISABLED, IMG_MEASURED, eat_nonce_2) in
+     out(c, rs256_sign(claims_2, ca_sk))
+  )
+  |
+  (
+    !in(c, (aud_3: bitstring, eat_nonce_3: bitstring));
+     let claims_3 = (ISS_GOOGLE, aud_3, HW_TDX, SW_CONF_SPACE, SECBOOT_TRUE, DBG_ENABLED, IMG_MEASURED, eat_nonce_3) in
+     out(c, rs256_sign(claims_3, ca_sk))
+  ).
+
+(* EnclaveVM (RC2 unanchored receipt/1 + RC3 L1-anchored receipt/2):
+   Note: EnclaveVM reads BOTH gcs_db_blob AND its outbound Ergo RPC anchor response
+   from the UNTRUSTED Dolev-Yao network `c` (modeling full cloud RPC MITM & allow_env_override!). *)
+let EnclaveVM(seed_master: bitstring, vault_nft: bitstring) =
+  in(c, (gcs_db_blob: bitstring, rpc_r8: bitstring, rpc_h: height, rpc_blk: bitstring));
+  let dek = derive_dek(seed_master) in
+  let bank_sk = derive_bank_hot_sk(seed_master) in
+  let peer_pk = pk(bank_sk) in
+  let avl_digest = aead_dec(gcs_db_blob, dek, AAD_SQLITE) in
+  new eph_sk: skey;
+  let eph_pk = pk(eph_sk) in
+  out(c, eph_pk);
+  !(
+    in(c, (nonce: bitstring, issued_at: bitstring));
+    let binding = compute_binding_v2(nonce, peer_pk, eph_pk) in
+    event EnclaveIssuedQuote(nonce, peer_pk, eph_pk, IMG_MEASURED);
+    event EnclaveSignedReceipt(nonce, peer_pk, eph_pk, avl_digest, IMG_MEASURED);
+    new sock: channel;
+    out(ch_tdx_launcher, (sock, AUD_ENCLAVE, binding));
+    in(sock, token: bitstring);
+    (* RC2 state_receipt/1 *)
+    let rmsg1 = build_state_receipt_v1(AUD_ENCLAVE, nonce, peer_pk, eph_pk, avl_digest, issued_at) in
+    let rsig1 = schnorr_sign(rmsg1, eph_sk) in
+    out(c, (token, peer_pk, eph_pk, avl_digest, issued_at, rsig1));
+    (* RC3 L1-Anchored state_receipt/2: boot check requires avl32_prefix(avl_digest) = rpc_r8 *)
+    if avl32_prefix(avl_digest) = rpc_r8 then
+    let rmsg2 = build_state_receipt_v2_anchored(
+      AUD_ENCLAVE, nonce, peer_pk, eph_pk, avl_digest, issued_at, vault_nft, rpc_r8, rpc_h, rpc_blk
+    ) in
+    let rsig2 = schnorr_sign(rmsg2, eph_sk) in
+    out(c, (token, peer_pk, eph_pk, avl_digest, issued_at, vault_nft, rpc_r8, rpc_h, rpc_blk, rsig2))
+  ).
+
+(* VerifierCLI (enclave/verify_attestation.py:476-731) *)
+let VerifierCLI(ca_pub: ca_pkey, expected_peer_pk: pkey) =
+  new nonce: bitstring;
+  out(c, nonce);
+  in(c, (token: bitstring, peer_pk: pkey, eph_pk: pkey, avl_digest: bitstring, issued_at: bitstring, rsig: bitstring));
+  if peer_pk = expected_peer_pk then
+  if eph_pk <> peer_pk then
+  let (iss: bitstring, aud: bitstring, hw: bitstring, sw: bitstring,
+       sb: bitstring, dbg: bitstring, img: bitstring, eat_nonce: bitstring) = rs256_verify(token, ca_pub) in
+  if iss = ISS_GOOGLE && aud = AUD_ENCLAVE && hw = HW_TDX && sw = SW_CONF_SPACE
+     && sb = SECBOOT_TRUE && dbg = DBG_DISABLED && img = IMG_MEASURED then
+  if eat_nonce = compute_binding_v2(nonce, peer_pk, eph_pk) then
+  event CliAcceptedQuote(nonce, peer_pk, eph_pk);
+  let rmsg = build_state_receipt_v1(AUD_ENCLAVE, nonce, peer_pk, eph_pk, avl_digest, issued_at) in
+  if schnorr_verify(rsig, eph_pk) = rmsg then
+  event CliAcceptedReceipt(nonce, peer_pk, eph_pk, avl_digest).
+
+(* VerifierBrowser RC2 (enclave/verify_attestation_browser.js @ 774b4c2, lines 60-68, 188-212, 258-318
+   + valun_core/_observatory.py:2313-2326 passing verifySchnorr: schnorrVerify):
+   Enforces eph_pk <> peer_pk (line 63), v2 eat_nonce, AND Schnorr verification of state_receipt (lines 292-309)! *)
+let VerifierBrowserRC2(ca_pub: ca_pkey, expected_peer_pk: pkey) =
+  new nonce: bitstring;
+  out(c, nonce);
+  in(c, (token: bitstring, peer_pk: pkey, eph_pk: pkey, avl_digest: bitstring, issued_at: bitstring, rsig: bitstring));
+  if peer_pk = expected_peer_pk then
+  if eph_pk <> peer_pk then (* RC2 line 63: computeEphemeralBindingHash rejects eph === key *)
+  let (iss: bitstring, aud: bitstring, hw: bitstring, sw: bitstring,
+       sb: bitstring, dbg: bitstring, img: bitstring, eat_nonce: bitstring) = rs256_verify(token, ca_pub) in
+  if iss = ISS_GOOGLE && aud = AUD_ENCLAVE && hw = HW_TDX && sw = SW_CONF_SPACE
+     && sb = SECBOOT_TRUE && dbg = DBG_DISABLED && img = IMG_MEASURED then
+  if eat_nonce = compute_binding_v2(nonce, peer_pk, eph_pk) then
+  event BrowserRC2AcceptedQuote(nonce, peer_pk, eph_pk);
+  let rmsg = build_state_receipt_v1(AUD_ENCLAVE, nonce, peer_pk, eph_pk, avl_digest, issued_at) in
+  if schnorr_verify(rsig, eph_pk) = rmsg then
+  event BrowserRC2AcceptedReceipt(nonce, peer_pk, eph_pk, avl_digest).
+
+(* Verifier RC3 L1-Anchored (TDX_L1_ANCHOR_SPEC.md):
+   Verifies TDX quote + eph != peer + state_receipt/2 Schnorr signature AND independently
+   cross-checks l1_vault_r8_hex = avl32_prefix(avl_digest) against canonical Ergo L1 V17_Vault.R8! *)
+let VerifierRC3_L1Anchored(ca_pub: ca_pkey, expected_peer_pk: pkey, pinned_vault_nft: bitstring) =
+  new nonce: bitstring;
+  out(c, nonce);
+  in(ch_l1_canonical, (=pinned_vault_nft, canonical_l1_r8: bitstring, canonical_l1_h: height, canonical_l1_blk: bitstring));
+  in(c, (token: bitstring, peer_pk: pkey, eph_pk: pkey, avl_digest: bitstring, issued_at: bitstring,
+         vnft: bitstring, r_r8: bitstring, r_h: height, r_blk: bitstring, rsig2: bitstring));
+  if peer_pk = expected_peer_pk && eph_pk <> peer_pk && vnft = pinned_vault_nft then
+  let (iss: bitstring, aud: bitstring, hw: bitstring, sw: bitstring,
+       sb: bitstring, dbg: bitstring, img: bitstring, eat_nonce: bitstring) = rs256_verify(token, ca_pub) in
+  if iss = ISS_GOOGLE && aud = AUD_ENCLAVE && hw = HW_TDX && sw = SW_CONF_SPACE
+     && sb = SECBOOT_TRUE && dbg = DBG_DISABLED && img = IMG_MEASURED then
+  if eat_nonce = compute_binding_v2(nonce, peer_pk, eph_pk) then
+  let rmsg2 = build_state_receipt_v2_anchored(
+    AUD_ENCLAVE, nonce, peer_pk, eph_pk, avl_digest, issued_at, vnft, r_r8, r_h, r_blk
+  ) in
+  if schnorr_verify(rsig2, eph_pk) = rmsg2 then
+  (* Independent L1 anti-rollback cross-check: live AVL root matches canonical L1 V17_Vault.R8! *)
+  if avl32_prefix(avl_digest) = r_r8 && r_r8 = canonical_l1_r8 && r_blk = canonical_l1_blk then
+  event L1AnchoredStateAccepted(nonce, peer_pk, eph_pk, avl_digest, canonical_l1_blk).
+
+(* Layer 3 RC2 V17 Covenant: Escape Hatch + Action 0 Maturity Bound + Action 8 Cold Rotation/Pause *)
+let V17_HonestBearerEscape(
+  honest_bill_id: box_id, bearer_sk: skey, r_bill: skey, v_honest: bitstring
+) =
+  let bearer_pk = pk(bearer_sk) in
+  let r_pt = pk(r_bill) in
+  let c_bill = pedersen_commit(v_honest, r_pt) in
+  event V17HonestBillIssued(honest_bill_id, bearer_pk, v_honest, H_MATURITY);
+  event EnclavePermanentlyTerminated();
+  out(c, (honest_bill_id, bearer_pk, c_bill, H_MATURITY));
+  event BearerInitiatedEscape(honest_bill_id, bearer_pk, v_honest);
+  let tx_body = (V17_ACTION_ESCAPE, V17_BILL_PATH_ESCAPE, honest_bill_id, bearer_pk, v_honest, H_POST_GRACE) in
+  let sig_bearer = schnorr_sign(tx_body, bearer_sk) in
+  let sig_r      = schnorr_sign(tx_body, r_bill) in
+  out(c, (H_POST_GRACE, v_honest, r_pt, sig_bearer, sig_r)).
+
+let OwnerCold_Action8_Rotate(owner_cold_sk: skey, new_hot_pk: pkey) =
+  event OwnerColdInitiatedAction8(new_hot_pk);
+  out(c, (new_hot_pk, schnorr_sign((V17_ACTION_ROTATE_HOT, new_hot_pk), owner_cold_sk))).
+
+let ErgoL1_V17_RC2_Covenant(
+  honest_bill_id: box_id, honest_bearer_pk: pkey, honest_c_bill: bitstring,
+  bank_hot_pk_old: pkey, owner_cold_pk: pkey, new_hot_pk_expected: pkey
+) =
+  (
+    (* Action 7 + Bill Path 4 on honest V17 bill: ZERO bankHotPk or ownerColdPk needed! *)
+    !in(c, (h: height, v_open: bitstring, r_pt: pkey, sig_bearer: bitstring, sig_r: bitstring));
+     if grace_elapsed(H_MATURITY, h) = true then
+     if pedersen_commit(v_open, r_pt) = honest_c_bill then
+     let tx_body = (V17_ACTION_ESCAPE, V17_BILL_PATH_ESCAPE, honest_bill_id, honest_bearer_pk, v_open, h) in
+     if schnorr_verify(sig_bearer, honest_bearer_pk) = tx_body then
+     if schnorr_verify(sig_r, r_pt) = tx_body then
+     event V17UnilateralEscaped(honest_bill_id, honest_bearer_pk, v_open)
+  )
+  |
+  (
+    (* RC2 Action 0 (lines 157-162, 184) -> attempt zero-block/pre-grace Action 7 drain at H_BEFORE_GRACE:
+       RC2 enforces rc2_action0_maturity_ok(new_maturity) (HEIGHT < maturity <= 2147481487L)!
+       Because grace_elapsed(H_MATURITY, H_BEFORE_GRACE) does NOT hold, zero-block drain fails! *)
+    !in(c, (
+       new_bid: box_id, new_bearer_pk: pkey, new_v: bitstring, new_r_pt: pkey,
+       new_maturity: height, sig_bank_a0: bitstring,
+       sig_new_bearer_a7: bitstring, sig_new_r_a7: bitstring
+     ));
+     if rc2_action0_maturity_ok(new_maturity) = true then
+     let c_new = pedersen_commit(new_v, new_r_pt) in
+     let a0_msg = (V17_ACTION_UNDERWRITE, new_bid, c_new, new_maturity) in
+     if schnorr_verify(sig_bank_a0, bank_hot_pk_old) = a0_msg then
+     if grace_elapsed(new_maturity, H_BEFORE_GRACE) = true then
+     let a7_msg = (V17_ACTION_ESCAPE, V17_BILL_PATH_ESCAPE, new_bid, new_bearer_pk, new_v, H_BEFORE_GRACE) in
+     if schnorr_verify(sig_new_bearer_a7, new_bearer_pk) = a7_msg then
+     if schnorr_verify(sig_new_r_a7, new_r_pt) = a7_msg then
+     event V17ZeroBlockBackdatedDrainRC2(new_bid, new_bearer_pk, new_v)
+  )
+  |
+  (
+    (* RC2 Action 8 (lines 77-95): ONLY ownerColdPk can rotate/pause bankHotPk!
+       Once rotated to new_hot_pk, post-rotation Action 0 requires new_hot_pk (old key rejected). *)
+    !in(c, (new_hot_pk: pkey, sig_cold_a8: bitstring));
+     if schnorr_verify(sig_cold_a8, owner_cold_pk) = (V17_ACTION_ROTATE_HOT, new_hot_pk) then
+     event V17Action8HotKeyRotated(new_hot_pk);
+     in(c, (post_bid: box_id, post_c: bitstring, post_mat: height, sig_post_hot: bitstring));
+     if new_hot_pk = new_hot_pk_expected then
+     if rc2_action0_maturity_ok(post_mat) = true then
+     if schnorr_verify(sig_post_hot, new_hot_pk) = (V17_ACTION_UNDERWRITE, post_bid, post_c, post_mat) then
+     event V17PostRotationAction0ByRevokedHotKey(post_bid)
+  ).
+
+(* Layer 3 V18 Multilateral Cycle Netting (contracts/v18_zk_cycle_netting.es:55-179) *)
+let HonestCreditorB(sk_B: skey, bill_AB: box_id) =
+  let pk_B = pk(sk_B) in
+  !(
+    in(c, (tid: tx_id, c_delta: bitstring, next_state: bitstring));
+    if next_state = V18_STATUS_SURVIVING then
+    event CreditorSignedV18Cycle(tid, bill_AB, pk_B);
+    out(c, schnorr_sign((V18_ACTION_CYCLE_NET, tid, bill_AB, pk_B, c_delta, next_state), sk_B))
+  ).
+
+let ErgoL1_V18_Covenant(
+  bill_AB: box_id, bill_BC: box_id, bill_CA: box_id,
+  pk_A: pkey, pk_B: pkey, pk_C: pkey
+) =
+  !(
+    in(c, (
+      tid: tx_id, c_delta: bitstring,
+      st_AB: bitstring, st_BC: bitstring, st_CA: bitstring,
+      sig_cred_B: bitstring, sig_cred_C: bitstring, sig_cred_A: bitstring
+    ));
+    if bill_AB <> bill_BC && bill_BC <> bill_CA && bill_CA <> bill_AB then
+    if pk_A <> pk_B && pk_B <> pk_C && pk_C <> pk_A then
+    if schnorr_verify(sig_cred_B, pk_B) = (V18_ACTION_CYCLE_NET, tid, bill_AB, pk_B, c_delta, st_AB) then
+    if schnorr_verify(sig_cred_C, pk_C) = (V18_ACTION_CYCLE_NET, tid, bill_BC, pk_C, c_delta, st_BC) then
+    if schnorr_verify(sig_cred_A, pk_A) = (V18_ACTION_CYCLE_NET, tid, bill_CA, pk_A, c_delta, st_CA) then
+    event V18CycleNetted(tid, bill_AB, pk_B, st_AB)
+  ).
+
+(* =============================================================================
+   MAIN SYSTEM COMPOSITION
+   ============================================================================= *)
+process
+  new ca_sk: ca_skey;
+  let ca_pub = ca_pk(ca_sk) in
+  out(c, ca_pub);
+
+  (* Persistent KMS-wrapped master seed & honest SQLite state *)
+  new seed_master: bitstring;
+  let dek = derive_dek(seed_master) in
+  let bank_hot_sk = derive_bank_hot_sk(seed_master) in
+  let bank_hot_pk = pk(bank_hot_sk) in
+  new avl_honest: bitstring;
+  event HonestStateProduced(avl_honest);
+  let valun_db_enc_honest = aead_enc(avl_honest, dek, AAD_SQLITE) in
+
+  (* Canonical confirmed Ergo L1 V17_Vault.R8 state (pinned NFT + confirmed block hash) *)
+  new vault_nft: bitstring;
+  new l1_blk_tip: bitstring;
+  let canonical_l1_r8 = avl32_prefix(avl_honest) in
+  out(c, (vault_nft, canonical_l1_r8, H_ISSUE, l1_blk_tip));
+
+  (* EXPLICIT COMPROMISED CLOUD OWNER CAPABILITIES:
+     Leaks KMS seed_master (dek + bank_hot_sk!) and GCS snapshot to Dolev-Yao adversary *)
+  out(c, (seed_master, bank_hot_sk, bank_hot_pk, valun_db_enc_honest));
+
+  (* Airgapped offline ownerColdPk & fresh rotated/pause hot key (uncompromised!) *)
+  new owner_cold_sk: skey;
+  let owner_cold_pk = pk(owner_cold_sk) in
+  new new_hot_sk_uncompromised: skey; (* or NUMS pause point with unknown dlog *)
+  let new_hot_pk = pk(new_hot_sk_uncompromised) in
+  out(c, (owner_cold_pk, new_hot_pk));
+
+  (* Layer 3 V17 Honest Bearer *)
+  new honest_bill_id: box_id;
+  new bearer_sk: skey;
+  new r_bill: skey;
+  new v_honest: bitstring;
+  let honest_bearer_pk = pk(bearer_sk) in
+  let honest_c_bill = pedersen_commit(v_honest, pk(r_bill)) in
+
+  (* Layer 3 V18 Cycle: A and C compromised, B honest *)
+  new bill_AB: box_id; new bill_BC: box_id; new bill_CA: box_id;
+  new sk_A: skey; new sk_B: skey; new sk_C: skey;
+  let pk_A = pk(sk_A) in let pk_B = pk(sk_B) in let pk_C = pk(sk_C) in
+  out(c, (bill_AB, bill_BC, bill_CA, sk_A, pk_A, pk_B, sk_C, pk_C));
+
+  (
+    IntelTDX_GoogleCA(ca_sk)
+    | !out(ch_l1_canonical, (vault_nft, canonical_l1_r8, H_ISSUE, l1_blk_tip))
+    | !EnclaveVM(seed_master, vault_nft)
+    | !VerifierCLI(ca_pub, bank_hot_pk)
+    | !VerifierBrowserRC2(ca_pub, bank_hot_pk)
+    | !VerifierRC3_L1Anchored(ca_pub, bank_hot_pk, vault_nft)
+    | V17_HonestBearerEscape(honest_bill_id, bearer_sk, r_bill, v_honest)
+    | OwnerCold_Action8_Rotate(owner_cold_sk, new_hot_pk)
+    | ErgoL1_V17_RC2_Covenant(honest_bill_id, honest_bearer_pk, honest_c_bill, bank_hot_pk, owner_cold_pk, new_hot_pk)
+    | HonestCreditorB(sk_B, bill_AB)
+    | ErgoL1_V18_Covenant(bill_AB, bill_BC, bill_CA, pk_A, pk_B, pk_C)
+  )

@@ -6,11 +6,40 @@ export const GOOGLE_JWKS_URL =
 export const DEFAULT_AUDIENCE = "https://enclave.valun.tech";
 export const DEFAULT_HWMODEL = "GCP_INTEL_TDX";
 export const STATE_RECEIPT_SCHEMA = "valun-tee-state-receipt/1";
+export const STATE_RECEIPT_SCHEMA_V2 = "valun-tee-state-receipt/2";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const domain = encoder.encode("valun-tee-bind/1:");
 const domainV2 = encoder.encode("valun-tee-bind/2:");
 const stateReceiptDomain = encoder.encode("valun-tee-state-receipt/1:");
+const stateReceiptDomainV2 = encoder.encode("valun-tee-state-receipt/2:");
+const SECP_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
+const SECP_EXP = (SECP_P - 1n) >> 1n;
+
+function modPow(base, exp, mod) {
+  let result = 1n;
+  let b = ((base % mod) + mod) % mod;
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) result = (result * b) % mod;
+    b = (b * b) % mod;
+    e >>= 1n;
+  }
+  return result;
+}
+
+function assertSecp256k1Compressed(key) {
+  if (key.length !== 33 || (key[0] !== 2 && key[0] !== 3)) {
+    fail("E_BINDING_INPUT", "Compressed secp256k1 key required");
+  }
+  let x = 0n;
+  for (let i = 1; i < 33; i++) x = (x << 8n) | BigInt(key[i]);
+  if (x <= 0n || x >= SECP_P) fail("E_BINDING_INPUT", "Compressed key x-coordinate out of field");
+  const rhs = (modPow(x, 3n, SECP_P) + 7n) % SECP_P;
+  if (modPow(rhs, SECP_EXP, SECP_P) !== 1n) {
+    fail("E_BINDING_INPUT", "Compressed key is not a valid secp256k1 curve point");
+  }
+}
 
 export class AttestationVerificationError extends Error {
   constructor(code, message) {
@@ -46,7 +75,7 @@ function inputBytes(value, min, max) {
 function bindingInputs(callerNonce, peerPubkey) {
   const nonce = inputBytes(callerNonce, 8, 64);
   const key = inputBytes(peerPubkey, 33, 33);
-  if (key[0] !== 2 && key[0] !== 3) fail("E_BINDING_INPUT", "Compressed key required");
+  assertSecp256k1Compressed(key);
   return [nonce, key];
 }
 
@@ -185,8 +214,16 @@ async function authenticate(token, options) {
   return { claims, kid: kid ?? null };
 }
 
+function optHex32(value, label) {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string" || !/^[0-9a-fA-F]{64}$/.test(value)) {
+    fail("E_STATE_RECEIPT", `Invalid ${label}`);
+  }
+  return value.toLowerCase();
+}
+
 export function buildStateReceiptMessage(receipt) {
-  if (!object(receipt) || receipt.schema !== STATE_RECEIPT_SCHEMA) {
+  if (!object(receipt) || (receipt.schema !== STATE_RECEIPT_SCHEMA && receipt.schema !== STATE_RECEIPT_SCHEMA_V2)) {
     fail("E_STATE_RECEIPT", "Unexpected state receipt schema");
   }
   const [nonce, peer] = bindingInputs(receipt.caller_nonce_hex, receipt.peer_pubkey_hex);
@@ -197,6 +234,34 @@ export function buildStateReceiptMessage(receipt) {
   }
   if (!Number.isSafeInteger(receipt.issued_at) || receipt.issued_at < 0) {
     fail("E_STATE_RECEIPT", "Invalid state receipt issued_at");
+  }
+  if (receipt.schema === STATE_RECEIPT_SCHEMA_V2) {
+    const l1BlockHash = optHex32(receipt.l1_anchor_block_hash, "l1_anchor_block_hash");
+    const l1Height = receipt.l1_anchor_height ?? null;
+    if (l1Height !== null && (!Number.isSafeInteger(l1Height) || l1Height < 0)) {
+      fail("E_STATE_RECEIPT", "Invalid state receipt l1_anchor_height");
+    }
+    if (typeof receipt.l1_anchor_verified !== "boolean") {
+      fail("E_STATE_RECEIPT", "Invalid state receipt l1_anchor_verified");
+    }
+    const l1Nft = optHex32(receipt.l1_vault_nft_id, "l1_vault_nft_id");
+    const l1R8 = optHex32(receipt.l1_vault_r8_hex, "l1_vault_r8_hex");
+    const canonical = JSON.stringify({
+      audience: receipt.audience,
+      caller_nonce_hex: hex(nonce),
+      ephemeral_pubkey_hex: hex(eph),
+      issued_at: receipt.issued_at,
+      l1_anchor_block_hash: l1BlockHash,
+      l1_anchor_height: l1Height,
+      l1_anchor_verified: receipt.l1_anchor_verified,
+      l1_vault_nft_id: l1Nft,
+      l1_vault_r8_hex: l1R8,
+      peer_pubkey_hex: hex(peer),
+      schema: STATE_RECEIPT_SCHEMA_V2,
+      state_root_hex: hex(root),
+    });
+    const body = encoder.encode(canonical);
+    return new Uint8Array([...stateReceiptDomainV2, ...body]);
   }
   const canonical = JSON.stringify({
     audience: receipt.audience,
@@ -219,7 +284,8 @@ export async function verifyAttestationToken(token, options = {}) {
   }
   const [nonce, key] = bindingInputs(callerNonce, peerPubkey);
   const ephKey = options.ephemeralPubkey;
-  const ephBytes = ephKey ? bindingInputs(callerNonce, ephKey)[1] : null;
+  const hasEph = ephKey !== undefined && ephKey !== null;
+  const ephBytes = hasEph ? bindingInputs(callerNonce, ephKey)[1] : null;
   const binding = ephBytes
     ? await computeEphemeralBindingHash(nonce, key, ephBytes)
     : await computeBindingHash(nonce, key);
@@ -256,7 +322,20 @@ export async function verifyAttestationToken(token, options = {}) {
 }
 
 export async function verifyRemoteEnclave(baseUrl, options = {}) {
-  const { expectedPubkey, crossCheckCard = true, verifySchnorr, timeoutMs = 15000 } = options;
+  const {
+    expectedPubkey,
+    crossCheckCard = true,
+    verifySchnorr,
+    requireStateReceipt = true,
+    expectedVaultNftId = null,
+    requireL1Anchor = expectedVaultNftId !== null && expectedVaultNftId !== undefined,
+    liveVault = null,
+    liveChainHeight = null,
+    maxAnchorAgeBlocks = 30,
+    clockSkewSec = 60,
+    nowTs,
+    timeoutMs = 15000,
+  } = options;
   if (!globalThis.crypto?.subtle) fail("E_CRYPTO", "WebCrypto unavailable");
   let url;
   try {
@@ -289,11 +368,26 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
   });
   let stateReceiptVerified = false;
   let stateRootHex = null;
-  if (evidence.state_receipt != null) {
+  let l1AnchorVerified = false;
+  let l1VaultNftId = null;
+  let l1VaultR8Hex = null;
+  let l1AnchorHeight = null;
+  let l1AnchorBlockHash = null;
+  let l1ClientCrosscheckVerified = false;
+  if (evidence.state_receipt == null) {
+    if (requireStateReceipt) {
+      fail("E_STATE_RECEIPT", "Signed state_receipt required (anti-downgrade)");
+    }
+  } else {
     const sr = evidence.state_receipt;
     const msg = buildStateReceiptMessage(sr);
     const sig = inputBytes(sr.signature_hex, 65, 65);
     const eph = inputBytes(sr.ephemeral_pubkey_hex, 33, 33);
+    assertSecp256k1Compressed(eph);
+    const now = nowTs ?? Math.floor(Date.now() / 1000);
+    if (sr.issued_at > now + clockSkewSec || sr.issued_at < now - 300 - clockSkewSec) {
+      fail("E_STATE_RECEIPT", "State receipt issued_at outside freshness window");
+    }
     if (sr.caller_nonce_hex.toLowerCase() !== nonce ||
         sr.peer_pubkey_hex.toLowerCase() !== key.toLowerCase() ||
         (verified.ephemeral_pubkey_hex && sr.ephemeral_pubkey_hex.toLowerCase() !== verified.ephemeral_pubkey_hex) ||
@@ -301,11 +395,45 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
       fail("E_STATE_RECEIPT", "State receipt binding mismatch");
     }
     stateRootHex = sr.state_root_hex.toLowerCase();
-    if (typeof verifySchnorr === "function") {
+    if (typeof verifySchnorr !== "function") {
+      if (requireStateReceipt) {
+        fail("E_STATE_RECEIPT", "verifySchnorr callback required when requireStateReceipt is true");
+      }
+    } else {
       if (verifySchnorr(sig, msg, eph) !== true) {
         fail("E_STATE_RECEIPT", "Invalid state receipt Schnorr signature");
       }
       stateReceiptVerified = true;
+    }
+    if (sr.schema === STATE_RECEIPT_SCHEMA_V2) {
+      l1AnchorVerified = sr.l1_anchor_verified === true;
+      l1VaultNftId = sr.l1_vault_nft_id ? sr.l1_vault_nft_id.toLowerCase() : null;
+      l1VaultR8Hex = sr.l1_vault_r8_hex ? sr.l1_vault_r8_hex.toLowerCase() : null;
+      l1AnchorHeight = sr.l1_anchor_height ?? null;
+      l1AnchorBlockHash = sr.l1_anchor_block_hash ? sr.l1_anchor_block_hash.toLowerCase() : null;
+    }
+  }
+  if (requireL1Anchor || expectedVaultNftId != null || liveVault != null) {
+    if (evidence.state_receipt?.schema !== STATE_RECEIPT_SCHEMA_V2 || !l1AnchorVerified || !l1VaultNftId || !l1VaultR8Hex || l1AnchorHeight === null) {
+      fail("E_L1_ANCHOR_UNVERIFIED", "Verified Ergo L1 boot anchor (state_receipt/2) required");
+    }
+    if (expectedVaultNftId != null && l1VaultNftId !== String(expectedVaultNftId).toLowerCase()) {
+      fail("E_L1_VAULT_MISMATCH", "Attested l1_vault_nft_id mismatch");
+    }
+    if (liveVault != null) {
+      const liveNft = String(liveVault.vault_nft_id || "").toLowerCase();
+      const liveHot = String(liveVault.bank_hot_pubkey || "").toLowerCase();
+      const liveR8 = String(liveVault.avl_digest_r8 || "").toLowerCase();
+      if (liveNft !== l1VaultNftId) fail("E_L1_VAULT_MISMATCH", "Live Ergo L1 vault NFT mismatch");
+      if (liveHot !== key.toLowerCase()) fail("E_HOTKEY_ROTATED_OR_MISMATCH", "Live L1 bankHotPk mismatch");
+      if (liveR8 !== l1VaultR8Hex) fail("E_L1_STATE_ROLLBACK", "Live L1 V17_Vault.R8 diverges from attested anchor");
+      if (stateRootHex && liveR8 !== "00".repeat(32) && stateRootHex.slice(0, 64) !== liveR8) {
+        fail("E_L1_STATE_ROLLBACK", "Attested state_root_hex diverges from live L1 V17_Vault.R8");
+      }
+      if (liveChainHeight != null && Number(liveChainHeight) - Number(l1AnchorHeight) > Number(maxAnchorAgeBlocks)) {
+        fail("E_L1_ANCHOR_STALE", "Attested l1_anchor_height is stale vs live Ergo L1 chain height");
+      }
+      l1ClientCrosscheckVerified = true;
     }
   }
   return {
@@ -314,5 +442,11 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     state_root_hex: stateRootHex,
     state_receipt_verified: stateReceiptVerified,
     state_receipt: evidence.state_receipt ?? null,
+    l1_anchor_verified: l1AnchorVerified,
+    l1_vault_nft_id: l1VaultNftId,
+    l1_vault_r8_hex: l1VaultR8Hex,
+    l1_anchor_height: l1AnchorHeight,
+    l1_anchor_block_hash: l1AnchorBlockHash,
+    l1_client_crosscheck_verified: l1ClientCrosscheckVerified,
   };
 }

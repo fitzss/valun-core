@@ -31,6 +31,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from dataclasses import dataclass
 from enum import Enum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1102,6 +1103,7 @@ class PeerSequenceStore:
 class _ValunThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 128
 
 
 class DirectPeerTransport:
@@ -1183,8 +1185,26 @@ class DirectPeerTransport:
             concurrency_sem = threading.BoundedSemaphore(12)
             get_concurrency_sem = threading.BoundedSemaphore(24)
             rate_lock = threading.Lock()
-            rate_hits: dict[str, list[float]] = {}
-            attest_rate_hits: dict[str, list[float]] = {}
+            rate_hits: OrderedDict[str, list[float]] = OrderedDict()
+            attest_rate_hits: OrderedDict[str, list[float]] = OrderedDict()
+            _RATE_MAX_BUCKETS = 1024
+
+            def _evict_rate_buckets(table: OrderedDict[str, list[float]], now_m: float, *, limit: int) -> None:
+                if len(table) <= _RATE_MAX_BUCKETS:
+                    return
+                expired = [ip for ip, ts in table.items() if not ts or (now_m - ts[-1]) >= 60.0]
+                for ip in expired:
+                    table.pop(ip, None)
+                if len(table) <= _RATE_MAX_BUCKETS:
+                    return
+                # Prefer evicting oldest low-volume/non-throttled IPs so 1-hit IP sprays cannot clear active 429 bans.
+                for ip in list(table.keys()):
+                    if len(table) <= _RATE_MAX_BUCKETS:
+                        break
+                    if len(table[ip]) < limit:
+                        table.pop(ip, None)
+                while len(table) > _RATE_MAX_BUCKETS:
+                    table.popitem(last=False)
 
             def _check_heavy_rate_limit(client_ip: str, path: str, *, is_direct_localhost: bool = False) -> bool:
                 if not (
@@ -1203,11 +1223,12 @@ class DirectPeerTransport:
                     bucket = [t for t in rate_hits.get(client_ip, []) if now_m - t < 60.0]
                     if len(bucket) >= 30:
                         rate_hits[client_ip] = bucket
+                        rate_hits.move_to_end(client_ip)
                         return False
                     bucket.append(now_m)
                     rate_hits[client_ip] = bucket
-                    if len(rate_hits) > 1024:
-                        rate_hits.clear()
+                    rate_hits.move_to_end(client_ip)
+                    _evict_rate_buckets(rate_hits, now_m, limit=30)
                     return True
 
             def _check_attestation_rate_limit(client_ip: str, *, is_direct_localhost: bool = False) -> bool:
@@ -1218,11 +1239,12 @@ class DirectPeerTransport:
                     bucket = [t for t in attest_rate_hits.get(client_ip, []) if now_m - t < 60.0]
                     if len(bucket) >= 20:
                         attest_rate_hits[client_ip] = bucket
+                        attest_rate_hits.move_to_end(client_ip)
                         return False
                     bucket.append(now_m)
                     attest_rate_hits[client_ip] = bucket
-                    if len(attest_rate_hits) > 1024:
-                        attest_rate_hits.clear()
+                    attest_rate_hits.move_to_end(client_ip)
+                    _evict_rate_buckets(attest_rate_hits, now_m, limit=20)
                     return True
 
             def _resolve_client_ip(raw_peer_ip: str, headers: Any) -> tuple[str, bool]:
@@ -1255,6 +1277,43 @@ class DirectPeerTransport:
                     self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
                     self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
 
+                def _parse_strict_content_length(self, raw_hdr: str) -> int | None:
+                    val = raw_hdr.strip()
+                    if not val or not (val.isascii() and val.isdigit()):
+                        return None
+                    return int(val)
+
+                def _reject_unexpected_body_framing(self) -> bool:
+                    """V095-RC2-MED-01: Reject Content-Length > 0 / Transfer-Encoding on bodyless methods + close."""
+                    if self.headers.get("Transfer-Encoding") is not None:
+                        self._send_json(
+                            400,
+                            {"ok": False, "error": "E_TRANSFER_ENCODING_UNSUPPORTED"},
+                            close_connection=True,
+                        )
+                        return True
+                    cl_all = self.headers.get_all("Content-Length") or []
+                    if len(cl_all) > 1:
+                        self._send_json(
+                            400,
+                            {"ok": False, "error": "E_DUPLICATE_CONTENT_LENGTH"},
+                            close_connection=True,
+                        )
+                        return True
+                    if len(cl_all) == 1:
+                        length = self._parse_strict_content_length(cl_all[0])
+                        if length is None:
+                            self._send_json(400, {"ok": False, "error": "E_BAD_LENGTH"}, close_connection=True)
+                            return True
+                        if length != 0:
+                            self._send_json(
+                                400,
+                                {"ok": False, "error": "E_UNEXPECTED_BODY_FRAMING"},
+                                close_connection=True,
+                            )
+                            return True
+                    return False
+
                 def _finish_response(self, body: bytes, *, close_connection: bool = False) -> None:
                     if close_connection or (
                         self.command == "POST" and not getattr(self, "_post_body_consumed", False)
@@ -1266,19 +1325,44 @@ class DirectPeerTransport:
                     if self.command != "HEAD":
                         self.wfile.write(body)
 
-                def _send_cbor(self, status: int, body: bytes) -> None:
+                def _send_cbor(self, status: int, body: bytes, *, close_connection: bool = False) -> None:
+                    force_close = close_connection or status in (405, 411, 413, 429, 503)
                     self.send_response(status)
                     self._send_cors_headers()
                     self.send_header("Content-Type", CBOR_CONTENT_TYPE)
-                    self._finish_response(body)
+                    self._finish_response(body, close_connection=force_close)
 
-                def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+                def _send_json(
+                    self,
+                    status: int,
+                    payload: dict[str, Any],
+                    *,
+                    close_connection: bool = False,
+                    extra_headers: dict[str, str] | None = None,
+                ) -> None:
+                    force_close = close_connection or status in (405, 411, 413, 429, 503)
                     body = json.dumps(payload, sort_keys=True).encode("utf-8")
                     self.send_response(status)
                     self._send_cors_headers()
                     self.send_header("Content-Type", "application/json; charset=utf-8")
                     self.send_header("Cache-Control", "no-store")
-                    self._finish_response(body)
+                    if extra_headers:
+                        for hk, hv in extra_headers.items():
+                            self.send_header(hk, hv)
+                    self._finish_response(body, close_connection=force_close)
+
+                def _method_not_allowed(self) -> None:
+                    self._send_json(
+                        405,
+                        {"ok": False, "error": "E_METHOD_NOT_ALLOWED", "method": str(self.command or "")},
+                        close_connection=True,
+                        extra_headers={"Allow": "GET, HEAD, POST, OPTIONS"},
+                    )
+
+                def __getattr__(self, name: str) -> Any:
+                    if name.startswith("do_"):
+                        return self._method_not_allowed
+                    raise AttributeError(name)
 
                 def _send_html(self, body: bytes) -> None:
                     self.send_response(200)
@@ -1298,8 +1382,11 @@ class DirectPeerTransport:
                     self._finish_response(body)
 
                 def do_OPTIONS(self) -> None:
+                    if self._reject_unexpected_body_framing():
+                        return
                     self.send_response(204)
                     self._send_cors_headers()
+                    self.send_header("Allow", "GET, HEAD, POST, OPTIONS")
                     self.send_header("Content-Length", "0")
                     self.end_headers()
 
@@ -1308,8 +1395,10 @@ class DirectPeerTransport:
                     self.do_GET()
 
                 def do_GET(self) -> None:
+                    if self._reject_unexpected_body_framing():
+                        return
                     if not get_concurrency_sem.acquire(blocking=False):
-                        self._send_json(503, {"ok": False, "error": "E_SERVER_BUSY"})
+                        self._send_json(503, {"ok": False, "error": "E_SERVER_BUSY"}, close_connection=True)
                         return
                     try:
                         self._do_get_inner()
@@ -1519,7 +1608,7 @@ class DirectPeerTransport:
                         raw_peer_ip = str((self.client_address or ("", 0))[0])
                         client_ip, is_direct_localhost = _resolve_client_ip(raw_peer_ip, self.headers)
                         if not _check_attestation_rate_limit(client_ip, is_direct_localhost=is_direct_localhost):
-                            self._send_json(429, {"ok": False, "error": "E_RATE_LIMITED"})
+                            self._send_json(429, {"ok": False, "error": "E_RATE_LIMITED"}, close_connection=True)
                             return
                         try:
                             status, payload = get_attestation(urllib.parse.urlsplit(self.path).query)
@@ -1532,7 +1621,7 @@ class DirectPeerTransport:
                 def do_POST(self) -> None:
                     self._post_body_consumed = False
                     if not concurrency_sem.acquire(blocking=False):
-                        self._send_json(503, {"ok": False, "error": "E_SERVER_BUSY"})
+                        self._send_json(503, {"ok": False, "error": "E_SERVER_BUSY"}, close_connection=True)
                         return
                     try:
                         self._do_post_inner()
@@ -1541,17 +1630,25 @@ class DirectPeerTransport:
 
                 def _do_post_inner(self) -> None:
                     if self.headers.get("Transfer-Encoding") is not None:
-                        self._send_json(400, {"ok": False, "error": "E_TRANSFER_ENCODING_UNSUPPORTED"})
+                        self._send_json(
+                            400,
+                            {"ok": False, "error": "E_TRANSFER_ENCODING_UNSUPPORTED"},
+                            close_connection=True,
+                        )
                         return
                     cl_all = self.headers.get_all("Content-Length") or []
                     if len(cl_all) > 1:
-                        self._send_json(400, {"ok": False, "error": "E_DUPLICATE_CONTENT_LENGTH"})
+                        self._send_json(
+                            400,
+                            {"ok": False, "error": "E_DUPLICATE_CONTENT_LENGTH"},
+                            close_connection=True,
+                        )
                         return
                     path = urllib.parse.urlsplit(self.path).path
                     raw_peer_ip = str((self.client_address or ("", 0))[0])
                     client_ip, is_direct_localhost = _resolve_client_ip(raw_peer_ip, self.headers)
                     if not _check_heavy_rate_limit(client_ip, path, is_direct_localhost=is_direct_localhost):
-                        self._send_json(429, {"ok": False, "error": "E_RATE_LIMITED"})
+                        self._send_json(429, {"ok": False, "error": "E_RATE_LIMITED"}, close_connection=True)
                         return
                     if (
                         path
@@ -1602,19 +1699,22 @@ class DirectPeerTransport:
                     ):
                         cl_hdr = self.headers.get("Content-Length")
                         if cl_hdr is None:
-                            self._send_json(411, {"ok": False, "error": "E_LENGTH_REQUIRED"})
+                            self._send_json(411, {"ok": False, "error": "E_LENGTH_REQUIRED"}, close_connection=True)
                             return
-                        try:
-                            length = int(cl_hdr)
-                        except ValueError:
-                            self._send_json(400, {"ok": False, "error": "E_BAD_LENGTH"})
+                        length = self._parse_strict_content_length(cl_hdr)
+                        if length is None:
+                            self._send_json(400, {"ok": False, "error": "E_BAD_LENGTH"}, close_connection=True)
                             return
                         if length <= 0 or length > 262_144:
-                            self._send_json(413 if length > 262_144 else 400, {"ok": False, "error": "E_INVALID_BODY_SIZE"})
+                            self._send_json(
+                                413 if length > 262_144 else 400,
+                                {"ok": False, "error": "E_INVALID_BODY_SIZE"},
+                                close_connection=True,
+                            )
                             return
                         raw = self.rfile.read(length)
                         if len(raw) != length:
-                            self._send_json(400, {"ok": False, "error": "E_TRUNCATED_BODY"})
+                            self._send_json(400, {"ok": False, "error": "E_TRUNCATED_BODY"}, close_connection=True)
                             return
                         self._post_body_consumed = True
                         try:
@@ -1637,18 +1737,25 @@ class DirectPeerTransport:
                     cl_hdr = self.headers.get("Content-Length")
                     if cl_hdr is None:
                         self._send_cbor(
-                            411, cbor_encode({"error": "E_LENGTH_REQUIRED", "message": "Content-Length required"})
+                            411,
+                            cbor_encode({"error": "E_LENGTH_REQUIRED", "message": "Content-Length required"}),
+                            close_connection=True,
                         )
                         return
-                    try:
-                        length = int(cl_hdr)
-                    except ValueError:
+                    length = self._parse_strict_content_length(cl_hdr)
+                    if length is None:
                         self._send_cbor(
-                            400, cbor_encode({"error": "E_BAD_LENGTH", "message": "invalid Content-Length"})
+                            400,
+                            cbor_encode({"error": "E_BAD_LENGTH", "message": "invalid Content-Length"}),
+                            close_connection=True,
                         )
                         return
                     if length <= 0:
-                        self._send_cbor(400, cbor_encode({"error": "E_EMPTY_BODY", "message": "empty envelope body"}))
+                        self._send_cbor(
+                            400,
+                            cbor_encode({"error": "E_EMPTY_BODY", "message": "empty envelope body"}),
+                            close_connection=True,
+                        )
                         return
                     if length > MAX_ENVELOPE_BYTES:
                         self._send_cbor(
@@ -1659,13 +1766,16 @@ class DirectPeerTransport:
                                     "message": f"payload {length} > {MAX_ENVELOPE_BYTES} bytes",
                                 }
                             ),
+                            close_connection=True,
                         )
                         return
 
                     raw = self.rfile.read(length)
                     if len(raw) != length:
                         self._send_cbor(
-                            400, cbor_encode({"error": "E_TRUNCATED_BODY", "message": "truncated CBOR body"})
+                            400,
+                            cbor_encode({"error": "E_TRUNCATED_BODY", "message": "truncated CBOR body"}),
+                            close_connection=True,
                         )
                         return
                     self._post_body_consumed = True

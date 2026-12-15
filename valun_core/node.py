@@ -24,7 +24,7 @@ from .acceptance_house import (
 )
 from .avl import ScorexAvlTree
 from .bank_engine import AutonomousBankEngine, BankEngineError, BankRiskConfig
-from .ergo_mainnet import ErgoMainnetClient
+from .ergo_mainnet import ErgoMainnetClient, decode_v17_dark_bank_box
 from .ergo_sigma_prover import (
     ProtocolBoundedBankSigner,
     compute_tx_id,
@@ -334,11 +334,16 @@ class ValunNode:
         ergo_node_url: str | None = None,
         mainnet_client: ErgoMainnetClient | None = None,
         bank_risk_config: BankRiskConfig | None = None,
+        l1_vault_nft_id: str | None = None,
+        l1_anchor_mode: str | None = None,
+        l1_min_confirmations: int | None = None,
+        cold_key_isolated: bool = False,
         auto_start: bool = True,
     ) -> None:
         validate_pubkey(owner_pubkey)
         validate_pubkey(bank_keypair.pubkey)
         self.peer_id = str(peer_id)
+        self.cold_key_isolated = bool(cold_key_isolated)
         self.db_path = Path(db_path) if str(db_path) != ":memory:" else Path(":memory:")
         self._db_path_str = str(db_path)
         self.host = host
@@ -391,6 +396,13 @@ class ValunNode:
             resolved_mainnet = ErgoMainnetClient(primary_url=mp, secondary_url=ms, explorer_api_url=me)
 
         self._tee_ephemeral_pubkey33, self._tee_ephemeral_sign = _make_ephemeral_tee_signer()
+        self.l1_boot_anchor = self._verify_l1_boot_anchor(
+            resolved_mainnet,
+            bank_pubkey_hex=bank_keypair.pubkey.hex(),
+            vault_nft_id=l1_vault_nft_id,
+            anchor_mode=l1_anchor_mode,
+            min_confirmations=l1_min_confirmations,
+        )
         preview_only = os.environ.get("VALUN_PUBLIC_PREVIEW_ONLY", "").strip().lower() in ("1", "true", "yes")
         self._preview_only = preview_only
         has_op_token = bool(os.environ.get("VALUN_OPERATOR_TOKEN", "").strip())
@@ -512,8 +524,179 @@ class ValunNode:
     def avl_digest_hex(self) -> str:
         return self.avl_tree.digest_hex()
 
+    def _verify_l1_boot_anchor(
+        self,
+        mainnet_client: ErgoMainnetClient,
+        *,
+        bank_pubkey_hex: str,
+        vault_nft_id: str | None = None,
+        anchor_mode: str | None = None,
+        min_confirmations: int | None = None,
+    ) -> dict[str, Any]:
+        """Verify restored SQLite AVL+ state root against confirmed Ergo L1 V17_Vault.R8 before serving traffic."""
+        nft = (
+            vault_nft_id.strip().lower()
+            if isinstance(vault_nft_id, str) and vault_nft_id.strip()
+            else os.environ.get("VALUN_L1_VAULT_NFT_ID", "").strip().lower() or None
+        )
+        mode_raw = (
+            anchor_mode.strip().lower()
+            if isinstance(anchor_mode, str) and anchor_mode.strip()
+            else os.environ.get("VALUN_L1_ANCHOR_MODE", "").strip().lower() or ("strict" if nft else "off")
+        )
+        if mode_raw not in ("strict", "audit", "off"):
+            raise ValueError(f"VALUN_L1_ANCHOR_MODE must be strict, audit, or off (got {mode_raw!r})")
+        confs = (
+            int(min_confirmations)
+            if min_confirmations is not None
+            else int(os.environ.get("VALUN_L1_MIN_CONFIRMATIONS", "2") or "2")
+        )
+        if confs < 1:
+            raise ValueError("VALUN_L1_MIN_CONFIRMATIONS must be >= 1")
+
+        if mode_raw == "off":
+            return {
+                "mode": "off",
+                "verified": False,
+                "vault_nft_id": nft,
+                "vault_r8_hex": None,
+                "anchor_height": None,
+                "anchor_block_hash": None,
+                "min_confirmations": confs,
+                "reason": "l1_anchor_disabled",
+            }
+        if not nft or len(nft) != 64:
+            if mode_raw == "strict":
+                raise RuntimeError("E_L1_ANCHOR_MISMATCH: VALUN_L1_VAULT_NFT_ID (64-hex) required in strict mode")
+            return {
+                "mode": mode_raw,
+                "verified": False,
+                "vault_nft_id": None,
+                "vault_r8_hex": None,
+                "anchor_height": None,
+                "anchor_block_hash": None,
+                "min_confirmations": confs,
+                "reason": "l1_vault_nft_unconfigured",
+            }
+        try:
+            bytes.fromhex(nft)
+        except ValueError as exc:
+            if mode_raw == "strict":
+                raise RuntimeError("E_L1_ANCHOR_MISMATCH: malformed VALUN_L1_VAULT_NFT_ID") from exc
+            return {
+                "mode": mode_raw,
+                "verified": False,
+                "vault_nft_id": None,
+                "vault_r8_hex": None,
+                "anchor_height": None,
+                "anchor_block_hash": None,
+                "min_confirmations": confs,
+                "reason": "malformed_vault_nft_id",
+            }
+
+        def _fail(code: str, detail: str, *, r8: str | None = None, height: int | None = None, bhash: str | None = None) -> dict[str, Any]:
+            if mode_raw == "strict":
+                raise RuntimeError(f"{code}: {detail}")
+            return {
+                "mode": mode_raw,
+                "verified": False,
+                "vault_nft_id": nft,
+                "vault_r8_hex": r8,
+                "anchor_height": height,
+                "anchor_block_hash": bhash,
+                "min_confirmations": confs,
+                "reason": f"{code}: {detail}",
+            }
+
+        try:
+            boxes = mainnet_client.fetch_unspent_boxes_by_token_id(nft, limit=5)
+        except Exception as exc:
+            return _fail("E_L1_ANCHOR_UNAVAILABLE", f"failed to fetch confirmed Ergo L1 V17 box: {exc}")
+        if not boxes:
+            return _fail("E_L1_VAULT_MISMATCH", f"no unspent Ergo L1 box found for singleton NFT {nft}")
+        box = boxes[0]
+        decoded = decode_v17_dark_bank_box(
+            box,
+            expected_v17_bill_hash=mainnet_client.v17_batch_bill_meta["ergo_tree_blake2b256"],
+            expected_v14_bill_hash=mainnet_client.v14_btc_bill_meta["ergo_tree_blake2b256"],
+        )
+        if not decoded.get("valid_v17_dark_bank") or not decoded.get("invariants_ok"):
+            return _fail("E_L1_VAULT_MISMATCH", f"V17 box invariant check failed: {decoded.get('alerts')}")
+
+        tip_height: int | None = None
+        block_hash: str | None = None
+        for probe_fn in (
+            lambda: mainnet_client.fetch_node_info(mainnet_client.primary_url),
+            lambda: mainnet_client.fetch_explorer_state(),
+            lambda: mainnet_client.fetch_node_info(mainnet_client.secondary_url),
+        ):
+            try:
+                info = probe_fn()
+            except Exception:
+                continue
+            if isinstance(info, dict) and info.get("reachable") and isinstance(info.get("full_height"), int):
+                tip_height = int(info["full_height"])
+                bh = info.get("best_block_id")
+                if isinstance(bh, str) and len(bh) == 64:
+                    block_hash = bh.lower()
+                break
+
+        l1_r8 = str(decoded.get("avl_digest_r8") or "").lower()
+        l1_hot = str(decoded.get("bank_hot_pubkey") or "").lower()
+        if l1_hot != bank_pubkey_hex.lower():
+            return _fail(
+                "E_HOTKEY_ROTATED_OR_MISMATCH",
+                "Ergo L1 V17_Vault.R4 bankHotPk does not match local hot bank pubkey",
+                r8=l1_r8,
+                height=tip_height,
+                bhash=block_hash,
+            )
+
+        box_height = box.get("inclusionHeight") or box.get("settlementHeight") or box.get("creationHeight")
+        if tip_height is None or box_height is None:
+            return _fail(
+                "E_L1_ANCHOR_UNCONFIRMED",
+                "cannot verify Ergo L1 confirmation depth without chain height and box inclusion height",
+                r8=l1_r8,
+                height=tip_height,
+                bhash=block_hash,
+            )
+        if (tip_height - int(box_height) + 1) < confs:
+            return _fail(
+                "E_L1_ANCHOR_UNCONFIRMED",
+                f"V17 box confirmation depth {tip_height - int(box_height) + 1} < {confs}",
+                r8=l1_r8,
+                height=tip_height,
+                bhash=block_hash,
+            )
+
+        local_avl32 = self.avl_digest_hex[:64].lower()
+        with self.ledger._lock:
+            avl_row = self.ledger._conn.execute("SELECT COUNT(*) AS c FROM node_avl_entries").fetchone()
+            avl_count = int(avl_row["c"]) if avl_row else 0
+        is_genesis_empty = l1_r8 == ("00" * 32) and avl_count == 0
+        if local_avl32 != l1_r8 and not is_genesis_empty:
+            return _fail(
+                "E_L1_ANCHOR_MISMATCH",
+                f"restored SQLite AVL+ root {local_avl32[:16]}... != confirmed Ergo L1 V17_Vault.R8 {l1_r8[:16]}... (possible GCS rollback)",
+                r8=l1_r8,
+                height=tip_height,
+                bhash=block_hash,
+            )
+
+        return {
+            "mode": mode_raw,
+            "verified": True,
+            "vault_nft_id": nft,
+            "vault_r8_hex": l1_r8,
+            "anchor_height": tip_height,
+            "anchor_block_hash": block_hash,
+            "min_confirmations": confs,
+            "reason": "ok",
+        }
+
     def get_tee_attestation(self, query_string: str) -> tuple[int, dict[str, Any]]:
-        """Serve Intel TDX Confidential Space OIDC+PKI attestation bound to RAM-only ephemeral key and live state root."""
+        """Serve Intel TDX Confidential Space OIDC+PKI attestation bound to RAM-only ephemeral key, live state root, and L1 boot anchor."""
         from enclave.tee_attestation import handle_bank_attestation_query
 
         return handle_bank_attestation_query(
@@ -522,6 +705,7 @@ class ValunNode:
             ephemeral_pubkey=self._tee_ephemeral_pubkey33,
             ephemeral_sign_fn=self._tee_ephemeral_sign,
             state_root_hex=self.avl_digest_hex,
+            l1_boot_anchor=self.l1_boot_anchor,
         )
 
     def get_public_status(self) -> dict[str, Any]:
@@ -543,6 +727,8 @@ class ValunNode:
             "house_profile": self.house_profile.name if self.house_profile is not None else None,
             "avl_digest_hex": self.avl_digest_hex,
             "public_preview_only": bool(self._preview_only),
+            "cold_key_isolated": bool(self.cold_key_isolated),
+            "l1_boot_anchor": dict(self.l1_boot_anchor),
             "tee_ephemeral_pubkey": self._tee_ephemeral_pubkey33.hex(),
             "use_enabled": False,
             "registered_peers": int(peer_row["c"]) if peer_row else 0,
@@ -774,6 +960,10 @@ class ValunNode:
         ergo_node_url: str | None = None,
         mainnet_client: ErgoMainnetClient | None = None,
         bank_risk_config: BankRiskConfig | None = None,
+        l1_vault_nft_id: str | None = None,
+        l1_anchor_mode: str | None = None,
+        l1_min_confirmations: int | None = None,
+        cold_key_isolated: bool = False,
         auto_start: bool = True,
     ) -> ValunNode:
         """Reopen an existing node strictly from its SQLite WAL DB on disk (crash-restart durability)."""
@@ -801,6 +991,13 @@ class ValunNode:
             acceptance_circuit=acceptance_circuit,
             house_profile=house_profile,
             min_accept_bid_bps=min_accept_bid_bps,
+            ergo_node_url=ergo_node_url,
+            mainnet_client=mainnet_client,
+            bank_risk_config=bank_risk_config,
+            l1_vault_nft_id=l1_vault_nft_id,
+            l1_anchor_mode=l1_anchor_mode,
+            l1_min_confirmations=l1_min_confirmations,
+            cold_key_isolated=cold_key_isolated,
             auto_start=auto_start,
         )
 

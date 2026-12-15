@@ -283,8 +283,10 @@ def prove_pedersen_range64(
     """
     if not (1 <= bit_length <= 64):
         raise ValueError("bit_length must be 1..64")
-    if value < 0 or value >= (1 << bit_length):
-        raise ValueError(f"value {value} outside provable range [0, 2^{bit_length})")
+    # ErgoScript Long values are signed int64 (< 2^63), matching zk_privacy.pedersen_commit.
+    max_val = min(1 << bit_length, 1 << 63)
+    if value < 0 or value >= max_val:
+        raise ValueError(f"value {value} outside signed ErgoScript range [0, {max_val})")
 
     t0 = time.perf_counter()
     c_bytes, r_total = fast_pedersen_commit(value, blinding)
