@@ -699,7 +699,7 @@
   },
   "v17_compatibility": {
     "verifier": "contracts/verify_v17_batch_btc_vm.py (unmodified main)",
-    "verifier_sha256": "7dd0ba014b8dc9b61de722485021bebb76b7e151a19418b3363328c145f3f201",
+    "verifier_sha256": "8ca657434182da1f7ec1f2b8b4a98323749cae6dd4f288c50bfbc5962edb3ec3",
     "v14_ergo_tree_blake2b256": "9e4b6f782027a153354f4a7ac1c8d72745e73234691c1c58869f66c298f646bc",
     "ergo_jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
     "cases_total": 33,
@@ -710,56 +710,56 @@
         "name": "v17_action0_batch2_auth_and_range24",
         "expect_ok": true,
         "passed": true,
-        "cost": 2132,
+        "cost": 2246,
         "sigma_result": "CAND(2)"
       },
       {
         "name": "adv1_action0_batch_offbook_omission_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 1429,
+        "cost": 1543,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv2_action0_batch_vault_drain_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 1355,
+        "cost": 1469,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv3_t1_03_action0_negative_wrap_erasure_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 938,
+        "cost": 1017,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "v17_action1_public_zk_solvency_over_batch2",
         "expect_ok": true,
         "passed": true,
-        "cost": 646,
+        "cost": 685,
         "sigma_result": "CAND(2)"
       },
       {
         "name": "adv4_action1_insolvent_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 488,
+        "cost": 526,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "v17_action2_owner_cold_sovereign_control",
         "expect_ok": true,
         "passed": true,
-        "cost": 226,
+        "cost": 230,
         "sigma_result": "ProveDlog(02942646c0b0...)"
       },
       {
         "name": "v17_action3_batch2_authenticated_settle_bank",
         "expect_ok": true,
         "passed": true,
-        "cost": 827,
+        "cost": 869,
         "sigma_result": "CAND(2)"
       },
       {
@@ -780,7 +780,7 @@
         "name": "adv5_t1_03_action3_unauth_dummy_bill_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 696,
+        "cost": 738,
         "sigma_result": "TrivialProp(False)"
       },
       {
@@ -794,70 +794,70 @@
         "name": "adv7_t1_03_bill_path1_cross_bill_payout_reuse_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 301,
+        "cost": 302,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv8_action3_batch_forged_liability_erasure",
         "expect_ok": false,
         "passed": true,
-        "cost": 827,
+        "cost": 869,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv9_action3_batch_vault_drain_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 751,
+        "cost": 794,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "v17_action4_hardened_l1_treasury_sweep",
         "expect_ok": true,
         "passed": true,
-        "cost": 765,
+        "cost": 802,
         "sigma_result": "CAND(2)"
       },
       {
         "name": "adv10_action4_attacker_redirect_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 585,
+        "cost": 622,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv11_action4_rogue_third_output_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 528,
+        "cost": 566,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv12_t1_04_action4_83pct_miner_fee_siphon_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 539,
+        "cost": 577,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv13_t1_04_action4_cooldown_violation_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 609,
+        "cost": 645,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv14_action4_insolvent_sweep_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 601,
+        "cost": 638,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "v17_action5_hardened_v14_btc_spv_bridge_bank",
         "expect_ok": true,
         "passed": true,
-        "cost": 744,
+        "cost": 785,
         "sigma_result": "ProveDlog(02ca7e5a7334...)"
       },
       {
@@ -871,49 +871,49 @@
         "name": "adv15_t1_05_action5_fake_relay_nft_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 660,
+        "cost": 700,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv16_t1_05_action5_zero_inflow_dos_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 703,
+        "cost": 743,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv17_t1_05_action5_expired_v14_path2_spoof_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 615,
+        "cost": 656,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv18_action5_collateral_diverted_from_owner_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 688,
+        "cost": 728,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "v17_action5_external_debtor_btc_spv_bridge_t4_06",
         "expect_ok": true,
         "passed": true,
-        "cost": 744,
+        "cost": 785,
         "sigma_result": "ProveDlog(02ca7e5a7334...)"
       },
       {
         "name": "v17_action6_cosigned_bill_split_bank_input0",
         "expect_ok": true,
         "passed": true,
-        "cost": 2229,
+        "cost": 2267,
         "sigma_result": "CAND(2)"
       },
       {
         "name": "v17_bill_path0_cosigned_split_range24_input1",
         "expect_ok": true,
         "passed": true,
-        "cost": 3311,
+        "cost": 3312,
         "sigma_result": "CAND(2)"
       },
       {
@@ -927,14 +927,14 @@
         "name": "adv20_t1_03_action6_negative_wrap_bypass_bank_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 1110,
+        "cost": 1148,
         "sigma_result": "TrivialProp(False)"
       },
       {
         "name": "adv21_t1_03_bill_path1_cross_action_pidx3_with_action6_rejected",
         "expect_ok": false,
         "passed": true,
-        "cost": 289,
+        "cost": 290,
         "sigma_result": "TrivialProp(False)"
       }
     ],
@@ -943,10 +943,10 @@
       "version": 17,
       "engine": "ergo-6.0.8 /script/executeWithContext treeVersion=1 (Sigma reductions)",
       "ergo_jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
-      "cases_total": 62,
-      "cases_passed": 62,
-      "positive_cases": 17,
-      "adversarial_rejections": 45,
+      "cases_total": 111,
+      "cases_passed": 111,
+      "positive_cases": 32,
+      "adversarial_rejections": 79,
       "bilateral_required": 0
     }
   }

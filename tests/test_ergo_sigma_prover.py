@@ -336,11 +336,11 @@ def test_v16_dark_bank_full_lifecycle_and_l1_treasury_hijack_rejections(tmp_path
             st = json.loads(resp.read().decode("utf-8"))
         assert st["smart_contracts"]["v14b_vm_proofs_passed"] == "17/17"
         assert st["smart_contracts"]["v14b_adversarial_rejections"] == 12
-        assert st["smart_contracts"]["v16_vm_proofs_passed"] == "83/83"
-        assert st["smart_contracts"]["v16_adversarial_rejections"] == 60
-        assert st["smart_contracts"]["v17_vm_proofs_passed"] == "95/95"
-        assert st["smart_contracts"]["v17_adversarial_rejections"] == 66
-        assert st["smart_contracts"]["total_ergo6_vm_proofs"] == "485/485"
+        assert st["smart_contracts"]["v16_vm_proofs_passed"] == "122/122"
+        assert st["smart_contracts"]["v16_adversarial_rejections"] == 87
+        assert st["smart_contracts"]["v17_vm_proofs_passed"] == "144/144"
+        assert st["smart_contracts"]["v17_adversarial_rejections"] == 100
+        assert st["smart_contracts"]["total_ergo6_vm_proofs"] == "648/648"
 
         nft_hex = "c1" * 32
         gen_c = post("/bank/mainnet/hot-sign/v16-genesis-commitment", {"vault_nft_id": nft_hex})

@@ -9,7 +9,7 @@ Subcommands:
   valun node card --url <URL>      Fetch & cryptographically verify a peer's signed PeerCard.
   valun mcp [--db <PATH>]          Run the canonical 6-tool `valun-bank/1` stdio MCP server.
   valun verify [--json]            Check Ergo, Bitcoin SPV and V18 cycle netting offline.
-  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 485 VM records,
+  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 648 VM records,
                                    and side-by-side upstream `basis.es` vs Valun `V03R` proof.
   valun audit <DB_PATH>            Read-only forensic audit of a node's SQLite WAL ledger.
   valun manifest                   Display denomination staging status (USE disabled by default).
@@ -371,9 +371,9 @@ def run_live_demo() -> dict[str, Any]:
 
 # SHA-256 of the 19 binary ErgoTree SHA-256 digests, in filename order.
 # Pin the compiled set independently of the manifest shipped beside the sources.
-_COMPILED_TREES_SHA256 = "a5027e116da54be588dd82202394b6787e957d8506c62fa068759a51393b87ce"
+_COMPILED_TREES_SHA256 = "d8ab741de187b5313c0b3c96c9a1a746326762e127c6065cfd7234d849c5b93f"
 # Compact, key-sorted JSON of the reference VM reports in _VM_SUITES order.
-_VM_LEDGER_SHA256 = "fdb1399d84361b491cb0a9da5b267277a74ca938ca4fec32cbe0200a7ef15f0b"
+_VM_LEDGER_SHA256 = "e1c31d5753980a424248ab108a602f59682314d2f5ae1ad9a2fa6f8d1481c89a"
 _TAPROOT_TXID = "8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41"
 _V14B_MAINNET_TXID = "bac88f554103b9209f3d6c8c1d3ffd1b41dfa8544aaa2b120fae964f42a63c0b"
 _MAX_PROPOSITION_BYTES = 4096
@@ -423,7 +423,7 @@ _VM_SUITES = (
         (
             ("finality", "cases", "result", 14, 10),
             ("encoding", "cases", "result", 18, 14),
-            ("staged", "cases", "result", 20, 15),
+            ("staged", "cases", "result", 25, 20),
         ),
     ),
     ("v14b_bounty", "V14B_BOUNTY_VM_PROOFS.json", "cases", "sigma_prop", 17, 12, ()),
@@ -434,7 +434,7 @@ _VM_SUITES = (
         "sigma_result",
         17,
         10,
-        (("recovery", "results", "sigma_result", 65, 47),),
+        (("recovery", "results", "sigma_result", 135, 97),),
     ),
     (
         "v16_dark_bank",
@@ -443,7 +443,7 @@ _VM_SUITES = (
         "sigma_result",
         22,
         16,
-        (("recovery", "results", "sigma_result", 61, 44),),
+        (("recovery", "results", "sigma_result", 100, 71),),
     ),
     (
         "v17_batch_btc",
@@ -452,7 +452,7 @@ _VM_SUITES = (
         "sigma_result",
         33,
         21,
-        (("recovery", "results", "sigma_result", 62, 45),),
+        (("recovery", "results", "sigma_result", 111, 79),),
     ),
     (
         "v18_cycle_netting",
@@ -565,7 +565,7 @@ def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
             results[f"{key}_vm_proofs_passed"] = f"{suite_total}/{suite_total}"
             results[f"{key}_adversarial_rejections"] = suite_rejected
 
-    if total != 485 or hostile != {"script_false": 294, "gated_sig": 9, "parse_error": 1}:
+    if total != 648 or hostile != {"script_false": 410, "gated_sig": 9, "parse_error": 1}:
         raise ValueError("unexpected Ergo VM ledger totals")
     # Bind the full transcripts, including positive results and costs. Ignore
     # OS-specific newlines and whitespace in packaged copies of the reports.
@@ -592,8 +592,8 @@ def verify_bundled_contracts() -> dict[str, Any]:
     staged = v14_vm["staged"]
     assert finality["cases_passed"] == finality["cases_total"] == len(finality["cases"]) == 14
     assert finality["adversarial_rejections"] == 10 and all(c["passed"] for c in finality["cases"])
-    assert staged["cases_passed"] == staged["cases_total"] == len(staged["cases"]) == 20
-    assert staged["adversarial_rejections"] == 15 and all(c["passed"] for c in staged["cases"])
+    assert staged["cases_passed"] == staged["cases_total"] == len(staged["cases"]) == 25
+    assert staged["adversarial_rejections"] == 20 and all(c["passed"] for c in staged["cases"])
     assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
     assert chain["summary"]["all_invariants_passed"] is True
@@ -2264,7 +2264,7 @@ def main(argv: list[str] | None = None) -> int:
     p_priv_cn.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_cn.set_defaults(func=_cmd_privacy)
 
-    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 485/485 VM proofs")
+    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 648/648 VM proofs")
     p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")
     p_contracts.set_defaults(func=_cmd_contracts)
 

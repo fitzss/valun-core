@@ -19,20 +19,20 @@ uvx valun-core verify
 
 Verification runs offline with Python 3.12+ and bundled data. An uncached `uvx` install needs PyPI or a local wheel. Add `--json` for machine-readable results.
 
-Abbreviated output from `python -m valun_core.valun_cli verify` on Windows with an empty bytecode cache (3,316.08 ms wall-clock, including Python startup).
+Abbreviated output from `python -m valun_core.valun_cli verify` on Windows with an empty bytecode cache (3,767.29 ms wall-clock, including Python startup).
 
 ```text
 +--------------------------------------------------------------------------+
-| valun-core verify  |  OFFLINE  |  3/3 PASS                    3137.85 ms |
-| PASS  Ergo 6.0.8 covenants + recorded VM proofs                 27.46 ms |
-|   19/19 SHA-256 (all <= 4,096 B)  |  485/485 unmodified ergo-6.0.8.jar   |
-|   304 hostile rejections  |  5 base rejections counted separately        |
+| valun-core verify  |  OFFLINE  |  3/3 PASS                    3554.17 ms |
+| PASS  Ergo 6.0.8 covenants + recorded VM proofs                 65.10 ms |
+|   19/19 SHA-256 (all <= 4,096 B)  |  648/648 unmodified ergo-6.0.8.jar   |
+|   420 hostile rejections  |  5 base rejections counted separately        |
 |   V14B 1,087 B  47ebe5afdb51ed35  |  V18 1,761 B  ae40797bf7bb7c85       |
-| PASS  Bitcoin Mainnet Taproot SPV                               27.59 ms |
+| PASS  Bitcoin Mainnet Taproot SPV                               36.12 ms |
 |   TX  8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41   |
 |   5,671 sats  |  double-SHA256 PoW #978,288..#978,290                    |
 |   SegWit Merkle depth 12  |  CVE-2017-12842 coinbase  |  Scorex AVL+     |
-| PASS  V18 blind multilateral cycle netting                    3082.77 ms |
+| PASS  V18 blind multilateral cycle netting                    3452.90 ms |
 |   4-party  |  $10,000,000 -> $200,000  |  98.0% compression              |
 |   $0 base money moved  |  1 atomic L1 TX (local)                         |
 |   4x 64-bit Range64 proofs  |  5/5 live tamper transcripts rejected      |
@@ -46,7 +46,7 @@ The command checks recorded VM results, enforces `<= 4,096 B` ErgoTree consensus
 - **Ergo Mainnet.** Hardened `v0.9.4` V14B [TX `bac88f55...`](https://explorer.ergoplatform.com/en/transactions/bac88f554103b9209f3d6c8c1d3ffd1b41dfa8544aaa2b120fae964f42a63c0b) created box `ca545baa...` at block `#1,938,545`. The `1,087 B` ErgoTree has BLAKE2b-256 prefix `47ebe5afdb51ed35`. It locks `0.0034 ERG`, with `0.0024 ERG` claimable above the floor.
   The 8 earlier canary boxes retain their immutable pre-migration scripts. The 9 active boxes hold `0.0439 ERG` in total after 30 confirmed Mainnet transactions.
 - **Agent spending caps.** [`fitzss/valun-poison-honeypot`](https://github.com/fitzss/valun-poison-honeypot) blocked `9/9` attempts to drain an agent's account through prompt injection in `<1 ms`.
-- **VM proofs & red-team hardening.** All 19/19 covenants compile strictly `<= 4,096 B` (max `3,484 B`; V14 bill `3,212 B`, V14 relay `2,583 B` with 8-block staged reorg recovery, V18 `1,761 B` with per-edge creditor consent & `minDelta >= 1,000`). The [VM reports](https://github.com/fitzss/valun-core/tree/main/contracts) record `485/485` strictly disjoint proofs on unmodified `ergo-6.0.8.jar` and `304` hostile rejections (`294` script-false + `9` gated-sig + `1` parse-error; `5` base rejections separate), with `198/198` exact recovery AST/cost replays. See [`SECURITY_REMEDIATION_v093.md`](https://github.com/fitzss/valun-core/blob/main/SECURITY_REMEDIATION_v093.md) and [`proof-pack/README.md`](https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md).
+- **VM proofs & red-team hardening.** All 19/19 covenants compile strictly `<= 4,096 B` (max `3,857 B`; V14 bill `3,212 B`, V14 relay `2,799 B` with 73B `stagedWork` anti-griefing & 8-block staged reorg recovery, V15 vault `2,091 B`, V16 bank `3,182 B`, V17 bank `3,857 B` with Action 0 maturity bounds & non-custodial Action 8 cold-key rotation, V18 `1,761 B` with per-edge creditor consent & `minDelta >= 1,000`). The [VM reports](https://github.com/fitzss/valun-core/tree/main/contracts) record `648/648` strictly disjoint proofs on unmodified `ergo-6.0.8.jar` and `420` hostile rejections (`410` script-false + `9` gated-sig + `1` parse-error; `5` base rejections separate), with `356/356` exact recovery AST/cost replays. See [`SECURITY_REMEDIATION_v093.md`](https://github.com/fitzss/valun-core/blob/main/SECURITY_REMEDIATION_v093.md) and [`proof-pack/README.md`](https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md).
 
 ## Configure a software agent
 

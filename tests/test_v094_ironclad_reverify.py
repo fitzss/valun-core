@@ -528,6 +528,7 @@ def test_v094_01_custom_edge_and_100pct_wipeout_zk_cycle_net(
         assert "plaintext_disclosure_warning" not in body_p
         prefixes = ("gross_obligations", "uniform_delta", "cancelled_obligations", "net_residual")
         assert not any(key.startswith(prefixes) for key in body_p["metrics"])
+        assert "compression_pct" not in body_p["metrics"]
 
         # Aggregate plaintext needs the exact JSON boolean opt-in.
         disclosed = json.loads(partial_req.data)
@@ -544,6 +545,7 @@ def test_v094_01_custom_edge_and_100pct_wipeout_zk_cycle_net(
         assert demo["metrics"]["uniform_delta"] == 300_000
         assert demo["metrics"]["cancelled_obligations"] == 900_000
         assert demo["metrics"]["net_residual"] == 300_000
+        assert demo["metrics"]["compression_pct"] == 75.0
 
         # 2. 100%-wipeout custom 3-edge cycle (surviving_count == 0 -> NO StopIteration!)
         wipe_req = urllib.request.Request(
@@ -567,8 +569,10 @@ def test_v094_01_custom_edge_and_100pct_wipeout_zk_cycle_net(
         assert body_w["ok"] is True
         assert body_w["disclosure_mode"] == "blind_commitments_only"
         assert not any(key.startswith(prefixes) for key in body_w["metrics"])
+        assert "compression_pct" not in body_w["metrics"]
         assert body_w["adversarial_summary"]["all_rejected"] is True
-        assert body_w["metrics"]["compression_pct"] == 100.0
+        assert body_w["metrics"]["surviving_edges"] == 0
+        assert body_w["metrics"]["extinguished_edges"] == 3
         assert body_w["metrics"]["surviving_edges"] == 0
         assert body_w["metrics"]["extinguished_edges"] == 3
 
