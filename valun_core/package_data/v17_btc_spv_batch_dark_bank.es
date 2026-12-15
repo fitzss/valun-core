@@ -1,6 +1,12 @@
 {
   // Valun V17 (v2 Ironclad): Multi-Bill Batch Dark-Pool Clearing Bank, Hardened V14 Bitcoin-SPV Clearing Bridge
   // & Immutable L1-Enforced Owner Treasury Covenant (Unmodified Ergo 6.0.8 L1 Sigma Protocol!)
+  // Every issuance requires HEIGHT < maturity <= 2147481487; Action 7 waits maturity + 2160.
+  // No zero-block hot-key drain. Action 8 lets only ownerColdPk rotate/pause bankHotPk
+  // even with active bills, preserving all reserves, tokens, liabilities and policy.
+  // Honest bearer Action 7 exits remain available after rotation. Already issued
+  // compromised-hot-key bills can claim <= (2^24 - 1) * 100000 nanoERG each after grace.
+  // Keep treasury capital beyond operating float outside this hot-underwriting vault.
   //
   // Hardened against Operation Ironclad findings T1-03, T1-04, T1-05, & T1-06:
   //   - T1-03 (Vault-Originated Bill Auth + Native L1 24-Bit ZK Range Proofs):
@@ -34,7 +40,7 @@
   //
   // Context Variables:
   //   #0: Byte               — action (0=batch_underwrite, 1=solvency+avl, 2=owner_cold, 3=batch_settle,
-  //                                    4=treasury_sweep, 5=v14_btc_spv_bridge, 6=co_signed_bill_split)
+  //                                    4=treasury_sweep, 5=v14_btc_spv_bridge, 6=co_signed_bill_split, 8=rotate_hot)
   //   #1: GroupElement       — deltaR (0, 3, 6) | rLiabPoint (1, 4)
   //   #2: Long               — disclosedTotalLiabilities (1, 4)
   //   #3: Coll[GroupElement] — K * 24 MSB-first bit commitments (action 0 native L1 range proofs!)
@@ -68,6 +74,25 @@
     // Cold custody is available only after all bearer obligations are retired.
     val coldMeta = SELF.R5[Coll[Long]].get
     sigmaProp(uniqueVaultInput && keys.size == 99 && coldMeta(3) == 0L) && proveDlog(ownerColdPk)
+  } else if (action == 8.toByte) {
+    if (OUTPUTS.size >= 1) {
+      val out = OUTPUTS(0)
+      val outKeysOpt = out.R4[Coll[Byte]]
+      val outKeys = outKeysOpt.getOrElse(Coll[Byte]())
+      val newHotOk = if (outKeys.size == keys.size) {
+        val nh = outKeys.slice(33, 66)
+        (nh(0) == 2.toByte || nh(0) == 3.toByte) && decodePoint(nh).getEncoded == nh
+      } else false
+      val rotateOk = uniqueVaultInput && SELF.R5[Coll[Long]].get(3) >= 0L &&
+        keys.size == 99 && outKeysOpt.isDefined && outKeys.size == keys.size &&
+        outKeys.slice(0, 33) == keys.slice(0, 33) && outKeys.slice(66, 99) == keys.slice(66, 99) &&
+        newHotOk &&
+        out.propositionBytes == SELF.propositionBytes && out.value >= SELF.value &&
+        out.tokens == SELF.tokens && out.R5[Coll[Long]] == SELF.R5[Coll[Long]] &&
+        out.R6[GroupElement] == SELF.R6[GroupElement] && out.R7[Coll[Byte]] == SELF.R7[Coll[Byte]] &&
+        out.R8[Coll[Byte]] == SELF.R8[Coll[Byte]]
+      sigmaProp(rotateOk) && proveDlog(ownerColdPk)
+    } else sigmaProp(false)
   } else {
     val meta            = SELF.R5[Coll[Long]].get
     val minFloor        = meta(0)
@@ -129,6 +154,12 @@
       val allAuthTok    = batchOutBills.forall({ (b: Box) =>
         b.tokens.size == 1 && b.tokens(0)._1 == billAuthId && b.tokens(0)._2 == 1L
       })
+      val allMatureOk = batchOutBills.forall({ (b: Box) =>
+        val termsOpt = b.R8[Coll[Byte]]
+        val terms = termsOpt.getOrElse(Coll[Byte]())
+        val mat = if (terms.size == 32) byteArrayToLong(terms.slice(0, 8)) else 0L
+        termsOpt.isDefined && terms.size == 32 && mat > HEIGHT.toLong && mat <= 2147481487L
+      })
       val foldedOut     = batchOutBills.fold(cLiab, { (acc: GroupElement, b: Box) =>
         acc.multiply(b.R6[GroupElement].getOrElse(groupGenerator))
       })
@@ -150,6 +181,7 @@
         k >= 1L &&
         allHaveR6 &&
         allAuthTok &&
+        allMatureOk &&
         bitsSizeOk &&
         allRangedOk &&
         selfOut.tokens(1)._2 == authSupplyIn - k &&

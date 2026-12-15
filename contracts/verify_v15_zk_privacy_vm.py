@@ -934,7 +934,8 @@ scorex {{
                 return replay_recovery_suite(15, http_json)
             report = run_suite()
             report["recovery"] = run_recovery_suite(
-                15, http_json, owner_cold_counts=(0, 1, 2, -1, (1 << 63) - 1),
+                # RC2: tokenized Action 1, non-custodial Action 8, issuance boundaries.
+                15, http_json, owner_cold_counts=(0, 1, 2, -1, (1 << 63) - 1), rc2_hardening=True,
             )
             PROOFS_OUT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
             # Sync contracts, manifest, and proofs into valun_core/package_data/

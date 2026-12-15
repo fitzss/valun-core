@@ -122,14 +122,14 @@ def _box(candidate, tx_id, index):
     )
 
 
-def run_recovery_suite(version, http_json, *, owner_cold_counts=()):
+def run_recovery_suite(version, http_json, *, owner_cold_counts=(), rc2_hardening=False):
     results = []
     manifest = json.loads((DIR / "COMPILED_MANIFEST.json").read_text())["contracts"]
     status, info = http_json("GET", "/info")
     if status != 200 or info.get("appVersion") != "6.0.8":
         raise AssertionError("recovery proofs require Ergo 6.0.8")
 
-    def check(name, source, boxes, tx, index=0, expected=None, height=HEIGHT, *, bilateral=False):
+    def check(name, source, boxes, tx, index=0, expected=None, height=HEIGHT, *, bilateral=False, outcome=None):
         # Recompute IDs even for adversarial mutations. Supply the same transaction
         # and both extensions when reducing either side of a co-spend.
         boxes = [_box(b, b["transactionId"], b["index"]) for b in boxes]
@@ -157,18 +157,18 @@ def run_recovery_suite(version, http_json, *, owner_cold_counts=()):
         if status != 200 or not isinstance(resp, dict):
             raise AssertionError(f"{name}: HTTP {status} {str(resp)[:900]}")
         ast = resp["value"]
-        if expected == "issue":
+        if expected in ("issue", "batch_issue"):
             ok = assert_sigma_prop_exact(ast, required_dlogs={HOT.hex(), pedersen_commit(0, 11)[0].hex()},
-                                         min_cor_count=24)
+                                         min_cor_count=48 if expected == "batch_issue" else 24)
         elif expected is None:
-            ok = ast.get("condition") is False
+            ok = ast == {"op": -46, "condition": False}
         else:
             ok = ast == expected
         if not ok:
             raise AssertionError(f"{name}: unexpected Sigma tree {str(ast)[:500]}")
         print(f"[PASS] {name} cost={resp['cost']}")
         results.append(dict(name=name, expect_ok=positive, passed=True, cost=resp["cost"],
-                            outcome="authorized_issuance" if expected == "issue" else "owner_cold" if expected == dlog(COLD) else "unilateral" if positive else "bilateral_required" if bilateral else "rejected",
+                            outcome=outcome or ("authorized_issuance" if expected in ("issue", "batch_issue") else "owner_cold" if expected == dlog(COLD) else "unilateral" if positive else "bilateral_required" if bilateral else "rejected"),
                             script=source, source_sha256=source_hash,
                             ergo_tree_blake2b256=manifest[source]["ergo_tree_blake2b256"],
                             context_sha256=hashlib.sha256(json.dumps(ctx, sort_keys=True).encode()).hexdigest(),
@@ -179,6 +179,11 @@ def run_recovery_suite(version, http_json, *, owner_cold_counts=()):
     else:
         _check_reserves(version, check)
         _check_owner_cold(version, owner_cold_counts, check)
+        if rc2_hardening:
+            _check_hot_rotation(version, check)
+            _check_issue_maturity(version, check)
+            if version == 15:
+                _check_tokenized_attestation(check)
     positives = sum(r["expect_ok"] for r in results)
     print(f"V{version} RECOVERY: {len(results)}/{len(results)} passed "
           f"({positives} positive, {len(results) - positives} negative)")
@@ -386,6 +391,203 @@ def _check_issue(version, outputs, check):
         bad = deepcopy(tx)
         del bad["inputs"][0]["extension"]["3"]
         check("issue_missing_range", BANKS[version], [before, sponsor], bad, height=MATURITY-10)
+
+
+def _check_hot_rotation(version, check):
+    """Only the cold witness may rotate the packed R4 hot-key slice."""
+    args = fixture(version)
+    fresh = KeyPair.from_seed(b"escape-fresh-hot").pubkey
+    bank = BANKS[version]
+    active_index = 2 if version == 15 else 3
+    sponsor = make_ergo_box(value=MAX_FEE, ergo_tree_hex=p2pk_ergo_tree_hex(COLD),
+                           creation_height=MATURITY, tx_id_hex="51" * 32)
+    fee = make_ergo_box(value=MAX_FEE, ergo_tree_hex=ERGO_MINER_FEE_TREE_HEX,
+                       creation_height=HEIGHT, index=1)
+    for layout in (("legacy", "tokenized") if version == 15 else ("tokenized",)):
+        vault = deepcopy(args["vault"])
+        meta = decode_sigma_coll_long(vault["additionalRegisters"]["R5"])
+        if layout == "legacy":
+            meta = meta[:3]
+            vault["assets"] = vault["assets"][:1]
+        vault["additionalRegisters"]["R5"] = sigma_coll_long(meta)
+        successor = deepcopy(vault)
+        successor["creationHeight"] = HEIGHT
+        tail = b"" if version == 15 else KeyPair.from_seed(b"escape-treasury").pubkey
+        successor["additionalRegisters"]["R4"] = sigma_coll_byte(COLD + fresh + tail)
+        tx = {"inputs": [{"extension": {"0": sigma_byte(8)}}, {"extension": {}}],
+              "outputs": [successor, deepcopy(fee)]}
+        prefix = "rotate_" + layout + "_"
+        for active in (0, 1, 2, (1 << 63) - 1):
+            before, valid = deepcopy(vault), deepcopy(tx)
+            active_meta = meta.copy()
+            active_meta[active_index] = active
+            for box in (before, valid["outputs"][0]):
+                box["additionalRegisters"]["R5"] = sigma_coll_long(active_meta)
+            check(prefix + f"active_{active}", bank, [before, sponsor], valid, expected=dlog(COLD))
+        paused = deepcopy(tx)
+        paused["outputs"][0]["additionalRegisters"]["R4"] = sigma_coll_byte(COLD + COLD + tail)
+        check(prefix + "pause", bank, [vault, sponsor], paused, expected=dlog(COLD))
+        topped = deepcopy(tx)
+        topped["outputs"][0]["value"] += MAX_FEE
+        topped["outputs"] = topped["outputs"][:1]
+        check(prefix + "topup", bank, [vault, sponsor], topped, expected=dlog(COLD))
+
+        def reject(label, mutate, before=vault):
+            bad = deepcopy(tx)
+            mutate(bad)
+            check(prefix + label, bank, [before, sponsor], bad)
+
+        def siphon(bad):
+            bad["outputs"][0]["value"] -= 1
+            bad["outputs"][1]["value"] += 1
+        reject("siphon_one_nanoerg", siphon)
+        for j in range(len(meta)):
+            altered = meta.copy()
+            altered[j] += 1
+            reject(f"changed_R5_{j}", lambda bad, value=sigma_coll_long(altered):
+                   bad["outputs"][0]["additionalRegisters"].update(R5=value))
+        changes = {"R6": sigma_group_element(HOT), "R7": sigma_coll_byte(bytes(96 if version == 17 else 32)),
+                   "R4_cold": sigma_coll_byte(fresh + HOT + tail),
+                   "R4_short": sigma_coll_byte(COLD + fresh[:-1] + tail),
+                   "R4_zero_hot": sigma_coll_byte(COLD + bytes(33) + tail)}
+        if version != 15:
+            changes.update(R8=sigma_coll_byte(bytes(32)), R4_treasury=sigma_coll_byte(COLD + fresh + fresh))
+        for label, value in changes.items():
+            reg = label.split("_")[0]
+            reject("changed_" + label, lambda bad, reg=reg, value=value:
+                   bad["outputs"][0]["additionalRegisters"].update({reg: value}))
+        reject("changed_tree", lambda bad: bad["outputs"][0].update(ergoTree=p2pk_ergo_tree_hex(COLD)))
+        reject("swapped_output0", lambda bad: bad.update(outputs=list(reversed(bad["outputs"]))))
+        reject("dropped_nft", lambda bad: bad["outputs"][0].update(assets=[]))
+        if layout == "tokenized":
+            reject("dropped_auth", lambda bad: bad["outputs"][0].update(assets=vault["assets"][:1]))
+            reject("reduced_auth", lambda bad: bad["outputs"][0]["assets"][1].update(amount=98))
+        negative = deepcopy(vault)
+        bad_meta = meta.copy()
+        bad_meta[active_index] = -1
+        negative["additionalRegisters"]["R5"] = sigma_coll_long(bad_meta)
+        bad = deepcopy(tx)
+        bad["outputs"][0]["additionalRegisters"]["R5"] = sigma_coll_long(bad_meta)
+        check(prefix + "negative_active", bank, [negative, sponsor], bad)
+        duplicate = deepcopy(vault)
+        duplicate["transactionId"] = "52" * 32
+        bad = deepcopy(tx)
+        bad["inputs"].append({"extension": {}})
+        check(prefix + "duplicate_vault", bank, [vault, sponsor, duplicate], bad)
+        if layout == "tokenized":
+            # Neither a fresh key nor a cold-key pause changes bearer Path 4 authorization.
+            for label, rotation in (("fresh", tx), ("paused", paused)):
+                after = deepcopy(args)
+                after["vault"] = _box(rotation["outputs"][0], "53" * 32, 0)
+                exit_tx = build_unilateral_settlement(**after)
+                for i, source in enumerate((bank, BILLS[version])):
+                    check(f"rotate_{label}_then_" + ("bank_exit" if i == 0 else "bill_exit"), source,
+                          [after["vault"], after["bill"]], exit_tx, i, cand(BEARER.pubkey, RG))
+
+
+def _check_issue_maturity(version, check):
+    """Reach valid issuance, then independently corrupt each minted bill's terms."""
+    args = fixture(version)
+    vault, bill = args["vault"], args["bill"]
+    issuance_height = MATURITY - 10
+    before = deepcopy(vault)
+    meta = decode_sigma_coll_long(before["additionalRegisters"]["R5"])
+    meta[2 if version == 15 else 3] = 0
+    before["additionalRegisters"].update(R5=sigma_coll_long(meta),
+                                         R6=sigma_group_element(pedersen_commit(0, 8)[0]))
+    before["assets"][1]["amount"] = 100
+    outputs = [deepcopy(vault), deepcopy(bill)]
+    bits = build_l1_range24_bit_commitments(FACE, BLIND)
+    if version == 17:
+        second = deepcopy(bill)
+        second["additionalRegisters"]["R6"] = sigma_group_element(pedersen_commit(FACE + 100_000, BLIND + 1)[0])
+        outputs.append(second)
+        after_meta = meta.copy()
+        after_meta[3] = 2
+        outputs[0]["additionalRegisters"].update(R5=sigma_coll_long(after_meta),
+            R6=sigma_group_element(pedersen_commit(2 * FACE + 100_000, 2 * BLIND + 20)[0]))
+        outputs[0]["assets"][1]["amount"] = 98
+        bits += build_l1_range24_bit_commitments(FACE + 100_000, BLIND + 1)
+    sponsor = make_ergo_box(value=sum(b["value"] for b in outputs[1:]),
+                           ergo_tree_hex=p2pk_ergo_tree_hex(HOT), creation_height=MATURITY - 20,
+                           tx_id_hex="61" * 32)
+    ext = {"0": sigma_byte(3 if version == 15 else 0),
+           "1": sigma_group_element(pedersen_commit(0, 11)[0]), "3": sigma_coll_group_element(bits)}
+    tx = {"inputs": [{"extension": ext}, {"extension": {}}], "outputs": outputs}
+    expected = "batch_issue" if version == 17 else "issue"
+    if version == 17:
+        check("authenticated_batch2_issue", BANKS[version], [before, sponsor], tx,
+              expected=expected, height=issuance_height)
+    for i in range(1, len(outputs)):
+        for maturity, label in ((1, "backdated"), (issuance_height, "at_height"),
+                                 (2147481488, "overflow"), (bytes(16), "short"),
+                                 (None, "missing"), (bytes(40), "long")):
+            bad = deepcopy(tx)
+            regs = bad["outputs"][i]["additionalRegisters"]
+            if maturity is None:
+                # Optional registers are dense: removing R8 also removes R9.
+                del regs["R8"]
+                del regs["R9"]
+            else:
+                terms = maturity if isinstance(maturity, bytes) else maturity.to_bytes(8, "big") + bytes(24)
+                regs["R8"] = sigma_coll_byte(terms)
+            check(f"issue_bill_{i}_{label}_maturity", BANKS[version], [before, sponsor], bad,
+                  height=issuance_height)
+        for maturity, label in ((issuance_height + 1, "next_height"), (2147481487, "max_safe")):
+            valid = deepcopy(tx)
+            valid["outputs"][i]["additionalRegisters"]["R8"] = sigma_coll_byte(maturity.to_bytes(8, "big") + bytes(24))
+            check(f"issue_bill_{i}_{label}_maturity", BANKS[version], [before, sponsor], valid,
+                  expected=expected, height=issuance_height)
+
+
+def _check_tokenized_attestation(check):
+    args = fixture(15)
+    vault = args["vault"]
+    sponsor = make_ergo_box(value=MAX_FEE, ergo_tree_hex=p2pk_ergo_tree_hex(HOT),
+                           creation_height=MATURITY, tx_id_hex="71" * 32)
+    fee = make_ergo_box(value=MAX_FEE, ergo_tree_hex=ERGO_MINER_FEE_TREE_HEX,
+                       creation_height=HEIGHT, index=1)
+    point = pedersen_commit(0, BLIND + 19)[0]
+    ext = {"0": sigma_byte(1), "1": sigma_group_element(point), "2": sigma_long(FACE)}
+    tx = {"inputs": [{"extension": ext}, {"extension": {}}], "outputs": [deepcopy(vault), fee]}
+    bank = BANKS[15]
+    check("tokenized_action1_solvent", bank, [vault, sponsor], tx,
+          expected=cand(point, HOT), outcome="solvency_attestation")
+    topped = deepcopy(tx)
+    topped["outputs"][0]["value"] += MAX_FEE
+    topped["outputs"] = topped["outputs"][:1]
+    check("tokenized_action1_topup", bank, [vault, sponsor], topped,
+          expected=cand(point, HOT), outcome="solvency_attestation")
+    poor, insolvent = deepcopy(vault), deepcopy(tx)
+    poor["value"] -= 1
+    insolvent["outputs"][0]["value"] -= 1
+    check("tokenized_action1_insolvent", bank, [poor, sponsor], insolvent)
+    for reg, value in (("R4", sigma_coll_byte(HOT + COLD)), ("R6", sigma_group_element(HOT)),
+                       ("R7", sigma_coll_byte(bytes(32)))):
+        bad = deepcopy(tx)
+        bad["outputs"][0]["additionalRegisters"][reg] = value
+        check("tokenized_action1_changed_" + reg, bank, [vault, sponsor], bad)
+    for j in range(4):
+        bad = deepcopy(tx)
+        meta = decode_sigma_coll_long(vault["additionalRegisters"]["R5"])
+        meta[j] += 1
+        bad["outputs"][0]["additionalRegisters"]["R5"] = sigma_coll_long(meta)
+        check(f"tokenized_action1_changed_R5_{j}", bank, [vault, sponsor], bad)
+    for label in ("reduced_auth", "dropped_auth", "siphon_one_nanoerg", "changed_tree", "wrong_opening"):
+        bad = deepcopy(tx)
+        out = bad["outputs"][0]
+        if label == "reduced_auth":
+            out["assets"][1]["amount"] -= 1
+        elif label == "dropped_auth":
+            out["assets"] = out["assets"][:1]
+        elif label == "siphon_one_nanoerg":
+            out["value"] -= 1
+            bad["outputs"][1]["value"] += 1
+        elif label == "changed_tree":
+            out["ergoTree"] = p2pk_ergo_tree_hex(HOT)
+        else:
+            bad["inputs"][0]["extension"]["1"] = sigma_group_element(RG)
+        check("tokenized_action1_" + label, bank, [vault, sponsor], bad)
 
 
 def _check_v18(check):
