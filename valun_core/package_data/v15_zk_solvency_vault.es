@@ -118,21 +118,27 @@
       meta.size == 4 && outMeta.size == 4 &&
       outMeta(0) == minFloor && outMeta(1) == maxBills && selfOut.value >= minFloor
 
-    if (action == 3.toByte) {
-      // Funded issuance. Apply the same 24-bit, 100000 nanoERG quantum as V16.
+    if (action == 3.toByte || action == 0.toByte) {
+      // Action 3 (tokenized) & Action 0 (legacy): unified reserve preservation + 24-bit ZK range proof.
       val bits = getVar[Coll[GroupElement]](3).getOrElse(Coll[GroupElement]())
       val negHu = decodePoint(fromBase16("0369419fdf4bb8846fd3a8f3b1774f0be089e0a3067b14d38471c80ad1b8a5d434"))
       val terms = billOut.R8[Coll[Byte]].getOrElse(Coll[Byte]())
       val maturity = if (terms.size == 32) byteArrayToLong(terms.slice(0, 8)) else 0L
-      val issueOk =
-        tokenized && authSupplyIn > 1L && activeBills < maxBills &&
-        var1Opt.isDefined && hasBillOut && cNewBillOpt.isDefined &&
+      val modeOk = if (action == 3.toByte) {
+        tokenized && authSupplyIn > 1L &&
         maturity > HEIGHT.toLong && maturity <= 2147481487L &&
-        blake2b256(billOut.propositionBytes) == v15BillHash &&
         billOut.tokens.size == 1 && billOut.tokens(0)._1 == billAuthId && billOut.tokens(0)._2 == 1L &&
         selfOut.tokens(1)._2 == authSupplyIn - 1L &&
+        outMeta(3) == meta(3)
+      } else {
+        selfPreserved
+      }
+      val issueOk =
+        modeOk && activeBills < maxBills &&
+        var1Opt.isDefined && hasBillOut && cNewBillOpt.isDefined &&
+        blake2b256(billOut.propositionBytes) == v15BillHash &&
         selfOut.value >= SELF.value && outMeta(2) == activeBills + 1L &&
-        outMeta(3) == meta(3) && outLiab == cLiab.multiply(cNewBill).multiply(var1Pt) &&
+        outLiab == cLiab.multiply(cNewBill).multiply(var1Pt) &&
         bits.size == 24 &&
         bits.slice(1, 24).fold(bits(0), { (a: GroupElement, b: GroupElement) => a.multiply(a).multiply(b) }) == cNewBill
       if (issueOk) {
@@ -141,21 +147,6 @@
         })
         rangeProof && proveDlog(var1Pt) && proveDlog(bankHotPk)
       } else sigmaProp(false)
-    } else if (action == 0.toByte) {
-      // Action 0: Homomorphic Blinded Underwriting!
-      // Spawns pinned V15 Dark-Pool Bill at OUTPUTS(1) & homomorphically adds its hidden commitment
-      // C_newBill straight into vault R6: C_liab_out == C_liab_in * C_newBill * deltaR
-      val blindUnderwriteOk =
-        selfPreserved &&
-        var1Opt.isDefined &&
-        hasBillOut &&
-        cNewBillOpt.isDefined &&
-        activeBills < maxBills &&
-        blake2b256(billOut.propositionBytes) == v15BillHash &&
-        outMeta(2) == activeBills + 1L &&
-        outLiab == cLiab.multiply(cNewBill).multiply(var1Pt)
-
-      sigmaProp(blindUnderwriteOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
     } else if (action == 1.toByte) {
       // Action 1: Public Zero-Knowledge Solvency Attestation!
       // Proves live ERG reserves cover 100% of hidden dark-pool liabilities + floor WITHOUT revealing any bill!

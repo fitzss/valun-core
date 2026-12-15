@@ -1,9 +1,9 @@
 """Formal & Adversarial Ergo 6.0.8 Sigma VM Verification for V15 Zero-Knowledge Dark-Pool Clearing & Public Solvency.
 
-Boots real unmodified `ergo-6.0.8.jar` offline (127.0.0.1, zero peers) and executes 14 real Sigma VM
-scenarios (7 happy paths + 7 adversarial exploit rejections) directly inside `/script/executeWithContext`:
+Boots real unmodified `ergo-6.0.8.jar` offline (127.0.0.1, zero peers) and executes 20 real Sigma VM
+scenarios (7 happy paths + 13 adversarial exploit rejections) directly inside `/script/executeWithContext`:
 
-V15 Dark-Pool Commercial Bill (`v15_zk_dark_pool_bill.es` — 8 proofs):
+V15 Dark-Pool Commercial Bill (`v15_zk_dark_pool_bill.es` — 11 proofs):
   1. Path 0: Zero-Knowledge Confidential Split (`1.0 ERG -> 0.6 + 0.4 ERG` with ZERO amounts on-chain!)
   2. Adv  1: Pedersen Inflation Attack (`1.0 ERG -> 0.7 + 0.4 = 1.1 ERG`) -> REJECTED
   3. Path 1: Selective Pedersen Opening (`C_in == 1.0*H + R_blind`) against L1 payout
@@ -13,13 +13,14 @@ V15 Dark-Pool Commercial Bill (`v15_zk_dark_pool_bill.es` — 8 proofs):
   7. Path 3: Native Chaum-Pedersen Viewing-Key Audit (`proveDHTuple(G, ephemR, viewPk, sharedS)`)
   8. Adv  4: Audit Tamper (mutating bill registers during Path 3) -> REJECTED
 
-V15 Dark-Pool Bank Solvency Vault (`v15_zk_solvency_vault.es` — 6 proofs):
-  9. Action 0: Homomorphic Blinded Underwriting (`R6_out == R6_in * C_newBill * deltaR`)
+V15 Dark-Pool Bank Solvency Vault (`v15_zk_solvency_vault.es` — 9 proofs):
+  9. Action 0: Reserve-preserving, range24-proved underwriting (`R6_out == R6_in * C_newBill * deltaR`)
  10. Adv    5: FTX Off-Book Liability Omission (spawning bill without adding `C_newBill` to `R6`) -> REJECTED
  11. Adv    6: Non-V15 Bill Output Spoof (pointing `OUTPUTS(1)` to attacker P2PK) -> REJECTED
  12. Action 1: Public Zero-Knowledge Solvency Attestation (`10 ERG >= 4 ERG hidden liab + 2 ERG floor`)
  13. Adv    7: Insolvent Bank Rejection (`5 ERG < 4 ERG liab + 2 ERG floor`) -> REJECTED
  14. Action 2: Owner Cold-Key Control with zero active bills (plain P2PK withdrawal).
+ RC3 also rejects legacy Action 0 reserve drains, missing range24, and bad range24 reconstruction.
  Recovery also checks cold sweeps with active counts 1, 2, -1, and Long.MaxValue.
 
 Writes `contracts/V15_ZK_PRIVACY_VM_PROOFS.json` and syncs all V15 contracts + manifest into
@@ -48,6 +49,7 @@ from contracts._vm_proof_helpers import (
     assert_fixture_balanced,
     assert_sigma_prop_exact,
     build_l1_range24_bit_commitments,
+    count_cor_nodes,
 )
 from valun_core.cbor import blake2b256
 from valun_core.ergo_tx import (
@@ -687,38 +689,93 @@ def run_suite() -> dict:
         index=1,
         tx_id_hex="22" * 32,
     )
-    ctx9 = make_ergo_like_context(
-        height=height,
-        boxes_to_spend=[vault_in],
-        outputs=[vault_out_ok, spawned_bill_out],
-        extension={
-            "0": sigma_byte(0),
-            "1": sigma_group_element(delta_vault_kp.pubkey),
-        },
+    # A sponsor funds the bill deposit; underwriting preserves every vault nanoERG.
+    underwrite_sponsor = make_ergo_box(
+        value=spawned_bill_out["value"],
+        ergo_tree_hex=p2pk_ergo_tree_hex(bank_hot.pubkey),
+        creation_height=height - 10,
+        tx_id_hex="23" * 32,
     )
+    issue_bits = build_l1_range24_bit_commitments(v_in, r_in)
+    action0_ext = {
+        "0": sigma_byte(0),
+        "1": sigma_group_element(delta_vault_kp.pubkey),
+        "3": sigma_coll_group_element(issue_bits),
+    }
+
+    def legacy_underwrite_context(vault_out, bill_out, *, extension=None, extra_outputs=()):
+        ctx = make_ergo_like_context(
+            height=height,
+            boxes_to_spend=[vault_in, underwrite_sponsor],
+            outputs=[vault_out, bill_out, *extra_outputs],
+            extension=action0_ext if extension is None else extension,
+        )
+        assert_fixture_balanced(ctx)
+        return ctx
+
+    ctx9 = legacy_underwrite_context(vault_out_ok, spawned_bill_out)
     st9, r9_res = exec_v1(vault_src, ctx9)
     v9_val, _, _ = fmt_res(st9, r9_res)
     dlogs9 = find_dlog_pubkeys(v9_val)
     record(
         "v15_vault_action0_homomorphic_blinded_underwrite",
-        "ProveDlog(deltaR) && ProveDlog(bankHotPk)",
+        "24x COR(2) native L1 range proofs && ProveDlog(deltaR) && ProveDlog(bankHotPk)",
         st9,
         r9_res,
-        st9 == 200 and delta_vault_kp.pubkey.hex() in dlogs9 and bank_hot.pubkey.hex() in dlogs9,
-        "Vault spawned pinned V15 dark-pool bill and homomorphically added C_newBill straight into R6 (zero amounts leaked!)",
+        st9 == 200
+        and assert_sigma_prop_exact(
+            v9_val,
+            required_dlogs={delta_vault_kp.pubkey.hex(), bank_hot.pubkey.hex()},
+            min_cor_count=24,
+        )
+        and count_cor_nodes(v9_val) == 24 and len(dlogs9) == 50,
+        "Sponsored legacy issuance preserves reserves and proves the bill's 24-bit, 100000 nanoERG-quantized range",
     )
+
+    # RC3: isolate each missing invariant while preserving all other issuance conditions.
+    drained_vault_out = make_vault_box(
+        value=min_floor, active_bills=3, c_liab=c_liab_out, tx_id_hex="24" * 32,
+    )
+    drain_payout = make_ergo_box(
+        value=vault_in["value"] - drained_vault_out["value"],
+        ergo_tree_hex=p2pk_ergo_tree_hex(attacker.pubkey),
+        creation_height=height, index=2, tx_id_hex="24" * 32,
+    )
+    missing_range_ext = {k: v for k, v in action0_ext.items() if k != "3"}
+    bad_range_ext = dict(action0_ext, **{
+        "3": sigma_coll_group_element(build_l1_range24_bit_commitments(v_in + 100_000, r_in)),
+    })
+    rc3_cases = (
+        (
+            "v15_vault_adv_rc3_action0_reserve_drain_rejected",
+            legacy_underwrite_context(drained_vault_out, spawned_bill_out, extra_outputs=[drain_payout]),
+            "Legacy Action 0 reserve drain to the floor rejected despite valid range24 and liability update",
+        ),
+        (
+            "v15_vault_adv_rc3_action0_missing_range24_rejected",
+            legacy_underwrite_context(vault_out_ok, spawned_bill_out, extension=missing_range_ext),
+            "Legacy Action 0 without var #3 rejected despite preserved reserves and correct liability update",
+        ),
+        (
+            "v15_vault_adv_rc3_action0_bad_range24_recon_rejected",
+            legacy_underwrite_context(vault_out_ok, spawned_bill_out, extension=bad_range_ext),
+            "Legacy Action 0 with 24 valid bit commitments reconstructing a different bill amount rejected",
+        ),
+    )
+    for name, ctx, detail in rc3_cases:
+        status, response = exec_v1(vault_src, ctx)
+        value, _, _ = fmt_res(status, response)
+        record(
+            name, "REJECTED (TrivialProp(False))", status, response,
+            status == 200 and value == {"op": -46, "condition": False}, detail,
+        )
 
     # ------------------------------------------------------------------
     # TEST 10: Adversarial — FTX Off-Book Liability Omission Attack
     # ------------------------------------------------------------------
     # Dishonest bank tries to keep old C_liab (3.0 ERG) instead of adding C_newBill (1.0 ERG)!
     vault_out_omitted = make_vault_box(value=10_000_000_000, active_bills=3, c_liab=c_liab_in, index=0, tx_id_hex="33" * 32)
-    ctx10 = make_ergo_like_context(
-        height=height,
-        boxes_to_spend=[vault_in],
-        outputs=[vault_out_omitted, spawned_bill_out],
-        extension={"0": sigma_byte(0), "1": sigma_group_element(delta_vault_kp.pubkey)},
-    )
+    ctx10 = legacy_underwrite_context(vault_out_omitted, spawned_bill_out)
     st10, r10_res = exec_v1(vault_src, ctx10)
     v10_val, _, _ = fmt_res(st10, r10_res)
     record(
@@ -745,12 +802,7 @@ def run_suite() -> dict:
         index=1,
         tx_id_hex="44" * 32,
     )
-    ctx11 = make_ergo_like_context(
-        height=height,
-        boxes_to_spend=[vault_in],
-        outputs=[vault_out_ok, fake_bill_out],
-        extension={"0": sigma_byte(0), "1": sigma_group_element(delta_vault_kp.pubkey)},
-    )
+    ctx11 = legacy_underwrite_context(vault_out_ok, fake_bill_out)
     st11, r11_res = exec_v1(vault_src, ctx11)
     v11_val, _, _ = fmt_res(st11, r11_res)
     record(
