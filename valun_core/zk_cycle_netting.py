@@ -7,6 +7,8 @@ L1 Sigma consensus (`contracts/v18_zk_cycle_netting.es`):
     surviving outputs exceed the 6.0.8 default relay size with binary Range64.
     Always measure the signed transaction, including collateral returns and fees.
   - Uses the same algebra as the covenant, with separate off-chain proof encoding:
+      L1 additionally requires creditor transaction signatures and a delta floor
+      of max(1000, all R7(3) values); this transcript proves positive delta only.
       * NUMS secondary generator `H   = 024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53`
       * Exact negation          `-H   = 034afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53`
       * Strict `Delta >= 1` proof via 64-bit CDS Sigma Range Proof (`Range64`) on `C_delta + (-H)`
@@ -245,7 +247,7 @@ def prove_v18_blind_cycle_netting(
             if len(ret_hash32) != 32:
                 raise ValueError(f"edge {idx} collateral_return_prop_hash_hex must be 32 bytes")
         else:
-            ret_hash32 = blake2b256(b"valun/v18/collateral-return/1:" + deb33)
+            ret_hash32 = blake2b256(b"\x00\x08\xcd" + deb33)
 
         r_in_opt = raw.get("blinding_in")
         if r_in_opt is not None:

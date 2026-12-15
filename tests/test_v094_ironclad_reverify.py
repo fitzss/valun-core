@@ -524,15 +524,33 @@ def test_v094_01_custom_edge_and_100pct_wipeout_zk_cycle_net(
         assert body_p["ok"] is True
         assert body_p["adversarial_summary"]["total"] == 5
         assert body_p["adversarial_summary"]["all_rejected"] is True
-        assert body_p["metrics"]["uniform_delta"] == 300_000
-        assert body_p["metrics"]["cancelled_obligations"] == 900_000
-        assert body_p["metrics"]["net_residual"] == 300_000
+        assert body_p["disclosure_mode"] == "blind_commitments_only"
+        assert "plaintext_disclosure_warning" not in body_p
+        prefixes = ("gross_obligations", "uniform_delta", "cancelled_obligations", "net_residual")
+        assert not any(key.startswith(prefixes) for key in body_p["metrics"])
+
+        # Aggregate plaintext needs the exact JSON boolean opt-in.
+        disclosed = json.loads(partial_req.data)
+        disclosed["disclose_demo_plaintext"] = True
+        explicit_req = urllib.request.Request(
+            f"{base}/bank/privacy/zk-cycle-net", data=json.dumps(disclosed).encode(),
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(explicit_req, timeout=30) as resp:
+            demo = json.load(resp)
+        assert demo["disclosure_mode"] == "public_showcase_demo"
+        assert demo["plaintext_disclosure_warning"]
+        assert demo["metrics"]["gross_obligations"] == 1_200_000
+        assert demo["metrics"]["uniform_delta"] == 300_000
+        assert demo["metrics"]["cancelled_obligations"] == 900_000
+        assert demo["metrics"]["net_residual"] == 300_000
 
         # 2. 100%-wipeout custom 3-edge cycle (surviving_count == 0 -> NO StopIteration!)
         wipe_req = urllib.request.Request(
             f"{base}/bank/privacy/zk-cycle-net",
             data=json.dumps(
                 {
+                    "disclose_demo_plaintext": "true",
                     "edges": [
                         {"debtor": "Bank-X", "creditor": "Bank-Y", "amount_units": 750_000},
                         {"debtor": "Bank-Y", "creditor": "Bank-Z", "amount_units": 750_000},
@@ -547,6 +565,8 @@ def test_v094_01_custom_edge_and_100pct_wipeout_zk_cycle_net(
             assert resp.status == 200
             body_w = json.loads(resp.read().decode("utf-8"))
         assert body_w["ok"] is True
+        assert body_w["disclosure_mode"] == "blind_commitments_only"
+        assert not any(key.startswith(prefixes) for key in body_w["metrics"])
         assert body_w["adversarial_summary"]["all_rejected"] is True
         assert body_w["metrics"]["compression_pct"] == 100.0
         assert body_w["metrics"]["surviving_edges"] == 0

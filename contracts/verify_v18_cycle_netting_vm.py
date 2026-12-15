@@ -1,11 +1,11 @@
 """Offline V18 covenant verification against the unmodified Ergo 6.0.8 jar.
 
 Run from a checkout containing ca85eb7. The node binds only to loopback, with
-VALUN_ERGO_API_PORT and VALUN_ERGO_P2P_PORT defaulting to 19110 and 19111.
+VALUN_ERGO_API_PORT and VALUN_ERGO_P2P_PORT defaulting to 19160 and 19161.
 For fully offline builds, point VALUN_SCALA_DIR at the three pinned Scala 2.12.20
 compiler jars named below. Otherwise only the compiler dependencies are downloaded.
 
-The original 31-case receipt remains separate from 34 additional VM reductions.
+The original 31-case receipt remains separate from scaling and hardening cases.
 V18Signed.scala signs synthetic transactions, verifies every proof after a wire
 round trip and runs the node's stateless and stateful checks. Only metrics leave
 the test driver. No wallet, private network state or transaction submission.
@@ -29,7 +29,7 @@ from contextlib import contextmanager
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from contracts._escape_hatch_vm import replay_recovery_suite, run_recovery_suite
+from contracts._escape_hatch_vm import cand, dlog, replay_recovery_suite, run_recovery_suite
 from contracts._vm_proof_helpers import (
     assert_fixture_balanced,
     assert_sigma_prop_exact,
@@ -57,8 +57,8 @@ CONTRACTS_DIR = ROOT / "contracts"
 MANIFEST_PATH = CONTRACTS_DIR / "COMPILED_MANIFEST.json"
 PROOFS_OUT = CONTRACTS_DIR / "V18_CYCLE_NETTING_VM_PROOFS.json"
 PKG_DATA = ROOT / "valun_core" / "package_data"
-API_PORT = int(os.getenv("VALUN_ERGO_API_PORT", "19078"))
-P2P_PORT = int(os.getenv("VALUN_ERGO_P2P_PORT", "19055"))
+API_PORT = int(os.getenv("VALUN_ERGO_API_PORT", "19160"))
+P2P_PORT = int(os.getenv("VALUN_ERGO_P2P_PORT", "19161"))
 API_KEY = "valun-v18-cycle-netting-vm"
 V18_RANGE_BITS = 64
 V18_UNIT_SCALE = 1
@@ -129,7 +129,10 @@ def signed_request(fx: dict, tree: str | None = None, *, legacy: bool = False) -
                              tx_id_hex=b["transactionId"], index=b["index"])
 
     leader = dict(fx["leader_ext"])
-    if not legacy:
+    if legacy:
+        # Historical tree shifts by one. Its binary masks depend only on r_delta.
+        leader["4"] = sigma_coll_group_element(build_range64_bits(fx["delta"] - 1, fx["r_delta"]))
+    else:
         del leader["3"]
     ctx = make_ergo_like_context(height=1, boxes_to_spend=list(map(at_genesis, fx["inputs"])),
                                  outputs=list(map(at_genesis, fx["outputs"])), extension=leader)
@@ -138,7 +141,8 @@ def signed_request(fx: dict, tree: str | None = None, *, legacy: bool = False) -
     for inp, ext in zip(ctx["spendingTransaction"]["inputs"], [leader, *fx["follower_exts"], {}], strict=True):
         inp["spendingProof"]["extension"] = dict(ext)
     assert_fixture_balanced(ctx)
-    return {"context": ctx, "keys": [[format(x, "x") for x in row] for row in fx["keys"]]}
+    return {"context": ctx, "keys": [[format(x, "x") for x in row] for row in fx["keys"]],
+            "creditors": [] if legacy else fx["creditors"]}
 
 
 @contextmanager
@@ -162,6 +166,7 @@ scorex {{
   network {{
     bindAddress = "127.0.0.1:{P2P_PORT}"
     knownPeers = []
+    upnpEnabled = false
     maxConnections = 0
   }}
   restApi {{
@@ -352,7 +357,7 @@ def benchmark(tp, source, build, parties, fx4, fx8, fx3, inflated, scaled):
     for (k, survivors), fx in scaled.items():
         add(f"binary_v1_k{k}_s{survivors}", "binary", 1, fx, fits=survivors <= 9)
 
-    quad = build(tag="scale-16-8", parties=parties[:16], width=2,
+    quad = build(tag="scale-16-8", parties=parties[:16], width=2, dual=True,
                  amounts=scaled[16, 8]["amounts"], delta=500_000)
     add("base4_v1_k16_s8", "base4", 1, quad)
 
@@ -372,7 +377,18 @@ def benchmark(tp, source, build, parties, fx4, fx8, fx3, inflated, scaled):
         if "reject" in req:
             req["control"] = signed_request(fx3)["context"]
 
+    consent_cases = {}
+    for label, fixture in (("k4", fx4), ("k16", scaled[16, 8])):
+        for i in range(fixture["k"]):
+            name = f"consent_{label}_{i}"
+            requests[name] = dict(signed_request(fixture), reject_consent=i)
+            consent_cases[name] = i
     codes, rows = sign_and_verify(tp, requests)
+    consent = {}
+    for name, i in consent_cases.items():
+        row = rows.pop(name)
+        assert row == dict(input=i, unsigned_rejected=True, wrong_creditor_rejected=True, control_verified=True)
+        consent[name] = row
     assert not codes["matching"]
     for label, profile in profiles.items():
         row = rows.pop(label)
@@ -393,6 +409,7 @@ def benchmark(tp, source, build, parties, fx4, fx8, fx3, inflated, scaled):
         "input_order": "leader, K-1 followers, P2PK sponsor",
         "state": "empty upcoming block at height 1, launch parameters with block version 4",
         "profiles": profiles,
+        "consent_checks": consent,
         "proof_rejections": len(rows),
         "prover_rejections": rows,
         "jar_codes": codes,
@@ -413,6 +430,7 @@ def run(node_version, tp) -> int:
     v18_src = (CONTRACTS_DIR / "v18_zk_cycle_netting.es").read_text(encoding="utf-8")
 
     v18_meta.update(compile_script(v18_src))
+    assert v18_meta["ergo_tree_bytes"] <= 4096
     assert v18_meta["source_sha256"] == hashlib.sha256((CONTRACTS_DIR / v18_meta["file"]).read_bytes()).hexdigest()
     v18_tree = v18_meta["ergo_tree_hex"]
     h_cur = 1_940_000
@@ -451,7 +469,7 @@ def run(node_version, tp) -> int:
         maturity: int = maturity_h,
         min_val: int = min_box_val,
         cycle_count: int = 0,
-        flags: int = 0,
+        min_delta: int = 0,
         token_id: str | None = auth_token_id,
         tx_hex: str = "11" * 32,
         index: int = 0,
@@ -466,7 +484,7 @@ def run(node_version, tp) -> int:
                 "R4": sigma_coll_byte(debtor_pk + creditor_pk),
                 "R5": sigma_group_element(commit_c),
                 "R6": sigma_coll_byte(bill_id32 + spec_hash32),
-                "R7": sigma_coll_long([maturity, min_val, cycle_count, flags]),
+                "R7": sigma_coll_long([maturity, min_val, cycle_count, min_delta]),
                 "R8": sigma_coll_byte(ret_hash32),
             },
             tx_id_hex=tx_hex,
@@ -498,12 +516,18 @@ def run(node_version, tp) -> int:
         delta: int,
         fee_value: int = 1_000_000,
         width: int = 1,
+        floors: list[int] | None = None,
+        dual: bool = False,
+        witness_floor: int | None = None,
     ) -> dict:
         k = len(parties)
         assert len(amounts) == k and delta >= 1
         c_delta, r_delta = fast_pedersen_commit(delta, int.from_bytes(blake2b256(f"{tag}:r_delta".encode()), "big") % (N - 1) + 1)
         keys = [[] for _ in parties] + [[int.from_bytes(sponsor_kp.secret_bytes, "big")]]
-        delta_bits = build_range64_bits(delta - 1, r_delta, keys[0], width)
+        floors = floors or [0] * k
+        assert len(floors) == k
+        floor = max(1000, *floors) if witness_floor is None else witness_floor
+        delta_bits = build_range64_bits(delta - floor, r_delta, keys[0], width)
 
         in_boxes: list[dict] = []
         out_boxes: list[dict] = []
@@ -517,6 +541,9 @@ def run(node_version, tp) -> int:
         for i in range(k):
             deb = parties[i].pubkey
             cred = parties[(i + 1) % k].pubkey
+            ret = ret_hashes[i % len(ret_hashes)]
+            if dual:
+                ret += blake2b256(bytes.fromhex(p2pk_ergo_tree_hex(cred)))
             r_in = int.from_bytes(blake2b256(f"{tag}:r_in:{i}".encode()), "big") % (N - 1) + 1
             c_in, _ = fast_pedersen_commit(amounts[i], r_in)
             bid = blake2b256(f"{tag}:bill:{i}".encode())
@@ -531,7 +558,8 @@ def run(node_version, tp) -> int:
                 commit_c=c_in,
                 bill_id32=bid,
                 spec_hash32=sh,
-                ret_hash32=ret_hashes[i % len(ret_hashes)],
+                ret_hash32=ret,
+                min_delta=floors[i],
                 value=min_box_val,
                 cycle_count=0,
                 tx_hex=blake2b256(f"{tag}:in_tx:{i}".encode()).hex(),
@@ -555,7 +583,8 @@ def run(node_version, tp) -> int:
                     commit_c=c_out,
                     bill_id32=bid,
                     spec_hash32=sh,
-                    ret_hash32=ret_hashes[i % len(ret_hashes)],
+                    ret_hash32=ret,
+                    min_delta=floors[i],
                     value=min_box_val,
                     cycle_count=1,
                     tx_hex=blake2b256(f"{tag}:out_tx".encode()).hex(),
@@ -620,6 +649,8 @@ def run(node_version, tp) -> int:
 
         return {
             "amounts": amounts,
+            "delta": delta,
+            "creditors": [p.secret_bytes.hex() for p in parties[1:] + parties[:1]],
             "keys": keys,
             "k": k,
             "c_delta": c_delta,
@@ -1030,7 +1061,7 @@ def run(node_version, tp) -> int:
                 outputs=fx3_wipeout["outputs"],
                 extension=fx3_wipeout["follower_exts"][0],
             ),
-            lambda v: assert_sigma_prop_exact(v, expect_trivial=True),
+            lambda v: assert_sigma_prop_exact(v, exact_single_dlog=party_c.pubkey.hex()),
         ),
         (
             "v18_4cycle_10m_mixed_leader_in0",
@@ -1067,7 +1098,7 @@ def run(node_version, tp) -> int:
                 outputs=fx4_10m["outputs"],
                 extension=fx4_10m["follower_exts"][1],
             ),
-            lambda v: assert_sigma_prop_exact(v, expect_trivial=True),
+            lambda v: assert_sigma_prop_exact(v, exact_single_dlog=party_d.pubkey.hex()),
         ),
         (
             "v18_action1_coop_bilateral_extinguish",
@@ -1353,6 +1384,91 @@ def run(node_version, tp) -> int:
     if "--replay-recovery" in sys.argv:
         return replay_recovery_suite(18, http_json)
     recovery = run_recovery_suite(18, http_json)
+    hardening = []
+
+    def hardened(name, ctx, expected, *, authorized=True):
+        assert_fixture_balanced(ctx)
+        st, resp = http_json("POST", "/script/executeWithContext", {
+            "script": v18_src, "env": {}, "namedConstants": {}, "treeVersion": 1, "context": ctx,
+        })
+        if st != 200 or not isinstance(resp, dict):
+            raise AssertionError(f"{name}: HTTP {st} {str(resp)[:500]}")
+        prop = resp["value"]
+        assert expected(prop), (name, prop)
+        hardening.append(dict(name=name, expect_ok=authorized, passed=True,
+                              cost=resp["cost"], sigma_result=prop, context=ctx))
+        print(f"[PASS] {name:48s} cost={resp['cost']:6d} -> {sigma_kind(prop)}")
+
+    # A valid legacy delta-minus-one witness must fail below the protocol floor.
+    # For a configured floor, even a valid protocol-floor witness must fail.
+    for name, delta, floors, witness_floor, accepted in (
+        ("delta_1_dust_churn", 1, [0, 0, 0], 1, False),
+        ("delta_protocol_floor_minus_1", 999, [0, 0, 0], 1, False),
+        ("delta_min_floor_minus_1", 1499, [1000, 1500, 0], 1000, False),
+        ("delta_at_protocol_floor", 1000, [0, 0, 0], None, True),
+        ("delta_at_highest_edge_floor", 1500, [1000, 1500, 0], None, True),
+        ("invalid_edge_floor_1", 1500, [0, 1, 0], None, False),
+        ("invalid_edge_floor_negative", 1500, [0, -1, 0], None, False),
+    ):
+        fx = build_cycle_fixture(tag=name, parties=[party_a, party_b, party_c],
+                                 amounts=[2000, 2000, 2000], delta=delta,
+                                 floors=floors, witness_floor=witness_floor, dual=True)
+        required = {p.hex() for p in fx["delta_r_pts"]} | {party_b.pubkey.hex()}
+        check = (lambda prop, required=required: count_cor_nodes(prop) == 128 and
+                 assert_sigma_prop_exact(prop, required_dlogs=required, min_cor_count=128)) if accepted else (
+                     lambda prop: assert_sigma_prop_exact(prop, expect_trivial=False))
+        hardened(name, _ctx(self_box=fx["in_boxes"][0], inputs=fx["inputs"],
+                           outputs=fx["outputs"], extension=fx["leader_ext"]), check, authorized=accepted)
+
+    # Dual R8 separates default to creditor from return to debtor. One block
+    # before rescue, both signatures are still required for a debtor payout.
+    debtor_tree = p2pk_ergo_tree_hex(party_a.pubkey)
+    creditor_tree = p2pk_ergo_tree_hex(party_b.pubkey)
+    debtor_hash = blake2b256(bytes.fromhex(debtor_tree))
+    creditor_hash = blake2b256(bytes.fromhex(creditor_tree))
+    dual_box = dict(single_box, additionalRegisters=dict(single_box["additionalRegisters"],
+                                                       R8=sigma_coll_byte(debtor_hash + creditor_hash)))
+    both = cand(party_a.pubkey, party_b.pubkey)
+    for name, height, tree, expected, authorized in (
+        ("dual_r8_creditor_before_maturity", maturity_h - 1, creditor_tree, both, False),
+        ("dual_r8_creditor_at_maturity", maturity_h, creditor_tree, dlog(party_b.pubkey), True),
+        ("dual_r8_debtor_before_grace", maturity_h + 2159, debtor_tree, both, False),
+        ("dual_r8_debtor_at_grace", maturity_h + 2160, debtor_tree, dlog(party_a.pubkey), True),
+        ("dual_r8_debtor_after_grace", maturity_h + 2161, debtor_tree, dlog(party_a.pubkey), True),
+        ("dual_r8_creditor_after_grace", maturity_h + 2160, creditor_tree, dlog(party_b.pubkey), True),
+        ("dual_r8_redirect_requires_both", maturity_h + 2160, attacker_tree, both, False),
+    ):
+        payout = dict(single_ret_out, ergoTree=tree)
+        ctx = _ctx(self_box=dual_box, inputs=[dual_box, single_sponsor],
+                   outputs=[payout, single_fee_out], extension={"0": sigma_byte(1)}, height=height)
+        hardened(name, ctx, lambda prop, expected=expected: prop == expected, authorized=authorized)
+
+    for name, ret, expected in (
+        ("legacy_r8_no_debtor_rescue", creditor_hash, both),
+        ("dual_r8_invalid_length", debtor_hash + b"x", {"op": -46, "condition": False}),
+        ("dual_r8_recursive_debtor", blake2b256(bytes.fromhex(v18_tree)) + creditor_hash, {"op": -46, "condition": False}),
+        ("dual_r8_recursive_creditor", debtor_hash + blake2b256(bytes.fromhex(v18_tree)), {"op": -46, "condition": False}),
+    ):
+        box = dict(single_box, additionalRegisters=dict(single_box["additionalRegisters"], R8=sigma_coll_byte(ret)))
+        ctx = _ctx(self_box=box, inputs=[box, single_sponsor],
+                   outputs=[dict(single_ret_out, ergoTree=debtor_tree), single_fee_out],
+                   extension={"0": sigma_byte(1)}, height=maturity_h + 2160)
+        hardened(name, ctx, lambda prop, expected=expected: prop == expected, authorized=False)
+
+    # Underfunding cannot turn a debtor rescue into a unilateral spend.
+    ctx = _ctx(self_box=dual_box, inputs=[dual_box, single_sponsor],
+               outputs=[dict(single_ret_out, ergoTree=debtor_tree, value=min_box_val - 1),
+                        dict(single_fee_out, value=single_fee_out["value"] + 1)],
+               extension={"0": sigma_byte(1)}, height=maturity_h + 2160)
+    hardened("dual_r8_underpay_requires_both", ctx, lambda prop: prop == both, authorized=False)
+
+    shared = dict(dual_box, additionalRegisters=dict(dual_box["additionalRegisters"],
+                                                    R8=sigma_coll_byte(debtor_hash * 2)))
+    ctx = _ctx(self_box=shared, inputs=[shared, single_sponsor],
+               outputs=[dict(single_ret_out, ergoTree=debtor_tree), single_fee_out],
+               extension={"0": sigma_byte(1)}, height=maturity_h + 2160)
+    either = {"op": -105, "args": [dlog(party_a.pubkey), dlog(party_b.pubkey)]}
+    hardened("dual_r8_shared_destination_either_signer", ctx, lambda prop: prop == either)
     results = []
     passed = 0
     adv_rejected = 0
@@ -1394,7 +1510,8 @@ def run(node_version, tp) -> int:
             amounts[i] += 1 + i
         if k == 16:
             amounts[0] = (1 << 64) - 1
-        fx = build_cycle_fixture(tag=f"scale-{k}-{survivors}", parties=parties[:k], amounts=amounts, delta=500_000)
+        fx = build_cycle_fixture(tag=f"scale-{k}-{survivors}", parties=parties[:k], amounts=amounts,
+                                 delta=500_000, dual=True)
         scaled[k, survivors] = fx
 
     # Keep the v0.9.4 totals stable for the published aggregate receipt. The
@@ -1406,6 +1523,7 @@ def run(node_version, tp) -> int:
             ext = {key: value for key, value in ext.items() if key != "3"}
             expected = 64 * (int(i == 0) + int(fx["out_bits"][i] is not None))
             required = {point.hex() for point in fx["delta_r_pts"]} if i == 0 else set()
+            required.add(parties[(i + 1) % k].pubkey.hex())
             ctx = _ctx(self_box=fx["in_boxes"][i], inputs=fx["inputs"], outputs=fx["outputs"], extension=ext)
             extra.append((f"v18_k{k}_input_{i}", True, ctx, expected, required))
 
@@ -1443,8 +1561,10 @@ def run(node_version, tp) -> int:
         if expected:
             ok = count_cor_nodes(prop) == expected and assert_sigma_prop_exact(
                 prop, required_dlogs=required, min_cor_count=expected)
+        elif expect_ok:
+            ok = assert_sigma_prop_exact(prop, exact_single_dlog=next(iter(required)))
         else:
-            ok = assert_sigma_prop_exact(prop, expect_trivial=expect_ok)
+            ok = assert_sigma_prop_exact(prop, expect_trivial=False)
         if not ok:
             raise AssertionError(name)
         scale_results.append({"name": name, "expect_ok": expect_ok, "passed": ok,
@@ -1461,11 +1581,17 @@ def run(node_version, tp) -> int:
     assert len(bench["prover_rejections"]) == 2
     report = {
         "jar_sha256": hashlib.sha256(ERGO_JAR.read_bytes()).hexdigest(),
+        "hardening": {"cases_total": len(hardening), "cases_passed": len(hardening),
+                      "positive_cases": sum(r["expect_ok"] for r in hardening),
+                      "adversarial_rejections": sum(not r["expect_ok"] for r in hardening),
+                      "results": hardening},
         "benchmark": bench,
         "scaling": {"cases_total": len(scale_results), "cases_passed": len(scale_results),
                     "positive_cases": n_positive, "adversarial_rejections": n_negative, "results": scale_results},
-        "combined_vm": {"positive_cases": 12 + n_positive, "adversarial_rejections": adv_rejected + n_negative,
-                        "cases_passed": passed + len(scale_results), "cases_total": len(results) + len(scale_results)},
+        "combined_vm": {"positive_cases": 12 + n_positive + sum(r["expect_ok"] for r in hardening),
+                        "adversarial_rejections": adv_rejected + n_negative + sum(not r["expect_ok"] for r in hardening),
+                        "cases_passed": passed + len(scale_results) + len(hardening),
+                        "cases_total": len(results) + len(scale_results) + len(hardening)},
         "schema": "valun-v18-cycle-netting-vm-proofs/1",
         "compiler": f"ergo-{node_version} (unmodified sigmastate /script/executeWithContext, treeVersion=1)",
         "nums_pedersen_h_hex": NUMS_H_HEX,
