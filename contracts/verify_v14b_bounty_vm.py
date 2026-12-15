@@ -1,6 +1,6 @@
-"""Compile `v14b_relay_tip_bounty.es` in unmodified `ergo-6.0.8.jar` AND formally prove all 14 VM cases
-(5 positive paths + 9 adversarial exploit rejections) including REAL Bitcoin Mainnet #978,297..#978,302
-composed atomically with `v14_bitcoin_header_relay.es` (`0 B` proof on BOTH inputs!).
+"""Compile and evaluate RC3 V14B claims, top-ups, governance and terminal sweeps
+in unmodified `ergo-6.0.8.jar`. Relay inputs here are synthetic covenant fixtures;
+the V14 verifier separately validates linked mainnet headers and staged recovery.
 
 Persists:
   - `contracts/V14B_BOUNTY_VM_PROOFS.json` (+ `valun_core/package_data/V14B_BOUNTY_VM_PROOFS.json`)
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -44,8 +45,8 @@ CONTRACTS_DIR = ROOT / "contracts"
 MANIFEST_PATH = CONTRACTS_DIR / "COMPILED_MANIFEST.json"
 PKG_DATA = ROOT / "valun_core" / "package_data"
 PROOFS_PATH = CONTRACTS_DIR / "V14B_BOUNTY_VM_PROOFS.json"
-API_PORT = 19081
-P2P_PORT = 19058
+API_PORT = int(os.environ.get("VALUN_ERGO_API_PORT", "19180"))
+P2P_PORT = int(os.environ.get("VALUN_ERGO_P2P_PORT", "19181"))
 API_KEY = "valun-v14b-bounty-vm"
 
 
@@ -103,6 +104,7 @@ scorex {{
         )
         proc = subprocess.Popen(
             ["java", "-Xmx1G", "-jar", str(ERGO_JAR), "--mainnet", "-c", str(conf_path)],
+            cwd=tmp,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         try:
@@ -112,8 +114,8 @@ scorex {{
                 if proc.poll() is not None:
                     print(proc.stdout.read() if proc.stdout else "", file=sys.stderr)
                     return 2
-                st, _ = http_json("GET", "/info", timeout=3.0)
-                if st == 200:
+                st, info = http_json("GET", "/info", timeout=3.0)
+                if st == 200 and isinstance(info, dict) and info.get("appVersion") == "6.0.8":
                     ready = True
                     break
                 time.sleep(0.5)
@@ -132,7 +134,7 @@ scorex {{
             ergo_tree_hex = tree_resp["tree"]
             ergo_tree_bytes = len(bytes.fromhex(ergo_tree_hex))
             ergo_tree_hash = blake2b256(bytes.fromhex(ergo_tree_hex)).hex()
-            src_sha256 = hashlib.sha256(src_path.read_bytes()).hexdigest()
+            src_sha256 = hashlib.sha256(src.encode("utf-8")).hexdigest()
             print(f"Compiled v14b_relay_tip_bounty.es: {ergo_tree_bytes} B | hash={ergo_tree_hash[:16]} | P2S={p2s_addr[:24]}...")
 
             # Build deterministic test actors
@@ -173,26 +175,32 @@ scorex {{
                 hw_h: int = hw,
                 paid: int = 0,
                 target_h: int = max_target,
+                per_header: int = bounty_per_hdr,
+                per_tx: int = max_per_tx,
+                assets: list[dict] | None = None,
                 tx_id_hex: str = "22" * 32,
             ) -> dict:
                 return make_ergo_box(
                     value=val,
                     ergo_tree_hex=ergo_tree_hex,
                     creation_height=1_938_268,
+                    assets=assets,
                     registers={
                         "R4": r4_hex,
-                        "R5": sigma_coll_long([bounty_per_hdr, max_per_tx, min_floor, target_h, hw_h, paid]),
+                        "R5": sigma_coll_long([per_header, per_tx, min_floor, target_h, hw_h, paid]),
                     },
                     tx_id_hex=tx_id_hex,
                 )
 
-            def _eval(name: str, inputs: list[dict], outputs: list[dict], self_idx: int, ext: dict[str, str], expect: str) -> dict:
+            def _eval(name: str, inputs: list[dict], outputs: list[dict], self_idx: int, ext: dict[str, str], expect: str,
+                      *, data_boxes: list[dict] | None = None) -> dict:
                 ctx = make_ergo_like_context(
                     height=1_938_270,
                     boxes_to_spend=inputs,
                     outputs=outputs,
                     self_index=self_idx,
                     extension=ext,
+                    data_boxes=data_boxes,
                 )
                 st_e, res = http_json("POST", "/script/executeWithContext", {"script": src, "env": {}, "namedConstants": {}, "context": ctx})
                 if st_e != 200 or not isinstance(res, dict):
@@ -201,14 +209,16 @@ scorex {{
                 prop_str = json.dumps(val_obj) if isinstance(val_obj, dict) else str(val_obj)
                 cost = int(res.get("cost", -1))
                 passed = (
-                    (expect == "TRUE" and isinstance(val_obj, dict) and val_obj.get("condition") is True)
-                    or (expect == "FALSE" and isinstance(val_obj, dict) and val_obj.get("condition") is False)
+                    (expect == "TRUE" and val_obj == {"op": -45, "condition": True})
+                    or (expect == "FALSE" and val_obj == {"op": -46, "condition": False})
                     or (expect == "PROVE_DLOG_COLD" and cold_kp.pubkey.hex() in prop_str)
                 )
                 print(f"  [{'PASS' if passed else 'FAIL'}] {name:46s} cost={cost:4d} -> {prop_str[:64]}")
                 if not passed:
                     raise AssertionError(f"Case {name} expected {expect}, got {prop_str}")
-                return {"case": name, "expected": expect, "passed": passed, "cost": cost, "sigma_prop": prop_str}
+                return {"case": name, "expected": expect, "passed": passed, "cost": cost, "sigma_prop": prop_str,
+                        "http_status": st_e,
+                        "context_sha256": hashlib.sha256(json.dumps(ctx, sort_keys=True).encode()).hexdigest()}
 
             cases: list[dict] = []
 
@@ -261,18 +271,6 @@ scorex {{
                     _box(1_000_000, ERGO_MINER_FEE_TREE_HEX, 1_938_270, "52" * 32),
                 ],
                 0, {"0": sigma_byte(2)}, "PROVE_DLOG_COLD",
-            ))
-
-            # 5. Action 3: Post-target permissionless surplus sweep STRICTLY to immutable ownerTreasuryPk (NEW-01 hardened!)
-            cases.append(_eval(
-                "pos_action3_post_target_immutable_treasury_sweep_0B",
-                [_bounty_box(52_000_000, hw_h=max_target, paid=2204)],
-                [
-                    _bounty_box(1_000_000, hw_h=max_target, paid=2204, tx_id_hex="61" * 32),
-                    _box(50_000_000, OWNER_TREASURY_ERGO_TREE_HEX, 1_938_270, "62" * 32),
-                    _box(1_000_000, ERGO_MINER_FEE_TREE_HEX, 1_938_270, "63" * 32),
-                ],
-                0, {"0": sigma_byte(3)}, "TRUE",
             ))
 
             # --- 9 ADVERSARIAL EXPLOIT REJECTIONS ---
@@ -364,57 +362,122 @@ scorex {{
                 1, {"0": sigma_byte(0)}, "FALSE",
             ))
 
-            # 14. Post-target treasury sweep redirecting payout to attacker address rejected!
-            cases.append(_eval(
-                "adv9_treasury_sweep_redirect_to_attacker_rejected",
-                [_bounty_box(52_000_000, hw_h=max_target, paid=2204)],
-                [
-                    _bounty_box(1_000_000, hw_h=max_target, paid=2204, tx_id_hex="81" * 32),
-                    _box(50_000_000, p2pk_ergo_tree_hex(attacker_kp.pubkey), 1_938_270, "82" * 32),
-                    _box(1_000_000, ERGO_MINER_FEE_TREE_HEX, 1_938_270, "83" * 32),
-                ],
-                0, {"0": sigma_byte(3)}, "FALSE",
-            ))
+            # RC3 Action 0: a solo relay advance leaves a seven-height gap.
+            def claim_case(name: str, accept: bool, *, delta: int = 7, paid: int = 6,
+                           payout: int = 2_100_000, per_header: int = bounty_per_hdr,
+                           per_tx: int = max_per_tx, target: int = max_target) -> None:
+                cases.append(_eval(
+                    name,
+                    [_relay_box(hw + delta - 1, base_work),
+                     _bounty_box(6_500_000, per_header=per_header, per_tx=per_tx, target_h=target)],
+                    [_relay_box(hw + delta, base_work + 100, tx_id_hex="91" * 32),
+                     _bounty_box(6_500_000 - payout, hw_h=min(hw + delta, target), paid=paid,
+                                 per_header=per_header, per_tx=per_tx, target_h=target, tx_id_hex="92" * 32)],
+                    1, {"0": sigma_byte(0)}, "TRUE" if accept else "FALSE",
+                ))
 
-            # 15. NEW-01 CRITICAL Exploit: Diverting Action 3 out2 to attacker P2PK instead of canonical minerFeeHash -> REJECTED!
-            cases.append(_eval(
-                "adv10_new01_action3_divert_out2_to_attacker_rejected",
-                [_bounty_box(52_000_000, hw_h=max_target, paid=2204)],
-                [
-                    _bounty_box(1_000_000, hw_h=max_target, paid=2204, tx_id_hex="84" * 32),
-                    _box(50_000_000, OWNER_TREASURY_ERGO_TREE_HEX, 1_938_270, "85" * 32),
-                    _box(1_000_000, p2pk_ergo_tree_hex(attacker_kp.pubkey), 1_938_270, "86" * 32),
-                ],
-                0, {"0": sigma_byte(3)}, "FALSE",
-            ))
+            claim_case("pos_action0_7height_gap_clamped_to_6", True)
+            claim_case("adv_action0_7height_gap_overclaim_rejected", False, payout=2_100_001)
+            claim_case("adv_action0_7height_gap_paid_counter_7_rejected", False, paid=7)
+            claim_case("pos_action0_target_cap_pays_only_2", True, paid=2, payout=700_000, target=hw + 2)
+            claim_case("adv_action0_after_target_no_payment_rejected", False, delta=1, paid=0,
+                       payout=0, target=hw)
+            claim_case("pos_action0_overflow_safe_bounty_cap", True, delta=6,
+                       per_header=1 << 61, per_tx=1 << 61)
+            claim_case("pos_action0_nondivisible_per_tx_cap", True, delta=6, per_tx=2_100_001)
+            claim_case("adv_action0_per_tx_cap_plus_one_rejected", False, delta=6,
+                       per_tx=2_100_001, payout=2_100_002)
 
-            # 16. NEW-01 CRITICAL Exploit: Action 3 83.33% / excessive fee ratio siphon (`out1 < out2 * 50`) -> REJECTED!
-            cases.append(_eval(
-                "adv11_new01_action3_excessive_fee_ratio_siphon_rejected",
-                [_bounty_box(7_000_000, hw_h=max_target, paid=2204)],
-                [
-                    _bounty_box(1_000_000, hw_h=max_target, paid=2204, tx_id_hex="87" * 32),
-                    _box(1_000_000, OWNER_TREASURY_ERGO_TREE_HEX, 1_938_270, "88" * 32),
-                    _box(5_000_000, ERGO_MINER_FEE_TREE_HEX, 1_938_270, "89" * 32),
-                ],
-                0, {"0": sigma_byte(3)}, "FALSE",
-            ))
+            # Action 1 must add at least 1M and preserve immutable parameters.
+            topup_in = _bounty_box(4_400_000)
+            cases.append(_eval("adv_action1_insufficient_topup_rejected", [topup_in],
+                               [_bounty_box(5_399_999)], 0, {"0": sigma_byte(1)}, "FALSE"))
+            cases.append(_eval("adv_action1_parameter_mutation_rejected", [topup_in],
+                               [_bounty_box(6_400_000, target_h=max_target + 1)],
+                               0, {"0": sigma_byte(1)}, "FALSE"))
+            malformed = _bounty_box(4_400_000, per_header=0)
+            cases.append(_eval("pos_action2_cold_rescue_invalid_economic_params", [malformed],
+                               [_box(4_400_000, OWNER_TREASURY_ERGO_TREE_HEX, 1_938_270, "93" * 32)],
+                               0, {"0": sigma_byte(2)}, "PROVE_DLOG_COLD"))
+            malformed = _bounty_box(4_400_000)
+            malformed["additionalRegisters"]["R4"] = sigma_coll_byte(relay_nft + b"\x00" * 33 + treasury_pk)
+            cases.append(_eval("adv_action2_invalid_cold_sec1_rejected", [malformed],
+                               [_box(4_400_000, OWNER_TREASURY_ERGO_TREE_HEX, 1_938_270, "93" * 32)],
+                               0, {"0": sigma_byte(2)}, "FALSE"))
 
-            # 17. NEW-01 Exploit: Action 3 partial chained sweep (`out0 > minReserveFloor`) -> REJECTED!
-            cases.append(_eval(
-                "adv12_new01_action3_partial_chained_sweep_rejected",
-                [_bounty_box(55_000_000, hw_h=max_target, paid=2204)],
-                [
-                    _bounty_box(4_000_000, hw_h=max_target, paid=2204, tx_id_hex="8a" * 32),
-                    _box(50_000_000, OWNER_TREASURY_ERGO_TREE_HEX, 1_938_270, "8b" * 32),
-                    _box(1_000_000, ERGO_MINER_FEE_TREE_HEX, 1_938_270, "8c" * 32),
-                ],
-                0, {"0": sigma_byte(3)}, "FALSE",
-            ))
+            # Action 3 retires SELF completely: treasury first, optional canonical fee second.
+            def treasury(value: int, *, tree: str = OWNER_TREASURY_ERGO_TREE_HEX,
+                         assets: list[dict] | None = None) -> dict:
+                return make_ergo_box(value=value, ergo_tree_hex=tree, creation_height=1_938_270,
+                                     assets=assets, tx_id_hex="a1" * 32)
+
+            def fee(value: int = 1_000_000, *, tree: str = ERGO_MINER_FEE_TREE_HEX,
+                    assets: list[dict] | None = None) -> dict:
+                return make_ergo_box(value=value, ergo_tree_hex=tree, creation_height=1_938_270,
+                                     assets=assets, tx_id_hex="a2" * 32)
+
+            def sweep(name: str, accept: bool, outputs: list[dict], *, value: int = 3_400_000,
+                      watermark: int = max_target, data: list[dict] | None = None,
+                      assets: list[dict] | None = None, self_idx: int = 0) -> None:
+                box = _bounty_box(value, hw_h=watermark, assets=assets)
+                inputs = [box] if self_idx == 0 else [fee(), box]
+                cases.append(_eval(name, inputs, outputs, self_idx, {"0": sigma_byte(3)},
+                                   "TRUE" if accept else "FALSE", data_boxes=data))
+
+            sweep("pos_action3_live_0034_erg_terminal_sweep", True, [treasury(2_400_000), fee()])
+            sweep("pos_action3_one_output_full_recovery", True, [treasury(3_400_000)])
+            sweep("pos_action3_small_1m_one_output_recovery", True, [treasury(1_000_000)], value=1_000_000)
+            sweep("pos_action3_small_1m_sponsored_fee", True, [treasury(1_000_000), fee()], value=1_000_000)
+            sweep("pos_action3_fee_at_1100000_cap", True, [treasury(2_300_000), fee(1_100_000)])
+            sweep("pos_action3_relay_data_input_unlock", True, [treasury(2_400_000), fee()],
+                  watermark=hw, data=[_relay_box(max_target, base_work)])
+            sweep("pos_action3_relay_above_target_unlock", True, [treasury(2_400_000), fee()],
+                  watermark=hw, data=[_relay_box(max_target + 1, base_work)])
+            sweep("adv_action3_before_target_rejected", False, [treasury(2_400_000), fee()], watermark=hw)
+            sweep("adv_action3_relay_below_target_rejected", False, [treasury(2_400_000), fee()],
+                  watermark=hw, data=[_relay_box(max_target - 1, base_work)])
+            sweep("adv_action3_fake_relay_nft_rejected", False, [treasury(2_400_000), fee()],
+                  watermark=hw, data=[_relay_box(max_target, base_work, nft=wrong_nft)])
+            for label, tokens, meta in (
+                ("relay_nft_amount_2", [{"tokenId": relay_nft.hex(), "amount": 2}], [max_target, 1, 1]),
+                ("relay_extra_token", [{"tokenId": relay_nft.hex(), "amount": 1},
+                                       {"tokenId": wrong_nft.hex(), "amount": 1}], [max_target, 1, 1]),
+                ("relay_no_token", [], [max_target, 1, 1]),
+                ("relay_meta_short", [{"tokenId": relay_nft.hex(), "amount": 1}], [max_target]),
+                ("relay_meta_long", [{"tokenId": relay_nft.hex(), "amount": 1}], [max_target, 1, 1, 1]),
+            ):
+                rd = _relay_box(max_target, base_work)
+                rd["additionalRegisters"]["R5"] = sigma_coll_long(meta)
+                rd = make_ergo_box(value=rd["value"], ergo_tree_hex=rd["ergoTree"],
+                                   creation_height=rd["creationHeight"], assets=tokens,
+                                   registers=rd["additionalRegisters"], tx_id_hex=rd["transactionId"])
+                sweep("adv_action3_" + label + "_rejected", False, [treasury(2_400_000), fee()],
+                      watermark=hw, data=[rd])
+            sweep("adv_action3_only_data_input_zero_can_unlock", False, [treasury(2_400_000), fee()],
+                  watermark=hw, data=[_relay_box(max_target - 1, base_work), _relay_box(max_target, base_work)])
+            sweep("adv_action3_wrong_treasury_rejected", False,
+                  [treasury(2_400_000, tree=p2pk_ergo_tree_hex(attacker_kp.pubkey)), fee()])
+            sweep("adv_action3_wrong_fee_script_rejected", False,
+                  [treasury(2_400_000), fee(tree=p2pk_ergo_tree_hex(attacker_kp.pubkey))])
+            sweep("adv_action3_fee_over_1100000_rejected", False, [treasury(2_299_999), fee(1_100_001)])
+            sweep("adv_action3_zero_fee_rejected", False, [treasury(3_400_000), fee(0)])
+            sweep("adv_action3_short_treasury_by_one_rejected", False, [treasury(2_399_999), fee()])
+            sweep("adv_action3_one_output_short_by_one_rejected", False, [treasury(3_399_999)])
+            sweep("adv_action3_treasury_below_dust_rejected", False, [treasury(999_999)], value=999_999)
+            token = [{"tokenId": wrong_nft.hex(), "amount": 1}]
+            sweep("adv_action3_tokenized_self_rejected", False, [treasury(2_400_000), fee()], assets=token)
+            sweep("adv_action3_tokenized_treasury_rejected", False, [treasury(2_400_000, assets=token), fee()])
+            sweep("adv_action3_tokenized_fee_rejected", False, [treasury(2_400_000), fee(assets=token)])
+            sweep("adv_action3_self_not_first_input_rejected", False, [treasury(2_400_000), fee()], self_idx=1)
+            sweep("adv_action3_repeated_continuation_siphon_rejected", False,
+                  [_bounty_box(1_000_000, hw_h=max_target), treasury(1_400_000), fee()])
+            sweep("adv_action3_continuation_as_out0_rejected", False,
+                  [_bounty_box(2_400_000, hw_h=max_target), fee()])
 
             # Persist proof receipt + manifest + package_data mirror!
             receipt = {
-                "schema": "valun-v14b-bounty-vm-proofs/1",
+                "schema": "valun-v14b-bounty-vm-proofs/2",
+                "ergo_jar_sha256": hashlib.sha256(ERGO_JAR.read_bytes()).hexdigest(),
                 "compiler": manifest["compiler"],
                 "contract": "v14b_relay_tip_bounty.es",
                 "ergo_tree_bytes": ergo_tree_bytes,
@@ -437,7 +500,9 @@ scorex {{
                 "ergo_tree_bytes": ergo_tree_bytes,
                 "ergo_tree_blake2b256": ergo_tree_hash,
                 "p2s_address": p2s_addr,
-                "notes": "V14B Permissionless Self-Subsidizing Bitcoin PoW Relay Tip-Bounty Covenant (NEW-01 hardened Action 3; 17/17 Ergo 6.0.8 VM proofs, 12 exploits rejected)",
+                "notes": (f"RC3 V14B clamped claims, overflow-safe payout cap and terminal treasury sweep; "
+                          f"{receipt['cases_passed']}/{receipt['cases_total']} Ergo 6.0.8 VM proofs, "
+                          f"{receipt['adversarial_rejections']} exploits rejected"),
             }
             man_txt = json.dumps(manifest, indent=2) + "\n"
             MANIFEST_PATH.write_text(man_txt, encoding="utf-8")

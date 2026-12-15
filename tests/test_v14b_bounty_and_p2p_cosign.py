@@ -106,17 +106,29 @@ def _make_relay_and_bounty_at_978290(cached: dict[int, bytes]) -> tuple[dict, di
     return relay_box, bounty_box, prover
 
 
-def test_v14b_vm_proofs_and_total_117_manifest() -> None:
+def test_v14b_vm_proofs_and_manifest() -> None:
     vm = json.loads((ROOT / "contracts" / "V14B_BOUNTY_VM_PROOFS.json").read_text("utf-8"))
-    assert vm["cases_passed"] == vm["cases_total"] == 17
-    assert vm["adversarial_rejections"] == 12
+    assert vm["cases_passed"] == vm["cases_total"] == 53
+    assert vm["adversarial_rejections"] == 37
     assert all(c["passed"] is True for c in vm["cases"])
+    manifest = json.loads((ROOT / "contracts" / "COMPILED_MANIFEST.json").read_text("utf-8"))
+    contract = manifest["contracts"]["v14b_relay_tip_bounty.es"]
+    assert vm["ergo_tree_bytes"] == contract["ergo_tree_bytes"] == 1166
+    assert vm["ergo_tree_blake2b256"] == contract["ergo_tree_blake2b256"]
+    for filename in ("v14b_relay_tip_bounty.es", "V14B_BOUNTY_VM_PROOFS.json"):
+        assert (ROOT / "contracts" / filename).read_bytes() == (ROOT / "valun_core/package_data" / filename).read_bytes()
+    cases = {c["case"]: c for c in vm["cases"]}
+    for name in ("pos_action0_7height_gap_clamped_to_6", "pos_action0_overflow_safe_bounty_cap",
+                 "pos_action3_live_0034_erg_terminal_sweep", "pos_action3_relay_data_input_unlock"):
+        assert json.loads(cases[name]["sigma_prop"]) == {"op": -45, "condition": True}
 
+
+def test_global_vm_ledger_totals() -> None:
     bundled = verify_bundled_contracts()
     assert bundled["total_ergo6_vm_proofs_passed"] == "648/648"
     assert bundled["total_adversarial_rejections"] == 420
-    assert bundled["v14b_bounty_vm_proofs_passed"] == "17/17"
-    assert bundled["v14b_relay_tip_bounty_ergotree_bytes"] == 1087
+    assert bundled["v14b_bounty_vm_proofs_passed"] == "53/53"
+    assert bundled["v14b_relay_tip_bounty_ergotree_bytes"] == 1166
 
 
 def test_v14b_zero_sig_bounty_claim_and_chained_2hop_catchup_with_real_btc_headers() -> None:
@@ -199,7 +211,7 @@ def test_http_bounty_endpoints_and_offline_claim(tmp_path: pathlib.Path) -> None
             bstat = json.loads(resp.read().decode("utf-8"))
         assert bstat["ok"] is True
         assert bstat["zero_signature_gasless_claim"] is True
-        assert bstat["v14b_vm_proofs"] == "17/17"
+        assert bstat["v14b_vm_proofs"] == "53/53"
 
         claim_req = {
             "relayer_address": OWNER_TREASURY_ADDRESS,

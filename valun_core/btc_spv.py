@@ -1168,6 +1168,8 @@ def build_relay_tip_advance_tx(
         cum_work=cur_work,
         avl_digest33=new_digest33,
     )
+    if norm_regs.get("R9") and decode_sigma_coll_byte(norm_regs["R9"]):
+        new_regs["R9"] = norm_regs["R9"]
     relay_ext = {
         "0": sigma_coll_byte(bytes(concat_headers)),
         "1": sigma_coll_byte(avl_proof),

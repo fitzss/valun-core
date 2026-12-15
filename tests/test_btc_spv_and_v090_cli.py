@@ -34,6 +34,60 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 FIXTURE_PATH = REPO_ROOT / "contracts" / "btc_mainnet_978288_fitz_taproot_spv.json"
 
 
+@pytest.mark.parametrize("r9_form", ["raw", "explorer", "empty", "absent"])
+def test_relay_append_preserves_nonempty_r9(r9_form: str) -> None:
+    from valun_core.btc_spv import (
+        CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT,
+        CANONICAL_MAINNET_RELAY_INIT_CUM_WORK,
+        build_relay_tip_advance_tx,
+        reconstruct_relay_avl_prover,
+    )
+    from valun_core.ergo_sigma_prover import compute_tx_id
+
+    fixture = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+    verified = verify_and_build_ergo_spv_proofs(fixture)
+    headers = {int(fixture["anchor_height"]): bytes.fromhex(fixture["anchor_header_hex"])}
+    headers.update({int(fixture["anchor_height"]) + 1 + i: bytes.fromhex(raw)
+                    for i, raw in enumerate(fixture["append_headers_hex"])})
+    prover, work, _ = reconstruct_relay_avl_prover(
+        anchor_height=CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT,
+        tip_height=978290, init_cum_work=CANONICAL_MAINNET_RELAY_INIT_CUM_WORK,
+        expected_r8_digest33=bytes.fromhex(verified["ergo_relay_tip_digest_hex"]),
+        cached_headers=headers, allow_network=False,
+    )
+    registers = dict(verified["ergo_relay_tip_registers"])
+    stage = ((978288).to_bytes(8, "big") + prover.digest() + work.to_bytes(32, "big") +
+             (978290).to_bytes(8, "big") + (1_938_248).to_bytes(4, "big"))
+    assert len(stage) == 85
+    serialized = sigma_coll_byte(stage)
+    if r9_form == "raw":
+        registers["R9"] = serialized
+    elif r9_form == "explorer":
+        registers["R9"] = {"serializedValue": serialized}
+    elif r9_form == "empty":
+        registers["R9"] = sigma_coll_byte(b"")
+    relay = {"boxId": "11" * 32, "value": 2_000_000,
+             "assets": [{"tokenId": "ab" * 32, "amount": 1}],
+             "ergoTree": ErgoMainnetClient(primary_url=None, secondary_url=None,
+                                           explorer_api_url=None).v14_btc_relay_meta["ergo_tree_hex"],
+             "additionalRegisters": registers}
+    original_relay = json.loads(json.dumps(relay))
+    receipt = json.loads((REPO_ROOT / "contracts/V14_V17_BTC_SPV_MAINNET_PROOFS.json").read_text("utf-8"))
+    tx27 = receipt["confirmed_btc_spv_bridge_txs"]["tx27_permissionless_0b_6header_relay_tip_advance_978291_978296"]
+    result = build_relay_tip_advance_tx(
+        relay_box=relay, next_headers_raw80=[bytes.fromhex(tx27["appended_headers_raw80_hex"][0])],
+        prover=prover, creation_height=1_938_268,
+    )
+    for box in (result["new_relay_box"], result["unsigned_tx"]["outputs"][0],
+                result["eip12_unsigned_tx"]["outputs"][0], result["partially_signed_tx"]["outputs"][0]):
+        if r9_form in ("raw", "explorer"):
+            assert box["additionalRegisters"]["R9"] == serialized
+        else:
+            assert "R9" not in box["additionalRegisters"]
+    assert result["tx_id"] == compute_tx_id(result["unsigned_tx"])
+    assert relay == original_relay
+
+
 def test_pure_python_btc_spv_batch_avl_and_adversarial_tamper_rejection() -> None:
     assert __version__ == "0.9.4"
     raw = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
