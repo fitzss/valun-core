@@ -191,11 +191,12 @@
 
           if (spvShapesOk) {
             val tipHeight  = relayMeta.getOrElse(0, 0L)
-            val safeMeta   = if (metaAndAvl.size >= 24) metaAndAvl else longToByteArray(0L) ++ longToByteArray(0L) ++ longToByteArray(0L)
+            // The optimizer may hoist fixed-width reads across action branches.
+            val safeMeta = if (metaAndAvl.size >= 24) metaAndAvl else SELF.id
             val btcHeight  = byteArrayToLong(safeMeta.slice(0, 8))
             val txIndex    = byteArrayToLong(safeMeta.slice(8, 16))
             val targetVout = byteArrayToLong(safeMeta.slice(16, 24))
-            val avlProof   = if (metaAndAvl.size > 24) metaAndAvl.slice(24, metaAndAvl.size) else Coll[Byte]()
+            val avlProof   = metaAndAvl.slice(24, metaAndAvl.size)
 
             // The payment block counts as confirmation one. Compare differences to
             // avoid overflowing either the confirmation count or signed 256-bit work.
@@ -221,11 +222,7 @@
                 // Preserve legacy destinations. OP_1 must be a direct push of 32 bytes.
                 val spkOk = expectedSpk(0) != 81.toByte ||
                   (expectedSpk.size == 34 && expectedSpk(1) == 32.toByte)
-                val bCb0         = cbPacked.getOrElse(0, 0.toByte)
-                val bCb1         = cbPacked.getOrElse(1, 0.toByte)
-                val c0           = if (bCb0 < 0) bCb0.toInt + 256 else bCb0.toInt
-                val c1           = if (bCb1 < 0) bCb1.toInt + 256 else bCb1.toInt
-                val cbLen        = c0 * 256 + c1
+                val cbLen = byteArrayToBigInt(Coll(0.toByte) ++ cbPacked.slice(0, 2)).toInt
 
                 if (workOk && spkOk && 2 + cbLen <= cbPacked.size) {
                   val cbBytes = cbPacked.slice(2, 2 + cbLen)
@@ -241,132 +238,68 @@
                     } else false
 
                   if (cbValid) {
-                    val levels = Coll(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
-                    val cbRoot = levels.fold(sha256(sha256(cbBytes)), { (cur: Coll[Byte], lvl: Int) =>
-                      if (lvl < depth) {
-                        val sib = cbSibs.slice(lvl * 32, (lvl + 1) * 32)
-                        sha256(sha256(cur ++ sib))
-                      } else cur
+                    // Apply the same indexed double-SHA256 proof to both leaves.
+                    val slots = fromBase16("000102030405060708090a0b0c0d0e0f").indices
+                    val levels = slots.slice(0, depth)
+                    val merkleOk = Coll(false, true).forall({ (payment: Boolean) =>
+                      val leaf = if (payment) strippedTx else cbBytes
+                      val siblings = if (payment) txSibs else cbSibs
+                      val index = if (payment) txIndex else 0L
+                      val root = levels.fold((sha256(sha256(leaf)), index), { (st: (Coll[Byte], Long), lvl: Int) =>
+                        val sib = siblings.slice(lvl * 32, lvl * 32 + 32)
+                        val pair = if (st._2 % 2L == 1L) sib ++ st._1 else st._1 ++ sib
+                        (sha256(sha256(pair)), st._2 / 2L)
+                      })
+                      root._1 == expectedRoot && root._2 == 0L
                     })
-
-                    val txFold = levels.fold((sha256(sha256(strippedTx)), txIndex), { (st: (Coll[Byte], Long), lvl: Int) =>
-                      if (lvl < depth) {
-                        val sib     = txSibs.slice(lvl * 32, (lvl + 1) * 32)
-                        val isRight = (st._2 % 2L) == 1L
-                        val nextH   = if (isRight) sha256(sha256(sib ++ st._1)) else sha256(sha256(st._1 ++ sib))
-                        (nextH, st._2 / 2L)
-                      } else st
-                    })
-
-                    val merkleOk = (cbRoot == expectedRoot) && (txFold._1 == expectedRoot) && (txFold._2 == 0L)
 
                     if (merkleOk) {
                       // T2-01: Unique per-bill OP_RETURN tag (0x6a || 0x20 || blake2b256(SELF.id ++ workPredHash))
                       val expectedOpRet = Coll(106.toByte, 32.toByte) ++ blake2b256(SELF.id ++ workPredHash)
-                      val slots16       = Coll(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15)
-                      val inCntByte     = strippedTx.getOrElse(4, 0.toByte)
-                      val inCntRaw      = if (strippedTx.size >= 5) {
-                        if (inCntByte < 0) inCntByte.toInt + 256 else inCntByte.toInt
-                      } else 0
-                      val inCntOk = inCntRaw >= 1 && inCntRaw <= 16
-
-                      val afterInputs = if (inCntOk) {
-                        slots16.fold((true, 5), { (st: (Boolean, Int), idx: Int) =>
-                          if (!st._1 || idx >= inCntRaw) st
-                          else {
-                            val off = st._2
-                            if (off + 37 > strippedTx.size) (false, off)
-                            else {
-                              val tb  = strippedTx.getOrElse(off + 36, 0.toByte)
-                              val tag = if (tb < 0) tb.toInt + 256 else tb.toInt
-                              val lenParse = if (tag < 253) {
-                                (true, (tag, 1))
-                              } else if (tag == 253 && off + 39 <= strippedTx.size) {
-                                val lb = strippedTx.getOrElse(off + 37, 0.toByte)
-                                val hb = strippedTx.getOrElse(off + 38, 0.toByte)
-                                val lo = if (lb < 0) lb.toInt + 256 else lb.toInt
-                                val hi = if (hb < 0) hb.toInt + 256 else hb.toInt
-                                val v  = lo + hi * 256
-                                (v >= 253, (v, 3))
-                              } else {
-                                (false, (0, 0))
-                              }
-                              val nextOff = off + 36 + lenParse._2._2 + lenParse._2._1 + 4
-                              (lenParse._1 && nextOff <= strippedTx.size, nextOff)
-                            }
-                          }
+                      // Parse a canonical CompactSize script at offset p. Offsets only
+                      // advance. A missing or invalid length runs past the transaction.
+                      val end = strippedTx.size
+                      val script = { (p: Int) =>
+                        val tag = strippedTx.getOrElse(p, (-1).toByte)
+                        val wide = tag == (-3).toByte
+                        val start = if (wide) p + 3 else p + 1
+                        val len = if (wide && start <= end) {
+                          val n = byteArrayToBigInt(Coll(0.toByte,
+                            strippedTx.getOrElse(p + 2, 0.toByte), strippedTx.getOrElse(p + 1, 0.toByte))).toInt
+                          if (n >= 253) n else end
+                        } else if (tag >= 0) tag.toInt else if (tag < -3) 256 + tag.toInt else end
+                        (start, start + len)
+                      }
+                      // Counts are one-byte values in 1..16 and 2..16. Reject the
+                      // SegWit marker here. The proof must supply the stripped tx.
+                      val inputs = strippedTx.getOrElse(4, 0.toByte).toInt
+                      val pos = slots.slice(0, inputs).fold(5, { (off: Int, idx: Int) =>
+                        script(off + 36)._2 + 4
+                      })
+                      val outputs = strippedTx.getOrElse(pos, 0.toByte).toInt
+                      if (inputs >= 1 && inputs <= 16 && outputs >= 2 && outputs <= 16 &&
+                          targetVout >= 0L && targetVout < outputs.toLong) {
+                        // Keep payment and tag matches independent. Count every OP_RETURN.
+                        val parsed = slots.slice(0, outputs).fold(((pos + 1, 0), (false, false)), {
+                          (st: ((Int, Int), (Boolean, Boolean)), idx: Int) =>
+                          val off = st._1._1
+                          val bounds = script(off + 8)
+                          val next = bounds._2
+                          if (next <= end) {
+                            // Fixed-width reads stay total even if the optimizer
+                            // hoists them past a failed bounds or action guard.
+                            val sats = byteArrayToLong(slots.slice(0, 8).map({ (j: Int) =>
+                              strippedTx.getOrElse(off + 7 - j, 0.toByte)
+                            }))
+                            val spk = strippedTx.slice(bounds._1, next)
+                            val count = st._1._2 + (if (spk.getOrElse(0, 0.toByte) == 106.toByte) 1 else 0)
+                            val paid = st._2._1 || (idx.toLong == targetVout && sats >= minSats && spk == expectedSpk)
+                            val tagged = st._2._2 || (sats == 0L && spk == expectedOpRet)
+                            val valid = sats >= 0L && sats <= 2100000000000000L
+                            ((if (valid) next else end, count), (paid, tagged))
+                          } else ((end, 0), (false, false))
                         })
-                      } else (false, 0)
-
-                      if (afterInputs._1 && afterInputs._2 + 1 <= strippedTx.size) {
-                        val outCntOff  = afterInputs._2
-                        val outCntByte = strippedTx.getOrElse(outCntOff, 0.toByte)
-                        val outCntRaw  = if (outCntByte < 0) outCntByte.toInt + 256 else outCntByte.toInt
-                        val outCntOk   = outCntRaw >= 2 && outCntRaw <= 16 && targetVout >= 0L && targetVout < outCntRaw.toLong
-
-                        if (outCntOk) {
-                          // T2-01 (v0.9.4): Count EVERY OP_RETURN (0x6a) output in the BTC TX and enforce
-                          // `opRetCount == 1` alongside `matchedTag == true` so ONE BTC TX can NEVER commit
-                          // to 2..15 V14 bills via multiple OP_RETURN outputs!
-                          val afterOutputs = slots16.fold(((true, outCntOff + 1), ((false, false), 0)), { (st: ((Boolean, Int), ((Boolean, Boolean), Int)), idx: Int) =>
-                            if (!st._1._1 || idx >= outCntRaw) st
-                            else {
-                              val off = st._1._2
-                              if (off + 9 > strippedTx.size) ((false, off), ((false, false), 0))
-                              else {
-                                val b7 = strippedTx.getOrElse(off + 7, 0.toByte)
-                                val b6 = strippedTx.getOrElse(off + 6, 0.toByte)
-                                val b5 = strippedTx.getOrElse(off + 5, 0.toByte)
-                                val b4 = strippedTx.getOrElse(off + 4, 0.toByte)
-                                val b3 = strippedTx.getOrElse(off + 3, 0.toByte)
-                                val b2 = strippedTx.getOrElse(off + 2, 0.toByte)
-                                val b1 = strippedTx.getOrElse(off + 1, 0.toByte)
-                                val b0 = strippedTx.getOrElse(off, 0.toByte)
-                                val s7 = if (b7 < 0) b7.toLong + 256L else b7.toLong
-                                val s6 = if (b6 < 0) b6.toLong + 256L else b6.toLong
-                                val s5 = if (b5 < 0) b5.toLong + 256L else b5.toLong
-                                val s4 = if (b4 < 0) b4.toLong + 256L else b4.toLong
-                                val s3 = if (b3 < 0) b3.toLong + 256L else b3.toLong
-                                val s2 = if (b2 < 0) b2.toLong + 256L else b2.toLong
-                                val s1 = if (b1 < 0) b1.toLong + 256L else b1.toLong
-                                val s0 = if (b0 < 0) b0.toLong + 256L else b0.toLong
-                                val sats =
-                                  s0 + s1 * 256L + s2 * 65536L + s3 * 16777216L +
-                                  s4 * 4294967296L + s5 * 1099511627776L + s6 * 281474976710656L
-
-                                val tb  = strippedTx.getOrElse(off + 8, 0.toByte)
-                                val tag = if (tb < 0) tb.toInt + 256 else tb.toInt
-                                val spkParse = if (tag < 253) {
-                                  (true, (tag, 1))
-                                } else if (tag == 253 && off + 11 <= strippedTx.size) {
-                                  val lb = strippedTx.getOrElse(off + 9, 0.toByte)
-                                  val hb = strippedTx.getOrElse(off + 10, 0.toByte)
-                                  val lo = if (lb < 0) lb.toInt + 256 else lb.toInt
-                                  val hi = if (hb < 0) hb.toInt + 256 else hb.toInt
-                                  val v  = lo + hi * 256
-                                  (v >= 253, (v, 3))
-                                } else {
-                                  (false, (0, 0))
-                                }
-                                val spkStart = off + 8 + spkParse._2._2
-                                val nextOff  = spkStart + spkParse._2._1
-                                val boundsOk = spkParse._1 && s7 == 0L && sats <= 2100000000000000L && nextOff <= strippedTx.size
-                                val outSpk   = if (boundsOk) strippedTx.slice(spkStart, nextOff) else Coll[Byte]()
-                                val matchedPay =
-                                  if (boundsOk && idx.toLong == targetVout) {
-                                    sats >= minSats && outSpk == expectedSpk
-                                  } else st._2._1._1
-                                val matchedTag =
-                                  if (boundsOk && sats == 0L && outSpk == expectedOpRet) true
-                                  else st._2._1._2
-                                val isOpRet = boundsOk && outSpk.size >= 1 && outSpk.getOrElse(0, 0.toByte) == 106.toByte
-                                val nextOpRetCnt = if (isOpRet) st._2._2 + 1 else st._2._2
-                                ((boundsOk, nextOff), ((matchedPay, matchedTag), nextOpRetCnt))
-                              }
-                            }
-                          })
-                          afterOutputs._1._1 && afterOutputs._2._1._1 && afterOutputs._2._1._2 && afterOutputs._2._2 == 1 && (afterOutputs._1._2 + 4 == strippedTx.size)
-                        } else false
+                        parsed._1._1 + 4 == end && parsed._1._2 == 1 && parsed._2._1 && parsed._2._2
                       } else false
                     } else false
                   } else false

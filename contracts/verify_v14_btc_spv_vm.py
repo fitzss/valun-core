@@ -8,6 +8,8 @@ Operation Ironclad Coverage (Unmodified `ergo-6.0.8.jar` `/script/executeWithCon
   - T2-01: Mandatory per-bill `OP_RETURN` (`0x6a20 || blake2b256(SELF.id || workPredHash)`) blocking multi-bill replay
   - T2-02: REAL Bitcoin Mainnet `#977,760` (`485 * 2016`) cross-epoch difficulty retarget reorg on 108B AVL records!
   - T2-03: Fully AVL-authenticated reorg `forkWin` timestamps (`headersTree.getMany`) rejecting truncation & tampering!
+  - Multi-transaction R9 staging replaces eight orphan records with nine recorded PoW headers in 6+3 batches.
+  - Shared parser boundary cases preserve CompactSize, stripped transactions and all five coinbase predicates.
   - T1-07: Strict `assert_fixture_balanced` ERG/token conservation + exact `SigmaProp` AST verification!
 
 Writes `contracts/V14_BTC_SPV_VM_PROOFS.json` and syncs into `valun_core/package_data/`.
@@ -48,6 +50,7 @@ from valun_core.ergo_tx import (
     sigma_byte,
     sigma_coll_byte,
     sigma_coll_long,
+    vlq_encode,
 )
 from valun_core.schnorr import KeyPair
 from valun_core.taproot import Settlement
@@ -59,8 +62,8 @@ FIXTURE_PATH = CONTRACTS_DIR / "btc_mainnet_980061_spv_fixture.json"
 RETARGET_FIXTURE_PATH = CONTRACTS_DIR / "btc_mainnet_977760_retarget_fixture.json"
 PROOFS_OUT = CONTRACTS_DIR / "V14_BTC_SPV_VM_PROOFS.json"
 PKG_DATA = ROOT / "valun_core" / "package_data"
-API_PORT = int(os.environ.get("VALUN_ERGO_API_PORT", "19071"))
-P2P_PORT = int(os.environ.get("VALUN_ERGO_P2P_PORT", "19048"))
+API_PORT = int(os.environ.get("VALUN_ERGO_API_PORT", "19140"))
+P2P_PORT = int(os.environ.get("VALUN_ERGO_P2P_PORT", "19141"))
 API_KEY = "valun-v14-btc-spv-vm"
 
 RSBTC_TOKEN_ID = "7a51950e5f548549ec1aa63ffdc38279505b11e7e803d01bcf8347e0123c88b0"
@@ -134,6 +137,8 @@ def run_suite() -> dict:
     relay_tree = relay_meta["ergo_tree_hex"]
     relay_src = (CONTRACTS_DIR / "v14_bitcoin_header_relay.es").read_text(encoding="utf-8")
     for src, meta in ((v14_src, v14_meta), (relay_src, relay_meta)):
+        if len(bytes.fromhex(meta["ergo_tree_hex"])) != meta["ergo_tree_bytes"] or meta["ergo_tree_bytes"] > 4096:
+            raise ValueError("invalid ErgoTree size")
         if hashlib.sha256(src.encode()).hexdigest() != meta["source_sha256"]:
             raise ValueError("stale manifest, recompile before running VM proofs")
 
@@ -264,7 +269,8 @@ def run_suite() -> dict:
             ok = True
         else:
             ok = bool(st == 200 and val and check_fn(val))
-        results.append({"case": name, "adversarial": adversarial, "passed": ok, "cost": cost, "result": summary})
+        results.append({"case": name, "adversarial": adversarial, "passed": ok, "cost": cost, "result": summary,
+                        "context_sha256": hashlib.sha256(json.dumps(ctx, sort_keys=True).encode()).hexdigest()})
         print(f"[{'PASS' if ok else 'FAIL'}] {name:56s} | cost={str(cost):>6s} | {summary}")
 
     relay_ok = make_relay_box(tip_height=btc_height + 5)
@@ -446,6 +452,53 @@ def run_suite() -> dict:
     check_finality("reject_p2tr_short", False, spk=p2tr[:-1])
     check_finality("reject_p2tr_bad_push", False, spk=b"\x51\x1f" + p2tr[2:])
 
+    # Exercise the shared CompactSize and Merkle helpers against independently
+    # rebuilt roots. Malformed transactions must reach False, not fail lookup.
+    encoding_cases: list[dict] = []
+    payment = spv_pkg["stripped_tx"]
+    cb_size = int.from_bytes(spv_pkg["cb_packed"][:2], "big")
+    coinbase = spv_pkg["cb_packed"][2:2 + cb_size]
+
+    def encoding(name: str, accept: bool, tx: bytes = payment, cb: bytes = coinbase) -> None:
+        cb_hash, tx_hash = dsha256(cb), dsha256(tx)
+        right = spv_pkg["tx_sibs"][32:]
+        root = dsha256(dsha256(cb_hash + tx_hash) + right)
+        digest, proof = build_single_entry_scorex_avl(key8, val108[:32] + root + val108[64:])
+        ctx = make_ergo_like_context(
+            height=1_937_800, boxes_to_spend=[v14_in, sponsor_in],
+            data_boxes=[make_relay_box(digest33=digest)], outputs=[debtor_full, fee_box],
+            extension={"0": sigma_coll_byte(tx), "1": sigma_coll_byte(cb_hash + right),
+                       "2": sigma_coll_byte(struct.pack(">H", len(cb)) + cb + tx_hash + right),
+                       "3": sigma_coll_byte(struct.pack(">QQQ", btc_height, 1, 0) + proof),
+                       "4": sigma_byte(1)},
+        )
+        run_case("v14_encoding_" + name, v14_src, not accept, ctx,
+                 lambda v: assert_sigma_prop_exact(v, expect_trivial=accept), results=encoding_cases)
+
+    # Original fixture: empty scriptSig at byte 41, output count at byte 46.
+    encoding("input_script_252", True, payment[:41] + b"\xfc" + b"\x61" * 252 + payment[42:])
+    encoding("input_script_253", True, payment[:41] + b"\xfd\xfd\x00" + b"\x61" * 253 + payment[42:])
+    extra_output = struct.pack("<Q", 0) + b"\xfd\xfd\x00" + b"\x61" * 253
+    encoding("output_script_253", True, payment[:46] + b"\x03" + payment[47:-4] + extra_output + payment[-4:])
+    extra_outputs = (struct.pack("<Q", 0) + b"\x00") * 14
+    many_inputs = b"".join(bytes([i]) * 32 + payment[37:46] for i in range(16))
+    encoding("sixteen_inputs_and_outputs", True,
+             payment[:4] + b"\x10" + many_inputs + b"\x10" + payment[47:-4] + extra_outputs + payment[-4:])
+    encoding("reject_nonminimal_input", False, payment[:41] + b"\xfd\x00\x00" + payment[42:])
+    encoding("reject_u32_input_length", False, payment[:41] + b"\xfe\x00\x00\x00\x00" + payment[42:])
+    encoding("reject_nonminimal_output", False, payment[:55] + b"\xfd\x16\x00" + payment[56:])
+    encoding("reject_u32_output_length", False, payment[:55] + b"\xfe\x16\x00\x00\x00" + payment[56:])
+    encoding("reject_unstripped_segwit", False, payment[:4] + b"\x00\x01" + payment[4:])
+    encoding("reject_signed_satoshis", False, payment[:47] + struct.pack("<Q", 1 << 63) + payment[55:])
+    encoding("reject_above_supply", False, payment[:47] + struct.pack("<Q", 2100000000000001) + payment[55:])
+    encoding("reject_truncated_locktime", False, payment[:-1])
+    encoding("reject_64_byte_payment", False, payment[:64])
+    encoding("reject_short_coinbase", False, cb=coinbase[:41])
+    encoding("reject_64_byte_coinbase", False, cb=coinbase[:64])
+    encoding("reject_coinbase_input_count", False, cb=coinbase[:4] + b"\x02" + coinbase[5:])
+    encoding("reject_coinbase_prevout_hash", False, cb=coinbase[:5] + b"\x01" + coinbase[6:])
+    encoding("reject_coinbase_prevout_index", False, cb=coinbase[:37] + b"\x00" + coinbase[38:])
+
     # ------------------------------------------------------------------
     # T2-02 & T2-03: REAL BITCOIN MAINNET RETARGET #977,760 (485 * 2016)
     # CROSS-EPOCH REORG & AUTHENTICATED `forkWin` PROOFS ON `v14_bitcoin_header_relay.es`!
@@ -594,6 +647,171 @@ def run_suite() -> dict:
     bad_ctx["preHeader"]["timestamp"] = (int(info_61["n_time"]) + 600) * 1000
     run_case("v14_relay_t2_03_reject_tampered_reorg_avl_proof", relay_src, True, bad_ctx, lambda v: assert_sigma_prop_exact(v, expect_trivial=False), allow_error=True)
 
+    # Replace eight distinct orphan records. Only the incumbent suffix is synthetic.
+    # The challenger uses all nine linked mainnet headers, including the retarget.
+    staged_cases: list[dict] = []
+    first, fork, split, old_tip, winner = 977749, 977752, 977758, 977760, 977761
+    history = {h: parse_btc_header(raw) for h, raw in hdrs_raw.items()}
+    records = {}
+    work = 1 << 70
+    for h in range(first, winner + 1):
+        header = history[h]
+        assert header["pow_ok"]
+        if h > first:
+            assert header["prev_hash_internal"] == history[h - 1]["hash_internal"]
+        work += header["work"]
+        epoch = ep484_start_time if h < old_tip else info_60["n_time"]
+        records[h] = (header["hash_internal"] + header["merkle_root_internal"] +
+                      work.to_bytes(32, "big") + struct.pack(">III", header["n_time"], header["n_bits"], epoch))
+    assert records[winner] == rec108_61
+
+    def key(h: int) -> bytes:
+        return struct.pack(">Q", h + 1)
+
+    def incumbent(*, forged_parent: bool = False, absent_parent: bool = False) -> ScorexBatchAVLProver:
+        tree = ScorexBatchAVLProver(key_length=8, value_length_opt=108)
+        for h in range(first, old_tip + 1):
+            if absent_parent and h == fork:
+                continue
+            rec = records[h]
+            if h > fork or (forged_parent and h == fork):
+                rec = dsha256(b"orphan" + key(h)) + rec[32:]
+            tree.insert(key(h), rec)
+        tree.generate_proof()
+        return tree
+
+    def stage_box(digest: bytes, pending: bytes = b"", *, height: int = old_tip,
+                  canonical: bool = True) -> dict:
+        rec = records[height]
+        tip = dsha256(b"orphan" + key(height)) if canonical else rec[:32]
+        return make_ergo_box(
+            value=10_000_000, ergo_tree_hex=relay_tree, creation_height=1_937_800,
+            assets=[{"tokenId": relay_nft, "amount": 1}],
+            registers={
+                "R4": sigma_coll_byte(tip),
+                "R5": sigma_coll_long([height, *struct.unpack(">II", rec[100:])]),
+                "R6": sigma_coll_long([history[h]["n_time"] for h in range(max(first, height - 10), height + 1)]),
+                "R7": sigma_big_int(int.from_bytes(rec[64:96], "big")),
+                "R8": sigma_avl_tree(digest, tree_flags=7, key_length=8, value_length_opt=108),
+                "R9": sigma_coll_byte(pending),
+            },
+            tx_id_hex=blake2b256(digest + pending + tip).hex(),
+        )
+
+    def batch(tree: ScorexBatchAVLProver, parent: int, last: int, *, bad_nonce: bool = False,
+              window: int = 11, allow_absent: bool = False) -> dict:
+        oldest = max(first, parent - window + 1)
+        length = parent - oldest + 1
+        for h in range(oldest, parent + 1):
+            value = tree.lookup(key(h))
+            assert value is not None or allow_absent
+        if length < 11:
+            tree.lookup(key(oldest - 1))
+        lookup = tree.generate_proof()
+        raw = bytearray(b"".join(hdrs_raw[h] for h in range(parent + 1, last + 1)))
+        if bad_nonce:
+            raw[-1] ^= 1
+            assert not parse_btc_header(bytes(raw[-80:]))["pow_ok"]
+        for h in range(parent + 1, min(old_tip, last) + 1):
+            rec = records[h]
+            if bad_nonce and h == last:
+                # Supply the matching digest even for the invalid header.
+                rec = dsha256(bytes(raw[-80:])) + rec[32:]
+            tree.update(key(h), rec)
+        update = tree.generate_proof() if parent < old_tip else b""
+        for h in range(max(old_tip, parent) + 1, last + 1):
+            tree.insert(key(h), records[h])
+        insert = tree.generate_proof() if last > old_tip else b""
+        packed = struct.pack(">H", len(lookup)) + lookup + struct.pack(">H", len(update)) + update + insert
+        return {"0": sigma_coll_byte(bytes(raw)), "1": sigma_coll_byte(packed),
+                "2": sigma_coll_long([2, fork, length] if parent == fork else [2, length])}
+
+    def staged(name: str, accept: bool, before: dict, after: dict, extension: dict,
+               now: int = info_61["n_time"]) -> None:
+        ctx = make_ergo_like_context(
+            height=1_937_800, timestamp_ms=now * 1000, boxes_to_spend=[before, sponsor_in],
+            outputs=[after, fee_box], extension=extension,
+        )
+        assert_fixture_balanced(ctx)
+        run_case("v14_relay_" + name, relay_src, not accept, ctx,
+                 lambda v: assert_sigma_prop_exact(v, expect_trivial=accept), results=staged_cases)
+
+    def pending_at(h: int, tree: ScorexBatchAVLProver) -> bytes:
+        return struct.pack(">Q", h) + tree.digest()
+
+    challenge = incumbent()
+    original = challenge.digest()
+    before = stage_box(original)
+    tx1 = batch(challenge, fork, split)
+    staged_digest = challenge.digest()
+    assert staged_digest != original
+    staged_box = stage_box(original, pending_at(split, challenge))
+    limit = max(history[h]["n_time"] for h in range(fork + 1, split + 1)) - 7200
+    staged("stage_six_of_eight_at_time_limit", True, before, staged_box, tx1, limit)
+    tx2 = batch(challenge, split, winner)
+    assert challenge.digest() == digest_at_61
+    promoted = stage_box(digest_at_61, height=winner, canonical=False)
+    staged("promote_nine_over_eight_retarget", True, staged_box, promoted, tx2)
+    staged("reject_early_promotion", False, before,
+           stage_box(staged_digest, height=split, canonical=False), tx1)
+    staged("reject_time_plus_7201", False, before, staged_box, tx1, limit - 1)
+    bad_pow = incumbent()
+    invalid = batch(bad_pow, fork, split, bad_nonce=True)
+    staged("reject_staged_bad_pow", False, before, stage_box(original, pending_at(split, bad_pow)), invalid)
+    # A valid proof authenticates a different parent hash. All PoW and proposed
+    # successor fields are consistent with the supplied headers except linkage.
+    forged = incumbent(forged_parent=True)
+    wrong = forged.digest()
+    wrong_tx = batch(forged, fork, split)
+    staged("reject_forged_ancestor", False, stage_box(wrong), stage_box(wrong, pending_at(split, forged)), wrong_tx)
+    absent = incumbent(absent_parent=True)
+    absent_digest = absent.digest()
+    absent_tx = batch(absent, fork, split, allow_absent=True)
+    staged("reject_ancestor_absent_from_r8", False, stage_box(absent_digest),
+           stage_box(absent_digest, pending_at(split, absent)), absent_tx)
+    staged("reject_unverified_stage_digest", False, before, stage_box(original, struct.pack(">Q", split) + original), tx1)
+    staged("reject_wrong_promoted_avl", False, staged_box, stage_box(original, height=winner, canonical=False), tx2)
+    staged("reject_uncleared_stage", False, staged_box,
+           stage_box(digest_at_61, struct.pack(">Q", split) + staged_digest, height=winner, canonical=False), tx2)
+    truncated = incumbent()
+    batch(truncated, fork, split)
+    truncated_tx = batch(truncated, split, winner, window=3)
+    staged("reject_truncated_staged_mtp", False, staged_box, promoted, truncated_tx)
+
+    # Each canonical register must remain unchanged while accumulating work.
+    for reg in ("R4", "R5", "R6", "R7", "R8"):
+        altered = dict(staged_box, additionalRegisters=dict(staged_box["additionalRegisters"]))
+        altered["additionalRegisters"][reg] = promoted["additionalRegisters"][reg]
+        staged("reject_stage_mutates_" + reg.lower(), False, before, altered, tx1)
+
+    # Restart over an occupied slot, then take an alternate route through a tie.
+    alt = incumbent()
+    shorter = batch(alt, fork, split - 1)
+    replaced = stage_box(original, pending_at(split - 1, alt))
+    staged("replace_occupied_stage", True, staged_box, replaced, shorter)
+    tie_tx = batch(alt, split - 1, old_tip)
+    tied = stage_box(original, pending_at(old_tip, alt))
+    assert alt.digest() == digest_at_60
+    staged("continue_to_equal_work", True, replaced, tied, tie_tx)
+    staged("reject_tied_promotion", False, replaced, stage_box(digest_at_60, canonical=False), tie_tx)
+    beyond = batch(alt, old_tip, winner)
+    staged("promote_after_tie", True, tied, promoted, beyond)
+
+    def box_bytes(box: dict) -> int:
+        # Exact ErgoBox serialization, including the transaction reference.
+        tokens = box["assets"]
+        registers = box["additionalRegisters"]
+        return (len(vlq_encode(box["value"])) + len(bytes.fromhex(box["ergoTree"])) +
+                len(vlq_encode(box["creationHeight"])) + len(vlq_encode(len(tokens))) +
+                sum(32 + len(vlq_encode(t["amount"])) for t in tokens) +
+                len(vlq_encode(len(registers))) + sum(len(bytes.fromhex(v)) for v in registers.values()) +
+                32 + len(vlq_encode(box["index"])))
+
+    sample_sizes = {"bill_two_collateral_tokens": box_bytes(v14_in),
+                    "bill_67_byte_destination": box_bytes(make_v14_box(spk=b"\x00" * 67)),
+                    "relay_canonical": box_bytes(before), "relay_staged": box_bytes(staged_box)}
+    assert max(sample_sizes.values()) <= 4096, sample_sizes
+
     def counts(rows: list[dict]) -> dict:
         return {
             "cases_total": len(rows),
@@ -604,7 +822,10 @@ def run_suite() -> dict:
     return {
         "schema": "valun-v14-btc-spv-vm-proofs/2",
         "compiler": manifest["compiler"],
+        "ergo_jar_sha256": hashlib.sha256(ERGO_JAR.read_bytes()).hexdigest(),
         "tree_version": 3,
+        "max_proposition_bytes": 4096,
+        "sample_serialized_box_bytes": sample_sizes,
         "settlement_fixture": "Synthetic tagged payments and relay states using historical block fields",
         "min_work_per_required_successor": str(V14_WORK_PER_SUCCESSOR),
         "relay_abi_credit": "Composes with MIT a-shannon/ergo-bitcoin-spv BitcoinHeaderRelay (108B cross-epoch authenticated AvlTree 0x07)",
@@ -632,11 +853,71 @@ def run_suite() -> dict:
         **counts(cases),
         "cases": cases,
         "finality": {**counts(finality_cases), "cases": finality_cases},
-        "combined": counts(cases + finality_cases),
+        "encoding": {**counts(encoding_cases), "cases": encoding_cases},
+        "combined": counts(cases + finality_cases),  # Pinned original 34.
+        "staged": {
+            "fixture": "Synthetic eight-block incumbent suffix, recorded nine-header challenger",
+            "fork_height": fork, "incumbent_height": old_tip, "promoted_height": winner,
+            "batch_sizes": [split - fork, winner - split],
+            "canonical_digest": original.hex(), "staged_digest": staged_digest.hex(),
+            "promoted_digest": challenge.digest().hex(),
+            **counts(staged_cases), "cases": staged_cases,
+        },
+        "all_cases": counts(cases + finality_cases + staged_cases + encoding_cases),
     }
 
 
+def verify_v17_compatibility() -> int:
+    """Run the unchanged V17 main; retain its receipt inside the allowed V14 file.
+
+    The V17 verifier normally overwrites its own historical receipt. Capture only
+    that output and require its package copies to be identical, keeping this task
+    scoped to V14 files without changing any V17 scenario or validation.
+    """
+    from contracts import verify_v17_batch_btc_vm as vm
+
+    class Capture:
+        report: dict
+
+        def write_text(self, text: str, **kwargs) -> None:
+            self.report = json.loads(text)
+
+    capture = Capture()
+    original_output, original_copy = vm.PROOFS_OUT, shutil.copy2
+
+    def identical_copy(source, destination):
+        if pathlib.Path(source).read_bytes() != pathlib.Path(destination).read_bytes():
+            raise ValueError(f"out-of-scope V17 package copy would change: {destination}")
+        return destination
+
+    vm.PROOFS_OUT = capture
+    shutil.copy2 = identical_copy
+    try:
+        status = vm.main()
+    finally:
+        vm.PROOFS_OUT, shutil.copy2 = original_output, original_copy
+    if status != 0:
+        return status
+    report = capture.report
+    if report["cases_total"] != 33 or report["cases_passed"] != 33:
+        raise ValueError("expected all 33 unchanged V17 VM scenarios")
+    result = json.loads(PROOFS_OUT.read_text(encoding="utf-8"))
+    result["v17_compatibility"] = {
+        "verifier": "contracts/verify_v17_batch_btc_vm.py (unmodified main)",
+        "verifier_sha256": hashlib.sha256(pathlib.Path(vm.__file__).read_bytes()).hexdigest(),
+        "v14_ergo_tree_blake2b256": result["v14_contract"]["ergo_tree_blake2b256"],
+        "ergo_jar_sha256": hashlib.sha256(ERGO_JAR.read_bytes()).hexdigest(),
+        **{k: report[k] for k in ("cases_total", "cases_passed", "adversarial_rejections", "results")},
+        "recovery": {k: v for k, v in report["recovery"].items() if k != "results"},
+    }
+    PROOFS_OUT.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    shutil.copy2(PROOFS_OUT, PKG_DATA / PROOFS_OUT.name)
+    return 0
+
+
 def main() -> int:
+    if "--v17-compatibility" in sys.argv:
+        return verify_v17_compatibility()
     api_key_hash = blake2b256(API_KEY.encode("utf-8")).hex()
     with tempfile.TemporaryDirectory(prefix="valun-v14-vm-") as tmp:
         tmp_path = pathlib.Path(tmp)
@@ -656,6 +937,7 @@ scorex {{
   network {{
     bindAddress = "127.0.0.1:{P2P_PORT}"
     knownPeers = []
+    upnpEnabled = false
     maxConnections = 0
   }}
   restApi {{
@@ -668,6 +950,7 @@ scorex {{
         )
         proc = subprocess.Popen(
             ["java", "-Xmx1G", "-jar", str(ERGO_JAR), "--mainnet", "-c", str(conf)],
+            cwd=tmp,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -676,8 +959,8 @@ scorex {{
             ready = False
             while time.monotonic() < deadline:
                 try:
-                    code, _ = http_json("GET", "/info")
-                    if code == 200:
+                    code, info = http_json("GET", "/info")
+                    if code == 200 and isinstance(info, dict) and info.get("appVersion") == "6.0.8":
                         ready = True
                         break
                 except Exception:
@@ -692,11 +975,9 @@ scorex {{
                 "v14_btc_settled_real_bill.es",
                 "v14_bitcoin_header_relay.es",
                 "V14_BTC_SPV_VM_PROOFS.json",
-                "btc_mainnet_980061_spv_fixture.json",
-                "btc_mainnet_977760_retarget_fixture.json",
             ):
                 shutil.copy2(CONTRACTS_DIR / fn, PKG_DATA / fn)
-            total = result["combined"]
+            total = result["all_cases"]
             print(f"\nSUMMARY: {total['cases_passed']}/{total['cases_total']} V14 VM proofs passed "
                   f"({total['adversarial_rejections']} adversarial rejections)")
             return 0 if total["cases_passed"] == total["cases_total"] else 1
