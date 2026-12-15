@@ -18,13 +18,15 @@ Closes the #1 cryptographic vulnerability in naive Pedersen-only confidential ba
 from __future__ import annotations
 
 import hmac
-import os
 import time
 from typing import Any, Sequence
 
 from .cbor import blake2b256
 from .clearing import ClearingEdge, solve_canonical_circulation
-from .schnorr import G, KeyPair, N, P, Point, decode_point, encode_point, schnorr_sign, schnorr_verify
+from .schnorr import (
+    G, KeyPair, N, P, Point, _nonce_aux_rand, decode_point, encode_point,
+    hedged_nonce_scalar, schnorr_verify,
+)
 from .treasury import compute_settlement_fee_split
 from .zk_privacy import H_POINT, NUMS_H_HEX, _rand_scalar, pedersen_commit
 
@@ -267,6 +269,7 @@ def prove_pedersen_range64(
     blinding: int | None = None,
     bit_length: int = 64,
     context_tag: bytes = RANGE64_DOMAIN,
+    aux_rand: bytes | None = None,
 ) -> dict[str, Any]:
     """Prove `0 <= value < 2^bit_length` in 100% Zero Knowledge over Pedersen commitment `C = v*H + r*G`.
 
@@ -286,8 +289,21 @@ def prove_pedersen_range64(
     t0 = time.perf_counter()
     c_bytes, r_total = fast_pedersen_commit(value, blinding)
 
+    # All bits share one root challenge. Derive the whole decomposition and
+    # simulations from the opening and one draw, so none can vary independently.
+    aux_rand = _nonce_aux_rand(aux_rand)
+    context_tag = bytes(context_tag)
+    statement = context_tag + bytes([bit_length]) + c_bytes
+    secret = r_total.to_bytes(32, "big")
+
+    def bit_scalar(role: bytes, index: int) -> int:
+        return hedged_nonce_scalar(
+            secret, c_bytes, statement, domain=b"valun/v16/range/1/" + role,
+            aux_rand=aux_rand, salt=index.to_bytes(4, "big"),
+        )
+
     # Choose bit blindings summing with powers of 2 to r_total mod N
-    bit_r: list[int] = [_rand_scalar() for _ in range(bit_length - 1)]
+    bit_r = [bit_scalar(b"blind", i) for i in range(bit_length - 1)]
     weighted_sum = 0
     for i, ri in enumerate(bit_r):
         weighted_sum = (weighted_sum + (ri << i)) % N
@@ -316,13 +332,13 @@ def prove_pedersen_range64(
         c_jacs.append(ci_j)
 
         # For real branch bi: A_bi = k * G
-        ki = _rand_scalar()
+        ki = bit_scalar(b"real", i)
         real_k[i] = ki
         a_real = _fast_mul_g_jac(ki)
 
         # For simulated branch (1 - bi): pick random e_sim, z_sim -> A_sim = z_sim*G - e_sim*P_sim
-        ei = _rand_scalar()
-        zi = _rand_scalar()
+        ei = bit_scalar(b"sim-e", i)
+        zi = bit_scalar(b"sim-z", i)
         sim_e[i] = ei
         sim_z[i] = zi
         # Target point P_0 = C_i (when bit=0), P_1 = C_i - H (when bit=1)
@@ -345,7 +361,7 @@ def prove_pedersen_range64(
     a_enc = encoded_all[bit_length:]
 
     # Single Fiat-Shamir root challenge committing to C, all C_i, and all (A_i0, A_i1)
-    transcript = context_tag + bytes([bit_length]) + c_bytes + b"".join(c_enc) + b"".join(a_enc)
+    transcript = statement + b"".join(c_enc) + b"".join(a_enc)
     e_root_bytes = blake2b256(transcript)
 
     e0_list: list[str] = []

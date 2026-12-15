@@ -20,8 +20,6 @@ Security Architecture (`ProtocolBoundedBankSigner`):
 from __future__ import annotations
 
 import hmac
-import os
-import secrets
 from typing import Any, Sequence
 
 from .cbor import blake2b256
@@ -32,7 +30,10 @@ from .ergo_mainnet import (
     decode_sigma_group_element,
 )
 from .ergo_tx import p2pk_ergo_tree_hex, sigma_byte, sigma_long, vlq_encode
-from .schnorr import G, N, P, _point_add, _point_mul, decode_point, encode_point, validate_pubkey
+from .schnorr import (
+    G, N, P, _nonce_aux_rand, _point_add, _point_mul, decode_point, encode_point,
+    hedged_nonce_scalar, validate_pubkey,
+)
 from .treasury import OWNER_TREASURY_PUBKEY_HEX
 from .zk_privacy import H_POINT
 
@@ -191,11 +192,6 @@ def compute_tx_id(tx: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _rand_scalar() -> int:
-    # T3-06: Rejection-free uniform sampling in [1, N-1] via secrets.randbelow
-    return secrets.randbelow(N - 1) + 1
-
-
 def _ergo_prop_prove_dlog(pubkey33: bytes) -> bytes:
     """Exact `ErgoTree(ErgoTreeHeader::v0(true), Const(SigmaProp(ProveDlog(pk))))` bytes (39B)."""
     validate_pubkey(pubkey33)
@@ -243,7 +239,7 @@ def _xor_bytes24(items: Sequence[bytes]) -> bytes:
     return bytes(acc)
 
 
-def prove_dlog_sigma(secret_bytes32: bytes, message: bytes, *, nonce_scalar: int | None = None) -> bytes:
+def prove_dlog_sigma(secret_bytes32: bytes, message: bytes, *, aux_rand: bytes | None = None) -> bytes:
     """Produce a consensus-exact 56-byte Ergo L1 `ProveDlog` Sigma proof (`24B e || 32B z`)."""
     if len(secret_bytes32) != 32:
         raise SigmaProverError("secret_bytes32 must be 32 bytes", error_code="E_BAD_SECRET")
@@ -252,9 +248,10 @@ def prove_dlog_sigma(secret_bytes32: bytes, message: bytes, *, nonce_scalar: int
         raise SigmaProverError("secret scalar out of secp256k1 range", error_code="E_BAD_SECRET")
 
     pk33 = encode_point(_point_mul(x, G))
-    r = _rand_scalar() if nonce_scalar is None else (int(nonce_scalar) % N)
-    if r == 0:
-        raise SigmaProverError("nonce scalar must be non-zero", error_code="E_BAD_NONCE")
+    message = bytes(message)
+    r = hedged_nonce_scalar(
+        x.to_bytes(32, "big"), pk33, message, domain=b"valun/ergo/dlog/1", aux_rand=aux_rand, salt=bytes(4)
+    )
     a33 = encode_point(_point_mul(r, G))
 
     fs = _fs_leaf(_ergo_prop_prove_dlog(pk33), a33)
@@ -294,12 +291,13 @@ def prove_cand_dlog_sigma(
     secrets_bytes32: Sequence[bytes],
     message: bytes,
     *,
-    nonces: Sequence[int] | None = None,
+    aux_rand: bytes | None = None,
 ) -> bytes:
     """Produce a consensus-exact `(24 + 32*k)`-byte Ergo L1 `CAND(ProveDlog(pk_0), ...)` Sigma proof."""
     if len(secrets_bytes32) < 2:
         raise SigmaProverError("CAND requires at least 2 ProveDlog children", error_code="E_BAD_CAND")
     xs: list[int] = []
+    pubkeys: list[bytes] = []
     rs: list[int] = []
     leaves: list[bytes] = []
 
@@ -309,12 +307,19 @@ def prove_cand_dlog_sigma(
         x = int.from_bytes(sb, "big")
         if not (1 <= x < N):
             raise SigmaProverError(f"secret[{idx}] out of secp256k1 range", error_code="E_BAD_SECRET")
-        r = _rand_scalar() if nonces is None else (int(nonces[idx]) % N)
-        if r == 0:
-            raise SigmaProverError(f"nonce[{idx}] must be non-zero", error_code="E_BAD_NONCE")
-        pk33 = encode_point(_point_mul(x, G))
-        a33 = encode_point(_point_mul(r, G))
         xs.append(x)
+        pubkeys.append(encode_point(_point_mul(x, G)))
+
+    # A sibling change also changes the shared challenge, even at a fixed index.
+    statement = blake2b256(b"".join(pubkeys))
+    aux_rand = _nonce_aux_rand(aux_rand)
+    message = bytes(message)
+    for idx, (x, pk33) in enumerate(zip(xs, pubkeys)):
+        r = hedged_nonce_scalar(
+            x.to_bytes(32, "big"), pk33, message, domain=b"valun/ergo/cand/1",
+            aux_rand=aux_rand, salt=statement + idx.to_bytes(4, "big"),
+        )
+        a33 = encode_point(_point_mul(r, G))
         rs.append(r)
         leaves.append(_fs_leaf(_ergo_prop_prove_dlog(pk33), a33))
 
@@ -364,6 +369,8 @@ def prove_dht_sigma(
     u33: bytes,
     v33: bytes,
     message: bytes,
+    *,
+    aux_rand: bytes | None = None,
 ) -> bytes:
     """Produce a consensus-exact 56-byte Ergo L1 `ProveDHTuple(g, h, u, v)` Sigma proof."""
     if len(secret_bytes32) != 32:
@@ -374,14 +381,40 @@ def prove_dht_sigma(
     g_pt, h_pt = decode_point(g33), decode_point(h33)
     if encode_point(_point_mul(x, g_pt)) != u33 or encode_point(_point_mul(x, h_pt)) != v33:
         raise SigmaProverError("DHT witness does not satisfy u=x*g and v=x*h", error_code="E_DHT_WITNESS_MISMATCH")
-    r = _rand_scalar()
+    prop = _ergo_prop_prove_dht(g33, h33, u33, v33)
+    message = bytes(message)
+    r = hedged_nonce_scalar(
+        x.to_bytes(32, "big"), u33, message, domain=b"valun/ergo/dht/1",
+        aux_rand=aux_rand, salt=blake2b256(prop) + bytes(4),
+    )
     a33 = encode_point(_point_mul(r, g_pt))
     b33 = encode_point(_point_mul(r, h_pt))
-    fs = _fs_leaf(_ergo_prop_prove_dht(g33, h33, u33, v33), a33 + b33)
+    fs = _fs_leaf(prop, a33 + b33)
     e_bytes = blake2b256(fs + message)[:SOUNDNESS_BYTES]
     e = int.from_bytes(e_bytes, "big")
     z = (r + e * x) % N
     return e_bytes + z.to_bytes(32, "big")
+
+
+def verify_dht_sigma(
+    g33: bytes, h33: bytes, u33: bytes, v33: bytes, message: bytes, proof56: bytes
+) -> bool:
+    """Verify both commitments of an Ergo ProveDHTuple proof."""
+    if not isinstance(proof56, (bytes, bytearray)) or len(proof56) != SOUNDNESS_BYTES + 32:
+        return False
+    e_bytes = proof56[:SOUNDNESS_BYTES]
+    e = int.from_bytes(e_bytes, "big")
+    z = int.from_bytes(proof56[SOUNDNESS_BYTES:], "big")
+    if z >= N:
+        return False
+    try:
+        prop = _ergo_prop_prove_dht(g33, h33, u33, v33)
+        a = _point_add(_point_mul(z, decode_point(g33)), _point_mul(-e, decode_point(u33)))
+        b = _point_add(_point_mul(z, decode_point(h33)), _point_mul(-e, decode_point(v33)))
+        fs = _fs_leaf(prop, encode_point(a) + encode_point(b))
+        return hmac.compare_digest(blake2b256(fs + message)[:SOUNDNESS_BYTES], e_bytes)
+    except (ValueError, TypeError):
+        return False
 
 
 def prove_cor_dlog_sigma(
@@ -389,11 +422,26 @@ def prove_cor_dlog_sigma(
     real_secret_bytes32: bytes,
     ring_pubkeys33: Sequence[bytes],
     message: bytes,
+    *,
+    aux_rand: bytes | None = None,
 ) -> bytes:
     """Produce a consensus-exact `(56*k)`-byte Ergo L1 left-nested binary
     `COR(...COR(ProveDlog(pk_0), ProveDlog(pk_1))..., ProveDlog(pk_{k-1}))` DFS `SigSerializer`
     proof (`e_root || prefix_xor[k-2] || ... || prefix_xor[0] || z_0 || ... || z_{k-1}`) (T3-06).
     """
+    return _prove_ring(real_index, real_secret_bytes32, ring_pubkeys33, message, aux_rand)
+
+
+def _prove_ring(
+    real_index: int,
+    real_secret_bytes32: bytes,
+    ring_pubkeys33: Sequence[bytes],
+    message: bytes,
+    aux_rand: bytes | None,
+    co_secret32: bytes | None = None,
+) -> bytes:
+    ring_pubkeys33 = tuple(bytes(pk) for pk in ring_pubkeys33)
+    message = bytes(message)
     k = len(ring_pubkeys33)
     if k < 2:
         raise SigmaProverError("COR ring requires at least 2 pubkeys", error_code="E_BAD_COR")
@@ -410,7 +458,26 @@ def prove_cor_dlog_sigma(
     if pk_real != ring_pubkeys33[real_index]:
         raise SigmaProverError("real secret does not match ring_pubkeys33[real_index]", error_code="E_COR_KEY_MISMATCH")
 
-    r_real = _rand_scalar()
+    co_pk33 = b""
+    if co_secret32 is not None:
+        x_co = int.from_bytes(co_secret32, "big")
+        if len(co_secret32) != 32 or not 1 <= x_co < N:
+            raise SigmaProverError("invalid co-secret", error_code="E_BAD_SECRET")
+        co_pk33 = encode_point(_point_mul(x_co, G))
+
+    # All leaves, including simulations, must replay together if entropy repeats.
+    # Include the real index even for the co-signer and rings with repeated keys.
+    aux_rand = _nonce_aux_rand(aux_rand)
+    domain = b"valun/ergo/cand-cor/1" if co_pk33 else b"valun/ergo/cor/1"
+    statement = blake2b256(real_index.to_bytes(4, "big") + b"".join(ring_pubkeys33) + co_pk33)
+
+    def ring_scalar(role: bytes, index: int) -> int:
+        return hedged_nonce_scalar(
+            x_real.to_bytes(32, "big"), pk_real, message, domain=domain + role,
+            aux_rand=aux_rand, salt=statement + index.to_bytes(4, "big"),
+        )
+
+    r_real = ring_scalar(b"/real", real_index)
     a_real33 = encode_point(_point_mul(r_real, G))
     e_list: list[bytes] = [b""] * k
     z_list: list[int] = [0] * k
@@ -420,8 +487,8 @@ def prove_cor_dlog_sigma(
         if idx == real_index:
             leaves[idx] = _fs_leaf(_ergo_prop_prove_dlog(pk33), a_real33)
         else:
-            e_sim = os.urandom(SOUNDNESS_BYTES)
-            z_sim = _rand_scalar()
+            e_sim = ring_scalar(b"/sim-e", idx).to_bytes(32, "big")[:SOUNDNESS_BYTES]
+            z_sim = ring_scalar(b"/sim-z", idx)
             e_sim_int = int.from_bytes(e_sim, "big")
             epk = _point_mul(e_sim_int, decode_point(pk33))
             if epk is None:
@@ -438,7 +505,15 @@ def prove_cor_dlog_sigma(
     cor_node = leaves[0]
     for leaf_b in leaves[1:]:
         cor_node = _fs_cor([cor_node, leaf_b])
-    e_root = blake2b256(cor_node + message)[:SOUNDNESS_BYTES]
+    root = cor_node
+    if co_secret32 is not None:
+        r_co = hedged_nonce_scalar(
+            x_co.to_bytes(32, "big"), co_pk33, message, domain=domain + b"/co",
+            aux_rand=aux_rand, salt=statement + k.to_bytes(4, "big"),
+        )
+        co_leaf = _fs_leaf(_ergo_prop_prove_dlog(co_pk33), encode_point(_point_mul(r_co, G)))
+        root = _fs_cand([cor_node, co_leaf])
+    e_root = blake2b256(root + message)[:SOUNDNESS_BYTES]
     other_es = [e_list[i] for i in range(k) if i != real_index]
     e_real = _xor_bytes24([e_root, *other_es])
     e_real_int = int.from_bytes(e_real, "big")
@@ -459,6 +534,9 @@ def prove_cor_dlog_sigma(
         out.extend(px)
     for z_i in z_list:
         out.extend(z_i.to_bytes(32, "big"))
+    if co_secret32 is not None:
+        z_co = (r_co + int.from_bytes(e_root, "big") * x_co) % N
+        out.extend(z_co.to_bytes(32, "big"))
     return bytes(out)
 
 
@@ -513,82 +591,16 @@ def prove_cand_cor_dlog_sigma(
     ring_pubkeys33: Sequence[bytes],
     co_secret32: bytes,
     message: bytes,
+    *,
+    aux_rand: bytes | None = None,
 ) -> bytes:
     """Produce a consensus-exact `(24 + (k-1)*56 + 32 + 32)`-byte Ergo L1
     `CAND(COR(ProveDlog(pk_0), ..., ProveDlog(pk_{k-1})), ProveDlog(coPk))` Sigma proof
     (exact 256B spending proof for V15 / V17 Path 2 Anonymous 1-of-4 House Ring Factoring!).
     """
-    k = len(ring_pubkeys33)
-    if k < 2 or not (0 <= real_index < k):
-        raise SigmaProverError("invalid COR ring parameters", error_code="E_BAD_COR")
-    if len(real_ring_secret32) != 32 or len(co_secret32) != 32:
-        raise SigmaProverError("secrets must be 32 bytes", error_code="E_BAD_SECRET")
-    x_real = int.from_bytes(real_ring_secret32, "big")
-    x_co = int.from_bytes(co_secret32, "big")
-    if not (1 <= x_real < N) or not (1 <= x_co < N):
-        raise SigmaProverError("secret scalar out of secp256k1 range", error_code="E_BAD_SECRET")
-    for pk in ring_pubkeys33:
-        validate_pubkey(pk)
-    if encode_point(_point_mul(x_real, G)) != ring_pubkeys33[real_index]:
-        raise SigmaProverError("real_ring_secret32 does not match ring_pubkeys33[real_index]", error_code="E_COR_KEY_MISMATCH")
-    co_pk33 = encode_point(_point_mul(x_co, G))
-
-    r_real = _rand_scalar()
-    a_real33 = encode_point(_point_mul(r_real, G))
-    r_co = _rand_scalar()
-    a_co33 = encode_point(_point_mul(r_co, G))
-
-    e_list: list[bytes] = [b""] * k
-    z_list: list[int] = [0] * k
-    cor_leaves: list[bytes] = [b""] * k
-    for idx, pk33 in enumerate(ring_pubkeys33):
-        if idx == real_index:
-            cor_leaves[idx] = _fs_leaf(_ergo_prop_prove_dlog(pk33), a_real33)
-        else:
-            e_sim = os.urandom(SOUNDNESS_BYTES)
-            z_sim = _rand_scalar()
-            epk = _point_mul(int.from_bytes(e_sim, "big"), decode_point(pk33))
-            if epk is None:
-                raise SigmaProverError("degenerate ring point", error_code="E_BAD_COR")
-            a_sim = _point_add(_point_mul(z_sim, G), (epk[0], (-epk[1]) % P))
-            if a_sim is None:
-                raise SigmaProverError("degenerate ring commitment", error_code="E_BAD_COR")
-            e_list[idx] = e_sim
-            z_list[idx] = z_sim
-            cor_leaves[idx] = _fs_leaf(_ergo_prop_prove_dlog(pk33), encode_point(a_sim))
-
-    # ErgoScript `h0 || h1 || ... || h_{k-1}` reduces to left-associative binary COR:
-    #   COR(...COR(COR(h0, h1), h2)..., h_{k-1})
-    cor_node = cor_leaves[0]
-    for leaf_b in cor_leaves[1:]:
-        cor_node = _fs_cor([cor_node, leaf_b])
-    co_leaf = _fs_leaf(_ergo_prop_prove_dlog(co_pk33), a_co33)
-    fs_root = _fs_cand([cor_node, co_leaf])
-    e_root = blake2b256(fs_root + message)[:SOUNDNESS_BYTES]
-
-    other_es = [e_list[i] for i in range(k) if i != real_index]
-    e_real = _xor_bytes24([e_root, *other_es])
-    z_real = (r_real + int.from_bytes(e_real, "big") * x_real) % N
-    e_list[real_index] = e_real
-    z_list[real_index] = z_real
-    z_co = (r_co + int.from_bytes(e_root, "big") * x_co) % N
-
-    # Exact Ergo SigSerializer positional layout for CAND(nested_left_COR(k), ProveDlog):
-    #   e_root (24B) || prefix_xor[k-2] || ... || prefix_xor[0] || z_0 || ... || z_{k-1} || z_co
-    # Verified bit-exact against real Ergo Mainnet TX 5369c643... & Rust ergo-lib!
-    out = bytearray(e_root)
-    prefix_xors: list[bytes] = []
-    acc = bytearray(SOUNDNESS_BYTES)
-    for idx in range(k - 1):
-        for b_i in range(SOUNDNESS_BYTES):
-            acc[b_i] ^= e_list[idx][b_i]
-        prefix_xors.append(bytes(acc))
-    for px in reversed(prefix_xors):
-        out.extend(px)
-    for z_i in z_list:
-        out.extend(z_i.to_bytes(32, "big"))
-    out.extend(z_co.to_bytes(32, "big"))
-    return bytes(out)
+    if co_secret32 is None:
+        raise SigmaProverError("missing co-secret", error_code="E_BAD_SECRET")
+    return _prove_ring(real_index, real_ring_secret32, ring_pubkeys33, message, aux_rand, co_secret32)
 
 
 def verify_cand_cor_dlog_sigma(

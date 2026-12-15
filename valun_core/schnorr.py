@@ -7,13 +7,12 @@ Matches `contract/basis.es`, `contract/basis-token.es`, and `basis_core::impls::
 - Verification: g^z == A * X^e on secp256k1.
 - ErgoScript signed-BigInt safety invariant: BOTH z[0] < 0x80 AND e[0] < 0x80
   (because ErgoScript's `byteArrayToBigInt` is signed two's-complement, and `.exp(negative)` throws).
-  `schnorr_sign` deterministically retries nonces (RFC 6979-style BLAKE2b counter) until both hold;
+  `schnorr_sign` retries hedged nonces with a distinct salt until both hold;
   `schnorr_verify` strictly rejects any signature where z[0] >= 0x80 or e[0] >= 0x80.
 """
 
 from __future__ import annotations
 
-import hashlib
 import os
 from dataclasses import dataclass
 
@@ -152,8 +151,51 @@ class KeyPair:
         return schnorr_sign(message, self.secret_bytes, self.pubkey)
 
 
-def schnorr_sign(message: bytes, secret_key: bytes, pubkey: bytes | None = None) -> bytes:
-    """Sign `message` producing 65-byte A33 || z32 guaranteed ErgoScript-compatible (z[0]<0x80 & e[0]<0x80)."""
+def _nonce_aux_rand(aux_rand: bytes | None) -> bytes:
+    """Sample once per proof so all commitments sharing a challenge vary together."""
+    if aux_rand is None:
+        aux_rand = os.urandom(32)
+    if not isinstance(aux_rand, bytes) or len(aux_rand) != 32:
+        raise CryptoError("aux_rand must be 32 bytes")
+    return aux_rand
+
+
+def hedged_nonce_scalar(
+    secret_bytes32: bytes,
+    pubkey33: bytes,
+    message: bytes,
+    *,
+    domain: bytes,
+    aux_rand: bytes | None = None,
+    salt: bytes = b"",
+) -> int:
+    """Derive a nonzero scalar with BIP340-style masking and Valun BLAKE2b tags.
+
+    Use a fixed domain per protocol and bind the full statement and leaf position
+    in compound proofs. Explicit auxiliary bytes are for reproducible vectors.
+    """
+    if len(secret_bytes32) != 32 or len(pubkey33) != 33:
+        raise CryptoError("nonce derivation requires a 32-byte secret and 33-byte public key")
+    if not domain:
+        raise CryptoError("nonce domain must be nonempty")
+    aux_rand = _nonce_aux_rand(aux_rand)
+    aux_mask = blake2b256(b"valun/hedged-nonce/aux/1:" + domain + aux_rand)
+    masked_sk = (int.from_bytes(secret_bytes32, "big") ^ int.from_bytes(aux_mask, "big")).to_bytes(32, "big")
+    prefix = b"valun/hedged-nonce/k/1:" + domain + masked_sk + pubkey33 + salt + blake2b256(message)
+    for ctr in range(1 << 32):
+        k = int.from_bytes(blake2b256(prefix + ctr.to_bytes(4, "big")), "big") % N
+        if k:
+            return k
+    raise CryptoError("exhausted hedged nonce counter")
+
+
+def schnorr_sign(
+    message: bytes, secret_key: bytes, pubkey: bytes | None = None, *, aux_rand: bytes | None = None
+) -> bytes:
+    """Sign with fresh entropy or explicit 32-byte auxiliary data for test vectors.
+
+    Return ErgoScript-compatible A33 || z32 with the high bits of z and e clear.
+    """
     if len(secret_key) != 32:
         raise CryptoError("secret_key must be 32 bytes")
     s = int.from_bytes(secret_key, "big")
@@ -164,16 +206,14 @@ def schnorr_sign(message: bytes, secret_key: bytes, pubkey: bytes | None = None)
         raise CryptoError("pubkey does not match secret_key")
     pub = derived_pub
 
-    # Deterministic nonce derivation with counter retry until both e and z have top bit 0
-    # (expected ~4 iterations since P(e[0]<0x80 and z[0]<0x80) = 1/4)
-    for counter in range(1, 10_000):
-        k_bytes = hashlib.blake2b(
-            b"valun/schnorr-nonce/v1\x00" + secret_key + pub + message + counter.to_bytes(4, "big"),
-            digest_size=32,
-        ).digest()
-        k = int.from_bytes(k_bytes, "big")
-        if not (1 <= k < N):
-            continue
+    # Separate the ErgoScript sign-bit retries from the scalar's zero retry.
+    aux_rand = _nonce_aux_rand(aux_rand)
+    message = bytes(message)
+    for counter in range(10_000):
+        k = hedged_nonce_scalar(
+            s.to_bytes(32, "big"), pub, message, domain=b"valun/schnorr/1",
+            aux_rand=aux_rand, salt=counter.to_bytes(4, "big"),
+        )
         a_point = _point_mul(k, G)
         a_bytes = encode_point(a_point)
         e_bytes = compute_challenge(a_bytes, message, pub)

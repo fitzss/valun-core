@@ -26,10 +26,12 @@ from .schnorr import (
     N,
     KeyPair,
     Point,
+    _nonce_aux_rand,
     _point_add,
     _point_mul,
     decode_point,
     encode_point,
+    hedged_nonce_scalar,
     schnorr_sign,
     schnorr_verify,
     validate_pubkey,
@@ -181,19 +183,25 @@ def prove_dh_tuple(
     secret_scalar: int,
     r_point33: bytes,
     domain: bytes = b"valun/v15/dh-tuple/1",
+    aux_rand: bytes | None = None,
 ) -> dict[str, Any]:
     """Generate a non-interactive Chaum-Pedersen ZK proof that `(G, R, x*G, x*R)` is a valid DH tuple."""
     x = int(secret_scalar) % N
     if x == 0:
         raise ValueError("secret_scalar must be non-zero mod N")
     r_pt = decode_point(r_point33)
+    r_point33 = bytes(r_point33)
+    domain = bytes(domain)
     p_pt = _point_mul(x, G)
     s_pt = _point_mul(x, r_pt)
     assert p_pt is not None and s_pt is not None
     p33 = encode_point(p_pt)
     s33 = encode_point(s_pt)
 
-    k = _rand_scalar()
+    k = hedged_nonce_scalar(
+        x.to_bytes(32, "big"), p33, domain + r_point33 + p33 + s33,
+        domain=b"valun/v15/chaum-pedersen/1", aux_rand=aux_rand,
+    )
     a1 = encode_point(_point_mul(k, G))
     a2 = encode_point(_point_mul(k, r_pt))
     e, ctr_used = _hash_to_scalar_with_counter(domain, r_point33 + p33 + s33 + a1 + a2)
@@ -568,8 +576,12 @@ def verify_selective_disclosure_audit_cert(
 # ---------------------------------------------------------------------------
 
 
-def ring_sign_1_of_n(*, signer_kp: KeyPair, ring_pubkeys33: list[bytes], message: bytes) -> dict[str, Any]:
+def ring_sign_1_of_n(
+    *, signer_kp: KeyPair, ring_pubkeys33: list[bytes], message: bytes, aux_rand: bytes | None = None
+) -> dict[str, Any]:
     """Cramer-Damgard-Schoenmakers 1-of-N zero-knowledge Schnorr ring signature (hides which house signed!)."""
+    ring_pubkeys33 = list(ring_pubkeys33)
+    message = bytes(message)
     n = len(ring_pubkeys33)
     if n < 2:
         raise ValueError("ring must have >= 2 members")
@@ -584,8 +596,18 @@ def ring_sign_1_of_n(*, signer_kp: KeyPair, ring_pubkeys33: list[bytes], message
         raise ValueError("signer pubkey not in ring") from exc
 
     ring_bytes = b"".join(ring_pubkeys33)
-    while True:
-        k_real = _rand_scalar()
+    statement = blake2b256(ring_bytes)
+    aux_rand = _nonce_aux_rand(aux_rand)
+
+    def ring_scalar(role: bytes, index: int, attempt: int) -> int:
+        return hedged_nonce_scalar(
+            signer_kp.secret_bytes, signer_kp.pubkey, message,
+            domain=b"valun/v15/ring-or/2/" + role, aux_rand=aux_rand,
+            salt=statement + struct.pack(">II", index, attempt),
+        )
+
+    for attempt in range(256):
+        k_real = ring_scalar(b"real", signer_idx, attempt)
         a_points: list[bytes | None] = [None] * n
         e_vals: list[int] = [0] * n
         z_vals: list[int] = [0] * n
@@ -594,8 +616,8 @@ def ring_sign_1_of_n(*, signer_kp: KeyPair, ring_pubkeys33: list[bytes], message
         for j in range(n):
             if j == signer_idx:
                 continue
-            e_j = _rand_scalar()
-            z_j = _rand_scalar()
+            e_j = ring_scalar(b"sim-e", j, attempt)
+            z_j = ring_scalar(b"sim-z", j, attempt)
             aj = _point_sub(_point_mul(z_j, G), _point_mul(e_j, decode_point(ring_pubkeys33[j])))
             assert aj is not None
             a_points[j] = encode_point(aj)
@@ -623,6 +645,8 @@ def ring_sign_1_of_n(*, signer_kp: KeyPair, ring_pubkeys33: list[bytes], message
             e_vals[signer_idx] = e_real
             z_vals[signer_idx] = z_real
             break
+    else:
+        raise RuntimeError("failed to derive nonzero ring response")
 
     return {
         "schema": "valun-v15-cds-ring-1ofn/2",
