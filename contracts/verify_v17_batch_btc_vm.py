@@ -155,6 +155,7 @@ def main() -> int:
             amount_nanoerg=face,
             work_spec=spec,
             ring_pubkeys33=ring_override,
+            maturity_height=h_cur + 100,
         )
         pub = sh["public_onchain_box_registers"]
         c_b = bytes.fromhex(pub["R6_pedersen_commitment_hex"])
@@ -599,7 +600,8 @@ scorex {{
                 return replay_recovery_suite(17, http_json)
             # Action 2 must be literal false for every nonzero active count.
             recovery = run_recovery_suite(
-                17, http_json, owner_cold_counts=(0, 1, 2, -1, (1 << 63) - 1),
+                # RC2: independently corrupt both batch bills' R8 and exercise cold rotation.
+                17, http_json, owner_cold_counts=(0, 1, 2, -1, (1 << 63) - 1), rc2_hardening=True,
             )
             results = []
             passed = 0

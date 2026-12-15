@@ -215,7 +215,7 @@ def test_vm_recovery_receipts_bind_exact_sources_contexts_costs_and_witnesses(ve
     assert len(receipt["ergo_jar_sha256"]) == 64
     rows = receipt["results"]
     assert (receipt["cases_total"], receipt["positive_cases"], receipt["adversarial_rejections"]) == {
-        15: (65, 18, 47), 16: (61, 17, 44), 17: (62, 17, 45), 18: (10, 3, 7),
+        15: (135, 38, 97), 16: (100, 29, 71), 17: (111, 32, 79), 18: (10, 3, 7),
     }[version]
     assert len({r["name"] for r in rows}) == len(rows) == receipt["cases_total"] == receipt["cases_passed"]
     assert sum(r["expect_ok"] for r in rows) == receipt["positive_cases"]
@@ -241,8 +241,11 @@ def test_vm_recovery_receipts_bind_exact_sources_contexts_costs_and_witnesses(ve
                 assert collect_dlogs(ast) == required
             elif row["outcome"] == "owner_cold":
                 assert ast == dlog(COLD)
+            elif row["outcome"] == "solvency_attestation":
+                assert len(collect_dlogs(ast)) == 2 and HOT.hex() in collect_dlogs(ast)
             else:
-                assert count_cor_nodes(ast) == 24
+                bill_count = len(ctx["spendingTransaction"]["outputs"]) - 1
+                assert count_cor_nodes(ast) == 24 * bill_count
         elif row["outcome"] == "bilateral_required":
             assert len(collect_dlogs(ast)) == 2
         else:

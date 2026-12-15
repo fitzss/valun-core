@@ -124,6 +124,7 @@ def main() -> int:
         recipient_view_pubkey33=bill_id_obj.view_kp.pubkey,
         amount_nanoerg=bill_face,
         work_spec="v16-vm-dark-pool-test-bill",
+        maturity_height=h_cur + 100,
     )
     b_regs_pub = shield["public_onchain_box_registers"]
     c_bill = bytes.fromhex(b_regs_pub["R6_pedersen_commitment_hex"])
@@ -609,7 +610,8 @@ scorex {{
                 return replay_recovery_suite(16, http_json)
             # Action 2 must be literal false for every nonzero active count.
             recovery = run_recovery_suite(
-                16, http_json, owner_cold_counts=(0, 1, 2, -1, (1 << 63) - 1),
+                # RC2: reject backdated/equal/overflow/malformed R8 and exercise cold rotation.
+                16, http_json, owner_cold_counts=(0, 1, 2, -1, (1 << 63) - 1), rc2_hardening=True,
             )
             results = []
             passed = 0

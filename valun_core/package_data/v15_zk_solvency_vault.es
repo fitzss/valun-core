@@ -13,6 +13,12 @@
   //         `R6 == totalLiab*H + R_liab` && `proveDlog(R_liab)` — proving 100%+ Reserve Solvency
   //         against the exact homomorphic sum of ALL hidden bills without exposing a single client!
   //       * Action 2 (OWNER COLD-KEY CONTROL): Cold custody only after all active bills are retired.
+  //       * Action 8: Cold-only hot-key rotation/pause at any nonnegative active count;
+  //         preserves every reserve nanoERG, auth token, liability and policy register.
+  // Tokenized issuance requires HEIGHT < maturity <= 2147481487; Action 7 waits 2160 more blocks.
+  // No zero-block hot-key drain. Cold rotation leaves honest bearer Action 7 exits available.
+  // Already issued compromised-hot-key bills can still claim their bounded face after grace;
+  // keep treasury capital beyond operating float outside this hot-underwriting vault.
   //
   // Box Layout:
   //   tokens(0): (vaultNftId, 1L) — singleton Dark-Pool Bank identity NFT
@@ -22,7 +28,7 @@
   //   R7: Coll[Byte]   (32B) — blake2b256(v15_zk_dark_pool_bill.ergoTree) (immutable covenant pin)
   //
   // Context Variables:
-  //   #0: Byte         — action (0=blinded_underwrite, 1=public_zk_solvency_attest, 2=owner_cold_admin)
+  //   #0: Byte         — action (0=blinded_underwrite, 1=public_zk_solvency_attest, 2=owner_cold_admin, 8=rotate_hot)
   //   #1: GroupElement — deltaRPoint (action 0) | rLiabPoint (action 1)
   //   #2: Long         — disclosedTotalLiabilities (action 1)
 
@@ -44,6 +50,23 @@
     // A cold signature cannot bypass outstanding bearer obligations.
     val coldMeta = SELF.R5[Coll[Long]].get
     sigmaProp(uniqueVaultInput && coldMeta(2) == 0L) && proveDlog(ownerColdPk)
+  } else if (action == 8.toByte) {
+    if (OUTPUTS.size >= 1) {
+      val out = OUTPUTS(0)
+      val outKeysOpt = out.R4[Coll[Byte]]
+      val outKeys = outKeysOpt.getOrElse(Coll[Byte]())
+      val newHotOk = if (outKeys.size == keys.size) {
+        val nh = outKeys.slice(33, 66)
+        (nh(0) == 2.toByte || nh(0) == 3.toByte) && decodePoint(nh).getEncoded == nh
+      } else false
+      val rotateOk = uniqueVaultInput && SELF.R5[Coll[Long]].get(2) >= 0L &&
+        keys.size == 66 && outKeysOpt.isDefined && outKeys.size == keys.size &&
+        outKeys.slice(0, 33) == keys.slice(0, 33) && newHotOk &&
+        out.propositionBytes == SELF.propositionBytes && out.value >= SELF.value &&
+        out.tokens == SELF.tokens && out.R5[Coll[Long]] == SELF.R5[Coll[Long]] &&
+        out.R6[GroupElement] == SELF.R6[GroupElement] && out.R7[Coll[Byte]] == SELF.R7[Coll[Byte]]
+      sigmaProp(rotateOk) && proveDlog(ownerColdPk)
+    } else sigmaProp(false)
   } else {
     val meta        = SELF.R5[Coll[Long]].get
     val minFloor    = meta(0)
@@ -138,7 +161,13 @@
       // Proves live ERG reserves cover 100% of hidden dark-pool liabilities + floor WITHOUT revealing any bill!
       val safeLiab = if (var2Long >= 0L) var2Long else 0L
       val solvencyOk =
-        selfPreserved &&
+        uniqueVaultInput &&
+        ((meta.size == 3 && SELF.tokens.size == 1) || (meta.size == 4 && SELF.tokens.size == 2)) &&
+        selfOut.propositionBytes == SELF.propositionBytes && selfOut.tokens == SELF.tokens &&
+        selfOut.R4[Coll[Byte]] == SELF.R4[Coll[Byte]] &&
+        selfOut.R5[Coll[Long]] == SELF.R5[Coll[Long]] &&
+        selfOut.R6[GroupElement] == SELF.R6[GroupElement] &&
+        selfOut.R7[Coll[Byte]] == SELF.R7[Coll[Byte]] &&
         var1Opt.isDefined &&
         var2Opt.isDefined &&
         var2Long >= 0L &&
