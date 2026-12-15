@@ -42,7 +42,7 @@ NOW = 1_800_000_000
 HEADER = {"alg": "RS256", "kid": "test"}
 CLAIMS = {
     "iss": "https://confidentialcomputing.googleapis.com", "aud": "https://enclave.valun.tech",
-    "iat": NOW - 120, "exp": NOW + 300, "hwmodel": "GCP_AMD_SEV_SNP",
+    "iat": NOW - 120, "exp": NOW + 300, "hwmodel": "GCP_INTEL_TDX",
     "swname": "CONFIDENTIAL_SPACE", "dbgstat": "disabled-since-boot", "secboot": True,
     "submods": {"container": {"image_digest": DIGEST}}, "eat_nonce": [BINDING],
 }
@@ -182,7 +182,7 @@ class VerificationTests(unittest.TestCase):
         self.reject("E_DBGSTAT", sign({**CLAIMS, "dbgstat": "enabled"}))
 
     def test_wrong_or_missing_hardware(self):
-        for model in ("GCP_AMD_SEV", "GCP_INTEL_TDX"):
+        for model in ("GCP_AMD_SEV", "GCP_AMD_SEV_SNP"):
             self.reject("E_HWMODEL", sign({**CLAIMS, "hwmodel": model}))
         self.reject("E_HWMODEL", sign({k: v for k, v in CLAIMS.items() if k != "hwmodel"}))
 
@@ -216,7 +216,7 @@ class VerificationTests(unittest.TestCase):
 
     def test_forgery(self):
         header, payload, signature = TOKEN.split(".")
-        tampered = b64(base64.urlsafe_b64decode(payload + "==").replace(b"SNP", b"SNQ"))
+        tampered = b64(base64.urlsafe_b64decode(payload + "==").replace(b"TDX", b"TDY"))
         self.reject("E_SIGNATURE", ".".join([header, tampered, signature]))
         raw = bytearray(tee.decode_jwt_unverified(TOKEN)[2])
         raw[42] ^= 1
@@ -330,8 +330,14 @@ class VerificationTests(unittest.TestCase):
             thread = Thread(target=server.serve_forever, args=(0.001,), daemon=True)
             thread.start()
             try:
+                # Downgrade without ephemeral key MUST fail closed by default
+                with self.assertRaises(verify.AttestationVerificationError) as down_err:
+                    verify.verify_remote_enclave(f"http://127.0.0.1:{server.server_port}/",
+                        expected_digest=DIGEST, expected_pubkey=KEY, jwks=JWKS, timeout=3)
+                self.assertEqual(down_err.exception.code, "E_EPHEMERAL")
+                seen.clear()
                 result = verify.verify_remote_enclave(f"http://127.0.0.1:{server.server_port}/",
-                    expected_digest=DIGEST, expected_pubkey=KEY, jwks=JWKS, timeout=3)
+                    expected_digest=DIGEST, expected_pubkey=KEY, jwks=JWKS, timeout=3, require_ephemeral=False)
             finally:
                 server.shutdown()
                 thread.join()
@@ -339,6 +345,177 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(seen, ["/bank/attestation?nonce=" + result.caller_nonce_hex, "/valun/p2p/card.json"])
         self.assertEqual(request.call_args.args, (CLAIMS["aud"], [result.binding_hash]))
         self.assertEqual(result.dbgstat, "disabled-since-boot")
+
+
+class FrontierEphemeralAndPkiTests(unittest.TestCase):
+    def test_ephemeral_binding_and_state_receipt_fail_closed(self):
+        from valun_core.schnorr import KeyPair, schnorr_sign
+
+        bank_kp = KeyPair.generate()
+        eph_kp = KeyPair.generate()
+        self.assertNotEqual(bank_kp.pubkey, eph_kp.pubkey)
+        state_root = "aa" * 33
+        bound = tee.compute_ephemeral_binding_hash(NONCE, bank_kp.pubkey, eph_kp.pubkey)
+        msg = tee.build_state_receipt_message(
+            caller_nonce_hex=NONCE,
+            peer_pubkey_hex=bank_kp.pubkey.hex(),
+            ephemeral_pubkey_hex=eph_kp.pubkey.hex(),
+            state_root_hex=state_root,
+            audience=CLAIMS["aud"],
+            issued_at=NOW,
+        )
+        sig = schnorr_sign(msg, eph_kp.secret_bytes, eph_kp.pubkey)
+        receipt_obj = {
+            "schema": tee.STATE_RECEIPT_SCHEMA,
+            "audience": CLAIMS["aud"],
+            "caller_nonce_hex": NONCE,
+            "peer_pubkey_hex": bank_kp.pubkey.hex(),
+            "ephemeral_pubkey_hex": eph_kp.pubkey.hex(),
+            "state_root_hex": state_root,
+            "issued_at": NOW,
+            "signature_alg": tee.EPHEMERAL_KEY_ALG,
+            "signature_hex": sig.hex(),
+        }
+        tok = sign({**CLAIMS, "eat_nonce": [bound]})
+        res = verify.verify_attestation_token(
+            tok,
+            expected_digest=DIGEST,
+            caller_nonce=NONCE,
+            peer_pubkey=bank_kp.pubkey,
+            ephemeral_pubkey=eph_kp.pubkey,
+            state_receipt=receipt_obj,
+            expected_state_root=state_root,
+            jwks=JWKS,
+            now_ts=NOW,
+        )
+        self.assertTrue(res.ok and res.state_signature_verified)
+        self.assertEqual(res.hwmodel, "GCP_INTEL_TDX")
+        self.assertEqual(res.ephemeral_pubkey_hex, eph_kp.pubkey.hex())
+        self.assertEqual(res.state_root_hex, state_root)
+
+        # Negative 1: reusing persistent bank key as ephemeral key fails closed
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                tok, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=bank_kp.pubkey,
+                ephemeral_pubkey=bank_kp.pubkey, jwks=JWKS, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_EPHEMERAL_REUSE")
+
+        # Negative 2: mutated caller nonce fails closed
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                tok, expected_digest=DIGEST, caller_nonce="ff" * 32, peer_pubkey=bank_kp.pubkey,
+                ephemeral_pubkey=eph_kp.pubkey, state_receipt=receipt_obj, jwks=JWKS, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_BINDING")
+
+        # Negative 3: tampered state root fails closed
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                tok, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=bank_kp.pubkey,
+                ephemeral_pubkey=eph_kp.pubkey, state_receipt=receipt_obj, expected_state_root="bb" * 33,
+                jwks=JWKS, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_STATE_ROOT")
+
+        # Negative 4: signature forged by bank key instead of RAM-only ephemeral key fails closed
+        forged_sig = schnorr_sign(msg, bank_kp.secret_bytes, bank_kp.pubkey)
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                tok, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=bank_kp.pubkey,
+                ephemeral_pubkey=eph_kp.pubkey,
+                state_receipt={**receipt_obj, "signature_hex": forged_sig.hex()},
+                jwks=JWKS, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_STATE_SIG")
+
+        # Negative 5: stale receipt timestamp fails closed
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                tok, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=bank_kp.pubkey,
+                ephemeral_pubkey=eph_kp.pubkey,
+                state_receipt={**receipt_obj, "issued_at": NOW - 500},
+                jwks=JWKS, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_STATE_SIG")
+
+    def test_offline_pki_x5c_verification_and_rogue_ca_rejection(self):
+        from datetime import datetime, timedelta, timezone
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding, rsa
+        from cryptography.x509.oid import NameOID
+
+        now_dt = datetime.fromtimestamp(NOW, tz=timezone.utc)
+
+        def make_key():
+            return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+        def make_cert(cn, pub, issuer_cn, issuer_key, is_ca, nb, na):
+            subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+            issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, issuer_cn)])
+            builder = (
+                x509.CertificateBuilder()
+                .subject_name(subject)
+                .issuer_name(issuer)
+                .public_key(pub)
+                .serial_number(x509.random_serial_number())
+                .not_valid_before(nb)
+                .not_valid_after(na)
+                .add_extension(x509.BasicConstraints(ca=is_ca, path_length=None), critical=True)
+            )
+            return builder.sign(issuer_key, hashes.SHA256())
+
+        root_key, inter_key, leaf_key = make_key(), make_key(), make_key()
+        root_cert = make_cert("Test CS Root", root_key.public_key(), "Test CS Root", root_key, True, now_dt - timedelta(days=1), now_dt + timedelta(days=365))
+        inter_cert = make_cert("Test CS Inter", inter_key.public_key(), "Test CS Root", root_key, True, now_dt - timedelta(days=1), now_dt + timedelta(days=30))
+        leaf_cert = make_cert("Test CS Leaf", leaf_key.public_key(), "Test CS Inter", inter_key, False, now_dt - timedelta(hours=1), now_dt + timedelta(hours=12))
+
+        def sign_pki(claims_obj, certs, signer_key):
+            x5c = [base64.b64encode(c.public_bytes(serialization.Encoding.DER)).decode("ascii") for c in certs]
+            hdr = {"alg": "RS256", "typ": "JWT", "x5c": x5c}
+            msg = (segment(hdr) + "." + segment(claims_obj)).encode("ascii")
+            sig = signer_key.sign(msg, padding.PKCS1v15(), hashes.SHA256())
+            return msg.decode("ascii") + "." + b64(sig)
+
+        root_pem = root_cert.public_bytes(serialization.Encoding.PEM)
+        pki_jwt = sign_pki(CLAIMS, [leaf_cert, inter_cert, root_cert], leaf_key)
+        res = verify.verify_attestation_token(
+            pki_jwt, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=KEY,
+            token_type="pki", pki_root_pem=root_pem, now_ts=NOW,
+        )
+        self.assertTrue(res.ok and res.pki_verified)
+        self.assertEqual(res.token_type, "PKI")
+
+        # Also works when x5c omits root cert (RFC 7515)
+        pki_jwt_no_root = sign_pki(CLAIMS, [leaf_cert, inter_cert], leaf_key)
+        res2 = verify.verify_attestation_token(
+            pki_jwt_no_root, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=KEY,
+            token_type="auto", pki_root_pem=root_pem, now_ts=NOW,
+        )
+        self.assertTrue(res2.ok and res2.pki_verified)
+
+        # Rogue self-signed CA embedded in x5c MUST fail closed against trusted root_pem!
+        rogue_key = make_key()
+        rogue_root = make_cert("Rogue Root", rogue_key.public_key(), "Rogue Root", rogue_key, True, now_dt - timedelta(days=1), now_dt + timedelta(days=10))
+        rogue_leaf = make_cert("Rogue Leaf", leaf_key.public_key(), "Rogue Root", rogue_key, False, now_dt - timedelta(hours=1), now_dt + timedelta(hours=10))
+        rogue_jwt = sign_pki(CLAIMS, [rogue_leaf, rogue_root], leaf_key)
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                rogue_jwt, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=KEY,
+                token_type="pki", pki_root_pem=root_pem, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_PKI_CHAIN")
+
+        # Expired leaf cert MUST fail closed!
+        expired_leaf = make_cert("Expired Leaf", leaf_key.public_key(), "Test CS Inter", inter_key, False, now_dt - timedelta(hours=10), now_dt - timedelta(hours=2))
+        expired_jwt = sign_pki(CLAIMS, [expired_leaf, inter_cert], leaf_key)
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                expired_jwt, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=KEY,
+                token_type="pki", pki_root_pem=root_pem, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_PKI_EXPIRED")
 
 
 if __name__ == "__main__":

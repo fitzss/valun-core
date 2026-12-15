@@ -166,6 +166,18 @@ def test_setup_audit_and_removal_of_old_grants(monkeypatch, unexpected):
               "buckets": {"role": "roles/storage.objectUser", "members": [old]}}
 
     def gcloud(command):
+        assert command[:2] == ["gcloud", "--quiet"]
+        # gcloud 595+ rejects --project when describing predefined/org IAM roles.
+        if command[2:5] == ["iam", "roles", "describe"]:
+            assert not any(arg.startswith("--project=") for arg in command)
+            role_arg = command[5]
+            if role_arg == workload_role:
+                return json.dumps({"includedPermissions": ["confidentialcomputing.challenges.create"]})
+            if role_arg == "roles/viewer":
+                return json.dumps({"includedPermissions": ["resourcemanager.projects.get"]})
+            if role_arg == "customDecrypt":
+                assert "--organization=9" in command
+            return json.dumps({"includedPermissions": ["cloudkms.cryptoKeyVersions.useToDecrypt"]})
         assert command[:3] == ["gcloud", "--quiet", "--project=test"]
         resource, action = command[4:6]
         if resource in grants:
@@ -185,15 +197,6 @@ def test_setup_audit_and_removal_of_old_grants(monkeypatch, unexpected):
             return json.dumps({"bindings": bindings})
         if resource == "get-ancestors":
             return json.dumps([{"type": "project", "id": "test"}, {"type": "folder", "id": "7"}])
-        if resource == "roles":
-            role_arg = command[6]
-            if role_arg == workload_role:
-                return json.dumps({"includedPermissions": ["confidentialcomputing.challenges.create"]})
-            if role_arg == "roles/viewer":
-                return json.dumps({"includedPermissions": ["resourcemanager.projects.get"]})
-            if role_arg == "customDecrypt":
-                assert "--organization=9" in command
-            return json.dumps({"includedPermissions": ["cloudkms.cryptoKeyVersions.useToDecrypt"]})
         if command[3] == "projects" and command[4] == "get-iam-policy":
             bindings = [{"role": workload_role, "members": ["serviceAccount:" + sa]}]
             if unexpected == "vm_project":
@@ -298,15 +301,15 @@ def test_sqlite_wal_backup_roundtrip(crypto, tmp_path):
 @pytest.mark.parametrize("filename", ["setup_gcp_enclave.sh", "main.tf"])
 def test_production_guardrails(filename):
     source = (INFRA / filename).read_text(encoding="utf-8")
-    for value in ("SEV_SNP", "GCP_AMD_SEV_SNP", "CONFIDENTIAL_SPACE", "AMD Milan",
-                  "disabled-since-boot", "assertion.secboot == true", "n2d-standard-2",
-                  "TERMINATE", "confidential-space-images", "pd-standard",
+    for value in ("TDX", "GCP_INTEL_TDX", "CONFIDENTIAL_SPACE", "GVNIC",
+                  "disabled-since-boot", "assertion.secboot == true", "c3-standard-4",
+                  "TERMINATE", "confidential-space-images", "pd-balanced",
                   "attribute.image_digest/", "roles/cloudkms.cryptoKeyEncrypterDecrypter",
                   "roles/storage.objectUser", "roles/artifactregistry.reader",
                   "roles/confidentialcomputing.workloadUser", "/valun-core"):
         assert value in source
     assert re.search(r'(?:--image-family=|images/family/)confidential-space(?:\s|")', source)
-    assert re.search(r'tee-container-log-redirect"?\s*=\s*"?never', source)
+    assert re.search(r'tee-container-log-redirect"?\s*=\s*"?false', source)
     assert re.search(r'tee-restart-policy"?\s*=\s*"?Always', source)
     assert not re.search(r'tcp:22\b|["\x27]22["\x27]|confidential-space-debug|serial-port-enable|VALUN_NODE_SEED', source)
     assert "assertion.submods.container.image_digest == " in source

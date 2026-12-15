@@ -3,9 +3,9 @@
 **Rehearse with disposable state before admitting production traffic.** Verify live attestation, KMS release, and restart recovery on first boot.
 
 * `setup_gcp_enclave.sh` and `main.tf` grant the VM account ONLY repository-scoped `roles/artifactregistry.reader` and project-level `roles/confidentialcomputing.workloadUser` (required by [Confidential Space](https://docs.cloud.google.com/confidential-computing/confidential-space/docs/deploy-workloads) to mint attestation tokens), and audit that ZERO non-WIF principals hold KMS decrypt permissions.
-* Both the WIF CEL policy and `enclave/verify_attestation.py` require `hwmodel == "GCP_AMD_SEV_SNP"` strictly and fail closed if the live launcher emits any weaker hardware model.
+* Both the WIF CEL policy and `enclave/verify_attestation.py` require `hwmodel == "GCP_INTEL_TDX"` strictly and fail closed if the live launcher emits any weaker hardware model (live GCP `v1.VerifyConfidentialSpace` rejects `SEV_SNP` with `UNSUPPORTED_CC_TECHNOLOGY`).
 
-The budget target is about $70–$75 per month for a single n2d-standard-2, AMD Milan, SEV-SNP, 20 GB standard persistent boot disk, static IPv4 and in-guest Caddy. This is a planning target. Check current compute, IPv4, confidential computing, disk, egress, registry, storage and KMS charges for your account. There is no Cloud Load Balancer. Maintenance terminates the VM and replacement interrupts service.
+Runs on a single c3-standard-4 Intel TDX Confidential Space VM, 20 GB pd-balanced boot disk, gVNIC, static IPv4, and in-guest Caddy (with RAM-only ephemeral secp256k1 key binding + OIDC/PKI attestation). This is a planning target. Check current compute, IPv4, confidential computing, disk, egress, registry, storage and KMS charges for your account. There is no Cloud Load Balancer. Maintenance terminates the VM and replacement interrupts service.
 
 ## Before provisioning
 

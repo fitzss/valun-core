@@ -85,8 +85,12 @@ SOURCE_DATE_EPOCH=0 docker buildx build --no-cache --platform=linux/amd64 \
 DIGEST=$("${VERIFY[@]}" finalize "$OUT_TAR" "$OUTPUT")
 printf 'OCI image manifest: %s\n' "$DIGEST"
 if [[ $PUSH == true ]]; then
+    # Extract with --no-same-owner so rootless skopeo never fails chown on uid=0 OCI entries.
+    PUSH_OCI=$WORK_DIR/push-oci
+    mkdir -p -- "$PUSH_OCI"
+    tar --no-same-owner -xf "$OUTPUT" -C "$PUSH_OCI"
     skopeo --override-os linux --override-arch amd64 copy --preserve-digests \
-        "oci-archive:$OUTPUT" "docker://$TAG"
+        "oci:$PUSH_OCI" "docker://$TAG"
     REMOTE=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$TAG")
     [[ $REMOTE == "$DIGEST" ]] || fail "registry digest $REMOTE differs from $DIGEST"
     printf 'Verified %s at %s\n' "$TAG" "$DIGEST"

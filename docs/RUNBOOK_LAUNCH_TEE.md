@@ -2,7 +2,7 @@
 
 **Pre-traffic rehearsal.** Rehearse with disposable state and require a verified remote proof, KMS round trip, and restart recovery before admitting production traffic.
 
-- Google lists [SEV-SNP on N2D](https://docs.cloud.google.com/confidential-computing/confidential-vm/docs/supported-configurations) for Confidential VM, and both `verify_attestation.py` and the WIF CEL policy enforce `hwmodel == "GCP_AMD_SEV_SNP"` strictly (failing closed if Google's live launcher emits any weaker model).
+- Live GCP Confidential Space (`v1.VerifyConfidentialSpace`) supports **Intel TDX** (`c3-standard-4`, `--confidential-compute-type=TDX`) and rejects `SEV_SNP` (`UNSUPPORTED_CC_TECHNOLOGY`). Both `verify_attestation.py` and the WIF CEL policy enforce `hwmodel == "GCP_INTEL_TDX"` strictly, plus RAM-only ephemeral key binding (`valun-tee-bind/2`) and offline PKI (`x5c`) verification.
 - `setup_gcp_enclave.sh` and `main.tf` grant `valun-enclave-vm-sa` ONLY `roles/artifactregistry.reader` (repo-scoped) and `roles/confidentialcomputing.workloadUser` (required by [Confidential Space](https://docs.cloud.google.com/confidential-computing/confidential-space/docs/deploy-workloads#attached_service_account) to mint attestation tokens), while keeping KMS decrypt exclusively on the digest-pinned WIF principal.
 
 ## Architecture at a glance · 3-layer zero-trust dark-book clearinghouse
@@ -10,7 +10,7 @@
 | Layer | What to check |
 |---|---|
 | 1 · Solvency | Check Ergo L1 collateral and Bitcoin PoW evidence independently of the private book. |
-| 2 · Operator blindness | Production GCP Confidential Space on AMD SEV-SNP isolates the book. WIF binds KMS decrypt to the approved image digest. SQLite lives only at `/dev/shm/valun/valun.db`. |
+| 2 · Operator blindness | Production GCP Confidential Space on Intel TDX isolates the book. RAM-only ephemeral keypair never leaves TDX memory; WIF binds KMS decrypt to the approved image digest. SQLite lives only at `/dev/shm/valun/valun.db`. |
 | 3 · Client verification | CLI and Chrome check Google's signature, hardware, release digest and a fresh challenge bound to the bank key. A hardware receipt alone cannot establish solvency. |
 
 ## Step 0 — Local prerequisites · 60 seconds
@@ -72,7 +72,7 @@ PROJECT_ID="$PROJECT_ID" ENCLAVE_DOMAIN=enclave.valun.tech PINNED_IMAGE_DIGEST="
   ./infra/gcp-enclave/setup_gcp_enclave.sh
 ```
 
-Require `n2d-standard-2`, AMD Milan, `SEV_SNP`, `us-central1-a` and only `443/tcp` inbound. The WIF provider CEL condition must enforce `GCP_AMD_SEV_SNP`, `CONFIDENTIAL_SPACE`, `disabled-since-boot`, `secboot == true` and the exact digest. Grant KMS decrypt only to the WIF `attribute.image_digest` principal set for that digest.
+Require `c3-standard-4`, Intel TDX (`TDX`), `pd-balanced`, `GVNIC`, `us-central1-a` and only `443/tcp` inbound (`tee-container-log-redirect=false`). The WIF provider CEL condition must enforce `GCP_INTEL_TDX`, `CONFIDENTIAL_SPACE`, `disabled-since-boot`, `secboot == true` and the exact digest. Grant KMS decrypt only to the WIF `attribute.image_digest` principal set for that digest.
 
 Point the `enclave.valun.tech` A record to the printed reserved IPv4. Use **DNS only** in Cloudflare and remove stale A/AAAA records. Keep the proxy off for [Caddy TLS-ALPN on 443](https://caddyserver.com/docs/automatic-https#tls-alpn-challenge). Check `dig +short A enclave.valun.tech` against the reserved IP before continuing.
 
@@ -108,7 +108,7 @@ NONCE=$(openssl rand -hex 32); curl -sS "https://enclave.valun.tech/bank/attesta
       "submods.container.image_digest": .submods.container.image_digest, eat_nonce}'
 ```
 
-Expect `hwmodel: GCP_AMD_SEV_SNP`, `dbgstat: disabled-since-boot`, `secboot: true`, `swname: CONFIDENTIAL_SPACE` and `submods.container.image_digest == expected_release_sha256`. Require `binding_hash in eat_nonce` as an exact value. Decode the caller nonce and compressed 33-byte bank key from hex first.
+Expect `hwmodel: GCP_INTEL_TDX`, `dbgstat: disabled-since-boot`, `secboot: true`, `swname: CONFIDENTIAL_SPACE`, `submods.container.image_digest == expected_release_sha256`, and verified `state_receipt` signed by the RAM-only `ephemeral_pubkey_hex`. Require `binding_hash in eat_nonce` as an exact value. Decode the caller nonce and compressed 33-byte bank key from hex first.
 
 ```python
 binding_hash = sha256(b"valun-tee-bind/1:" + caller_nonce_bytes + peer_pubkey_compressed_bytes).hexdigest()

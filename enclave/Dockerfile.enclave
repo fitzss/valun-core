@@ -9,7 +9,7 @@ LABEL "tee.launch_policy.allow_env_override"="VALUN_NODE_NAME,VALUN_PUBLIC_URL,V
 LABEL "tee.launch_policy.log_redirect"="never"
 LABEL "tee.launch_policy.allow_cgroups"="false"
 
-# Caddy binds directly to privileged port 443 in the single-tenant SEV-SNP
+# Caddy binds directly to privileged port 443 in the single-tenant Intel TDX
 # VM. Keep root to avoid installing capability tools from a mutable repository.
 # The Confidential Space launcher socket itself is accessible without root.
 USER root

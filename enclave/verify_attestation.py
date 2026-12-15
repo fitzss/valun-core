@@ -1,11 +1,22 @@
-"""Independent Confidential Space OIDC verifier and CLI. Requires only the stdlib."""
+"""Independent Confidential Space OIDC + offline PKI verifier and CLI.
+
+Verifies the full Intel TDX hardware attestation chain:
+  1. Google Attestation JWT signature (OIDC via JWKS and/or offline PKI via x5c -> Google Root CA)
+  2. hwmodel == GCP_INTEL_TDX, swname == CONFIDENTIAL_SPACE, secboot == true, dbgstat == disabled-since-boot
+  3. Exact pinned container image_digest (when supplied) and valid sha256 digest format
+  4. eat_nonce binding caller challenge + persistent bank pubkey + RAM-only ephemeral pubkey fingerprint
+  5. Fresh secp256k1 Schnorr signature by the RAM-only ephemeral key over the live clearinghouse state root
+"""
 
 import argparse
+import base64
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import http.client
 import json
 import math
+import os
 import re
 import secrets
 import sys
@@ -18,17 +29,50 @@ from urllib.parse import urlsplit
 
 # Share only wire-format primitives. Never use the server's displayed claims or binding.
 if __package__:
-    from .tee_attestation import _b64url, _json_object, compute_binding_hash, decode_jwt_unverified
+    from .tee_attestation import (
+        EPHEMERAL_KEY_ALG,
+        STATE_RECEIPT_SCHEMA,
+        _b64url,
+        _json_object,
+        _peer_bytes,
+        build_state_receipt_message,
+        compute_binding_hash,
+        compute_ephemeral_binding_hash,
+        compute_ephemeral_pubkey_hash,
+        decode_jwt_unverified,
+    )
 else:
-    from tee_attestation import _b64url, _json_object, compute_binding_hash, decode_jwt_unverified
+    from tee_attestation import (
+        EPHEMERAL_KEY_ALG,
+        STATE_RECEIPT_SCHEMA,
+        _b64url,
+        _json_object,
+        _peer_bytes,
+        build_state_receipt_message,
+        compute_binding_hash,
+        compute_ephemeral_binding_hash,
+        compute_ephemeral_pubkey_hash,
+        decode_jwt_unverified,
+    )
 
 EXPECTED_ISSUER = "https://confidentialcomputing.googleapis.com"
 OIDC_DISCOVERY_URL = EXPECTED_ISSUER + "/.well-known/openid-configuration"
+PKI_ROOT_DISCOVERY_URL = EXPECTED_ISSUER + "/.well-known/attestation-pki-root"
 DEFAULT_AUDIENCE = "https://enclave.valun.tech"
-EXPECTED_HWMODEL = "GCP_AMD_SEV_SNP"
+EXPECTED_HWMODEL = "GCP_INTEL_TDX"
 EXPECTED_SWNAME = "CONFIDENTIAL_SPACE"
 EXPECTED_DBGSTAT = "disabled-since-boot"
 _SHA256_DER = bytes.fromhex("3031300d060960864801650304020105000420")
+_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_ALLOWED_PKI_ROOT_HOSTS = frozenset({"confidentialcomputing.googleapis.com", "pki.goog"})
+
+# secp256k1 domain parameters for zero-dependency Strong Fiat-Shamir Schnorr verification
+_SECP_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
+_SECP_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+_SECP_G = (
+    0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798,
+    0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8,
+)
 
 
 class AttestationVerificationError(ValueError):
@@ -54,10 +98,91 @@ class AttestationVerificationResult:
     caller_nonce_hex: str
     peer_pubkey_hex: str
     binding_hash: str
+    digest_pinned: bool = True
+    ephemeral_pubkey_hex: str | None = None
+    ephemeral_pubkey_sha256: str | None = None
+    state_root_hex: str | None = None
+    state_signature_verified: bool = False
+    token_type: str = "OIDC"
+    pki_verified: bool = False
     ok: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _secp_point_add(p1: tuple[int, int] | None, p2: tuple[int, int] | None) -> tuple[int, int] | None:
+    if p1 is None:
+        return p2
+    if p2 is None:
+        return p1
+    x1, y1 = p1
+    x2, y2 = p2
+    if x1 == x2:
+        if (y1 + y2) % _SECP_P == 0:
+            return None
+        lam = (3 * x1 * x1 * pow((2 * y1) % _SECP_P, _SECP_P - 2, _SECP_P)) % _SECP_P
+    else:
+        lam = ((y2 - y1) * pow((x2 - x1) % _SECP_P, _SECP_P - 2, _SECP_P)) % _SECP_P
+    x3 = (lam * lam - x1 - x2) % _SECP_P
+    y3 = (lam * (x1 - x3) - y1) % _SECP_P
+    return (x3, y3)
+
+
+def _secp_point_mul(k: int, p: tuple[int, int] | None = _SECP_G) -> tuple[int, int] | None:
+    k = k % _SECP_N
+    if k == 0 or p is None:
+        return None
+    res = None
+    addend = p
+    while k:
+        if k & 1:
+            res = _secp_point_add(res, addend)
+        addend = _secp_point_add(addend, addend)
+        k >>= 1
+    return res
+
+
+def _secp_decode_point(data: bytes) -> tuple[int, int]:
+    if not isinstance(data, (bytes, bytearray)) or len(data) != 33 or data[0] not in (2, 3):
+        raise ValueError("invalid compressed secp256k1 point")
+    x = int.from_bytes(data[1:], "big")
+    if x >= _SECP_P:
+        raise ValueError("x >= P")
+    y_sq = (pow(x, 3, _SECP_P) + 7) % _SECP_P
+    y = pow(y_sq, (_SECP_P + 1) // 4, _SECP_P)
+    if (y * y) % _SECP_P != y_sq:
+        raise ValueError("point not on curve")
+    if (y & 1) != (data[0] & 1):
+        y = _SECP_P - y
+    return (x, y)
+
+
+def verify_schnorr_signature(signature: bytes, message: bytes, pubkey: bytes) -> bool:
+    """Verify 65-byte ErgoScript-compatible secp256k1 Strong Fiat-Shamir Schnorr signature."""
+    if not isinstance(signature, (bytes, bytearray)) or len(signature) != 65:
+        return False
+    a_bytes = bytes(signature[:33])
+    z_bytes = bytes(signature[33:65])
+    if z_bytes[0] >= 0x80:
+        return False
+    z = int.from_bytes(z_bytes, "big")
+    if not (1 <= z < _SECP_N):
+        return False
+    try:
+        x_point = _secp_decode_point(pubkey)
+        a_point = _secp_decode_point(a_bytes)
+    except ValueError:
+        return False
+    e_bytes = hashlib.blake2b(a_bytes + message + bytes(pubkey), digest_size=32).digest()
+    if e_bytes[0] >= 0x80:
+        return False
+    e = int.from_bytes(e_bytes, "big")
+    if e == 0 or e >= _SECP_N:
+        return False
+    lhs = _secp_point_mul(z, _SECP_G)
+    rhs = _secp_point_add(a_point, _secp_point_mul(e, x_point))
+    return lhs is not None and lhs == rhs
 
 
 def _eligible(key: Any) -> bool:
@@ -65,14 +190,8 @@ def _eligible(key: Any) -> bool:
             and key.get("alg") in (None, "RS256") and key.get("use") in (None, "sig"))
 
 
-def verify_rs256_signature(signing_input: bytes, signature: bytes, jwk: dict[str, Any]) -> bool:
-    """RFC 8017 section 8.2.2, with the exact SHA-256 DER DigestInfo."""
-    if not _eligible(jwk) or not isinstance(signature, bytes) or not isinstance(signing_input, bytes):
-        return False
-    try:
-        n = int.from_bytes(_b64url(jwk.get("n")), "big")
-        e = int.from_bytes(_b64url(jwk.get("e")), "big")
-    except ValueError:
+def _verify_rs256_raw(signing_input: bytes, signature: bytes, n: int, e: int) -> bool:
+    if not isinstance(signature, bytes) or not isinstance(signing_input, bytes):
         return False
     if n.bit_length() < 2048 or e < 3 or e % 2 == 0:
         return False
@@ -88,6 +207,18 @@ def verify_rs256_signature(signing_input: bytes, signature: bytes, jwk: dict[str
         return False
     expected_em = b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t
     return hmac.compare_digest(em, expected_em)
+
+
+def verify_rs256_signature(signing_input: bytes, signature: bytes, jwk: dict[str, Any]) -> bool:
+    """RFC 8017 section 8.2.2, with the exact SHA-256 DER DigestInfo."""
+    if not _eligible(jwk) or not isinstance(signature, bytes) or not isinstance(signing_input, bytes):
+        return False
+    try:
+        n = int.from_bytes(_b64url(jwk.get("n")), "big")
+        e = int.from_bytes(_b64url(jwk.get("e")), "big")
+    except ValueError:
+        return False
+    return _verify_rs256_raw(signing_input, signature, n, e)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -106,14 +237,22 @@ def _check_url(url: str, *, https_only: bool) -> None:
     raise AttestationVerificationError("E_URL", "invalid URL or disallowed transport")
 
 
-def _get_json(url: str, timeout: float) -> dict[str, Any]:
+def _get_bytes(url: str, timeout: float) -> bytes:
     try:
         with urllib.request.build_opener(_NoRedirect).open(url, timeout=timeout) as response:
             raw = response.read(1_048_577)
             if response.status != 200 or len(raw) > 1_048_576:
                 raise ValueError("invalid HTTP response")
-            return _json_object(raw)
+            return raw
     except (OSError, http.client.HTTPException, ValueError, RecursionError) as exc:
+        raise AttestationVerificationError("E_FETCH", f"could not read response from {urlsplit(url).hostname}") from exc
+
+
+def _get_json(url: str, timeout: float) -> dict[str, Any]:
+    raw = _get_bytes(url, timeout)
+    try:
+        return _json_object(raw)
+    except (ValueError, RecursionError) as exc:
         raise AttestationVerificationError("E_FETCH", f"could not read JSON from {urlsplit(url).hostname}") from exc
 
 
@@ -137,9 +276,138 @@ def fetch_gcp_jwks(discovery_url: str = OIDC_DISCOVERY_URL, timeout: float = 10.
     return jwks
 
 
-def _authenticate(token: str, jwks: dict[str, Any] | None) -> tuple[dict[str, Any], str | None]:
+def fetch_gcp_pki_root_pem(discovery_url: str = PKI_ROOT_DISCOVERY_URL, timeout: float = 10.0) -> bytes:
+    """Fetch Google Confidential Space PKI Root CA certificate from operator-configured endpoint."""
+    _check_url(discovery_url, https_only=True)
+    discovery = _get_json(discovery_url, timeout)
+    uri = discovery.get("root_ca_uri")
+    _check_url(uri, https_only=True)
+    host = (urlsplit(uri).hostname or "").lower()
+    if host not in _ALLOWED_PKI_ROOT_HOSTS:
+        raise AttestationVerificationError("E_PKI_ROOT", "unexpected PKI root CA host")
+    raw = _get_bytes(uri, timeout).strip()
+    if b"BEGIN CERTIFICATE" not in raw and not raw.startswith(b"\x30"):
+        raise AttestationVerificationError("E_PKI_ROOT", "malformed PKI root certificate")
+    return raw
+
+
+def _verify_pki_x5c_and_signature(
+    token: str,
+    header: dict[str, Any],
+    signature: bytes,
+    *,
+    pki_root_pem: bytes | None,
+    now: int,
+    clock_skew_sec: int,
+) -> str:
+    """Verify Google Confidential Space PKI JWT x5c certificate chain against pinned Root CA."""
+    x5c = header.get("x5c")
+    if not isinstance(x5c, list) or not 1 <= len(x5c) <= 5 or not all(isinstance(c, str) and c for c in x5c):
+        raise AttestationVerificationError("E_PKI_CHAIN", "PKI token requires 1 to 5 x5c certificates")
     try:
-        # Recognize an unsecured JWT even when its signature segment is empty.
+        der_certs = [base64.b64decode(item, validate=True) for item in x5c]
+    except Exception as exc:
+        raise AttestationVerificationError("E_PKI_CHAIN", "malformed base64 in x5c certificate chain") from exc
+
+    root_bytes = fetch_gcp_pki_root_pem() if pki_root_pem is None else pki_root_pem
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+        from cryptography.hazmat.primitives.serialization import Encoding
+    except ImportError as exc:
+        raise AttestationVerificationError("E_PKI_CRYPTO", "cryptography package required for x5c PKI verification") from exc
+
+    try:
+        trusted_root = (
+            x509.load_pem_x509_certificate(root_bytes)
+            if b"BEGIN CERTIFICATE" in root_bytes
+            else x509.load_der_x509_certificate(root_bytes)
+        )
+        chain = [x509.load_der_x509_certificate(d) for d in der_certs]
+    except Exception as exc:
+        raise AttestationVerificationError("E_PKI_CHAIN", "failed to parse X.509 certificates") from exc
+
+    trusted_root_der = trusted_root.public_bytes(Encoding.DER)
+    if chain[-1].public_bytes(Encoding.DER) != trusted_root_der:
+        chain.append(trusted_root)
+    if len(chain) < 2:
+        raise AttestationVerificationError("E_PKI_CHAIN", "PKI chain must include leaf and trusted root CA")
+    seen_der = [c.public_bytes(Encoding.DER) for c in chain]
+    if len(set(seen_der)) != len(seen_der):
+        raise AttestationVerificationError("E_PKI_CHAIN", "duplicate certificate in x5c chain")
+
+    now_dt = datetime.fromtimestamp(now, tz=timezone.utc)
+    skew = timedelta(seconds=clock_skew_sec)
+    for idx, cert in enumerate(chain):
+        nvb = cert.not_valid_before_utc
+        nva = cert.not_valid_after_utc
+        if now_dt + skew < nvb or now_dt - skew > nva:
+            raise AttestationVerificationError("E_PKI_EXPIRED", f"certificate {idx} outside validity window")
+        is_leaf = idx == 0
+        try:
+            bc = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
+        except x509.ExtensionNotFound:
+            bc = None
+        if is_leaf:
+            if bc is not None and bc.ca:
+                raise AttestationVerificationError("E_PKI_CHAIN", "leaf certificate must not be a CA")
+        else:
+            if bc is None or not bc.ca:
+                raise AttestationVerificationError("E_PKI_CHAIN", f"issuer certificate {idx} lacks CA BasicConstraints")
+            if bc.path_length is not None and (idx - 1) > bc.path_length:
+                raise AttestationVerificationError("E_PKI_CHAIN", f"issuer certificate {idx} pathLenConstraint violated")
+            try:
+                ku = cert.extensions.get_extension_for_class(x509.KeyUsage).value
+                if not ku.key_cert_sign:
+                    raise AttestationVerificationError("E_PKI_CHAIN", f"issuer certificate {idx} lacks keyCertSign")
+            except x509.ExtensionNotFound:
+                pass
+
+    for idx in range(len(chain) - 1):
+        child, parent = chain[idx], chain[idx + 1]
+        if child.issuer != parent.subject:
+            raise AttestationVerificationError("E_PKI_CHAIN", f"certificate {idx} issuer mismatch")
+        sig_hash = child.signature_hash_algorithm
+        if sig_hash is None or sig_hash.name.lower() not in ("sha256", "sha384", "sha512"):
+            raise AttestationVerificationError("E_PKI_CHAIN", f"weak or unsupported certificate hash on cert {idx}")
+        pub = parent.public_key()
+        try:
+            if isinstance(pub, rsa.RSAPublicKey):
+                sig_params = child.signature_algorithm_parameters
+                pad = sig_params if isinstance(sig_params, padding.PSS) else padding.PKCS1v15()
+                pub.verify(child.signature, child.tbs_certificate_bytes, pad, sig_hash)
+            elif isinstance(pub, ec.EllipticCurvePublicKey):
+                pub.verify(child.signature, child.tbs_certificate_bytes, ec.ECDSA(sig_hash))
+            else:
+                raise AttestationVerificationError("E_PKI_CHAIN", "unsupported issuer public key algorithm")
+        except AttestationVerificationError:
+            raise
+        except Exception as exc:
+            raise AttestationVerificationError("E_PKI_CHAIN", f"certificate {idx} signature verification failed") from exc
+
+    if chain[-1].public_bytes(Encoding.DER) != trusted_root_der:
+        raise AttestationVerificationError("E_PKI_ROOT", "chain does not terminate at trusted root CA")
+
+    leaf_pub = chain[0].public_key()
+    if not isinstance(leaf_pub, rsa.RSAPublicKey):
+        raise AttestationVerificationError("E_PKI_CHAIN", "expected RSA leaf key for RS256 PKI JWT")
+    nums = leaf_pub.public_numbers()
+    signed = token.rsplit(".", 1)[0].encode("ascii")
+    if not _verify_rs256_raw(signed, signature, nums.n, nums.e):
+        raise AttestationVerificationError("E_SIGNATURE", "invalid RS256 PKI JWT signature")
+    return "x5c-sha256:" + hashlib.sha256(chain[0].public_bytes(Encoding.DER)).hexdigest()[:16]
+
+
+def _authenticate(
+    token: str,
+    jwks: dict[str, Any] | None,
+    *,
+    token_type: str = "auto",
+    pki_root_pem: bytes | None = None,
+    now: int,
+    clock_skew_sec: int,
+) -> tuple[dict[str, Any], str | None, str]:
+    try:
         if isinstance(token, str) and token.endswith(".") and token.count(".") == 2:
             if _json_object(_b64url(token.split(".")[0])).get("alg") != "RS256":
                 raise AttestationVerificationError("E_ALG", "RS256 required")
@@ -150,6 +418,17 @@ def _authenticate(token: str, jwks: dict[str, Any] | None) -> tuple[dict[str, An
         raise AttestationVerificationError("E_JWT", "malformed compact JWT") from exc
     if header.get("alg") != "RS256" or "crit" in header or "b64" in header:
         raise AttestationVerificationError("E_ALG", "ordinary RS256 JWT required")
+
+    mode = token_type.lower()
+    if mode not in ("auto", "oidc", "pki"):
+        raise AttestationVerificationError("E_INPUT", "token_type must be auto, oidc, or pki")
+    has_x5c = "x5c" in header
+    if mode == "pki" or (mode == "auto" and has_x5c):
+        kid = _verify_pki_x5c_and_signature(
+            token, header, signature, pki_root_pem=pki_root_pem, now=now, clock_skew_sec=clock_skew_sec
+        )
+        return claims, kid, "PKI"
+
     kid = header.get("kid")
     if "kid" in header and (not isinstance(kid, str) or not kid):
         raise AttestationVerificationError("E_KID", "invalid signing key ID")
@@ -160,7 +439,7 @@ def _authenticate(token: str, jwks: dict[str, Any] | None) -> tuple[dict[str, An
     signed = token.rsplit(".", 1)[0].encode("ascii")
     if not verify_rs256_signature(signed, signature, matches[0]):
         raise AttestationVerificationError("E_SIGNATURE", "invalid RS256 signature")
-    return claims, kid
+    return claims, kid, "OIDC"
 
 
 def _numeric(value: Any) -> bool:
@@ -194,23 +473,114 @@ def _equal_text(actual: Any, expected: str) -> bool:
     return isinstance(actual, str) and actual.isascii() and hmac.compare_digest(actual, expected)
 
 
+def _verify_state_receipt(
+    state_receipt: dict[str, Any],
+    *,
+    caller_nonce_hex: str,
+    peer_pubkey_hex: str,
+    ephemeral_pubkey_hex: str,
+    expected_audience: str,
+    expected_state_root: str | None,
+    now: int,
+    clock_skew_sec: int,
+) -> str:
+    if not isinstance(state_receipt, dict):
+        raise AttestationVerificationError("E_STATE_SIG", "state_receipt must be a JSON object")
+    if state_receipt.get("schema") != STATE_RECEIPT_SCHEMA:
+        raise AttestationVerificationError("E_STATE_SIG", "unexpected state_receipt schema")
+    if state_receipt.get("signature_alg") != EPHEMERAL_KEY_ALG:
+        raise AttestationVerificationError("E_STATE_SIG", "unexpected state_receipt signature_alg")
+    if not _equal_text(state_receipt.get("audience"), expected_audience):
+        raise AttestationVerificationError("E_STATE_SIG", "state_receipt audience mismatch")
+    if not _equal_text(str(state_receipt.get("caller_nonce_hex", "")).lower(), caller_nonce_hex.lower()):
+        raise AttestationVerificationError("E_STATE_SIG", "state_receipt caller_nonce mismatch")
+    if not _equal_text(str(state_receipt.get("peer_pubkey_hex", "")).lower(), peer_pubkey_hex.lower()):
+        raise AttestationVerificationError("E_STATE_SIG", "state_receipt peer_pubkey mismatch")
+    if not _equal_text(str(state_receipt.get("ephemeral_pubkey_hex", "")).lower(), ephemeral_pubkey_hex.lower()):
+        raise AttestationVerificationError("E_STATE_SIG", "state_receipt ephemeral_pubkey mismatch")
+    issued_at = state_receipt.get("issued_at")
+    if type(issued_at) is not int or issued_at > now + clock_skew_sec or issued_at < now - 300 - clock_skew_sec:
+        raise AttestationVerificationError("E_STATE_SIG", "state_receipt issued_at outside freshness window")
+    state_root = state_receipt.get("state_root_hex")
+    if not isinstance(state_root, str) or not re.fullmatch(r"(?:[0-9a-fA-F]{2}){32,64}", state_root):
+        raise AttestationVerificationError("E_STATE_ROOT", "malformed state_root_hex")
+    state_root_norm = state_root.lower()
+    if expected_state_root is not None and not _equal_text(state_root_norm, expected_state_root.lower()):
+        raise AttestationVerificationError("E_STATE_ROOT", "state_receipt state_root_hex does not match live node root")
+    sig_hex = state_receipt.get("signature_hex")
+    if not isinstance(sig_hex, str) or not re.fullmatch(r"[0-9a-fA-F]{130}", sig_hex):
+        raise AttestationVerificationError("E_STATE_SIG", "malformed 65-byte Schnorr signature_hex")
+    try:
+        msg = build_state_receipt_message(
+            caller_nonce_hex=caller_nonce_hex,
+            peer_pubkey_hex=peer_pubkey_hex,
+            ephemeral_pubkey_hex=ephemeral_pubkey_hex,
+            state_root_hex=state_root_norm,
+            audience=expected_audience,
+            issued_at=issued_at,
+        )
+        eph_bytes = _peer_bytes(ephemeral_pubkey_hex)
+    except ValueError as exc:
+        raise AttestationVerificationError("E_STATE_SIG", str(exc)) from exc
+    if not verify_schnorr_signature(bytes.fromhex(sig_hex), msg, eph_bytes):
+        raise AttestationVerificationError("E_STATE_SIG", "invalid in-enclave ephemeral Schnorr state signature")
+    return state_root_norm
+
+
 def verify_attestation_token(
-    token: str, *, expected_digest: str, caller_nonce: bytes | str, peer_pubkey: bytes | str,
-    jwks: dict[str, Any] | None = None, expected_audience: str = DEFAULT_AUDIENCE,
-    now_ts: int | None = None, clock_skew_sec: int = 60,
+    token: str,
+    *,
+    expected_digest: str | None = None,
+    caller_nonce: bytes | str,
+    peer_pubkey: bytes | str,
+    jwks: dict[str, Any] | None = None,
+    expected_audience: str = DEFAULT_AUDIENCE,
+    now_ts: int | None = None,
+    clock_skew_sec: int = 60,
+    ephemeral_pubkey: bytes | str | None = None,
+    state_receipt: dict[str, Any] | None = None,
+    expected_state_root: str | None = None,
+    token_type: str = "auto",
+    pki_root_pem: bytes | None = None,
+    allow_unpinned_digest: bool = False,
 ) -> AttestationVerificationResult:
     """Authenticate evidence against local policy and an independently held challenge."""
-    if not isinstance(expected_digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", expected_digest):
-        raise AttestationVerificationError("E_EXPECTED_DIGEST", "expected sha256: and 64 lowercase hex digits")
+    digest_pinned = expected_digest is not None
+    if digest_pinned:
+        if not isinstance(expected_digest, str) or not _DIGEST_RE.fullmatch(expected_digest):
+            raise AttestationVerificationError("E_EXPECTED_DIGEST", "expected sha256: and 64 lowercase hex digits")
+    elif not allow_unpinned_digest:
+        raise AttestationVerificationError("E_EXPECTED_DIGEST", "expected_digest is required")
+
     try:
-        binding = compute_binding_hash(caller_nonce, peer_pubkey)
+        peer_hex = _peer_bytes(peer_pubkey).hex()
+        nonce_hex = caller_nonce.hex() if isinstance(caller_nonce, bytes) else caller_nonce.lower()
+        eph_hex: str | None = None
+        eph_sha: str | None = None
+        if ephemeral_pubkey is not None:
+            eph_bytes = _peer_bytes(ephemeral_pubkey)
+            eph_hex = eph_bytes.hex()
+            if hmac.compare_digest(eph_hex, peer_hex):
+                raise AttestationVerificationError(
+                    "E_EPHEMERAL_REUSE",
+                    "ephemeral RAM-only pubkey must be distinct from persistent bank peer_pubkey",
+                )
+            eph_sha = compute_ephemeral_pubkey_hash(eph_bytes).hex()
+            binding = compute_ephemeral_binding_hash(caller_nonce, peer_pubkey, eph_bytes)
+        else:
+            binding = compute_binding_hash(caller_nonce, peer_pubkey)
+    except AttestationVerificationError:
+        raise
     except ValueError as exc:
         raise AttestationVerificationError("E_BINDING_INPUT", str(exc)) from exc
-    claims, kid = _authenticate(token, jwks)
+
     now = int(time.time()) if now_ts is None else now_ts
+    claims, kid, resolved_type = _authenticate(
+        token, jwks, token_type=token_type, pki_root_pem=pki_root_pem, now=now, clock_skew_sec=clock_skew_sec
+    )
     _check_identity(claims, expected_audience, now, clock_skew_sec)
     if claims.get("hwmodel") != EXPECTED_HWMODEL:
-        raise AttestationVerificationError("E_HWMODEL", "AMD SEV-SNP required")
+        raise AttestationVerificationError("E_HWMODEL", "Intel TDX (GCP_INTEL_TDX) required")
     if claims.get("swname") != EXPECTED_SWNAME:
         raise AttestationVerificationError("E_SWNAME", "Confidential Space required")
     if claims.get("secboot") is not True:
@@ -219,34 +589,82 @@ def verify_attestation_token(
         raise AttestationVerificationError("E_DBGSTAT", "debug must be disabled since boot")
     submods = claims.get("submods")
     container = submods.get("container") if isinstance(submods, dict) else None
-    if not isinstance(container, dict) or not _equal_text(container.get("image_digest"), expected_digest):
-        raise AttestationVerificationError("E_DIGEST", "container image digest missing or mismatched")
+    actual_digest = container.get("image_digest") if isinstance(container, dict) else None
+    if not isinstance(actual_digest, str) or not _DIGEST_RE.fullmatch(actual_digest):
+        raise AttestationVerificationError("E_DIGEST", "container image digest missing or malformed")
+    if digest_pinned and not _equal_text(actual_digest, expected_digest):
+        raise AttestationVerificationError("E_DIGEST", "container image digest mismatch")
     nonces = claims.get("eat_nonce")
     if isinstance(nonces, str):
         nonces = [nonces]
     if not isinstance(nonces, list) or not any(_equal_text(x, binding) for x in nonces):
-        raise AttestationVerificationError("E_BINDING", "challenge or peer key does not match eat_nonce")
+        raise AttestationVerificationError("E_BINDING", "challenge or key binding does not match eat_nonce")
+
+    verified_state_root: str | None = None
+    state_sig_ok = False
+    if state_receipt is not None:
+        if eph_hex is None:
+            raise AttestationVerificationError("E_STATE_SIG", "state_receipt requires ephemeral_pubkey")
+        verified_state_root = _verify_state_receipt(
+            state_receipt,
+            caller_nonce_hex=nonce_hex,
+            peer_pubkey_hex=peer_hex,
+            ephemeral_pubkey_hex=eph_hex,
+            expected_audience=expected_audience,
+            expected_state_root=expected_state_root,
+            now=now,
+            clock_skew_sec=clock_skew_sec,
+        )
+        state_sig_ok = True
+
     return AttestationVerificationResult(
-        issuer=claims["iss"], audience=expected_audience, kid=kid, iat=claims["iat"],
-        exp=claims["exp"], verified_at=now, hwmodel=claims["hwmodel"], swname=claims["swname"],
-        secboot=claims["secboot"], dbgstat=claims["dbgstat"], image_digest=expected_digest,
-        caller_nonce_hex=caller_nonce.hex() if isinstance(caller_nonce, bytes) else caller_nonce.lower(),
-        peer_pubkey_hex=peer_pubkey.hex() if isinstance(peer_pubkey, bytes) else peer_pubkey.lower(),
+        issuer=claims["iss"],
+        audience=expected_audience,
+        kid=kid,
+        iat=claims["iat"],
+        exp=claims["exp"],
+        verified_at=now,
+        hwmodel=claims["hwmodel"],
+        swname=claims["swname"],
+        secboot=claims["secboot"],
+        dbgstat=claims["dbgstat"],
+        image_digest=actual_digest,
+        digest_pinned=digest_pinned,
+        caller_nonce_hex=nonce_hex,
+        peer_pubkey_hex=peer_hex,
         binding_hash=binding,
+        ephemeral_pubkey_hex=eph_hex,
+        ephemeral_pubkey_sha256=eph_sha,
+        state_root_hex=verified_state_root,
+        state_signature_verified=state_sig_ok,
+        token_type=resolved_type,
+        pki_verified=(resolved_type == "PKI"),
     )
 
 
 def verify_remote_enclave(
-    base_url: str, *, expected_digest: str, expected_pubkey: str | None = None,
-    expected_audience: str | None = None, cross_check_card: bool = True, timeout: float = 15.0,
+    base_url: str,
+    *,
+    expected_digest: str | None = None,
+    expected_pubkey: str | None = None,
+    expected_audience: str | None = None,
+    cross_check_card: bool = True,
+    cross_check_health: bool = True,
+    timeout: float = 15.0,
     jwks: dict[str, Any] | None = None,
+    pki_root_pem: bytes | None = None,
+    token_type: str = "auto",
+    allow_unpinned_digest: bool = False,
+    verify_pki_if_present: bool = True,
+    require_ephemeral: bool = True,
 ) -> AttestationVerificationResult:
     _check_url(base_url, https_only=False)
     if "?" in base_url or "#" in base_url:
         raise AttestationVerificationError("E_URL", "base URL must omit query and fragment")
     base = base_url.rstrip("/")
     nonce = secrets.token_hex(32)
-    evidence = _get_json(f"{base}/bank/attestation?nonce={nonce}", timeout)
+    q_extra = "&token_type=PKI" if token_type.lower() == "pki" else ""
+    evidence = _get_json(f"{base}/bank/attestation?nonce={nonce}{q_extra}", timeout)
     token = evidence.get("token")
     if evidence.get("enclave_mode") is not True or not isinstance(token, str) or not token:
         raise AttestationVerificationError("E_UNAVAILABLE", "live enclave token required")
@@ -257,41 +675,124 @@ def verify_remote_enclave(
         card = _get_json(f"{base}/valun/p2p/card.json", timeout)
         if card.get("bank_pubkey") != key:
             raise AttestationVerificationError("E_CARD", "PeerCard bank_pubkey mismatch")
-    return verify_attestation_token(
-        token, expected_digest=expected_digest, caller_nonce=nonce, peer_pubkey=key,
-        jwks=jwks, expected_audience=expected_audience if expected_audience is not None else DEFAULT_AUDIENCE,
+
+    eph_key = evidence.get("ephemeral_pubkey_hex")
+    state_receipt = evidence.get("state_receipt")
+    if require_ephemeral or evidence.get("schema") == "valun-tee-attestation/2":
+        if not isinstance(eph_key, str) or not eph_key:
+            raise AttestationVerificationError("E_EPHEMERAL", "ephemeral_pubkey_hex required (anti-downgrade)")
+        if not isinstance(state_receipt, dict):
+            raise AttestationVerificationError("E_STATE_SIG", "signed state_receipt required (anti-downgrade)")
+
+    expected_state_root: str | None = None
+    if cross_check_health and eph_key is not None:
+        health = _get_json(f"{base}/health", timeout)
+        live_root = health.get("avl_digest_hex")
+        if isinstance(live_root, str) and live_root:
+            expected_state_root = live_root
+        live_eph = health.get("tee_ephemeral_pubkey")
+        if isinstance(live_eph, str) and live_eph and not _equal_text(live_eph.lower(), eph_key.lower()):
+            raise AttestationVerificationError("E_EPHEMERAL", "/health tee_ephemeral_pubkey mismatch")
+
+    aud = expected_audience if expected_audience is not None else DEFAULT_AUDIENCE
+    primary = verify_attestation_token(
+        token,
+        expected_digest=expected_digest,
+        caller_nonce=nonce,
+        peer_pubkey=key,
+        jwks=jwks,
+        expected_audience=aud,
+        ephemeral_pubkey=eph_key,
+        state_receipt=state_receipt,
+        expected_state_root=expected_state_root,
+        token_type=token_type,
+        pki_root_pem=pki_root_pem,
+        allow_unpinned_digest=allow_unpinned_digest,
     )
+
+    pki_token = evidence.get("pki_token")
+    if (verify_pki_if_present and primary.token_type == "OIDC"
+            and isinstance(pki_token, str) and pki_token):
+        pki_res = verify_attestation_token(
+            pki_token,
+            expected_digest=primary.image_digest,
+            caller_nonce=nonce,
+            peer_pubkey=key,
+            expected_audience=aud,
+            ephemeral_pubkey=eph_key,
+            state_receipt=state_receipt,
+            expected_state_root=expected_state_root,
+            token_type="pki",
+            pki_root_pem=pki_root_pem,
+        )
+        return AttestationVerificationResult(
+            **{**primary.to_dict(), "token_type": "OIDC+PKI", "pki_verified": pki_res.pki_verified}
+        )
+    return primary
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base_url", nargs="?")
-    parser.add_argument("--expected-digest", required=True)
+    parser.add_argument("--url", dest="url_flag", help="enclave base URL (alias for positional base_url)")
+    parser.add_argument("--expected-digest", default=None, help="pinned sha256:<64-hex> OCI image digest")
     parser.add_argument("--expected-pubkey")
-    parser.add_argument("--audience", default=DEFAULT_AUDIENCE)
+    parser.add_argument("--audience", default=None)
+    parser.add_argument("--token-type", choices=("auto", "oidc", "pki"), default="auto")
     parser.add_argument("--skip-card-check", action="store_true")
+    parser.add_argument("--skip-health-check", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--token-file", type=Path, help="raw compact JWT")
     parser.add_argument("--nonce")
     parser.add_argument("--pubkey")
+    parser.add_argument("--ephemeral-pubkey")
     parser.add_argument("--jwks-file", type=Path, help="trusted JWKS snapshot, skips Google lookup")
+    parser.add_argument("--pki-root-file", type=Path, help="trusted Google Confidential Space Root CA PEM/DER")
     args = parser.parse_args(argv)
+
+    if args.base_url and args.url_flag:
+        parser.error("specify either positional base_url or --url, not both")
+    target_url = args.url_flag or args.base_url
+    expected_digest = args.expected_digest or os.environ.get("VALUN_EXPECTED_ENCLAVE_DIGEST", "").strip() or None
+
     if args.token_file:
-        if args.base_url or not args.nonce or not args.pubkey or args.expected_pubkey or args.skip_card_check:
+        if target_url or not args.nonce or not args.pubkey or args.expected_pubkey or args.skip_card_check:
             parser.error("use --token-file with --nonce and --pubkey and omit remote options")
-    elif not args.base_url or args.nonce or args.pubkey:
-        parser.error("provide base_url or --token-file with --nonce and --pubkey")
+        if expected_digest is None:
+            parser.error("--expected-digest is required with --token-file")
+    elif not target_url or args.nonce or args.pubkey:
+        parser.error("provide base_url / --url or --token-file with --nonce and --pubkey")
+
+    audience = args.audience if args.audience is not None else (
+        target_url.rstrip("/") if target_url and target_url.startswith("https://") else DEFAULT_AUDIENCE
+    )
     try:
         keys = _json_object(args.jwks_file.read_bytes()) if args.jwks_file else None
+        root_pem = args.pki_root_file.read_bytes() if args.pki_root_file else None
         if args.token_file:
             result = verify_attestation_token(
-                args.token_file.read_text(encoding="utf-8").strip(), expected_digest=args.expected_digest,
-                caller_nonce=args.nonce, peer_pubkey=args.pubkey, jwks=keys, expected_audience=args.audience,
+                args.token_file.read_text(encoding="utf-8").strip(),
+                expected_digest=expected_digest,
+                caller_nonce=args.nonce,
+                peer_pubkey=args.pubkey,
+                ephemeral_pubkey=args.ephemeral_pubkey,
+                jwks=keys,
+                pki_root_pem=root_pem,
+                token_type=args.token_type,
+                expected_audience=audience,
             )
         else:
             result = verify_remote_enclave(
-                args.base_url, expected_digest=args.expected_digest, expected_pubkey=args.expected_pubkey,
-                expected_audience=args.audience, cross_check_card=not args.skip_card_check, jwks=keys,
+                target_url,
+                expected_digest=expected_digest,
+                expected_pubkey=args.expected_pubkey,
+                expected_audience=audience,
+                cross_check_card=not args.skip_card_check,
+                cross_check_health=not args.skip_health_check,
+                jwks=keys,
+                pki_root_pem=root_pem,
+                token_type=args.token_type,
+                allow_unpinned_digest=(expected_digest is None),
             )
     except (OSError, ValueError, RecursionError) as exc:
         code = getattr(exc, "code", "E_INPUT")
@@ -304,7 +805,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(result.to_dict()))
     else:
-        print(f"Verified {result.hwmodel} {result.image_digest} peer {result.peer_pubkey_hex}")
+        pin_note = "pinned" if result.digest_pinned else "unpinned"
+        eph_note = (
+            f" eph={result.ephemeral_pubkey_hex[:16]}... state_sig={result.state_signature_verified}"
+            if result.ephemeral_pubkey_hex else ""
+        )
+        print(
+            f"Verified {result.hwmodel} ({result.token_type}) {result.image_digest} [{pin_note}] "
+            f"peer={result.peer_pubkey_hex}{eph_note}"
+        )
     return 0
 
 

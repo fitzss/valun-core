@@ -46,7 +46,7 @@ bundle or use your page's script nonce if required by CSP.
         show("expired", "Evidence expired");
         return;
       }
-      show("verified", "Verified AMD SEV-SNP · " + receipt.image_digest.slice(0, 19) + "…");
+      show("verified", "Verified Intel TDX · " + receipt.image_digest.slice(0, 19) + "…");
       expiryTimer = setTimeout(() => show("expired", "Verify again"),
                                Math.min(remaining, 2_147_483_647));
     } catch (error) {
@@ -136,7 +136,7 @@ The launcher receives the hash as one 64-byte ASCII nonce.
 | Gate | Required evidence | Failure codes |
 | --- | --- | --- |
 | 1 | Strict compact JWT, ordinary RS256, one matching RSA signing key of at least 2048 bits, valid SHA-256 PKCS#1 v1.5 signature, issuer `https://confidentialcomputing.googleapis.com`, expected audience as string or array member, finite numeric dates | `E_JWT`, `E_ALG`, `E_KID`, `E_JWKS`, `E_SIGNATURE`, `E_ISSUER`, `E_AUDIENCE`, `E_TIME`, `E_EXPIRED`, `E_NOT_YET_VALID` |
-| 2 | `hwmodel === "GCP_AMD_SEV_SNP"` | `E_HWMODEL` |
+| 2 | `hwmodel === "GCP_INTEL_TDX"` | `E_HWMODEL` |
 | 3 | `swname === "CONFIDENTIAL_SPACE"` | `E_SWNAME` |
 | 4 | `secboot === true` | `E_SECBOOT` |
 | 5 | `dbgstat === "disabled-since-boot"` | `E_DBGSTAT` |

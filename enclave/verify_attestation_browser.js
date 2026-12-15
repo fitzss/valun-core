@@ -7,6 +7,7 @@ export const DEFAULT_AUDIENCE = "https://enclave.valun.tech";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const domain = encoder.encode("valun-tee-bind/1:");
+const domainV2 = encoder.encode("valun-tee-bind/2:");
 
 export class AttestationVerificationError extends Error {
   constructor(code, message) {
@@ -50,6 +51,15 @@ export async function computeBindingHash(callerNonce, peerPubkey) {
   const [nonce, key] = bindingInputs(callerNonce, peerPubkey);
   const bytes = new Uint8Array([...domain, ...nonce, ...key]);
   if (!globalThis.crypto?.subtle) fail("E_CRYPTO", "WebCrypto unavailable");
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+}
+
+export async function computeEphemeralBindingHash(callerNonce, peerPubkey, ephemeralPubkey) {
+  const [nonce, key] = bindingInputs(callerNonce, peerPubkey);
+  const [, eph] = bindingInputs(callerNonce, ephemeralPubkey);
+  if (!globalThis.crypto?.subtle) fail("E_CRYPTO", "WebCrypto unavailable");
+  const ephFp = new Uint8Array(await crypto.subtle.digest("SHA-256", eph));
+  const bytes = new Uint8Array([...domainV2, ...nonce, ...key, ...ephFp]);
   return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
 }
 
@@ -178,7 +188,10 @@ export async function verifyAttestationToken(token, options = {}) {
     fail("E_EXPECTED_DIGEST", "Expected sha256: and 64 lowercase hex digits");
   }
   const [nonce, key] = bindingInputs(callerNonce, peerPubkey);
-  const binding = await computeBindingHash(nonce, key);
+  const ephKey = options.ephemeralPubkey;
+  const binding = ephKey
+    ? await computeEphemeralBindingHash(nonce, key, ephKey)
+    : await computeBindingHash(nonce, key);
   const { claims: c, kid } = await authenticate(token, options);
   const now = nowTs ?? Math.floor(Date.now() / 1000);
   if (c.iss !== EXPECTED_ISSUER) fail("E_ISSUER", "Unexpected issuer");
@@ -192,7 +205,7 @@ export async function verifyAttestationToken(token, options = {}) {
   if (c.exp <= now - clockSkewSec) fail("E_EXPIRED", "Token expired");
   if (c.iat > now + clockSkewSec || c.nbf > now + clockSkewSec) fail("E_NOT_YET_VALID", "Future token");
   if (c.exp <= c.iat) fail("E_TIME", "exp must follow iat");
-  if (c.hwmodel !== "GCP_AMD_SEV_SNP") fail("E_HWMODEL", "AMD SEV-SNP required");
+  if (c.hwmodel !== "GCP_INTEL_TDX") fail("E_HWMODEL", "Intel TDX (GCP_INTEL_TDX) required");
   if (c.swname !== "CONFIDENTIAL_SPACE") fail("E_SWNAME", "Confidential Space required");
   if (c.secboot !== true) fail("E_SECBOOT", "Secure boot required");
   if (c.dbgstat !== "disabled-since-boot") fail("E_DBGSTAT", "Debug must be disabled since boot");
@@ -232,5 +245,5 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     const card = await getObject(base + "/valun/p2p/card.json", timeoutMs);
     if (card.bank_pubkey !== key) fail("E_CARD", "PeerCard bank_pubkey mismatch");
   }
-  return verifyAttestationToken(evidence.token, { ...options, callerNonce: nonce, peerPubkey: key });
+  return verifyAttestationToken(evidence.token, { ...options, callerNonce: nonce, peerPubkey: key, ephemeralPubkey: evidence.ephemeral_pubkey_hex });
 }

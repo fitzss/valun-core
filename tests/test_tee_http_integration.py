@@ -42,21 +42,37 @@ def test_live_http_bank_attestation_graceful_local_and_strict_nonce_checks(tmp_p
         base = node.endpoint_url
         nonce_hex = "0123456789abcdef0123456789abcdef"
 
-        # 1. Valid nonce -> 200 with enclave_mode=False locally, exact peer_pubkey_hex & binding_hash, token=None
+        # 1. Valid nonce -> 200 with enclave_mode=False locally, v2 RAM-only ephemeral key & signed state_receipt
         st, body = _http_json(f"{base}/bank/attestation?nonce={nonce_hex}")
         assert st == 200
         assert body["ok"] is True
-        assert body["schema"] == "valun-tee-attestation/1"
+        assert body["schema"] == "valun-tee-attestation/2"
+        assert body["hwmodel_expected"] == "GCP_INTEL_TDX"
         assert body["enclave_mode"] is False
         assert body["attestation_available"] is False
         assert body["peer_pubkey_hex"] == bank.pubkey.hex()
+        assert body["ephemeral_pubkey_hex"] != bank.pubkey.hex()
         assert body["caller_nonce_hex"] == nonce_hex
         assert body["token"] is None
+        assert body["pki_token"] is None
         assert body["claims"] is None
+        eph_pub = bytes.fromhex(body["ephemeral_pubkey_hex"])
         expected_bind = hashlib.sha256(
-            b"valun-tee-bind/1:" + bytes.fromhex(nonce_hex) + bank.pubkey
+            b"valun-tee-bind/2:" + bytes.fromhex(nonce_hex) + bank.pubkey + hashlib.sha256(eph_pub).digest()
         ).hexdigest()
         assert body["binding_hash"] == expected_bind
+        from enclave.verify_attestation import _verify_state_receipt
+        verified_root = _verify_state_receipt(
+            body["state_receipt"],
+            caller_nonce_hex=nonce_hex,
+            peer_pubkey_hex=bank.pubkey.hex(),
+            ephemeral_pubkey_hex=body["ephemeral_pubkey_hex"],
+            expected_audience=body["audience"],
+            expected_state_root=node.avl_digest_hex,
+            now=body["state_receipt"]["issued_at"],
+            clock_skew_sec=60,
+        )
+        assert verified_root == node.avl_digest_hex
 
         # 2. Missing, malformed, or repeated nonces -> 400 E_INVALID_NONCE
         for bad_q in ("", "?nonce=short", "?nonce=zzzzzzzzzzzzzzzz", f"?nonce={nonce_hex}&nonce={nonce_hex}"):

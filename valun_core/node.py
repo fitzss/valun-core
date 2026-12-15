@@ -172,6 +172,19 @@ def _make_transport_signer(secret_bytes: bytes, pubkey: bytes) -> Callable[[byte
     return _sign
 
 
+def _make_ephemeral_tee_signer() -> tuple[bytes, Callable[[bytes], bytes]]:
+    """Generate a RAM-only secp256k1 ephemeral keypair that NEVER touches KMS, SQLite, or GCS."""
+    kp = KeyPair.generate()
+    _s = bytes(kp.secret_bytes)
+    _pub = bytes(kp.pubkey)
+    del kp
+
+    def _sign(message: bytes) -> bytes:
+        return schnorr_sign(bytes(message), _s, _pub)
+
+    return _pub, _sign
+
+
 def _make_blinding_deriver(secret_bytes: bytes) -> Callable[[bytes, bytes], int]:
     """Capture K_bank secret scalar strictly inside a private closure for deterministic V15 Pedersen blindings."""
     _s = bytes(secret_bytes)
@@ -377,7 +390,9 @@ class ValunNode:
             me = os.environ.get("VALUN_ERGO_MAINNET_EXPLORER", "").strip() or None
             resolved_mainnet = ErgoMainnetClient(primary_url=mp, secondary_url=ms, explorer_api_url=me)
 
+        self._tee_ephemeral_pubkey33, self._tee_ephemeral_sign = _make_ephemeral_tee_signer()
         preview_only = os.environ.get("VALUN_PUBLIC_PREVIEW_ONLY", "").strip().lower() in ("1", "true", "yes")
+        self._preview_only = preview_only
         has_op_token = bool(os.environ.get("VALUN_OPERATOR_TOKEN", "").strip())
         hot_signer: ProtocolBoundedBankSigner | None = None
         if not (preview_only and not has_op_token):
@@ -498,10 +513,16 @@ class ValunNode:
         return self.avl_tree.digest_hex()
 
     def get_tee_attestation(self, query_string: str) -> tuple[int, dict[str, Any]]:
-        """Serve hardware AMD SEV-SNP Confidential Space OIDC attestation bound to caller nonce and bank pubkey."""
+        """Serve Intel TDX Confidential Space OIDC+PKI attestation bound to RAM-only ephemeral key and live state root."""
         from enclave.tee_attestation import handle_bank_attestation_query
 
-        return handle_bank_attestation_query(query_string, self.bank_pubkey33)
+        return handle_bank_attestation_query(
+            query_string,
+            self.bank_pubkey33,
+            ephemeral_pubkey=self._tee_ephemeral_pubkey33,
+            ephemeral_sign_fn=self._tee_ephemeral_sign,
+            state_root_hex=self.avl_digest_hex,
+        )
 
     def get_public_status(self) -> dict[str, Any]:
         """Public zero-secret node status & live P2P telemetry served at `GET /` and `GET /health`."""
@@ -521,6 +542,8 @@ class ValunNode:
             "acceptance_house_active": self.acceptance_circuit is not None,
             "house_profile": self.house_profile.name if self.house_profile is not None else None,
             "avl_digest_hex": self.avl_digest_hex,
+            "public_preview_only": bool(self._preview_only),
+            "tee_ephemeral_pubkey": self._tee_ephemeral_pubkey33.hex(),
             "use_enabled": False,
             "registered_peers": int(peer_row["c"]) if peer_row else 0,
             "inbound_envelopes": int(in_row["total"]) if in_row else 0,

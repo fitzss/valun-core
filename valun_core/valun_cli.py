@@ -2196,7 +2196,7 @@ def main(argv: list[str] | None = None) -> int:
     p_mcp = sub.add_parser("mcp", help="Run canonical 6-tool valun-bank/1 local stdio MCP server")
     p_mcp.add_argument("mcp_args", nargs=argparse.REMAINDER)
 
-    p_vtee = sub.add_parser("verify-tee", help="Verify AMD SEV-SNP Confidential Space hardware attestation for a live peer")
+    p_vtee = sub.add_parser("verify-tee", help="Verify Intel TDX Confidential Space hardware attestation for a live peer")
     p_vtee.add_argument("verify_tee_args", nargs=argparse.REMAINDER)
 
     p_audit = sub.add_parser("audit", help="Forensic read-only audit of a Valun SQLite WAL ledger")

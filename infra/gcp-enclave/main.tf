@@ -111,7 +111,7 @@ resource "google_iam_workload_identity_pool_provider" "attestation" {
     "attribute.swname"       = "assertion.swname"
     "attribute.image_digest" = "assertion.submods.container.image_digest"
   }
-  attribute_condition = "assertion.hwmodel == 'GCP_AMD_SEV_SNP' && assertion.swname == 'CONFIDENTIAL_SPACE' && assertion.dbgstat == 'disabled-since-boot' && assertion.secboot == true && assertion.submods.container.image_digest == '${var.pinned_image_digest}'"
+  attribute_condition = "assertion.hwmodel == 'GCP_INTEL_TDX' && assertion.swname == 'CONFIDENTIAL_SPACE' && assertion.dbgstat == 'disabled-since-boot' && assertion.secboot == true && assertion.submods.container.image_digest == '${var.pinned_image_digest}'"
   oidc {
     issuer_uri        = "https://confidentialcomputing.googleapis.com"
     allowed_audiences = ["https://sts.googleapis.com"]
@@ -180,14 +180,13 @@ resource "terraform_data" "pin" {
 }
 
 resource "google_compute_instance" "enclave" {
-  name             = local.name
-  zone             = var.zone
-  machine_type     = "n2d-standard-2"
-  min_cpu_platform = "AMD Milan"
-  tags             = [local.name]
+  name         = local.name
+  zone         = var.zone
+  machine_type = "c3-standard-4"
+  tags         = [local.name]
 
   confidential_instance_config {
-    confidential_instance_type = "SEV_SNP"
+    confidential_instance_type = "TDX"
   }
   scheduling {
     on_host_maintenance = "TERMINATE"
@@ -201,10 +200,11 @@ resource "google_compute_instance" "enclave" {
     initialize_params {
       image = "projects/confidential-space-images/global/images/family/confidential-space"
       size  = 20
-      type  = "pd-standard"
+      type  = "pd-balanced"
     }
   }
   network_interface {
+    nic_type   = "GVNIC"
     subnetwork = google_compute_subnetwork.enclave.id
     access_config {
       nat_ip = google_compute_address.enclave.address
@@ -215,7 +215,7 @@ resource "google_compute_instance" "enclave" {
     scopes = ["cloud-platform"]
   }
   metadata = merge({
-    "tee-container-log-redirect" = "never"
+    "tee-container-log-redirect" = "false"
     "tee-restart-policy"         = "Always"
     "tee-image-reference"        = local.image
   }, { for k, v in local.env : "tee-env-${k}" => v })

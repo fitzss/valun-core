@@ -1364,7 +1364,7 @@ class DirectPeerTransport:
                                 "description": (
                                     f"REST + CBOR API for Valun Core v{_pkg_ver}: live Ergo Mainnet V12-V18 vaults, "
                                     "zero-knowledge dark-pool range/solvency/cycle-netting proofs, Bitcoin-SPV header relay, "
-                                    "V14B gasless tip-bounty, AMD SEV-SNP TEE attestation, and signed Proof-of-Reserves."
+                                    "V14B gasless tip-bounty, Intel TDX TEE attestation, and signed Proof-of-Reserves."
                                 ),
                                 "license": {"name": "MIT", "url": "https://github.com/fitzss/valun-core/blob/main/LICENSE"},
                             },
@@ -1380,7 +1380,7 @@ class DirectPeerTransport:
                                 "/bank/treasury": {"get": {"summary": "Immutable Owner Treasury routing & payout log", "responses": {"200": {"description": "Treasury status"}}}},
                                 "/bank/keeper": {"get": {"summary": "AutonomousBankKeeper & BitcoinHeaderRelay status", "responses": {"200": {"description": "Keeper telemetry"}}}},
                                 "/bank/mainnet/bounty": {"get": {"summary": "V14B 0-signature gasless Bitcoin PoW relay tip-bounty vaults", "responses": {"200": {"description": "Bounty vaults"}}}},
-                                "/bank/attestation": {"get": {"summary": "AMD SEV-SNP Confidential Space hardware attestation bound to caller nonce and peer pubkey", "responses": {"200": {"description": "Hardware attestation payload or local enclave_mode=false"}}}},
+                                "/bank/attestation": {"get": {"summary": "Intel TDX Confidential Space hardware attestation (OIDC+PKI) bound to caller nonce, RAM-only ephemeral key, and live state root", "responses": {"200": {"description": "Hardware attestation payload or local enclave_mode=false"}}}},
                                 "/bank/mainnet/batch-pool": {"get": {"summary": "Multi-peer V17 dark-pool batch clearing queue status", "responses": {"200": {"description": "Batch pool status"}}}},
                                 "/bank/quote/underwrite": {"post": {"summary": "Quote work-backed underwriting fee + V12 Action 0 blueprint", "responses": {"200": {"description": "Signed quote"}}}},
                                 "/bank/quote/discount": {"post": {"summary": "Quote secondary discount desk bid + V12 Action 2 blueprint", "responses": {"200": {"description": "Signed quote"}}}},

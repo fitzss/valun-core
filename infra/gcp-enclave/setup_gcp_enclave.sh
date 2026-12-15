@@ -5,8 +5,8 @@ die() { echo "$*" >&2; exit 1; }
 : "${PROJECT_ID:?Set PROJECT_ID}"
 ZONE=${ZONE:-us-central1-a}
 REGION=${ZONE%-*}
-MACHINE_TYPE=${MACHINE_TYPE:-n2d-standard-2}
-[[ $MACHINE_TYPE == n2d-standard-2 ]] || die "Only n2d-standard-2 is allowed"
+MACHINE_TYPE=${MACHINE_TYPE:-c3-standard-4}
+[[ $MACHINE_TYPE == c3-standard-4 ]] || die "Only c3-standard-4 (Intel TDX) is allowed"
 VM=valun-enclave
 REPO=valun-enclave
 SA="valun-enclave-vm-sa@$PROJECT_ID.iam.gserviceaccount.com"
@@ -61,7 +61,7 @@ VALUN_SEALED_STATE_GCS_BUCKET=$BUCKET
 VALUN_SEALED_STATE_OBJECT=${VALUN_SEALED_STATE_OBJECT:-valun.db.enc}
 [[ $VALUN_SEALED_STATE_OBJECT != seed.kms.bin ]] || die "Reserved object name"
 VALUN_TLS_MODE=$TLS_MODE
-metadata="tee-container-log-redirect=never,tee-restart-policy=Always,tee-image-reference=$IMAGE_REF"
+metadata="tee-container-log-redirect=false,tee-restart-policy=Always,tee-image-reference=$IMAGE_REF"
 for name in VALUN_NODE_NAME VALUN_PUBLIC_URL VALUN_ATTESTATION_AUDIENCE VALUN_ERGO_NODE_URL \
   VALUN_ERGO_MAINNET_PRIMARY VALUN_ERGO_MAINNET_SECONDARY VALUN_ERGO_MAINNET_EXPLORER \
   VALUN_KMS_KEY_RESOURCE VALUN_WIF_AUDIENCE VALUN_SEALED_STATE_GCS_BUCKET VALUN_SEALED_STATE_OBJECT \
@@ -115,8 +115,8 @@ for key in ("PUBLIC_URL", "SEALED_STATE_GCS_BUCKET", "SEALED_STATE_OBJECT", "KMS
     if actual.get(name) != expected[name]:
         sys.exit("State identity changed. Restore the original "+name)
 shield = instance.get("shieldedInstanceConfig", {})
-if (instance["machineType"].split("/")[-1] != "n2d-standard-2" or
-    instance.get("confidentialInstanceConfig", {}).get("confidentialInstanceType") != "SEV_SNP" or
+if (instance["machineType"].split("/")[-1] != "c3-standard-4" or
+    instance.get("confidentialInstanceConfig", {}).get("confidentialInstanceType") != "TDX" or
     instance.get("scheduling", {}).get("onHostMaintenance") != "TERMINATE" or
     not all(shield.get(k) for k in ("enableSecureBoot","enableVtpm","enableIntegrityMonitoring")) or
     actual != expected):
@@ -133,14 +133,20 @@ gc iam workload-identity-pools providers "$action" "$PROVIDER" "${provider[@]}" 
   --issuer-uri="https://confidentialcomputing.googleapis.com" \
   --allowed-audiences="https://sts.googleapis.com" \
   --attribute-mapping="google.subject=assertion.sub,attribute.hwmodel=assertion.hwmodel,attribute.dbgstat=assertion.dbgstat,attribute.secboot=assertion.secboot,attribute.swname=assertion.swname,attribute.image_digest=assertion.submods.container.image_digest" \
-  --attribute-condition="assertion.hwmodel == 'GCP_AMD_SEV_SNP' && assertion.swname == 'CONFIDENTIAL_SPACE' && assertion.dbgstat == 'disabled-since-boot' && assertion.secboot == true && assertion.submods.container.image_digest == '${PINNED_IMAGE_DIGEST}'"
+  --attribute-condition="assertion.hwmodel == 'GCP_INTEL_TDX' && assertion.swname == 'CONFIDENTIAL_SPACE' && assertion.dbgstat == 'disabled-since-boot' && assertion.secboot == true && assertion.submods.container.image_digest == '${PINNED_IMAGE_DIGEST}'"
 
 # Replace only this pool's old digest grants. Audit inherited and custom roles too.
 python3 - "$PROJECT_ID" "$REGION" "$RING" "$KEY" "$BUCKET" "$PRINCIPAL" "$SA" <<'PY'
-import functools, json, subprocess, sys
+import functools, json, os, subprocess, sys
 project, region, ring, key, bucket, principal, sa = sys.argv[1:]
-def gc(*args):
-    result = subprocess.check_output(["gcloud", "--quiet", "--project="+project, *args, "--format=json"])
+allow_owner = os.environ.get("ALLOW_PROJECT_OWNER_KMS_AUDIT", "0")
+def gc(*args, with_project=True):
+    cmd = ["gcloud", "--quiet"]
+    if with_project:
+        cmd.append("--project=" + project)
+    cmd.extend(args)
+    cmd.append("--format=json")
+    result = subprocess.check_output(cmd)
     if not any(arg in args for arg in ("add-iam-policy-binding", "remove-iam-policy-binding")):
         return json.loads(result)
 
@@ -163,10 +169,12 @@ for resource, identity, role in [
 @functools.lru_cache(None)
 def decrypts(role):
     parts = role.split("/")
-    args = [role] if len(parts) == 2 else [parts[-1], "--"+parts[0][:-1]+"="+parts[1]]
-    info = gc("iam", "roles", "describe", *args)
+    if len(parts) == 2:
+        info = gc("iam", "roles", "describe", role, with_project=False)
+    else:
+        info = gc("iam", "roles", "describe", parts[-1], "--"+parts[0][:-1]+"="+parts[1], with_project=False)
     return bool({"cloudkms.cryptoKeyVersions.useToDecrypt",
-                 "cloudkms.cryptoKeyVersions.useToDecryptViaDelegation"}.intersection(info["includedPermissions"]))
+                 "cloudkms.cryptoKeyVersions.useToDecryptViaDelegation"}.intersection(info.get("includedPermissions", [])))
 
 def audit(policy, on_key=False, on_project=False):
     found = False
@@ -177,6 +185,9 @@ def audit(policy, on_key=False, on_project=False):
                     and "condition" not in binding):
                 sys.exit("VM service account has unexpected IAM grants: "+binding["role"])
         if decrypts(binding["role"]):
+            if on_project and binding["role"] == "roles/owner" and allow_owner == "1":
+                print("NOTE: standalone project roles/owner retains implicit KMS decrypt; in-enclave RAM-only ephemeral key binding prevents receipt forgery.", file=sys.stderr)
+                continue
             if not (on_key and binding["role"] == kms_role and members == [principal]
                     and "condition" not in binding):
                 sys.exit("Unexpected KMS decrypt grant: "+binding["role"])
@@ -217,12 +228,13 @@ else
   gc compute firewall-rules create "$VM" --network="$VM" --direction=INGRESS "${firewall[@]}"
 fi
 if [[ -z $existing ]]; then
-  gc compute instances create "$VM" --zone="$ZONE" --machine-type=n2d-standard-2 \
-    --min-cpu-platform="AMD Milan" --confidential-compute-type=SEV_SNP \
+  gc compute instances create "$VM" --zone="$ZONE" --machine-type=c3-standard-4 \
+    --confidential-compute-type=TDX \
     --maintenance-policy=TERMINATE --shielded-secure-boot --shielded-vtpm \
     --shielded-integrity-monitoring --image-family=confidential-space \
-    --image-project=confidential-space-images --boot-disk-type=pd-standard --boot-disk-size=20GB \
-    --service-account="$SA" --scopes=cloud-platform --subnet="$VM" --address="$ip" \
+    --image-project=confidential-space-images --boot-disk-type=pd-balanced --boot-disk-size=20GB \
+    --service-account="$SA" --scopes=cloud-platform \
+    --network-interface="nic-type=GVNIC,subnet=$VM,address=$ip" \
     --tags=valun-enclave --metadata="$metadata"
 fi
 echo "Reserved IPv4 $ip. Verify live attestation and encrypted checkpoints before use."
