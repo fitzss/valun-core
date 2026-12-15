@@ -639,18 +639,19 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
         ergo_node_url=getattr(args, "ergo_node_url", None),
         auto_start=True,
     )
-    mandate = _make_signed_mandate(
-        owner_kp,
-        bank_kp,
-        max_single=house_per_bill if is_house else 50_000,
-        max_outstanding=house_agg_limit if is_house else 300_000,
-        max_24h=house_agg_limit if is_house else 300_000,
-        unsecured_incoming_max=0,
-        house_endorse_authorized=is_house,
-    )
-    node.install_mandate(mandate)
-    if init_reserve > 0:
-        node.fund_reserve(ERG_ASSET_ID, init_reserve)
+    if node.guard.current_mandate().mandate_seq == 0:
+        mandate = _make_signed_mandate(
+            owner_kp,
+            bank_kp,
+            max_single=house_per_bill if is_house else 50_000,
+            max_outstanding=house_agg_limit if is_house else 300_000,
+            max_24h=house_agg_limit if is_house else 300_000,
+            unsecured_incoming_max=0,
+            house_endorse_authorized=is_house,
+        )
+        node.install_mandate(mandate)
+        if init_reserve > 0:
+            node.fund_reserve(ERG_ASSET_ID, init_reserve)
     card = node.get_peer_card()
     info = {
         "status": "RUNNING",

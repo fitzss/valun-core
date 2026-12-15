@@ -647,3 +647,29 @@ def test_v094_02_enclave_caddy_proxy_ip_attestation_throttle_and_root_mcp_docker
         with urllib.request.urlopen(req_att_other, timeout=5) as resp:
             assert resp.status == 200
             assert json.loads(resp.read().decode("utf-8"))["enclave_mode"] is False
+
+
+def test_v094_persistent_volume_node_restart_is_idempotent(tmp_path: pathlib.Path) -> None:
+    """Restarting `valun-core node start` against an already-initialized SQLite DB must not crash on mandate_seq=1."""
+    from valun_core.valun_cli import main as cli_main
+
+    db_file = tmp_path / "persisted_peer.db"
+    argv = [
+        "node",
+        "start",
+        "--name",
+        "persist-test-house",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "0",
+        "--acceptance-house",
+        "--db",
+        str(db_file),
+        "--duration-sec",
+        "0.05",
+    ]
+    assert cli_main(argv) == 0
+    assert cli_main(argv) == 0
+    assert db_file.exists()
+    assert (tmp_path / "persisted_peer.db.seed").exists()
