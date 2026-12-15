@@ -8,18 +8,18 @@ from pathlib import Path
 
 import pytest
 
-from contracts._escape_hatch_vm import BEARER, BLIND, FACE, HEIGHT, MATURITY, fixture
+from contracts._escape_hatch_vm import BEARER, BLIND, COLD, FACE, HEIGHT, HOT, MATURITY, cand, dlog, fixture
 from contracts._vm_proof_helpers import assert_fixture_balanced, collect_dlogs, count_cor_nodes
 from valun_core.cbor import blake2b256
 from valun_core.ergo_mainnet import decode_sigma_coll_long, decode_sigma_group_element
 from valun_core.ergo_tx import (
     ERGO_MINER_FEE_TREE_HEX, make_ergo_box, p2pk_ergo_tree_hex,
-    sigma_coll_byte, sigma_coll_group_element, sigma_coll_long,
+    sigma_coll_byte, sigma_coll_group_element, sigma_coll_long, sigma_group_element,
 )
 from valun_core.escape_hatch_l1 import MAX_FEE, build_unilateral_settlement, verify_v18_creditor_cover
-from valun_core.schnorr import KeyPair, _point_add, decode_point
+from valun_core.schnorr import KeyPair, _point_add, decode_point, encode_point
 from valun_core.zk_privacy import (
-    ESCAPE_GRACE_BLOCKS, StealthIdentity, create_shielded_dark_pool_bill,
+    ESCAPE_GRACE_BLOCKS, H_POINT, StealthIdentity, create_shielded_dark_pool_bill,
     decrypt_with_viewing_key, pedersen_commit, timed_spec_hash,
 )
 
@@ -200,6 +200,8 @@ def test_all_compiled_sources_and_package_copies_are_synchronized():
         tree = bytes.fromhex(entry["ergo_tree_hex"])
         assert len(tree) == entry["ergo_tree_bytes"]
         assert blake2b256(tree).hex() == entry["ergo_tree_blake2b256"]
+        if filename in {"v15_zk_solvency_vault.es", "v16_dark_pool_clearing_bank.es", "v17_btc_spv_batch_dark_bank.es"}:
+            assert len(tree) <= 4096  # MaxPropositionBytes, including the Action 2 seal.
 
 
 @pytest.mark.parametrize("version", [15, 16, 17, 18])
@@ -213,7 +215,7 @@ def test_vm_recovery_receipts_bind_exact_sources_contexts_costs_and_witnesses(ve
     assert len(receipt["ergo_jar_sha256"]) == 64
     rows = receipt["results"]
     assert (receipt["cases_total"], receipt["positive_cases"], receipt["adversarial_rejections"]) == {
-        15: (52, 13, 39), 16: (53, 13, 40), 17: (54, 13, 41), 18: (10, 3, 7),
+        15: (65, 18, 47), 16: (61, 17, 44), 17: (62, 17, 45), 18: (10, 3, 7),
     }[version]
     assert len({r["name"] for r in rows}) == len(rows) == receipt["cases_total"] == receipt["cases_passed"]
     assert sum(r["expect_ok"] for r in rows) == receipt["positive_cases"]
@@ -237,6 +239,8 @@ def test_vm_recovery_receipts_bind_exact_sources_contexts_costs_and_witnesses(ve
                 if version != 18:
                     required.add(pedersen_commit(0, BLIND)[0].hex())
                 assert collect_dlogs(ast) == required
+            elif row["outcome"] == "owner_cold":
+                assert ast == dlog(COLD)
             else:
                 assert count_cor_nodes(ast) == 24
         elif row["outcome"] == "bilateral_required":
@@ -248,6 +252,51 @@ def test_vm_recovery_receipts_bind_exact_sources_contexts_costs_and_witnesses(ve
         assert {"bank_at_grace", "bill_at_grace", "bank_one_block_early", "bill_one_block_early",
                 "bank_last_liability_identity", "bill_last_liability_identity", "authenticated_issue",
                 "legacy_open_with_action7", "split_with_action7", "missing_subtraction", "excess_fee"} <= names
+
+
+@pytest.mark.parametrize("version", [15, 16, 17])
+def test_exit_needs_zero_operator_r_liab_and_zero_operator_signatures(version):
+    """Use only public cLiab and the bill opening; the aggregate blind is unknown."""
+    args = fixture(version)
+    bill_c = decode_point(decode_sigma_group_element(args["bill"]["additionalRegisters"]["R6"]))
+    args["vault"]["additionalRegisters"]["R6"] = sigma_group_element(
+        encode_point(_point_add(bill_c, H_POINT)),
+    )
+    # H has no known G-discrete logarithm; no operator r_liab is supplied.
+    tx = build_unilateral_settlement(**args)
+    out_liab = decode_point(decode_sigma_group_element(tx["outputs"][0]["additionalRegisters"]["R6"]))
+    assert out_liab == H_POINT
+    assert _point_add(out_liab, bill_c) == decode_point(
+        decode_sigma_group_element(args["vault"]["additionalRegisters"]["R6"]),
+    )
+    for inp in tx["inputs"]:
+        assert set(inp["extension"]) == {"0", "1", "2"}
+        assert inp["extension"]["1"] == sigma_group_element(pedersen_commit(0, BLIND)[0])
+    rows = json.loads((CONTRACTS / RECEIPTS[version]).read_text())["recovery"]["results"]
+    for label in ("bank", "bill"):
+        row = next(r for r in rows if r["name"] == label + "_unknown_operator_r_liab")
+        assert row["sigma_result"] == cand(BEARER.pubkey, pedersen_commit(0, BLIND)[0])
+        assert not {COLD.hex(), HOT.hex()} & collect_dlogs(row["sigma_result"])
+        early = next(r for r in rows if r["name"] == label + "_one_block_early")
+        assert early["context"]["preHeader"]["height"] == MATURITY + 2160 - 1
+        assert early["sigma_result"] == {"op": -46, "condition": False}
+
+
+@pytest.mark.parametrize("version", [15, 16, 17])
+def test_owner_cold_action2_is_false_while_any_bills_remain(version):
+    rows = json.loads((CONTRACTS / RECEIPTS[version]).read_text())["recovery"]["results"]
+    for layout in (("legacy", "tokenized") if version == 15 else ("tokenized",)):
+        for active in (0, 1, 2, -1, (1 << 63) - 1):
+            row = next(r for r in rows if r["name"] == f"owner_cold_{layout}_active_{active}")
+            ctx = row["context"]
+            assert_fixture_balanced(ctx)
+            assert token_totals(ctx["boxesToSpend"]) == token_totals(ctx["spendingTransaction"]["outputs"])
+            assert ctx["extension"] == {"0": "0202"}
+            vault = ctx["boxesToSpend"][ctx["selfIndex"]]
+            assert decode_sigma_coll_long(vault["additionalRegisters"]["R5"])[2 if version == 15 else 3] == active
+            assert row["sigma_result"] == (dlog(COLD) if active == 0 else {"op": -46, "condition": False})
+    after = next(r for r in rows if r["name"] == "owner_cold_after_last_bearer_exit")
+    assert after["sigma_result"] == dlog(COLD)
 
 
 @pytest.mark.parametrize("case", ["valid", "early", "underfunded", "wrong_creditor", "redirect", "auth", "opening", "malformed", "identity", "height"])

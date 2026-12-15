@@ -597,7 +597,10 @@ scorex {{
 
             if "--replay-recovery" in sys.argv:
                 return replay_recovery_suite(17, http_json)
-            recovery = run_recovery_suite(17, http_json)
+            # Action 2 must be literal false for every nonzero active count.
+            recovery = run_recovery_suite(
+                17, http_json, owner_cold_counts=(0, 1, 2, -1, (1 << 63) - 1),
+            )
             results = []
             passed = 0
             adv_rejected = 0

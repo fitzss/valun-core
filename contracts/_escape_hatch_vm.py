@@ -1,4 +1,10 @@
-"""Additional Ergo 6.0.8 reductions. Legacy receipt counters stay versioned separately."""
+"""Additional Ergo 6.0.8 reductions. Legacy receipt counters stay versioned separately.
+
+Action 7 / Path 4 uses outLiab = cLiab * (-commitment), hence
+cLiab == outLiab.multiply(commitment) without knowing the operator's r_liab.
+Only the bearer secret and that bill's opening blinding are witnesses.
+Neither bankHotPk nor ownerColdPk signs a unilateral exit.
+"""
 
 from copy import deepcopy
 import hashlib
@@ -19,8 +25,8 @@ from valun_core.ergo_tx import (
 from valun_core.escape_hatch_l1 import (
     BANKS, BILLS, MAX_FEE, build_unilateral_settlement, verify_v18_creditor_cover,
 )
-from valun_core.schnorr import KeyPair
-from valun_core.zk_privacy import ESCAPE_GRACE_BLOCKS, pedersen_commit, timed_spec_hash
+from valun_core.schnorr import KeyPair, _point_add, decode_point, encode_point
+from valun_core.zk_privacy import ESCAPE_GRACE_BLOCKS, H_POINT, pedersen_commit, timed_spec_hash
 
 DIR = Path(__file__).resolve().parent
 MATURITY = 1_940_000
@@ -116,7 +122,7 @@ def _box(candidate, tx_id, index):
     )
 
 
-def run_recovery_suite(version, http_json):
+def run_recovery_suite(version, http_json, *, owner_cold_counts=()):
     results = []
     manifest = json.loads((DIR / "COMPILED_MANIFEST.json").read_text())["contracts"]
     status, info = http_json("GET", "/info")
@@ -162,7 +168,7 @@ def run_recovery_suite(version, http_json):
             raise AssertionError(f"{name}: unexpected Sigma tree {str(ast)[:500]}")
         print(f"[PASS] {name} cost={resp['cost']}")
         results.append(dict(name=name, expect_ok=positive, passed=True, cost=resp["cost"],
-                            outcome="authorized_issuance" if expected == "issue" else "unilateral" if positive else "bilateral_required" if bilateral else "rejected",
+                            outcome="authorized_issuance" if expected == "issue" else "owner_cold" if expected == dlog(COLD) else "unilateral" if positive else "bilateral_required" if bilateral else "rejected",
                             script=source, source_sha256=source_hash,
                             ergo_tree_blake2b256=manifest[source]["ergo_tree_blake2b256"],
                             context_sha256=hashlib.sha256(json.dumps(ctx, sort_keys=True).encode()).hexdigest(),
@@ -172,6 +178,7 @@ def run_recovery_suite(version, http_json):
         _check_v18(check)
     else:
         _check_reserves(version, check)
+        _check_owner_cold(version, owner_cold_counts, check)
     positives = sum(r["expect_ok"] for r in results)
     print(f"V{version} RECOVERY: {len(results)}/{len(results)} passed "
           f"({positives} positive, {len(results) - positives} negative)")
@@ -189,6 +196,19 @@ def _check_reserves(version, check):
     inputs = [args["vault"], args["bill"]]
     tx = build_unilateral_settlement(**args)
     required = cand(BEARER.pubkey, RG)
+    # H is the NUMS Pedersen generator: this fixture has no known G-discrete
+    # logarithm for the aggregate blinding. The builder receives only the bill
+    # opening BLIND, never an aggregate r_liab or either operator key.
+    opaque_args = deepcopy(args)
+    commitment = decode_point(bytes.fromhex(inputs[1]["additionalRegisters"]["R6"][2:]))
+    opaque_args["vault"]["additionalRegisters"]["R6"] = sigma_group_element(
+        encode_point(_point_add(commitment, H_POINT)),
+    )
+    opaque_tx = build_unilateral_settlement(**opaque_args)
+    assert opaque_tx["outputs"][0]["additionalRegisters"]["R6"] == sigma_group_element(encode_point(H_POINT))
+    for i, source in enumerate((bank, bill)):
+        check(("bank" if not i else "bill") + "_unknown_operator_r_liab", source,
+              [opaque_args["vault"], opaque_args["bill"]], opaque_tx, i, required)
     for i, source in enumerate((bank, bill)):
         label = "bank" if not i else "bill"
         check(label + "_at_grace", source, inputs, tx, i, required)
@@ -299,6 +319,47 @@ def _check_reserves(version, check):
     bad["outputs"][0]["assets"][1]["amount"] -= 2
     check("path4_with_split_token_delta", bill, inputs, bad, 1)
     _check_issue(version, inputs, check)
+
+
+def _check_owner_cold(version, active_counts, check):
+    """Balanced full-reserve sweeps: a cold key never overrides active bills.
+
+    Initial auth supply is not a separate register. Count/token conservation
+    from accepted issuance tracks outstanding bills; maxActiveBills is a cap,
+    not an immutable token-supply declaration.
+    """
+    args = fixture(version)
+
+    def sweep(name, vault, active):
+        payout = make_ergo_box(
+            value=vault["value"] - MAX_FEE, ergo_tree_hex=p2pk_ergo_tree_hex(COLD),
+            creation_height=HEIGHT, assets=deepcopy(vault["assets"]),
+        )
+        fee = make_ergo_box(value=MAX_FEE, ergo_tree_hex=ERGO_MINER_FEE_TREE_HEX,
+                            creation_height=HEIGHT, index=1)
+        tx = {"inputs": [{"extension": {"0": sigma_byte(2)}}], "outputs": [payout, fee]}
+        check(name, BANKS[version], [vault], tx, expected=dlog(COLD) if active == 0 else None)
+
+    for layout in (("legacy", "tokenized") if version == 15 else ("tokenized",)):
+        for active in active_counts:
+            vault = deepcopy(args["vault"])
+            meta = decode_sigma_coll_long(vault["additionalRegisters"]["R5"])
+            meta[2 if version == 15 else 3] = active
+            if layout == "legacy":
+                meta = meta[:3]
+                vault["assets"] = vault["assets"][:1]
+            else:
+                vault["assets"][1]["amount"] = 100 - active if 0 <= active < 100 else 1
+            vault["additionalRegisters"]["R5"] = sigma_coll_long(meta)
+            if active == 0:
+                vault["additionalRegisters"]["R6"] = sigma_group_element(pedersen_commit(0, 19)[0])
+            sweep(f"owner_cold_{layout}_active_{active}", vault, active)
+
+    # Once the last bearer exits, the reclaimed pool and zero active count
+    # permit custody even though the zero-liability commitment is blinded.
+    successor = build_unilateral_settlement(**args)["outputs"][0]
+    successor = _box(successor, "41" * 32, 0)
+    sweep("owner_cold_after_last_bearer_exit", successor, 0)
 
 
 def _check_issue(version, outputs, check):

@@ -56,8 +56,9 @@
   }).size == 1
 
   if (action == 2.toByte) {
-    // Action 2: Owner Cold-Key Sovereign Custody (deposit, upgrade, emergency exit)
-    sigmaProp(uniqueVaultInput && keys.size == 99) && proveDlog(ownerColdPk)
+    // Cold custody is available only after all bearer obligations are retired.
+    val coldMeta = SELF.R5[Coll[Long]].get
+    sigmaProp(uniqueVaultInput && keys.size == 99 && coldMeta(3) == 0L) && proveDlog(ownerColdPk)
   } else {
     val meta            = SELF.R5[Coll[Long]].get
     val minFloor        = meta(0)
