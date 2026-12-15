@@ -340,7 +340,7 @@ def test_v16_dark_bank_full_lifecycle_and_l1_treasury_hijack_rejections(tmp_path
         assert st["smart_contracts"]["v16_adversarial_rejections"] == 14
         assert st["smart_contracts"]["v17_vm_proofs_passed"] == "30/30"
         assert st["smart_contracts"]["v17_adversarial_rejections"] == 19
-        assert st["smart_contracts"]["total_ergo6_vm_proofs"] == "138/138"
+        assert st["smart_contracts"]["total_ergo6_vm_proofs"] == "168/168"
 
         nft_hex = "c1" * 32
         gen_c = post("/bank/mainnet/hot-sign/v16-genesis-commitment", {"vault_nft_id": nft_hex})

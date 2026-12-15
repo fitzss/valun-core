@@ -297,8 +297,8 @@ def test_public_house_page_budget_and_session_metrics() -> None:
     text = page.decode()
     assert 'id="digest">4ec61f485b98</strong>' in text
     assert "Session senders" in text and "Session envelopes" in text
-    assert "138/138 VM proofs" in text and "15 covenants" in text and "0 B Bitcoin-SPV" in text
-    assert "74 exploits rejected" in text
+    assert "168/168 VM proofs" in text and "16 covenants" in text and "0 B Bitcoin-SPV" in text
+    assert "92 exploits rejected" in text
     assert 'href="/bank/treasury"' in text and 'href="/bank/reserves.json"' in text
     assert "/bank/mainnet" in text and "#1,937,802" not in text
     assert text.count("<script>") == 1
@@ -356,7 +356,7 @@ def test_confirmed_tx_count_follows_snapshot_and_registry(monkeypatch: pytest.Mo
     def check(status: dict, expected: int) -> None:
         console = bank_console(status, card).decode()
         lab = privacy_lab(status, card).decode()
-        assert f"{expected} confirmed Mainnet TXs · 15 compiled covenants" in console
+        assert f"{expected} confirmed Mainnet TXs · 16 compiled covenants" in console
         assert f"0 Live Boxes · {expected} confirmed TXs" in console
         assert f"Sigma 6.0.8 · {expected} confirmed Mainnet TXs" in lab
 
@@ -491,8 +491,8 @@ def test_v090_boxes_upgrade_lineage_and_split_outputs() -> None:
     assert "8 Live Boxes" in console and "0.0500 ERG" in console
     assert "settled=3 · btcSpv=1 · Invariants OK" in console
     assert "NFT 18ebfc4778bd…" in console and "BTC Tip #978,290 · 0 B PoW Relay" in console
-    assert "138/138" in console and "74 exploits rejected" in console
-    assert "15 compiled covenants" in console and console.count("Address unavailable") == 15
+    assert "168/168" in console and "92 exploits rejected" in console
+    assert "16 compiled covenants" in console and console.count("Address unavailable") == 16
     assert "1 V17 Dark Bank" in lab and "0 Vaults" not in lab and "0.0070 ERG" in lab
     assert "5 Bills" in lab and "0.0160 ERG" in lab and "0.016 ERG" not in lab
     assert "synthetic 5-bill" in lab and "negative-wrap attacks" in lab and lab.count("/#v16-labs") == 2

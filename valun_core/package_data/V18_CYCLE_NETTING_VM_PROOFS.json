@@ -1,0 +1,230 @@
+{
+  "schema": "valun-v18-cycle-netting-vm-proofs/1",
+  "compiler": "ergo-6.0.8 (unmodified sigmastate /script/executeWithContext, treeVersion=1)",
+  "nums_pedersen_h_hex": "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53",
+  "neg_h_hex": "034afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53",
+  "range_bit_width": 64,
+  "range_unit_scale": 1,
+  "contract": {
+    "file": "v18_zk_cycle_netting.es",
+    "ergo_tree_bytes": 2249,
+    "ergo_tree_blake2b256": "f499548ce4f1106e5fae1695994ccb7d50f194bf17b5750593bc862ae622b63b",
+    "p2s_address": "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"
+  },
+  "cases_total": 30,
+  "cases_passed": 30,
+  "positive_cases": 12,
+  "adversarial_rejections": 18,
+  "results": [
+    {
+      "name": "v18_3cycle_partial_leader_in0",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 5546,
+      "sigma_result": "CAND(args=2, cors=128)"
+    },
+    {
+      "name": "v18_3cycle_partial_follower_in1",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 2325,
+      "sigma_result": "CAND(args=2, cors=64)"
+    },
+    {
+      "name": "v18_3cycle_partial_follower_in2",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 2325,
+      "sigma_result": "CAND(args=2, cors=64)"
+    },
+    {
+      "name": "v18_3cycle_100pct_wipeout_leader_in0",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 3249,
+      "sigma_result": "CAND(args=2, cors=64)"
+    },
+    {
+      "name": "v18_3cycle_100pct_wipeout_follower_in1",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 433,
+      "sigma_result": "TrivialProp(True)"
+    },
+    {
+      "name": "v18_4cycle_10m_mixed_leader_in0",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 5858,
+      "sigma_result": "CAND(args=2, cors=128)"
+    },
+    {
+      "name": "v18_4cycle_10m_mixed_surviving_follower_in1",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 2330,
+      "sigma_result": "CAND(args=2, cors=64)"
+    },
+    {
+      "name": "v18_4cycle_10m_mixed_extinguished_follower_in2",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 513,
+      "sigma_result": "TrivialProp(True)"
+    },
+    {
+      "name": "v18_action1_coop_bilateral_extinguish",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 349,
+      "sigma_result": "CAND(args=2, cors=0)"
+    },
+    {
+      "name": "v18_action1_maturity_collateral_release",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 330,
+      "sigma_result": "ProveDlog(03e699d0efb9...)"
+    },
+    {
+      "name": "v18_8cycle_max_k_leader_in0",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 8989,
+      "sigma_result": "CAND(args=2, cors=128)"
+    },
+    {
+      "name": "v18_8cycle_max_k_follower_in7",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 2552,
+      "sigma_result": "CAND(args=2, cors=64)"
+    },
+    {
+      "name": "adv1_delta_zero_noop_spam",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 2788,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv2_negative_residual_underflow",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 1383,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv3_mismatched_delta_inflation",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 1663,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv4a_dropped_edge_broken_cycle",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 1017,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv4b_bilateral_k2_cycle_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 277,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv5a_duplicate_node_figure8_replay",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 1284,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv5b_duplicate_bill_id_replay",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 1082,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv6_unauthenticated_fake_bill_injection",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 720,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv7_blinding_factor_cheat",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 1663,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv8a_erg_collateral_siphon",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 1313,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv8b_excessive_miner_fee_siphon",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 352,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv9a_fake_extinguish_wrong_return_script",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 1370,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv9b_extinguish_auth_token_escape",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 1458,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv10_forged_range_bit_commitment",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 1383,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv11_spoofed_follower_non_v18_leader",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 446,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv12_self_loop_obligation",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 221,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv13_cross_action_leader_hijack",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 262,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv14_exceeds_max_k8_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 440,
+      "sigma_result": "TrivialProp(False)"
+    }
+  ]
+}

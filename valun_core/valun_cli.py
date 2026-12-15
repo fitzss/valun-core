@@ -393,6 +393,7 @@ def verify_bundled_contracts() -> dict[str, Any]:
     v16_bank_src = _load_package_bytes("v16_dark_pool_clearing_bank.es")
     v17_bank_src = _load_package_bytes("v17_btc_spv_batch_dark_bank.es")
     v17_bill_src = _load_package_bytes("v17_batchable_dark_pool_bill.es")
+    v18_cycle_src = _load_package_bytes("v18_zk_cycle_netting.es")
     v12_vm = _load_package_json("V12_BANK_VM_PROOFS.json")
     v13_vm = _load_package_json("V13_INDUSTRIAL_VM_PROOFS.json")
     v14_vm = _load_package_json("V14_BTC_SPV_VM_PROOFS.json")
@@ -400,6 +401,7 @@ def verify_bundled_contracts() -> dict[str, Any]:
     v15_vm = _load_package_json("V15_ZK_PRIVACY_VM_PROOFS.json")
     v16_vm = _load_package_json("V16_DARK_BANK_VM_PROOFS.json")
     v17_vm = _load_package_json("V17_BATCH_BTC_VM_PROOFS.json")
+    v18_vm = _load_package_json("V18_CYCLE_NETTING_VM_PROOFS.json")
     assert hashlib.sha256(v03r_src).hexdigest() == manifest["contracts"]["v03r_anti_omission_reserve.es"]["source_sha256"]
     assert hashlib.sha256(v03c_src).hexdigest() == manifest["contracts"]["v03c_prepaid_channel.es"]["source_sha256"]
     assert hashlib.sha256(v12_src).hexdigest() == manifest["contracts"]["v12_autonomous_bank_vault.es"]["source_sha256"]
@@ -414,6 +416,7 @@ def verify_bundled_contracts() -> dict[str, Any]:
     assert hashlib.sha256(v16_bank_src).hexdigest() == manifest["contracts"]["v16_dark_pool_clearing_bank.es"]["source_sha256"]
     assert hashlib.sha256(v17_bank_src).hexdigest() == manifest["contracts"]["v17_btc_spv_batch_dark_bank.es"]["source_sha256"]
     assert hashlib.sha256(v17_bill_src).hexdigest() == manifest["contracts"]["v17_batchable_dark_pool_bill.es"]["source_sha256"]
+    assert hashlib.sha256(v18_cycle_src).hexdigest() == manifest["contracts"]["v18_zk_cycle_netting.es"]["source_sha256"]
     assert vm["cases_passed"] == vm["cases_total"] == 14
     assert v12_vm["cases_passed"] == v12_vm["cases_total"] == 12
     assert v12_vm["adversarial_rejections"] == 5
@@ -429,6 +432,8 @@ def verify_bundled_contracts() -> dict[str, Any]:
     assert v16_vm["adversarial_rejections"] == 14
     assert v17_vm["cases_passed"] == v17_vm["cases_total"] == 30
     assert v17_vm["adversarial_rejections"] == 19
+    assert v18_vm["cases_passed"] == v18_vm["cases_total"] == 30
+    assert v18_vm["adversarial_rejections"] == 18
     assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
     assert chain["summary"]["all_invariants_passed"] is True
@@ -472,9 +477,12 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v17_batch_bill_ergotree_bytes": manifest["contracts"]["v17_batchable_dark_pool_bill.es"]["ergo_tree_bytes"],
         "v17_batch_btc_vm_proofs_passed": f"{v17_vm['cases_passed']}/{v17_vm['cases_total']}",
         "v17_batch_btc_adversarial_rejections": v17_vm["adversarial_rejections"],
+        "v18_cycle_netting_ergotree_bytes": manifest["contracts"]["v18_zk_cycle_netting.es"]["ergo_tree_bytes"],
+        "v18_cycle_netting_vm_proofs_passed": f"{v18_vm['cases_passed']}/{v18_vm['cases_total']}",
+        "v18_cycle_netting_adversarial_rejections": v18_vm["adversarial_rejections"],
         "total_ergo6_vm_proofs_passed": (
-            f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed'] + v14_vm['cases_passed'] + v14b_vm['cases_passed'] + v15_vm['cases_passed'] + v16_vm['cases_passed'] + v17_vm['cases_passed']}/"
-            f"{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total'] + v14_vm['cases_total'] + v14b_vm['cases_total'] + v15_vm['cases_total'] + v16_vm['cases_total'] + v17_vm['cases_total']}"
+            f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed'] + v14_vm['cases_passed'] + v14b_vm['cases_passed'] + v15_vm['cases_passed'] + v16_vm['cases_passed'] + v17_vm['cases_passed'] + v18_vm['cases_passed']}/"
+            f"{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total'] + v14_vm['cases_total'] + v14b_vm['cases_total'] + v15_vm['cases_total'] + v16_vm['cases_total'] + v17_vm['cases_total'] + v18_vm['cases_total']}"
         ),
         "total_adversarial_rejections": (
             v12_vm["adversarial_rejections"]
@@ -484,6 +492,7 @@ def verify_bundled_contracts() -> dict[str, Any]:
             + v15_vm["adversarial_rejections"]
             + v16_vm["adversarial_rejections"]
             + v17_vm["adversarial_rejections"]
+            + v18_vm["adversarial_rejections"]
         ),
         "vm_proofs_passed": f"{vm['cases_passed']}/{vm['cases_total']}",
         "chain_proofs_mined_txs": chain["summary"]["confirmed_protocol_transactions"],
@@ -1707,6 +1716,28 @@ def _cmd_privacy(args: argparse.Namespace) -> int:
         print(f"  Owner Treasury Split : {proof['treasury_routing']['owner_treasury_nanoerg']:,} nanoERG -> {proof['treasury_routing']['owner_treasury_address']}")
         return 0 if out["ok"] else 2
 
+    if subcmd == "cycle-net":
+        from .zk_cycle_netting import run_v18_cycle_net_demo
+
+        res = run_v18_cycle_net_demo(include_adversarial=True)
+        if args.json:
+            print(json.dumps(res, indent=2))
+            return 0 if res.get("ok") else 2
+        m = res["metrics"]
+        v = res["verification"]
+        l1 = res["l1_attestation"]["covenant"]
+        vm = res["l1_attestation"]["vm_proofs"]
+        adv = res["adversarial_summary"]
+        print(f"valun-core v{__version__} -- V18 Zero-Knowledge Multilateral Cycle Netting (CLS/DTCC Killer)")
+        print(f"  Gross Debt Book      : ${m['gross_obligations_usd']:,.2f} across {m['parties_count']} parties (A -> B -> C -> D -> A)")
+        print(f"  Uniform Cycle Delta  : ${m['uniform_delta_usd']:,.2f} per edge | Total Cancelled: ${m['cancelled_obligations_usd']:,.2f} ({m['compression_pct']:.1f}% compression)")
+        print(f"  Net Residual Left    : ${m['net_residual_usd']:,.2f} ({m['surviving_edges']} surviving + {m['extinguished_edges']} extinguished, {m['auth_tokens_burned']} authToken burned)")
+        print(f"  Base Money Moved     : $0.00 | Ergo L1 Atomic TXs: {m['ergo_l1_atomic_tx_count']} | Amounts/Parties Disclosed: 0")
+        print(f"  ZK Verification      : valid={v['valid']} ({v['range64_proofs_verified']}x 64-bit Range64 proofs, prove={m['prove_ms']:.1f}ms, verify={m['verify_ms']:.1f}ms)")
+        print(f"  Ergo 6.0.8 Covenant  : v18_zk_cycle_netting.es ({l1['ergo_tree_bytes']}B) | VM {vm['cases_passed']}/{vm['cases_total']} ({vm['adversarial_rejections']} exploits rejected)")
+        print(f"  Adversarial Checks   : {adv['rejected']}/{adv['total']} live cryptographic tamper transcripts rejected (all_rejected={adv['all_rejected']})")
+        return 0 if res.get("ok") else 2
+
     res = run_privacy_demo()
     if args.json:
         print(json.dumps(res, indent=2))
@@ -1918,8 +1949,11 @@ def main(argv: list[str] | None = None) -> int:
     p_priv_dc = priv_sub.add_parser("dark-clear", help="Execute V16 Confidential Multilateral Dark-Pool Clearing with 64-bit range proofs")
     p_priv_dc.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_dc.set_defaults(func=_cmd_privacy)
+    p_priv_cn = priv_sub.add_parser("cycle-net", help="Execute V18 Blind Multilateral Cycle Netting (4-party $10M -> <$400K residual, $0 base money)")
+    p_priv_cn.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_priv_cn.set_defaults(func=_cmd_privacy)
 
-    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 138/138 VM proofs")
+    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 168/168 VM proofs")
     p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")
     p_contracts.set_defaults(func=_cmd_contracts)
 
@@ -2154,6 +2188,9 @@ def main(argv: list[str] | None = None) -> int:
     p_mcp = sub.add_parser("mcp", help="Run canonical 6-tool valun-bank/1 local stdio MCP server")
     p_mcp.add_argument("mcp_args", nargs=argparse.REMAINDER)
 
+    p_vtee = sub.add_parser("verify-tee", help="Verify AMD SEV-SNP Confidential Space hardware attestation for a live peer")
+    p_vtee.add_argument("verify_tee_args", nargs=argparse.REMAINDER)
+
     p_audit = sub.add_parser("audit", help="Forensic read-only audit of a Valun SQLite WAL ledger")
     p_audit.add_argument("db_path", help="Path to SQLite WAL ledger file")
 
@@ -2162,6 +2199,10 @@ def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if raw_argv and raw_argv[0] == "mcp":
         return int(mcp_main(raw_argv[1:]) or 0)
+    if raw_argv and raw_argv[0] == "verify-tee":
+        from enclave.verify_attestation import main as verify_tee
+
+        return int(verify_tee(raw_argv[1:]) or 0)
 
     args = parser.parse_args(raw_argv)
     if args.cmd == "mcp":

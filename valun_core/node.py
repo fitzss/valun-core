@@ -424,6 +424,7 @@ class ValunNode:
             get_keeper_status=self.keeper.status,
             get_batch_pool_status=self.bank_engine.batch_pool_status,
             get_bounty_status=self.bank_engine.bounty_status,
+            get_attestation=self.get_tee_attestation,
             on_bank_post=self._on_http_bank_post,
         )
         if auto_start:
@@ -492,6 +493,12 @@ class ValunNode:
     def avl_digest_hex(self) -> str:
         return self.avl_tree.digest_hex()
 
+    def get_tee_attestation(self, query_string: str) -> tuple[int, dict[str, Any]]:
+        """Serve hardware AMD SEV-SNP Confidential Space OIDC attestation bound to caller nonce and bank pubkey."""
+        from enclave.tee_attestation import handle_bank_attestation_query
+
+        return handle_bank_attestation_query(query_string, self.bank_pubkey33)
+
     def get_public_status(self) -> dict[str, Any]:
         """Public zero-secret node status & live P2P telemetry served at `GET /` and `GET /health`."""
         with self.ledger._lock:
@@ -548,6 +555,7 @@ class ValunNode:
                 "bank_keeper_tick": "/bank/keeper/tick",
                 "bank_mainnet_relay_advance": "/bank/mainnet/relay/advance",
                 "bank_mainnet_bounty": "/bank/mainnet/bounty",
+                "bank_attestation": "/bank/attestation",
                 "bank_mainnet_bounty_claim": "/bank/mainnet/bounty/claim",
                 "bank_mainnet_spv_catchup_plan": "/bank/mainnet/spv-catchup-plan",
                 "bank_mainnet_spv_clear": "/bank/mainnet/spv-clear",
@@ -565,6 +573,7 @@ class ValunNode:
                 "privacy_zk_solvency": "/bank/privacy/zk-solvency",
                 "privacy_zk_range_proof": "/bank/privacy/zk-range-proof",
                 "privacy_zk_dark_clear": "/bank/privacy/zk-dark-clear",
+                "privacy_zk_cycle_net": "/bank/privacy/zk-cycle-net",
             },
         }
 
@@ -675,6 +684,8 @@ class ValunNode:
                 return 200, self.bank_engine.privacy_zk_range_proof(payload)
             if path == "/bank/privacy/zk-dark-clear":
                 return 200, self.bank_engine.privacy_zk_dark_clear(payload)
+            if path == "/bank/privacy/zk-cycle-net":
+                return 200, self.bank_engine.privacy_zk_cycle_net(payload)
             return 404, {"ok": False, "error": "E_NOT_FOUND", "path": path}
         except BankEngineError as exc:
             return 400, {"ok": False, "error": exc.error_code, "message": str(exc)}

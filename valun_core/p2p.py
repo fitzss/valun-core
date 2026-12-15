@@ -1122,6 +1122,7 @@ class DirectPeerTransport:
         get_keeper_status: Callable[[], dict[str, Any]] | None = None,
         get_batch_pool_status: Callable[[], dict[str, Any]] | None = None,
         get_bounty_status: Callable[[], dict[str, Any]] | None = None,
+        get_attestation: Callable[[str], tuple[int, dict[str, Any]]] | None = None,
         on_bank_post: Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     ) -> None:
         self.host = host
@@ -1137,6 +1138,7 @@ class DirectPeerTransport:
         self._get_keeper_status = get_keeper_status
         self._get_batch_pool_status = get_batch_pool_status
         self._get_bounty_status = get_bounty_status
+        self._get_attestation = get_attestation
         self._on_bank_post = on_bank_post
         self._server: _ValunThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -1175,13 +1177,18 @@ class DirectPeerTransport:
             get_keeper_status = self._get_keeper_status
             get_batch_pool_status = self._get_batch_pool_status
             get_bounty_status = self._get_bounty_status
+            get_attestation = self._get_attestation
             handle_bank_post = self._on_bank_post
             concurrency_sem = threading.BoundedSemaphore(12)
             rate_lock = threading.Lock()
             rate_hits: dict[str, list[float]] = {}
 
             def _check_heavy_rate_limit(client_ip: str, path: str) -> bool:
-                if not (path.startswith("/bank/mainnet/") or path.startswith("/bank/privacy/zk-dark-clear")):
+                if not (
+                    path.startswith("/bank/mainnet/")
+                    or path.startswith("/bank/privacy/zk-dark-clear")
+                    or path.startswith("/bank/privacy/zk-cycle-net")
+                ):
                     return True
                 if client_ip in ("127.0.0.1", "::1"):
                     return True
@@ -1330,6 +1337,7 @@ class DirectPeerTransport:
                                 "/bank/treasury": {"get": {"summary": "Immutable Owner Treasury routing & payout log", "responses": {"200": {"description": "Treasury status"}}}},
                                 "/bank/keeper": {"get": {"summary": "AutonomousBankKeeper & BitcoinHeaderRelay status", "responses": {"200": {"description": "Keeper telemetry"}}}},
                                 "/bank/mainnet/bounty": {"get": {"summary": "V14B 0-signature gasless Bitcoin PoW relay tip-bounty vaults", "responses": {"200": {"description": "Bounty vaults"}}}},
+                                "/bank/attestation": {"get": {"summary": "AMD SEV-SNP Confidential Space hardware attestation bound to caller nonce and peer pubkey", "responses": {"200": {"description": "Hardware attestation payload or local enclave_mode=false"}}}},
                                 "/bank/mainnet/batch-pool": {"get": {"summary": "Multi-peer V17 dark-pool batch clearing queue status", "responses": {"200": {"description": "Batch pool status"}}}},
                                 "/bank/quote/underwrite": {"post": {"summary": "Quote work-backed underwriting fee + V12 Action 0 blueprint", "responses": {"200": {"description": "Signed quote"}}}},
                                 "/bank/quote/discount": {"post": {"summary": "Quote secondary discount desk bid + V12 Action 2 blueprint", "responses": {"200": {"description": "Signed quote"}}}},
@@ -1338,6 +1346,7 @@ class DirectPeerTransport:
                                 "/bank/privacy/zk-solvency": {"post": {"summary": "Generate V15/V16 range-proven dark-pool solvency proof", "responses": {"200": {"description": "ZK solvency receipt"}}}},
                                 "/bank/privacy/zk-range-proof": {"post": {"summary": "Generate & verify 64-bit CDS Sigma Pedersen range proof", "responses": {"200": {"description": "Range64 receipt"}}}},
                                 "/bank/privacy/zk-dark-clear": {"post": {"summary": "Confidential multilateral dark-pool clearing proof", "responses": {"200": {"description": "Dark-clear receipt"}}}},
+                                "/bank/privacy/zk-cycle-net": {"post": {"summary": "V18 blind multilateral cycle netting (64-bit Range64 + 5 adversarial transcripts)", "responses": {"200": {"description": "ZK cycle-net receipt"}}}},
                                 "/bank/mainnet/relay/advance": {"post": {"summary": "Build 0B-proof BitcoinHeaderRelay PoW batch-append TX", "responses": {"200": {"description": "Unsigned/EIP-12 TX"}}}},
                                 "/bank/mainnet/spv-clear": {"post": {"summary": "Build V14 <-> V17 Action 5 Bitcoin-SPV clearing TX", "responses": {"200": {"description": "Unsigned/EIP-12 TX"}}}},
                                 "/bank/mainnet/bounty/claim": {"post": {"summary": "Build 0-signature gasless V14B relay tip-bounty claim TX", "responses": {"200": {"description": "Ready TX"}}}},
@@ -1420,6 +1429,7 @@ class DirectPeerTransport:
                                         "zk_solvency": "POST /bank/privacy/zk-solvency",
                                         "zk_range_proof": "POST /bank/privacy/zk-range-proof",
                                         "zk_dark_clear": "POST /bank/privacy/zk-dark-clear",
+                                        "zk_cycle_net": "POST /bank/privacy/zk-cycle-net",
                                     },
                                 },
                             )
@@ -1435,6 +1445,13 @@ class DirectPeerTransport:
                             self._send_json(200, bstat)
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
+                        return
+                    if path == "/bank/attestation" and get_attestation is not None:
+                        try:
+                            status, payload = get_attestation(urllib.parse.urlsplit(self.path).query)
+                            self._send_json(status, payload)
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
                         return
                     self._send_cbor(404, cbor_encode({"error": "E_NOT_FOUND", "path": path}))
 
@@ -1502,6 +1519,7 @@ class DirectPeerTransport:
                             "/bank/privacy/zk-solvency",
                             "/bank/privacy/zk-range-proof",
                             "/bank/privacy/zk-dark-clear",
+                            "/bank/privacy/zk-cycle-net",
                         )
                         and handle_bank_post is not None
                     ):

@@ -38,7 +38,8 @@ valun-bank-mcp = "valun_core.mcp_server:main"
 valun-audit = "valun_core.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["valun_core*"]
+include = ["valun_core*", "enclave*"]
+namespaces = true
 
 [tool.setuptools.package-data]
 valun_core = ["package_data/*"]

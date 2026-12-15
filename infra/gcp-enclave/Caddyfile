@@ -1,0 +1,23 @@
+{
+	admin off
+	persist_config off
+	log {
+		output discard
+	}
+}
+
+{$VALUN_TLS_DOMAIN:enclave.valun.tech} {
+	# For Cloudflare Full (strict), provision an Origin CA certificate and
+	# private key into tmpfs inside the enclave, then enable this directive.
+	# Never put an origin key in VM metadata or in the container image.
+	# tls /dev/shm/valun/origin.pem /dev/shm/valun/origin.key
+	log {
+		output discard
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+	reverse_proxy 127.0.0.1:8080
+}

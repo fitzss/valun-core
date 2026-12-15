@@ -363,6 +363,10 @@ class AutonomousBankEngine:
         except Exception:
             self._v17_vm_proofs = {}
         try:
+            self._v18_vm_proofs = _load_bundled_json("V18_CYCLE_NETTING_VM_PROOFS.json")
+        except Exception:
+            self._v18_vm_proofs = {}
+        try:
             self._testnet_proofs = _load_bundled_json("ERGO_TESTNET_LIVE_PROOFS.json")
         except Exception:
             self._testnet_proofs = {}
@@ -1093,6 +1097,7 @@ class AutonomousBankEngine:
                 "v16_dark_pool_clearing_bank": self._contract_meta("v16_dark_pool_clearing_bank.es"),
                 "v17_btc_spv_batch_dark_bank": self._contract_meta("v17_btc_spv_batch_dark_bank.es"),
                 "v17_batchable_dark_pool_bill": self._contract_meta("v17_batchable_dark_pool_bill.es"),
+                "v18_zk_cycle_netting": self._contract_meta("v18_zk_cycle_netting.es"),
                 "v09_acceptance_vault": self._contract_meta("v09_acceptance_vault.es"),
                 "v03r_anti_omission_reserve": self._contract_meta("v03r_anti_omission_reserve.es"),
                 "v12_vm_proofs_passed": (
@@ -1137,10 +1142,16 @@ class AutonomousBankEngine:
                     else "pending"
                 ),
                 "v17_adversarial_rejections": int(self._v17_vm_proofs.get("adversarial_rejections", 0)),
+                "v18_vm_proofs_passed": (
+                    f"{self._v18_vm_proofs.get('cases_passed', 0)}/{self._v18_vm_proofs.get('cases_total', 0)}"
+                    if self._v18_vm_proofs
+                    else "pending"
+                ),
+                "v18_adversarial_rejections": int(self._v18_vm_proofs.get("adversarial_rejections", 0)),
                 "v15_nums_pedersen_h_hex": NUMS_H_HEX,
                 "total_ergo6_vm_proofs": (
-                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0)) + int(self._v14_vm_proofs.get('cases_passed', 0)) + int(self._v14b_vm_proofs.get('cases_passed', 0)) + int(self._v15_vm_proofs.get('cases_passed', 0)) + int(self._v16_vm_proofs.get('cases_passed', 0)) + int(self._v17_vm_proofs.get('cases_passed', 0))}/"
-                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0)) + int(self._v14_vm_proofs.get('cases_total', 0)) + int(self._v14b_vm_proofs.get('cases_total', 0)) + int(self._v15_vm_proofs.get('cases_total', 0)) + int(self._v16_vm_proofs.get('cases_total', 0)) + int(self._v17_vm_proofs.get('cases_total', 0))}"
+                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0)) + int(self._v14_vm_proofs.get('cases_passed', 0)) + int(self._v14b_vm_proofs.get('cases_passed', 0)) + int(self._v15_vm_proofs.get('cases_passed', 0)) + int(self._v16_vm_proofs.get('cases_passed', 0)) + int(self._v17_vm_proofs.get('cases_passed', 0)) + int(self._v18_vm_proofs.get('cases_passed', 0))}/"
+                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0)) + int(self._v14_vm_proofs.get('cases_total', 0)) + int(self._v14b_vm_proofs.get('cases_total', 0)) + int(self._v15_vm_proofs.get('cases_total', 0)) + int(self._v16_vm_proofs.get('cases_total', 0)) + int(self._v17_vm_proofs.get('cases_total', 0)) + int(self._v18_vm_proofs.get('cases_total', 0))}"
                 ),
                 "public_testnet_confirmed_txs": int(
                     self._testnet_proofs.get("summary", {}).get("confirmed_protocol_transactions", 16)
@@ -1205,6 +1216,7 @@ class AutonomousBankEngine:
                 "privacy_zk_solvency": "POST /bank/privacy/zk-solvency",
                 "privacy_zk_range_proof": "POST /bank/privacy/zk-range-proof",
                 "privacy_zk_dark_clear": "POST /bank/privacy/zk-dark-clear",
+                "privacy_zk_cycle_net": "POST /bank/privacy/zk-cycle-net",
             },
         }
 
@@ -1220,7 +1232,8 @@ class AutonomousBankEngine:
         v15_p = int(self._v15_vm_proofs.get("cases_passed", 0))
         v16_p = int(self._v16_vm_proofs.get("cases_passed", 0))
         v17_p = int(self._v17_vm_proofs.get("cases_passed", 0))
-        total_vm_passed = 14 + v12_p + v13_p + v14_p + v14b_p + v15_p + v16_p + v17_p
+        v18_p = int(self._v18_vm_proofs.get("cases_passed", 0))
+        total_vm_passed = 14 + v12_p + v13_p + v14_p + v14b_p + v15_p + v16_p + v17_p + v18_p
         total_adv_rej = sum(
             int(doc.get("adversarial_rejections", 0))
             for doc in (
@@ -1231,6 +1244,7 @@ class AutonomousBankEngine:
                 self._v15_vm_proofs,
                 self._v16_vm_proofs,
                 self._v17_vm_proofs,
+                self._v18_vm_proofs,
             )
         )
         attestation = {
@@ -1795,6 +1809,60 @@ class AutonomousBankEngine:
             "bilateral_amounts_disclosed": 0,
             "reserve_erg_outflow_nanoerg": 0,
             "proof": proof,
+        }
+
+    def privacy_zk_cycle_net(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Run V18 Zero-Knowledge Multilateral Cycle Netting (CLS/DTCC-killer) with real adversarial transcripts."""
+        from .zk_cycle_netting import (
+            build_v18_adversarial_transcripts,
+            prove_v18_blind_cycle_netting,
+            run_v18_cycle_net_demo,
+            verify_v18_blind_cycle_netting_detailed,
+        )
+
+        raw_edges = payload.get("edges")
+        if raw_edges is None:
+            res = run_v18_cycle_net_demo(include_adversarial=True)
+            return {
+                **res,
+                "v18_covenant": self._contract_meta("v18_zk_cycle_netting.es"),
+            }
+        if not isinstance(raw_edges, list) or not (3 <= len(raw_edges) <= 8):
+            raise BankEngineError("edges must be a JSON array of 3..8 circular obligations", error_code="E_ZK_CYCLE_EDGES")
+        delta = int(payload["delta"]) if payload.get("delta") is not None else None
+        bit_length = int(payload.get("bit_length", 64))
+        if bit_length != 64:
+            raise BankEngineError("V18 cycle netting enforces exact 64-bit Range64 proofs", error_code="E_ZK_BIT_LENGTH")
+        try:
+            proof = prove_v18_blind_cycle_netting(raw_edges, delta=delta, bit_length=bit_length)
+        except ValueError as exc:
+            raise BankEngineError(str(exc), error_code="E_ZK_CYCLE_NET") from exc
+        ver = verify_v18_blind_cycle_netting_detailed(proof)
+        adv = build_v18_adversarial_transcripts(proof)
+        gross = sum(int(e.get("amount", e.get("amount_cents", e.get("amount_nanoerg", 0)))) for e in raw_edges)
+        used_delta = int(delta) if delta is not None else min(
+            int(e.get("amount", e.get("amount_cents", e.get("amount_nanoerg", 0)))) for e in raw_edges
+        )
+        cancelled = used_delta * len(raw_edges)
+        residual = gross - cancelled
+        return {
+            "ok": bool(ver.get("valid")) and bool(adv["adversarial_summary"]["all_rejected"]),
+            "schema": "valun-v18-zk-cycle-net-response/1",
+            "metrics": {
+                "parties_count": len(raw_edges),
+                "gross_obligations": gross,
+                "uniform_delta": used_delta,
+                "cancelled_obligations": cancelled,
+                "net_residual": residual,
+                "compression_pct": round((cancelled * 100.0) / gross, 2) if gross > 0 else 0.0,
+                "base_money_moved": 0,
+                "ergo_l1_atomic_tx_count": 1,
+                "bilateral_amounts_disclosed_in_proof": 0,
+            },
+            "verification": ver,
+            "v18_covenant": self._contract_meta("v18_zk_cycle_netting.es"),
+            "proof": proof,
+            **adv,
         }
 
     # ------------------------------------------------------------------
