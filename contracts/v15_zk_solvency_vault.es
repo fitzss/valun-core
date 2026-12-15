@@ -12,7 +12,7 @@
   //       * Action 1 (PUBLIC ZK SOLVENCY PROOF): Proves `SELF.value >= totalLiab + minFloor` AND
   //         `R6 == totalLiab*H + R_liab` && `proveDlog(R_liab)` — proving 100%+ Reserve Solvency
   //         against the exact homomorphic sum of ALL hidden bills without exposing a single client!
-  //       * Action 2 (OWNER COLD-KEY CONTROL): Sovereign two-key cold custody (`proveDlog(ownerColdPk)`).
+  //       * Action 2 (OWNER COLD-KEY CONTROL): Cold custody only after all active bills are retired.
   //
   // Box Layout:
   //   tokens(0): (vaultNftId, 1L) — singleton Dark-Pool Bank identity NFT
@@ -40,8 +40,10 @@
   }).size == 1
 
   if (action == 2.toByte) {
-    // Action 2: Owner Cold-Key Sovereign Treasury Control (deposit, sweep, upgrade, emergency exit)
-    sigmaProp(uniqueVaultInput) && proveDlog(ownerColdPk)
+    // Both legacy and tokenized layouts put activeBills at R5(2).
+    // A cold signature cannot bypass outstanding bearer obligations.
+    val coldMeta = SELF.R5[Coll[Long]].get
+    sigmaProp(uniqueVaultInput && coldMeta(2) == 0L) && proveDlog(ownerColdPk)
   } else {
     val meta        = SELF.R5[Coll[Long]].get
     val minFloor    = meta(0)

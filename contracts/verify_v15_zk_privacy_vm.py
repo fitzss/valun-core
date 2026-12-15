@@ -19,7 +19,8 @@ V15 Dark-Pool Bank Solvency Vault (`v15_zk_solvency_vault.es` — 6 proofs):
  11. Adv    6: Non-V15 Bill Output Spoof (pointing `OUTPUTS(1)` to attacker P2PK) -> REJECTED
  12. Action 1: Public Zero-Knowledge Solvency Attestation (`10 ERG >= 4 ERG hidden liab + 2 ERG floor`)
  13. Adv    7: Insolvent Bank Rejection (`5 ERG < 4 ERG liab + 2 ERG floor`) -> REJECTED
- 14. Action 2: Owner Cold-Key Sovereign Control (plain P2PK withdrawal; proves zero CSE hoist crash!)
+ 14. Action 2: Owner Cold-Key Control with zero active bills (plain P2PK withdrawal).
+ Recovery also checks cold sweeps with active counts 1, 2, -1, and Long.MaxValue.
 
 Writes `contracts/V15_ZK_PRIVACY_VM_PROOFS.json` and syncs all V15 contracts + manifest into
 `valun_core/package_data/`.
@@ -826,22 +827,25 @@ def run_suite() -> dict:
         index=0,
         tx_id_hex="77" * 32,
     )
+    empty_vault = make_vault_box(
+        value=cold_withdraw_out["value"], active_bills=0, c_liab=pedersen_commit(0, 19)[0],
+    )
     ctx14 = make_ergo_like_context(
         height=height,
-        boxes_to_spend=[vault_post],
+        boxes_to_spend=[empty_vault],
         outputs=[cold_withdraw_out],
         extension={"0": sigma_byte(2)},
     )
     st14, r14_res = exec_v1(vault_src, ctx14)
     v14_val, _, _ = fmt_res(st14, r14_res)
-    dlogs14 = find_dlog_pubkeys(v14_val)
+    assert_fixture_balanced(ctx14)
     record(
         "v15_vault_action2_owner_cold_sovereign_control",
         "ProveDlog(ownerColdPk)",
         st14,
         r14_res,
-        st14 == 200 and owner_cold.pubkey.hex() in dlogs14 and bank_hot.pubkey.hex() not in dlogs14,
-        "Owner cold-key sovereign withdrawal to plain P2PK box succeeded cleanly with zero CSE hoist failures",
+        st14 == 200 and assert_sigma_prop_exact(v14_val, exact_single_dlog=owner_cold.pubkey.hex()),
+        "Zero-active-bill cold withdrawal reduces to exactly the owner key",
     )
 
     passed = sum(1 for r in results if r["passed"])
@@ -929,7 +933,9 @@ scorex {{
             if "--replay-recovery" in sys.argv:
                 return replay_recovery_suite(15, http_json)
             report = run_suite()
-            report["recovery"] = run_recovery_suite(15, http_json)
+            report["recovery"] = run_recovery_suite(
+                15, http_json, owner_cold_counts=(0, 1, 2, -1, (1 << 63) - 1),
+            )
             PROOFS_OUT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
             # Sync contracts, manifest, and proofs into valun_core/package_data/
             PKG_DATA.mkdir(parents=True, exist_ok=True)
