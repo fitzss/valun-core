@@ -4,25 +4,25 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#05070B" />
-  <title>Valun Core v0.9.4 · Live 0 B Bitcoin-SPV Clearing &amp; 181 / 181 Ergo 6.0.8 VM Proofs</title>
-  <meta name="description" content="Valun Core v0.9.4 · Live 0 B Bitcoin-SPV Clearing &amp; 181 / 181 Ergo 6.0.8 VM Proofs" data-release />
+  <title>Valun Core v0.9.4 · 181 / 181 Ergo 6.0.8 VM Proofs, V18 98% Blind Netting &amp; 0 B BTC-SPV</title>
+  <meta name="description" content="Set $0 AI agent spend caps for Claude Code &amp; Cursor. Valun Core v0.9.4 passed 181/181 Ergo 6.0.8 VM proofs with 103 hostile exploits rejected. Explore V18 98% Blind Cycle Netting and the live hardened V14B bounty." data-release />
   <link rel="canonical" href="https://fitzss.github.io/valun-core/" />
 
   <!-- OpenGraph & X/Twitter Card -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Valun Core" />
   <meta property="og:url" content="https://fitzss.github.io/valun-core/" />
-  <meta property="og:title" content="Valun Core v0.9.4 · Live 0 B Bitcoin-SPV Clearing &amp; 181 / 181 Ergo 6.0.8 VM Proofs" data-release />
-  <meta property="og:description" content="Valun Core v0.9.4 · Live 0 B Bitcoin-SPV Clearing &amp; 181 / 181 Ergo 6.0.8 VM Proofs" data-release />
+  <meta property="og:title" content="Valun Core v0.9.4 · V18 98% Blind Cycle Netting &amp; 0 B BTC-SPV" data-release />
+  <meta property="og:description" content="v0.9.4 passed 181/181 Ergo 6.0.8 VM proofs. 103 hostile exploits rejected (101 script-false + 1 gated-sig + 1 parse-error). 0 CRITICAL / 0 HIGH (independent red-team verified). Hardened V14B bounty live at ca545baa… in Block #1,938,545." data-release />
   <meta property="og:image" content="https://fitzss.github.io/valun-core/assets/og-card.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="Valun Core v0.9.4 · Live 0 B Bitcoin-SPV Clearing &amp; 181 / 181 Ergo 6.0.8 VM Proofs" data-release />
+  <meta property="og:image:alt" content="A green vault beside “Your agent asks to spend. You sign the limit.” Valun Core v0.9.4 supports $0 spend caps for Claude Code &amp; Cursor, 0 B Bitcoin-SPV clearing and a hardened V14B relay bounty." data-release />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Valun Core v0.9.4 · Live 0 B Bitcoin-SPV Clearing &amp; 181 / 181 Ergo 6.0.8 VM Proofs" data-release />
-  <meta name="twitter:description" content="Valun Core v0.9.4 · Live 0 B Bitcoin-SPV Clearing &amp; 181 / 181 Ergo 6.0.8 VM Proofs" data-release />
+  <meta name="twitter:title" content="Valun Core v0.9.4 · $0 AI agent spend caps for Claude Code &amp; Cursor" data-release />
+  <meta name="twitter:description" content="V18 98% Blind Cycle Netting · 181/181 Ergo 6.0.8 VM proofs · 103 hostile exploits rejected · 0 CRITICAL / 0 HIGH. The hardened v0.9.4 V14B bounty is live on Ergo (ca545baa… · Block #1,938,545)." data-release />
   <meta name="twitter:image" content="https://fitzss.github.io/valun-core/assets/og-card.png" />
-  <meta name="twitter:image:alt" content="Valun Core v0.9.4 · Live 0 B Bitcoin-SPV Clearing &amp; 181 / 181 Ergo 6.0.8 VM Proofs" data-release />
+  <meta name="twitter:image:alt" content="Valun’s vault graphic highlights $0 Claude Code and Cursor caps and 0 B BTC-SPV. The v0.9.4 release reports 181/181 Ergo 6.0.8 VM proofs and 103 hostile exploits rejected (101 script-false + 1 gated-sig + 1 parse-error)." data-release />
 
   <!-- Geometric Obsidian Vault Favicon & Preload Hero Optical Plate -->
   <link rel="preload" as="image" href="assets/faraday.jpg" />
@@ -437,7 +437,8 @@
     .zk { --accent: var(--violet); }
     .bank { --accent: var(--brass); }
     .reserves { --accent: var(--em-bright); }
-    .metrics-strip { margin-top: 28px; grid-template-columns: 0.92fr 1.22fr 1fr; }
+    .metrics-strip { margin-top: 28px; grid-template-columns: 0.7fr 1.32fr 1.66fr; }
+    #liveMetric .amount { white-space: nowrap; }
     .metric-cell .arrow { float: right; font-weight: 400; }
     .metric-cell {
       padding: 12px 16px 14px;
@@ -456,6 +457,8 @@
       color: var(--ivory);
     }
     .metric-cell.hi .metric-val { color: var(--em-bright); }
+    .proof-metric .metric-val small { font: 600 13px/1.45 var(--sans); }
+    .proof-metric strong { color: var(--ivory-soft); font-weight: 600; }
     .metric-lbl {
       margin-top: 4px;
       font-size: 13px;
@@ -579,6 +582,10 @@
     .bounty h3 { color: var(--brass); font: 600 16px/1.4 var(--sans); margin: 0; }
     .bounty p { margin: 5px 0 0; color: var(--ivory-soft); font: 12.5px/1.6 var(--mono); }
     .bounty a { white-space: nowrap; }
+    .bounty-upgrade { flex: 1 1 540px; }
+    .bounty .canaries { flex-basis: 100%; border-top: 1px solid var(--line); padding-top: 12px; }
+    .canaries h4 { font: 600 14px/1.5 var(--sans); margin: 0; }
+    .canaries p { color: var(--slate); text-wrap: pretty; }
     .bounty-command {
       display: flex;
       align-items: center;
@@ -721,6 +728,15 @@
     .contract { gap: 8px; padding: 16px; }
     .contract-meta { color: var(--accent); font-size: 10.5px; gap: 4px; letter-spacing: 0.045em; }
     .contract h4 { margin: 0; font: 600 16px/1.4 var(--sans); }
+    .canary-badge {
+      align-self: flex-start;
+      padding: 4px 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      color: var(--slate);
+      font: 11px/1.5 var(--mono);
+      text-wrap: balance;
+    }
     .track a, .track-number { color: var(--accent); }
     .track p, .treasury p { color: var(--ivory-soft); font-size: 14.5px; margin: 0; }
     .treasury strong { color: var(--ivory); font-weight: 600; }
@@ -1398,6 +1414,9 @@
       .metrics-strip, .contracts-grid, .checks { grid-template-columns: 1fr; gap: 10px; }
       .metrics-strip { margin-top: 16px; gap: 7px; }
       .metric-cell { display: grid; grid-template-columns: 40% 1fr; align-items: center; padding: 10px 12px; gap: 8px; }
+      .proof-metric { display: block; text-wrap: balance; }
+      .proof-metric [data-breakdown] { display: block; }
+      .proof-metric .metric-val small { font-size: 12px; }
       .metric-cell .arrow { display: none; }
       #liveMetric { font-size: clamp(13px, 3.7vw, 15px); }
       #liveMetric .separator { display: none; }
@@ -1545,15 +1564,20 @@
         <div class="metrics-strip" aria-label="Mainnet evidence">
           <a class="metric-cell hi" href="#mainnet-live">
             <div class="metric-val"><span data-metric="txs">29</span> TXs <span class="arrow" aria-hidden="true">↘</span></div>
-            <div class="metric-lbl">Confirmed on Ergo Mainnet<br>Relay tip · <span data-metric="tip">Checking…</span></div>
+            <div class="metric-lbl">Ergo Mainnet registry<br>Relay tip · <span data-metric="tip">Checking…</span></div>
           </a>
           <a class="metric-cell" href="#active-boxes">
-            <div class="metric-val" id="liveMetric" data-metric="capital">9 active boxes<span class="separator"> · </span><span class="amount">0.0449 ERG</span></div>
+            <div class="metric-val" id="liveMetric" data-metric="capital">9 active boxes<span class="separator"> · </span><span class="amount">0.0439 ERG</span></div>
             <div class="metric-lbl">Operator canary capital<br>Zero external deposits</div>
           </a>
-          <a class="metric-cell" href="#covenants">
-            <div class="metric-val"><span data-metric="vm">181 / 181</span> VM</div>
-            <div class="metric-lbl"><span data-metric="contracts">19</span> covenants · Ergo 6.0.8<br><span data-metric="attacks">103 exploits rejected</span> · <span data-metric="version">v0.9.4</span></div>
+          <a class="metric-cell proof-metric" href="#covenants">
+            <div class="metric-val"><span data-metric="vm">181 / 181</span> <small>Ergo 6.0.8 VM proofs · <span data-metric="version">v0.9.4</span></small></div>
+            <div class="metric-lbl">
+              <div><span data-metric="contracts">15</span> tracked Mainnet<span data-compiled> / 19 compiled</span></div>
+              <div><span data-metric="attacks">103 hostile exploits rejected</span><span data-breakdown> (101 script-false + 1 gated-sig + 1 parse-error)</span></div>
+              <div><strong>V18 98% Blind Cycle Netting</strong> · 2,405 B · 31/31 VM · 19 rejected</div>
+              <strong>0 CRITICAL / 0 HIGH</strong> (independent red-team verified)<span id="auditVersion" hidden> · v0.9.4</span>
+            </div>
           </a>
         </div>
 
@@ -1574,7 +1598,7 @@
       <div class="container">
         <article class="clearing">
           <div class="proof-heading">
-            <div class="eyebrow">Ergo Mainnet · Block #1,938,248</div>
+            <div class="eyebrow">Ergo Mainnet · Pre-Migration Canary · Block #1,938,248</div>
             <a data-release href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V14_V17_BTC_SPV_MAINNET_PROOFS.json">Clearing receipt ↗</a>
           </div>
           <h2 id="mainnetTitle">World’s First Live <em>0 B-Proof</em> Bitcoin Taproot Clearing</h2>
@@ -1606,19 +1630,27 @@
           </div>
         </article>
 
-        <aside class="bounty" id="bounty" aria-labelledby="bountyTitle" hidden>
-          <div>
-            <h3 id="bountyTitle">V14B $0-ERG Relay Tip-Bounty</h3>
-            <p id="bountyStats"></p>
+        <aside class="bounty" id="bounty" aria-labelledby="bountyTitle">
+          <div class="bounty-upgrade">
+            <div class="eyebrow">Migration scope · Upgraded on Mainnet</div>
+            <h3 id="bountyTitle">V14B Relay Tip-Bounty · v0.9.4 Hardened (Block #1,938,545)</h3>
+            <p>1,087 B · Blake2b256 <code>47ebe5afdb51ed35</code> · Box <code id="upgradeBox" title="ca545baa0867ec778777ecfd13e99c95b374c17d71a8dc595c652846b129048f">ca545baa…</code> · <a id="upgradeTx" href="https://explorer.ergoplatform.com/en/transactions/bac88f554103b9209f3d6c8c1d3ffd1b41dfa8544aaa2b120fae964f42a63c0b">TX bac88f55… ↗</a></p>
+            <p id="bountyStats">Confirmed at #1,938,545 · 0.0034 ERG locked · 0.0024 ERG claimable above the 0.0010 ERG floor · 0.00035 ERG/header</p>
+            <p>0-sig claim · Relayer pays $0 ERG</p>
           </div>
           <div class="bounty-command">
             <code id="bountyCmd">uvx valun-core spv bounty-claim</code>
             <button type="button" class="btn btn-ghost" data-copy="bountyCmd" aria-live="polite">Copy</button>
           </div>
+          <div class="canaries">
+            <h4>Original Pre-Migration Canary Proofs · 29 TXs · Blocks #1,937,802–#1,938,300</h4>
+            <p>V17 Dark Bank (9e4d4607… · 0.0070 ERG · NFT df41443ff8ab…) · 0 B Bitcoin Taproot clearing (8b6e37e1… ↔ 881ecf2a…)</p>
+            <p>BitcoinHeaderRelay (742ce1c1… · 0.0025 ERG · BTC #978,302) · V12 Vault (76477561… · 0.0150 ERG) · 5 V15 Dark-Pool Bills (0.0160 ERG total)</p>
+          </div>
         </aside>
 
         <div class="lineage">
-          <h3>On-chain vault upgrades</h3>
+          <h3>Pre-migration vault upgrades</h3>
           <p>One genesis NFT <code>df41443ff8ab…</code> through every in-place upgrade.</p>
           <ol aria-label="Vault lineage through the BTC-SPV clearing block">
             <li><strong>V15</strong><span>#1,937,802</span><a href="https://explorer.ergoplatform.com/en/transactions/eee4d96a76f5e057e77a3f8093610fcf8420dcf16d794b83267506b68cfc95a7">eee4d96a… ↗</a></li>
@@ -1632,17 +1664,17 @@
         <div class="section-head" id="active-boxes">
           <div>
             <div class="eyebrow">Live Ergo Mainnet</div>
-            <h3 data-metric="capital">9 active boxes<span class="separator"> · </span><span class="amount">0.0449 ERG</span></h3>
+            <h3 data-metric="capital">9 active boxes<span class="separator"> · </span><span class="amount">0.0439 ERG</span></h3>
             <p class="section-sub">Operator canary capital · zero external deposits. Excludes payouts.</p>
           </div>
           <button type="button" class="btn btn-primary" id="verifyMainnet" aria-controls="verification">Verify Live Mainnet &amp; Reserves</button>
         </div>
         <dl class="telemetry" aria-label="Current peer reports">
-          <div><dt>Confirmed TXs</dt><dd data-metric="txs">29</dd></div>
+          <div><dt>Registry TXs</dt><dd data-metric="txs">29</dd></div>
           <div><dt>Relay tip now</dt><dd data-metric="tip">—</dd></div>
           <div><dt>Ergo 6.0.8 VM</dt><dd><span data-metric="vm">181 / 181</span> proofs</dd></div>
-          <div><dt>Covenants</dt><dd data-metric="contracts">19</dd></div>
-          <div><dt>Consensus tests</dt><dd data-metric="attacks">103 exploits rejected</dd></div>
+          <div><dt>Tracked Mainnet</dt><dd><span data-metric="contracts">15</span> covenants</dd></div>
+          <div><dt>Consensus tests</dt><dd data-metric="attacks">103 hostile exploits rejected</dd></div>
         </dl>
         <div class="feed-note">
           <span id="chainSource">Checking Mainnet height and quorum…</span>
@@ -1874,7 +1906,7 @@
             <p class="lab-desc">Keep each bill private, let an auditor inspect one, and prove the vault covers the whole book. Two covenants run on unmodified Ergo 6.0.8 Sigma L1 with zero zk-SNARKs and zero trusted setup.</p>
             <dl class="mechanics">
               <div>
-                <dt>1,016 B bill</dt>
+                <dt>1,589 B bill</dt>
                 <dd>Homomorphic Pedersen commitments <code>C = v·H + r·G</code> preserve value across splits. A 1-of-4 <code>SigmaOr</code> ring hides which Acceptance House signed.</dd>
               </div>
               <div>
@@ -1886,7 +1918,7 @@
                 <dd>The vault sums encrypted liabilities in <code>R6</code>. The anti-FTX test drops one bill from the reported total and checks for rejection.</dd>
               </div>
             </dl>
-            <a class="vm-link" href="https://github.com/fitzss/valun-core/blob/main/contracts/V15_ZK_PRIVACY_VM_PROOFS.json">15/15 VM proofs · 8 exploits rejected · Sigma costs 112–3,131 ↗</a>
+            <a class="vm-link" href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V15_ZK_PRIVACY_VM_PROOFS.json">17/17 VM proofs · 10 exploits rejected · Sigma costs 112–3,213 ↗</a>
             <div class="lab-console">
               <div class="console-label">Live demo · 10 ERG sample reserve · 2 ERG floor</div>
               <div id="zkResult" role="status" aria-live="polite" aria-atomic="true">Ask the peer to check five hidden bills. No funds move.</div>
@@ -1905,14 +1937,14 @@
           <article class="lab-card frontier" id="btcLab">
             <div class="eyebrow">05 / V14 BITCOIN-SETTLED FREE BANKING</div>
             <h3>Can a Bitcoin payment release collateral?</h3>
-            <p class="lab-desc">Hal Finney proposed Bitcoin as reserve money in December 2010. V14 adds Bitcoin settlement as Pillar 4 in Chepurnoy’s four-pillar model. Its <strong>5,261 B</strong> Sigma v6 covenant uses the <code>BitcoinHeaderRelay</code> ABI of MIT-licensed <a href="https://github.com/a-shannon/ergo-bitcoin-spv">a-shannon/ergo-bitcoin-spv ↗</a> directly.</p>
+            <p class="lab-desc">Hal Finney proposed Bitcoin as reserve money in December 2010. V14 adds Bitcoin settlement as Pillar 4 in Chepurnoy’s four-pillar model. Its <strong>5,474 B</strong> Sigma v6 covenant uses the <code>BitcoinHeaderRelay</code> ABI of MIT-licensed <a href="https://github.com/a-shannon/ergo-bitcoin-spv">a-shannon/ergo-bitcoin-spv ↗</a> directly.</p>
             <p class="lab-desc">The <a href="#mainnet-live">Mainnet clearing receipt</a> shows a 5,671-sat Taproot payment in Bitcoin block #978,288. The costs below come from separate offline VM tests.</p>
             <dl class="mechanics">
-              <div><dt>Cost 12,699</dt><dd>Bitcoin-SPV settlement with a <strong>0 B</strong> Sigma spending proof. The transaction supplies the Merkle path.</dd></div>
-              <div><dt>Cost 12,101</dt><dd>The bill covers the fee when a holder with no ERG claims collateral after default.</dd></div>
-              <div><dt>Cost 12,321</dt><dd>Atomic commercial paper factoring transfers the bill to a new holder.</dd></div>
+              <div><dt>Cost 13,270</dt><dd>Bitcoin-SPV settlement with a <strong>0 B</strong> Sigma spending proof. The transaction supplies the Merkle path.</dd></div>
+              <div><dt>Cost 12,664</dt><dd>The bill covers the fee when a holder with no ERG claims collateral after default.</dd></div>
+              <div><dt>Cost 12,885</dt><dd>Atomic commercial paper factoring transfers the bill to a new holder.</dd></div>
             </dl>
-            <a class="vm-link" href="https://github.com/fitzss/valun-core/blob/main/contracts/V14_BTC_SPV_VM_PROOFS.json">19/19 VM proofs · 12 exploits rejected ↗</a>
+            <a class="vm-link" href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V14_BTC_SPV_VM_PROOFS.json">20/20 VM proofs · 13 exploits rejected ↗</a>
             <div class="lab-console">
               <div class="console-label">Ergo Mainnet quorum <button type="button" id="refreshHeight" aria-controls="mainnetHeightBadge">Refresh</button></div>
               <div id="mainnetHeightBadge" role="status" aria-live="polite" aria-atomic="true">Checking height and quorum…</div>
@@ -2109,18 +2141,20 @@
         </details>
 
         <details class="drawer" id="covenants">
-          <summary><span data-metric="contracts">19</span> compiled Mainnet covenants · <span data-metric="vm">181 / 181</span> Ergo 6.0.8 Sigma VM proofs · <span data-metric="attacks">103 exploits rejected</span> · <span data-metric="version">v0.9.4</span></summary>
+          <summary>Contracts · <span data-metric="version">v0.9.4</span> · <span data-metric="contracts">15</span> tracked Mainnet<span data-compiled> / 19 compiled</span> · <span data-metric="vm">181 / 181</span> Ergo 6.0.8 VM proofs · <span data-metric="attacks">103 hostile exploits rejected</span></summary>
           <ul>
-            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/VM_EXECUTION_BENCHMARKS.json">Base suite · 14/14</a> — Includes the V03R anti-omission reserve <code>869 B</code> (tracker-free exit costs 712, atomic clear costs 332) and V03C prepaid channel <code>310 B</code> with mandatory <code>proveDlog(payee)</code>.</li>
-            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/COMPILED_MANIFEST.json">V09 · compiled manifest</a> — Acceptance vault <code>64 B</code> enforces the guarantee cap.</li>
-            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/V12_BANK_VM_PROOFS.json">V12 · 12/12</a> — Autonomous bank vault <code>1,041 B</code> and discount claim <code>67 B</code> · 5 exploits rejected.</li>
-            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/V13_INDUSTRIAL_VM_PROOFS.json">V13 · 15/15</a> — Work escrow bill <code>509 B</code> and clearing syndicate pool <code>757 B</code> · 7 exploits rejected.</li>
-            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/V14_BTC_SPV_VM_PROOFS.json">V14 · 20/20</a> — Bitcoin-SPV real bill <code>5,474 B</code> (single-<code>OP_RETURN</code> anti-replay) + <code>4,224 B</code> relay · 13 exploits rejected.</li>
-            <li><a data-release href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V14B_BOUNTY_VM_PROOFS.json">V14B · 17/17</a> — Relay Tip-Bounty <code>1,087 B</code> (50× fee-ratio hardened Action 3) · 12 exploits rejected.</li>
-            <li><a href="https://github.com/fitzss/valun-core/blob/main/contracts/V15_ZK_PRIVACY_VM_PROOFS.json">V15 · 17/17</a> — ZK dark-pool bill <code>1,589 B</code> (11/11) and solvency vault <code>582 B</code> (6/6) · 10 exploits rejected.</li>
-            <li><a data-release href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V16_DARK_BANK_VM_PROOFS.json">V16 · 22/22</a> — Dark-pool clearing bank <code>2,334 B</code> (Action 0 &amp; Action 6 native <code>COR</code> range proofs) · 16 exploits rejected.</li>
-            <li><a data-release href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V17_BATCH_BTC_VM_PROOFS.json">V17 · 33/33</a> — Multi-bill batches <code>2,976 B</code> + batchable bill <code>1,594 B</code> and Bitcoin-SPV clearing · 21 exploits rejected.</li>
-            <li><a data-release href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V18_CYCLE_NETTING_VM_PROOFS.json">V18 · 31/31</a> — Blind multilateral cycle netting <code>2,405 B</code> (native L1 64-bit <code>Range64</code>) · 19 exploits rejected.</li>
+            <li><strong>v0.9.4 · 0 CRITICAL / 0 HIGH</strong> (independent red-team verified). The unmodified Ergo 6.0.8 Sigma VM rejected 103 hostile exploits (101 script-false + 1 gated-sig + 1 parse-error).</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V18_CYCLE_NETTING_VM_PROOFS.json">V18 98% Blind Cycle Netting</a> · <code>v18_zk_cycle_netting.es</code> · <code>2,405 B</code> · native L1 64-bit <code>Range64</code> · 31/31 VM proofs · 19 exploits rejected. The four-party benchmark reduced $10 million in obligations to $200,000.</li>
+            <li>The <a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/COMPILED_MANIFEST.json">v0.9.4 manifest</a> lists 19 compiled covenants. The 15 tracked on Mainnet plus V18 make up the 16 core and clearing covenants. The other three are V19 demos.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/VM_EXECUTION_BENCHMARKS.json">Base suite · 14/14</a> — Includes the V03R anti-omission reserve <code>869 B</code> (tracker-free exit costs 712, atomic clear costs 332) and V03C prepaid channel <code>310 B</code> with mandatory <code>proveDlog(payee)</code>.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/COMPILED_MANIFEST.json">V09 · compiled manifest</a> — Acceptance vault <code>64 B</code> enforces the guarantee cap.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V12_BANK_VM_PROOFS.json">V12 · 12/12</a> — Autonomous bank vault <code>1,041 B</code> and discount claim <code>67 B</code> · 5 exploits rejected.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V13_INDUSTRIAL_VM_PROOFS.json">V13 · 15/15</a> — Work escrow bill <code>509 B</code> and clearing syndicate pool <code>757 B</code> · 7 exploits rejected.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V14_BTC_SPV_VM_PROOFS.json">V14 · 20/20</a> — Bitcoin-SPV real bill <code>5,474 B</code> (single-<code>OP_RETURN</code> anti-replay) + <code>4,224 B</code> relay · 13 exploits rejected.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V14B_BOUNTY_VM_PROOFS.json">V14B · 17/17 VM proofs</a> — <a href="#bounty">Hardened Relay Tip-Bounty</a> · <code>v14b_relay_tip_bounty.es</code> · <code>1,087 B</code> · Blake2b256 <code>47ebe5afdb51ed35</code> (50× fee-ratio hardened Action 3) · 12 exploits rejected.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V15_ZK_PRIVACY_VM_PROOFS.json">V15 · 17/17</a> — ZK dark-pool bill <code>1,589 B</code> (11/11) and solvency vault <code>582 B</code> (6/6) · 10 exploits rejected.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V16_DARK_BANK_VM_PROOFS.json">V16 · 22/22</a> — Dark-pool clearing bank <code>2,334 B</code> (Action 0 &amp; Action 6 native <code>COR</code> range proofs) · 16 exploits rejected.</li>
+            <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V17_BATCH_BTC_VM_PROOFS.json">V17 · 33/33</a> — Multi-bill batches <code>2,976 B</code> + batchable bill <code>1,594 B</code> and Bitcoin-SPV clearing · 21 exploits rejected.</li>
             <li><strong>MCP server</strong> · <code>valun-bank/1</code> exposes 6 closed-schema tools with a <code>64 KiB</code> frame ceiling, atomic integer strings, <code>request_id</code> idempotency and SQLite <code>WAL</code> double-entry storage.</li>
             <li><strong>Underwriting</strong> · <code>EXEC.X86.V1</code> counterfactual receipts (<code>278 B</code> CBOR) and <code>FIFO-INTERVAL-1</code> cap conservation across 10,000 local split trials.</li>
           </ul>
@@ -2136,7 +2170,9 @@
         <strong>Evidence &amp; limitations · <span data-metric="version">v0.9.4</span></strong>
         <p>The <a href="#mainnet-live">Ergo Mainnet canary</a> uses operator capital with zero external deposits. The contract balance excludes treasury payouts and the face value of bills.</p>
         <p><strong>Public Ergo Testnet</strong> · 16/16 mined transactions ($0 real money). A separate input paid the 1M nanoERG miner fee on clearing transactions.</p>
-        <p><strong>Offline VM</strong> · <span data-metric="vm">181 / 181</span> Sigma VM proofs on the unmodified <code>ergo-6.0.8.jar</code> · <span data-metric="attacks">103 exploits rejected</span> · <span data-metric="version">v0.9.4</span>. <a href="#shield">Local MandateGuard/MCP prompt-injection trials</a> recorded 0/10,000 spending-limit escapes.</p>
+        <p><strong>Offline Sigma VM</strong> · <span data-metric="vm">181 / 181</span> Ergo 6.0.8 VM proofs on the unmodified <code>ergo-6.0.8.jar</code> · <span data-metric="attacks">103 hostile exploits rejected</span><span data-breakdown> (101 script-false + 1 gated-sig + 1 parse-error)</span>.</p>
+        <p><strong>v0.9.4 audit · 0 CRITICAL / 0 HIGH</strong> (independent red-team verified). <a href="#covenants">V18 98% Blind Cycle Netting</a> · 2,405 B · 31/31 VM proofs · 19 exploits rejected in the offline suite. Only the <a href="#bounty">V14B bounty</a> was upgraded at Block #1,938,545.</p>
+        <p><a href="#shield">Local MandateGuard/MCP prompt-injection trials</a> recorded 0/10,000 spending-limit escapes.</p>
         <p>Labs 01 and 03 simulate CLI and test flows. Lab 02 replays Testnet transaction <code>fb569011…</code>. Lab 04 asks the peer to verify a sample book. Lab 05 pairs recorded VM results with live Ergo network data. <a href="#v16-labs">Lab 06</a> shows peer-verified V16 samples off-chain. Stage 4 <code>USE</code> remains disabled by default.</p>
       </div>
       <div class="footer-row">
@@ -2516,13 +2552,29 @@
       return '';
     }
 
+    // Keep the inclusion receipt separate from the peer's current UTXO inventory.
+    const upgradeBoxId = byId('upgradeBox').title;
+    const upgradeTxId = byId('upgradeTx').href.split('/').pop();
+    const confirmedBountyStats = byId('bountyStats').textContent;
+    function isUpgradeBox(box) {
+      return box.box_id === upgradeBoxId || box.tx_id === upgradeTxId;
+    }
+    function isHardenedBounty(box) {
+      // The upgrade output's creation height predates its inclusion block.
+      if (isUpgradeBox(box)) return true;
+      if (box.valid_v14b_bounty !== true) return false;
+      if (box.creation_height != null) return box.creation_height >= 1938545;
+      // Older reports can omit the height. Exclude the original canary's TX 29.
+      return validId(box.tx_id) && box.tx_id !== 'e68e2477f36cf9223f7d78f6b6aceb8dcea5684c667e7d2a84912f36821953ca';
+    }
     function bountyDetails(box) {
-      const surplus = box.claimable_surplus_nanoerg;
-      const rate = box.bounty_per_header_nanoerg;
+      const floor = box.min_reserve_floor_nanoerg ?? 1000000;
+      const surplus = box.claimable_surplus_nanoerg ?? Math.max(0, box.value_nanoerg - floor);
+      const rate = box.bounty_per_header_nanoerg ?? 350000;
       const height = box.high_water_tip_height;
       const paid = box.total_headers_paid;
       return {
-        claimable: validCount(surplus) ? erg(surplus) + ' claimable' : '',
+        claimable: validCount(surplus) && validCount(floor) ? erg(surplus) + ' claimable above the ' + erg(floor) + ' floor' : '',
         rate: validCount(rate) ? (rate / 1e9).toFixed(9).replace(/\.?0+$/, '') + ' ERG/header' : '',
         highWater: validCount(height) ? 'High-water BTC ' + blockNumber(height) : '',
         headers: validCount(paid) ? paid + (paid === 1 ? ' header paid' : ' headers paid') : ''
@@ -2530,19 +2582,17 @@
     }
 
     function renderBounty(box) {
-      byId('bounty').hidden = !box;
       const stats = byId('bountyStats');
-      stats.replaceChildren();
-      if (!box) return;
-      const { claimable, highWater, headers } = bountyDetails(box);
-      const details = [claimable, highWater, headers].filter(Boolean);
-      if (validId(box.tx_id)) details.push(transactionLink(box.tx_id, '', ''));
-      for (const detail of details) {
-        if (stats.childNodes.length) stats.append(' · ');
-        stats.append(detail);
+      if (!box) {
+        stats.textContent = confirmedBountyStats + ' · Live balance unconfirmed';
+        return;
       }
+      const { claimable, rate, highWater, headers } = bountyDetails(box);
+      const source = isUpgradeBox(box) ? 'Live' : 'Live box ' + box.box_id.slice(0, 8) + '…';
+      stats.textContent = [source, erg(box.value_nanoerg) + ' locked', claimable, rate, highWater, headers].filter(Boolean).join(' · ');
     }
 
+    const canaryFamilies = ['live_v17_dark_banks', 'live_btc_header_relays', 'live_vaults', 'live_v15_dark_bills'];
     function boxCard({ family, box }, index) {
       const prefix = box.box_id.slice(0, 8);
       const nft = box.vault_nft_id || box.relay_nft_id || box.bank_vault_nft;
@@ -2561,11 +2611,11 @@
         tone = 'bank';
         if (Number.isSafeInteger(box.btc_tip_height)) notes.push('BTC ' + blockNumber(box.btc_tip_height));
       } else if (family === 'live_v14b_bounty_vaults') {
-        group = 'V14B · 0 B Bounty';
-        title = 'V14B Relay Tip-Bounty';
+        group = 'V14B · ' + (isUpgradeBox(box) ? 'Upgrade' : 'Continuation');
+        title = byId('bountyTitle').textContent;
         tone = 'bank';
         const { claimable, rate, highWater, headers } = bountyDetails(box);
-        notes.push(claimable, rate, highWater, headers);
+        notes.push('1,087 B · 47ebe5afdb51ed35', claimable, rate, [highWater, headers].filter(Boolean).join(' · '));
       } else if (family === 'live_vaults') {
         group = 'V12 · Vault';
         title = 'Autonomous Bank Vault';
@@ -2581,9 +2631,12 @@
       const meta = element('div', '', 'contract-meta');
       meta.append(element('span', group), element('span', erg(box.value_nanoerg)));
       card.append(meta, element('h4', title));
+      if (canaryFamilies.includes(family) && (box.creation_height == null || box.creation_height <= 1938300)) {
+        card.append(element('span', 'Pre-Migration Canary (Blocks #1,937,802–#1,938,300)', 'canary-badge'));
+      }
       for (const note of notes.filter(Boolean)) card.append(element('p', note));
       if (family === 'live_v14b_bounty_vaults') {
-        const claim = element('p', '0-sig $0.000 ERG claim: ', 'claim');
+        const claim = element('p', '0-sig $0.000 ERG claim', 'claim');
         const code = element('code', TABS.bounty.cmd);
         const copy = element('button', 'Copy');
         copy.type = 'button';
@@ -2594,7 +2647,8 @@
       }
       const footer = element('div', 'Box ' + prefix + '…' + box.box_id.slice(-6), 'contract-foot');
       footer.title = box.box_id;
-      footer.append(transactionLink(box.tx_id, outputLabel(box, index)));
+      const txId = box.box_id === upgradeBoxId ? upgradeTxId : box.tx_id;
+      footer.append(transactionLink(txId, outputLabel(box, index)));
       card.append(footer);
       return card;
     }
@@ -2607,15 +2661,16 @@
       const clean = consensus?.invariants_clean;
       const sources = Number.isInteger(consensus?.sources_reachable) ? consensus.sources_reachable + '/3' : '—';
       const height = live ? blockNumber(chain.mainnet_height) : 'unavailable';
-      const count = inventory ? inventory.boxes.size + (inventory.boxes.size === 1 ? ' active box' : ' active boxes') : 'Balances unavailable';
-      const amount = inventory ? erg(inventory.balance) : '';
+      const boxes = inventory ? [...inventory.boxes.values()].filter(({ family, box }) =>
+        family !== 'live_v14b_bounty_vaults' || isHardenedBounty(box)) : [];
+      const count = inventory ? boxes.length + (boxes.length === 1 ? ' active box' : ' active boxes') : 'Balances unavailable';
+      const amount = inventory ? erg(boxes.reduce((sum, { box }) => sum + box.value_nanoerg, 0)) : '';
       const tip = inventory && chain.live_btc_header_relays?.[0]?.btc_tip_height;
       for (const node of document.querySelectorAll('[data-metric="capital"]')) {
         node.textContent = count;
         if (inventory) node.append(element('span', ' · ', 'separator'), element('span', amount, 'amount'));
       }
       metric('tip', Number.isSafeInteger(tip) ? 'BTC ' + blockNumber(tip) : 'Unavailable');
-      const boxes = inventory ? [...inventory.boxes.values()] : [];
       const order = ['live_v17_dark_banks', 'live_btc_header_relays', 'live_v14b_bounty_vaults', 'live_vaults', 'live_v15_dark_bills'];
       const rank = family => order.includes(family) ? order.indexOf(family) : order.length;
       const billOrder = Object.keys(billLabels);
@@ -2660,7 +2715,8 @@
       }
     }
 
-    const release = { version: '0.9.4', proofs: 181, rejections: 103, contracts: 19, txs: 29 };
+    const release = { version: '0.9.4', proofs: 181, rejections: 103, trackedContracts: 15, txs: 29 };
+    const releaseTitle = document.title;
     const releaseLinks = Array.from(document.querySelectorAll('a[data-release]'), link => [link, link.href]);
 
     function renderReserves({ reserves, status, scaleHealth, health } = {}) {
@@ -2671,34 +2727,44 @@
       const proofsTotal = [signedTotal, Number(ratio?.[2]), scaleHealth?.ergo6_vm_proofs_total]
         .find(n => validCount(n) && n > 0) ?? release.proofs;
       const passingReport = signedTotal === proofsTotal && att?.invariants_clean !== false;
-      const proofsPassed = [att?.ergo6_vm_proofs_passed, scaleHealth?.ergo6_vm_proofs_passed, Number(ratio?.[1])]
-        .find(validCount) ?? (proofsTotal === release.proofs || passingReport ? proofsTotal : null);
+      const proofsPassed = [att?.ergo6_vm_proofs_passed, scaleHealth?.ergo6_vm_proofs_passed,
+        Number(ratio?.[2]) === proofsTotal ? Number(ratio[1]) : null]
+        .find(n => validCount(n) && n <= proofsTotal) ?? (proofsTotal === release.proofs || passingReport ? proofsTotal : null);
       const contracts = Object.keys(att?.covenant_blake2b256 || {}).length ||
-        (reserves?.ok && Object.keys(reserves.contracts || {}).length) || release.contracts;
+        (reserves?.ok && Object.keys(reserves.contracts || {}).length) || release.trackedContracts;
 
-      let rejected = att?.adversarial_rejections ?? att?.total_adversarial_rejections ??
-        scaleHealth?.adversarial_rejections ?? scaleHealth?.total_adversarial_rejections ??
-        smart?.adversarial_rejections ?? smart?.total_adversarial_rejections;
+      let rejected = [att?.adversarial_rejections, att?.total_adversarial_rejections,
+        scaleHealth?.adversarial_rejections, scaleHealth?.total_adversarial_rejections,
+        smart?.adversarial_rejections, smart?.total_adversarial_rejections].find(validCount);
       // Older peers publish one count per suite. An absent breakdown is distinct from zero.
       if (rejected == null) {
         const counts = Object.entries(smart || {}).filter(([key, value]) =>
           key.endsWith('_adversarial_rejections') && validCount(value));
         if (counts.length) rejected = counts.reduce((sum, [, value]) => sum + value, 0);
-        else if (proofsTotal === release.proofs) rejected = release.rejections;
       }
 
       const liveVersion = [att?.version, scaleHealth?.version, status?.version, health?.version]
-        .find(v => typeof v === 'string' && /^\d+\.\d+\.\d+(?:[-+.\w]+)?$/.test(v)) || release.version;
+        .find(v => typeof v === 'string' && /^v?\d+\.\d+\.\d+(?:[-+.\w]+)?$/.test(v))?.replace(/^v/, '') || release.version;
+      const sameSuite = liveVersion === release.version && proofsTotal === release.proofs;
+      const attacks = (rejected ?? release.rejections) + ' hostile exploits rejected' +
+        (rejected == null && !sameSuite ? ' (v' + release.version + ')' : '');
       const vm = validCount(proofsPassed) ? proofsPassed + ' / ' + proofsTotal : proofsTotal + ' total';
       metric('vm', vm);
       metric('contracts', contracts);
-      metric('attacks', validCount(rejected) ? rejected + ' exploits rejected' : 'Ergo 6.0.8 Sigma VM');
+      metric('attacks', attacks);
+      // The manifest, rejection split and audit verdict belong to the published release.
+      byId('auditVersion').hidden = sameSuite;
+      for (const node of document.querySelectorAll('[data-compiled]')) {
+        node.hidden = liveVersion !== release.version || contracts !== release.trackedContracts;
+      }
+      for (const node of document.querySelectorAll('[data-breakdown]')) {
+        node.hidden = !sameSuite || (rejected != null && rejected !== release.rejections);
+      }
       metric('version', 'v' + liveVersion);
       for (const [link, url] of releaseLinks) link.href = url.replace(release.version, liveVersion);
-      document.title = 'Valun Core v' + liveVersion + ' · Live 0 B Bitcoin-SPV Clearing & ' + vm + ' Ergo 6.0.8 VM Proofs';
-      for (const meta of document.querySelectorAll('meta[data-release]')) meta.content = document.title;
-      TABS.contracts.note = 'Audits bundled hashes offline. ' + contracts + ' covenants · ' + vm.replace(' / ', '/') +
-        ' Ergo 6.0.8 VM proofs' + (validCount(rejected) ? ' · ' + rejected + ' exploits rejected' : '') + '.';
+      document.title = releaseTitle.replace(release.version, liveVersion).replace(/\d+ \/ \d+/, vm);
+      TABS.contracts.note = 'Audits bundled hashes offline. ' + contracts + ' tracked Mainnet covenants · ' +
+        vm.replace(' / ', '/') + ' Ergo 6.0.8 VM proofs · ' + attacks + '.';
       if (byId('tab-contracts').getAttribute('aria-selected') === 'true') byId('cmdNote').textContent = TABS.contracts.note;
     }
 
