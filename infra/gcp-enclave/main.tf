@@ -111,7 +111,7 @@ resource "google_iam_workload_identity_pool_provider" "attestation" {
     "attribute.swname"       = "assertion.swname"
     "attribute.image_digest" = "assertion.submods.container.image_digest"
   }
-  attribute_condition = "assertion.hwmodel == 'GCP_INTEL_TDX' && assertion.swname == 'CONFIDENTIAL_SPACE' && assertion.dbgstat == 'disabled-since-boot' && assertion.secboot == true && assertion.submods.container.image_digest == '${var.pinned_image_digest}'"
+  attribute_condition = "assertion.hwmodel == 'GCP_INTEL_TDX' && assertion.swname == 'CONFIDENTIAL_SPACE' && assertion.dbgstat == 'disabled-since-boot' && assertion.secboot == true && int(assertion.swversion[0]) >= 261001 && assertion.submods.container.image_digest == '${var.pinned_image_digest}'"
   oidc {
     issuer_uri        = "https://confidentialcomputing.googleapis.com"
     allowed_audiences = ["https://sts.googleapis.com"]

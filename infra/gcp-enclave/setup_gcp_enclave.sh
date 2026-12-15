@@ -133,7 +133,7 @@ gc iam workload-identity-pools providers "$action" "$PROVIDER" "${provider[@]}" 
   --issuer-uri="https://confidentialcomputing.googleapis.com" \
   --allowed-audiences="https://sts.googleapis.com" \
   --attribute-mapping="google.subject=assertion.sub,attribute.hwmodel=assertion.hwmodel,attribute.dbgstat=assertion.dbgstat,attribute.secboot=string(assertion.secboot),attribute.swname=assertion.swname,attribute.image_digest=assertion.submods.container.image_digest" \
-  --attribute-condition="assertion.hwmodel == 'GCP_INTEL_TDX' && assertion.swname == 'CONFIDENTIAL_SPACE' && assertion.dbgstat == 'disabled-since-boot' && assertion.secboot == true && assertion.submods.container.image_digest == '${PINNED_IMAGE_DIGEST}'"
+  --attribute-condition="assertion.hwmodel == 'GCP_INTEL_TDX' && assertion.swname == 'CONFIDENTIAL_SPACE' && assertion.dbgstat == 'disabled-since-boot' && assertion.secboot == true && int(assertion.swversion[0]) >= 261001 && assertion.submods.container.image_digest == '${PINNED_IMAGE_DIGEST}'"
 
 # Replace only this pool's old digest grants. Audit inherited and custom roles too.
 python3 - "$PROJECT_ID" "$REGION" "$RING" "$KEY" "$BUCKET" "$PRINCIPAL" "$SA" <<'PY'

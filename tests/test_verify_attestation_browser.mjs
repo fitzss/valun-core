@@ -212,7 +212,7 @@ test("6. rejects mismatched container image digest (E_DIGEST)", async () => {
   );
 });
 
-test("7. rejects swapped ephemeral pubkey binding (E_BINDING)", async () => {
+test("7. rejects swapped or peer-identical ephemeral pubkey binding (E_BINDING / E_BINDING_INPUT)", async () => {
   const { privateKey, jwks, kid } = await keyPromise;
   const binding = await computeEphemeralBindingHash(CALLER_NONCE, PEER_PUBKEY, EPHEMERAL_PUBKEY);
   const token = await signJwt(privateKey, { alg: "RS256", kid }, baseClaims(binding));
@@ -226,6 +226,17 @@ test("7. rejects swapped ephemeral pubkey binding (E_BINDING)", async () => {
       nowTs: NOW_TS,
     }),
     (err) => err instanceof AttestationVerificationError && err.code === "E_BINDING",
+  );
+  await assert.rejects(
+    verifyAttestationToken(token, {
+      expectedDigest: EXPECTED_DIGEST,
+      callerNonce: CALLER_NONCE,
+      peerPubkey: PEER_PUBKEY,
+      ephemeralPubkey: PEER_PUBKEY,
+      jwks,
+      nowTs: NOW_TS,
+    }),
+    (err) => err instanceof AttestationVerificationError && err.code === "E_BINDING_INPUT",
   );
 });
 

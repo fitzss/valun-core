@@ -135,6 +135,7 @@ def _verify_v18_creditor_cover(obligation, creditor_pk, auth_id, value, blinding
     tags = decode_sigma_coll_byte(r["R4"])
     validate_pubkey(tags[:33])
     recipient = bytes.fromhex(p2pk_ergo_tree_hex(creditor_pk))
+    ret = decode_sigma_coll_byte(r["R8"])
     return (
         obligation["ergoTree"] == _trees()["v18_zk_cycle_netting.es"]["ergo_tree_hex"]
         and obligation["assets"] == [{"tokenId": auth_id, "amount": 1}]
@@ -142,7 +143,7 @@ def _verify_v18_creditor_cover(obligation, creditor_pk, auth_id, value, blinding
         and terms[1] >= 1_000_000 and terms[2] >= 0
         and len(tags) == 66 and tags[33:] == creditor_pk and tags[:33] != creditor_pk
         and len(decode_sigma_coll_byte(r["R6"])) == 64
-        and decode_sigma_coll_byte(r["R8"]) == blake2b256(recipient)
+        and len(ret) in (32, 64) and ret[-32:] == blake2b256(recipient)
         and 0 < value <= obligation["value"] < 1 << 63 and 0 < blinding < N
         and pedersen_verify_opening(decode_sigma_group_element(r["R5"]), value, blinding)
     )

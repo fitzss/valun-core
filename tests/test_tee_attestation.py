@@ -440,6 +440,14 @@ class FrontierEphemeralAndPkiTests(unittest.TestCase):
         self.assertEqual(err.exception.code, "E_STATE_SIG")
 
     def test_offline_pki_x5c_verification_and_rogue_ca_rejection(self):
+        try:
+            import pytest
+            pytest.importorskip("cryptography")
+        except ImportError:
+            try:
+                import cryptography  # noqa: F401
+            except ImportError:
+                self.skipTest("optional cryptography dependency not installed")
         from datetime import datetime, timedelta, timezone
         from cryptography import x509
         from cryptography.hazmat.primitives import hashes, serialization

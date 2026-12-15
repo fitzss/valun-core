@@ -1923,7 +1923,10 @@ class AutonomousBankEngine:
         else:
             response["disclosure_mode"] = "blind_commitments_only"
             for key in list(response["metrics"]):
-                if key.startswith(("gross_obligations", "uniform_delta", "cancelled_obligations", "net_residual")):
+                if (
+                    key.startswith(("gross_obligations", "uniform_delta", "cancelled_obligations", "net_residual"))
+                    or key == "compression_pct"
+                ):
                     del response["metrics"][key]
         return response
 

@@ -517,3 +517,67 @@ def test_v18_floor_and_dual_r8_vm_receipts() -> None:
     assert recovery["cases_passed"] == recovery["cases_total"] == 10
     assert recovery["positive_cases"] == 3 and recovery["adversarial_rejections"] == 7
 
+
+def test_v095_low01_verify_v18_creditor_cover_accepts_legacy_32b_and_dual_64b_r8() -> None:
+    """V095-LOW-01: verify_v18_creditor_cover accepts both legacy 32B and dual 64B R8 hashes."""
+    from valun_core.cbor import blake2b256
+    from valun_core.ergo_tx import (
+        p2pk_ergo_tree_hex,
+        sigma_coll_byte,
+        sigma_coll_long,
+        sigma_group_element,
+    )
+    from valun_core.escape_hatch_l1 import verify_v18_creditor_cover
+    from valun_core.zk_privacy import pedersen_commit
+
+    manifest = json.loads((CONTRACTS_DIR / "COMPILED_MANIFEST.json").read_text(encoding="utf-8"))
+    v18_tree_hex = manifest["contracts"]["v18_zk_cycle_netting.es"]["ergo_tree_hex"]
+
+    debtor = KeyPair.from_seed(b"v095-low01-debtor")
+    creditor = KeyPair.from_seed(b"v095-low01-creditor")
+    other = KeyPair.from_seed(b"v095-low01-other")
+    auth_id = "aa" * 32
+    value = 5_000_000
+    blinding = 123456789
+    c_pt, _ = pedersen_commit(value, blinding)
+
+    debtor_hash = blake2b256(bytes.fromhex(p2pk_ergo_tree_hex(debtor.pubkey)))
+    creditor_hash = blake2b256(bytes.fromhex(p2pk_ergo_tree_hex(creditor.pubkey)))
+    other_hash = blake2b256(bytes.fromhex(p2pk_ergo_tree_hex(other.pubkey)))
+
+    def make_box(r8_bytes: bytes) -> dict:
+        return {
+            "ergoTree": v18_tree_hex,
+            "value": value,
+            "assets": [{"tokenId": auth_id, "amount": 1}],
+            "additionalRegisters": {
+                "R4": sigma_coll_byte(debtor.pubkey + creditor.pubkey),
+                "R5": sigma_group_element(c_pt),
+                "R6": sigma_coll_byte(b"\x11" * 64),
+                "R7": sigma_coll_long([1_900_000, 1_000_000, 0, 1_000]),
+                "R8": sigma_coll_byte(r8_bytes),
+            },
+        }
+
+    # Legacy 32-byte R8 (creditor hash only) -> PASS
+    assert verify_v18_creditor_cover(
+        obligation=make_box(creditor_hash), creditor_pk=creditor.pubkey, auth_id=auth_id,
+        value=value, blinding=blinding, height=1_900_000,
+    ) is True
+    # Dual 64-byte R8 (debtorReturn32 || creditorDefault32) -> PASS
+    assert verify_v18_creditor_cover(
+        obligation=make_box(debtor_hash + creditor_hash), creditor_pk=creditor.pubkey, auth_id=auth_id,
+        value=value, blinding=blinding, height=1_900_000,
+    ) is True
+    # Wrong creditor in last 32 bytes -> FAIL
+    assert verify_v18_creditor_cover(
+        obligation=make_box(debtor_hash + other_hash), creditor_pk=creditor.pubkey, auth_id=auth_id,
+        value=value, blinding=blinding, height=1_900_000,
+    ) is False
+    # Malformed 48-byte R8 -> FAIL
+    assert verify_v18_creditor_cover(
+        obligation=make_box(b"\x00" * 16 + creditor_hash), creditor_pk=creditor.pubkey, auth_id=auth_id,
+        value=value, blinding=blinding, height=1_900_000,
+    ) is False
+
+

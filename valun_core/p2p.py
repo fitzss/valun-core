@@ -1255,7 +1255,12 @@ class DirectPeerTransport:
                     self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
                     self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
 
-                def _finish_response(self, body: bytes) -> None:
+                def _finish_response(self, body: bytes, *, close_connection: bool = False) -> None:
+                    if close_connection or (
+                        self.command == "POST" and not getattr(self, "_post_body_consumed", False)
+                    ):
+                        self.close_connection = True
+                        self.send_header("Connection", "close")
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     if self.command != "HEAD":
@@ -1525,6 +1530,7 @@ class DirectPeerTransport:
                     self._send_cbor(404, cbor_encode({"error": "E_NOT_FOUND", "path": path}))
 
                 def do_POST(self) -> None:
+                    self._post_body_consumed = False
                     if not concurrency_sem.acquire(blocking=False):
                         self._send_json(503, {"ok": False, "error": "E_SERVER_BUSY"})
                         return
@@ -1607,6 +1613,10 @@ class DirectPeerTransport:
                             self._send_json(413 if length > 262_144 else 400, {"ok": False, "error": "E_INVALID_BODY_SIZE"})
                             return
                         raw = self.rfile.read(length)
+                        if len(raw) != length:
+                            self._send_json(400, {"ok": False, "error": "E_TRUNCATED_BODY"})
+                            return
+                        self._post_body_consumed = True
                         try:
                             req_obj = json.loads(raw.decode("utf-8"))
                             if not isinstance(req_obj, dict):
@@ -1658,6 +1668,7 @@ class DirectPeerTransport:
                             400, cbor_encode({"error": "E_TRUNCATED_BODY", "message": "truncated CBOR body"})
                         )
                         return
+                    self._post_body_consumed = True
 
                     try:
                         status, resp_bytes = handle_env(raw)

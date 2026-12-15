@@ -60,6 +60,7 @@ export async function computeBindingHash(callerNonce, peerPubkey) {
 export async function computeEphemeralBindingHash(callerNonce, peerPubkey, ephemeralPubkey) {
   const [nonce, key] = bindingInputs(callerNonce, peerPubkey);
   const [, eph] = bindingInputs(callerNonce, ephemeralPubkey);
+  if (hex(eph) === hex(key)) fail("E_BINDING_INPUT", "Ephemeral key must differ from peer key");
   if (!globalThis.crypto?.subtle) fail("E_CRYPTO", "WebCrypto unavailable");
   const ephFp = new Uint8Array(await crypto.subtle.digest("SHA-256", eph));
   const bytes = new Uint8Array([...domainV2, ...nonce, ...key, ...ephFp]);

@@ -846,3 +846,127 @@ def test_privacy_attack_playground_and_tdx_verifier_endpoints(tmp_path: pathlib.
     finally:
         node.stop()
 
+
+def test_v095_high02_http11_keepalive_post_early_error_no_smuggling(tmp_path: pathlib.Path) -> None:
+    """V095-HIGH-02: Early POST errors before reading body MUST send Connection: close (zero 501 desync)."""
+    import http.client
+
+    with _make_node(tmp_path) as node:
+        port = node.transport.port
+
+        # 1. Exact live repro: POST /bank/mainnet/hot-sign/underwrite with '{}' body (404)
+        #    followed by OPTIONS /bank/attestation on the same HTTPConnection object.
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request(
+                "POST",
+                "/bank/mainnet/hot-sign/underwrite",
+                body=b"{}",
+                headers={"Content-Type": "application/json", "Connection": "keep-alive"},
+            )
+            r1 = conn.getresponse()
+            r1.read()
+            assert r1.status == 404
+            assert (r1.getheader("Connection") or "").lower() == "close"
+            # HTTPConnection sees Connection: close and cleanly reopens rather than reusing a desynced stream.
+            conn.request("OPTIONS", "/bank/attestation", headers={"Connection": "keep-alive"})
+            r2 = conn.getresponse()
+            r2.read()
+            assert r2.status == 204
+        finally:
+            conn.close()
+
+        # 2. Verify raw TCP server closes the socket immediately on early POST errors (404, 400, 413),
+        #    so unread body bytes can NEVER be parsed as a second HTTP/1.1 request line!
+        for raw_req, expected_code in (
+            (
+                b"POST /bank/mainnet/hot-sign/underwrite HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\n"
+                b"{}OPTIONS /bank/attestation HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                b"404",
+            ),
+            (
+                b"POST /bank/privacy/zk-cycle-net HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n"
+                b"0\r\n\r\nGET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                b"400",
+            ),
+            (
+                b"POST /bank/privacy/zk-cycle-net HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\nContent-Length: 999999\r\nConnection: keep-alive\r\n\r\n"
+                b"{}GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                b"413",
+            ),
+        ):
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                sock.sendall(raw_req)
+                chunks: list[bytes] = []
+                while True:
+                    data = sock.recv(4096)
+                    if not data:
+                        break
+                    chunks.append(data)
+            wire = b"".join(chunks)
+            assert wire.startswith(b"HTTP/1.1 " + expected_code), wire[:120]
+            assert b"Connection: close\r\n" in wire
+            # Must contain exactly ONE HTTP response (zero smuggled second response / zero 501).
+            assert wire.count(b"HTTP/1.1 ") == 1
+            assert b"501" not in wire
+
+
+def test_v095_med01_blind_v18_strips_compression_pct(tmp_path: pathlib.Path) -> None:
+    """V095-MED-01: Blind custom-edge V18 API MUST strip compression_pct as well as gross/delta/residual."""
+    with _make_node(tmp_path) as node:
+        payload = {
+            "edges": [
+                {"debtor": "A", "creditor": "B", "amount": 500_000},
+                {"debtor": "B", "creditor": "C", "amount": 600_000},
+                {"debtor": "C", "creditor": "A", "amount": 450_000},
+            ],
+        }
+        req = urllib.request.Request(
+            f"{node.endpoint_url}/bank/privacy/zk-cycle-net",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            blind = json.load(resp)
+        assert blind["ok"] is True
+        assert blind["disclosure_mode"] == "blind_commitments_only"
+        metrics = blind["metrics"]
+        for forbidden in (
+            "compression_pct",
+            "gross_obligations",
+            "uniform_delta",
+            "cancelled_obligations",
+            "net_residual",
+        ):
+            assert forbidden not in metrics, f"Blind V18 API leaked {forbidden}"
+
+
+def test_v095_observatory_tdx_digest_env_no_placeholder(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """Ensure [INSERT_TDX_DIGEST] is permanently gone and VALUN_TDX_PINNED_DIGEST controls Panel C safely."""
+    monkeypatch.delenv("VALUN_TDX_PINNED_DIGEST", raising=False)
+    with _make_node(tmp_path) as node:
+        st, _, body = _get(f"{node.endpoint_url}/privacy", accept="text/html")
+        assert st == 200
+        html_default = body.decode("utf-8")
+        assert "[INSERT_TDX_DIGEST]" not in html_default
+        assert 'id="tdx-digest" type="text" value=""' in html_default
+
+        valid_digest = "sha256:" + "a1b2c3d4" * 8
+        monkeypatch.setenv("VALUN_TDX_PINNED_DIGEST", valid_digest)
+        st2, _, body2 = _get(f"{node.endpoint_url}/privacy", accept="text/html")
+        assert st2 == 200
+        html_pinned = body2.decode("utf-8")
+        assert "[INSERT_TDX_DIGEST]" not in html_pinned
+        assert f'id="tdx-digest" type="text" value="{valid_digest}"' in html_pinned
+
+        # Invalid/malicious env value is ignored (defaults to empty)
+        monkeypatch.setenv("VALUN_TDX_PINNED_DIGEST", '"><script>alert(1)</script>')
+        st3, _, body3 = _get(f"{node.endpoint_url}/privacy", accept="text/html")
+        assert st3 == 200
+        assert 'id="tdx-digest" type="text" value=""' in body3.decode("utf-8")
+
+

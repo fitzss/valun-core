@@ -7,6 +7,7 @@ and cached verification of immutable signed PeerCards.
 from __future__ import annotations
 
 import html
+import os
 import re
 from collections import Counter
 from decimal import Decimal
@@ -1556,6 +1557,8 @@ def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     nums_h = str(sc.get("v15_nums_pedersen_h_hex") or "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53")
     v15_proofs = str(sc.get("v15_vm_proofs_passed", "82/82"))
     total_vm = str(sc.get("total_ergo6_vm_proofs", "485/485"))
+    raw_tdx_digest = os.environ.get("VALUN_TDX_PINNED_DIGEST", "").strip()
+    tdx_pinned_digest = raw_tdx_digest if re.fullmatch(r"sha256:[a-f0-9]{64}", raw_tdx_digest) else ""
     tx_count = _confirmed_tx_count(bank_status)
     tx_label = f" · {tx_count} confirmed Mainnet TXs" if tx_count is not None else ""
     live = _mainnet_live(mn, nh)
@@ -1735,7 +1738,7 @@ Your browser checks the secp256k1 equations. Ergo L1 VM costs and Mainnet data a
 </div>
 <div class="tdx-grid">
   <div class="field"><label for="tdx-url">Enclave Base URL</label><input id="tdx-url" type="url" value="https://enclave.valun.tech"></div>
-  <div class="field"><label for="tdx-digest">Pinned OCI Image Digest (<code>sha256:…</code>)</label><input id="tdx-digest" type="text" value="[INSERT_TDX_DIGEST]"></div>
+  <div class="field"><label for="tdx-digest">Pinned OCI Image Digest (<code>sha256:…</code>)</label><input id="tdx-digest" type="text" value="{esc(tdx_pinned_digest)}" placeholder="sha256:&lt;64-hex pinned OCI digest&gt;"></div>
 </div>
 <div class="controls">
   <button type="button" class="vio" id="btn-tdx-verify">Verify Live Intel TDX Enclave</button>
@@ -2293,18 +2296,18 @@ by('btn-tdx-verify').onclick=async()=>{
     const mod=await import('/bank/attestation/verifier.js');
     if(!/^sha256:[a-f0-9]{64}$/.test(digest)){
       const standby={
-        status:'STANDBY_AWAITING_TDX_LAUNCH',
+        status:'UNPINNED_AWAITING_DIGEST',
         error_code:'E_EXPECTED_DIGEST',
         expected_hwmodel:mod.DEFAULT_HWMODEL||'GCP_INTEL_TDX',
         target_endpoint:baseUrl+'/bank/attestation?nonce='+nonceHex,
         generated_nonce_hex:nonceHex,
-        pinned_digest_input:digest,
-        note:'Intel TDX browser verifier module loaded cleanly (GCP_INTEL_TDX). Stamp the Lane 8 reproducible OCI digest (sha256:<64-hex>) once enclave.valun.tech is flipped live to execute remote RS256 JWKS verification.'
+        pinned_digest_input:digest||null,
+        note:'Intel TDX browser verifier module loaded cleanly (GCP_INTEL_TDX). Supply a pinned OCI digest (sha256:<64-hex>) above — or configure VALUN_TDX_PINNED_DIGEST on the hosting gateway — to execute pinned RS256 JWKS + Schnorr state_receipt verification.'
       };
       out.textContent=JSON.stringify(standby,null,2);
       out.parentElement.hidden=false;
       meta.textContent='Verifier module ready ('+(mod.DEFAULT_HWMODEL||'GCP_INTEL_TDX')+') · Fresh nonce '+nonceHex.slice(0,24)+'… · Target '+baseUrl+'/bank/attestation?nonce=…';
-      verdict(pill,'STANDBY · enclave.valun.tech TDX digest not stamped yet — browser WebCrypto verifier ready for GCP_INTEL_TDX','');
+      verdict(pill,'UNPINNED · Enter a pinned sha256:<64-hex> OCI digest (or set VALUN_TDX_PINNED_DIGEST) to verify GCP_INTEL_TDX','');
       return;
     }
     const res=await mod.verifyRemoteEnclave(baseUrl,{
