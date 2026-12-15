@@ -8,7 +8,8 @@ Subcommands:
   valun node start ...             Run a live founder-offline ValunNode HTTP/CBOR P2P daemon.
   valun node card --url <URL>      Fetch & cryptographically verify a peer's signed PeerCard.
   valun mcp [--db <PATH>]          Run the canonical 6-tool `valun-bank/1` stdio MCP server.
-  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 14/14 VM proofs,
+  valun verify [--json]            Check Ergo, Bitcoin SPV and V18 cycle netting offline.
+  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 181 VM records,
                                    and side-by-side upstream `basis.es` vs Valun `V03R` proof.
   valun audit <DB_PATH>            Read-only forensic audit of a node's SQLite WAL ledger.
   valun manifest                   Display denomination staging status (USE disabled by default).
@@ -32,8 +33,6 @@ from . import __version__
 from .acceptance_house import AcceptanceCircuit, CircuitPolicy, PROOF_ACCEPTANCE
 from .cbor import blake2b256
 from .cli import main as audit_cli_main
-from .discounting import ClearingObservation
-from .ergo_mainnet import ErgoMainnetClient
 from .ledger import (
     ALL_KNOWN_OPS,
     AssetPolicyLimit,
@@ -41,10 +40,7 @@ from .ledger import (
     OwnerMandate,
 )
 from .mcp_server import main as mcp_main
-from .node import ValunNode
-from .p2p import DirectPeerTransport
 from .schnorr import KeyPair
-from .work_oracle import ExecMode, ExecX86Oracle
 from .zk_privacy import (
     NUMS_H_HEX,
     StealthIdentity,
@@ -120,6 +116,9 @@ def _make_signed_mandate(
 
 def run_live_demo() -> dict[str, Any]:
     """Execute the full live founder-offline P2P free-banking proof in an isolated temp directory."""
+    from .node import ValunNode
+    from .work_oracle import ExecMode, ExecX86Oracle
+
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="valun-live-demo-") as tmp:
         tmp_path = pathlib.Path(tmp)
@@ -370,73 +369,134 @@ def run_live_demo() -> dict[str, Any]:
                 n.stop()
 
 
-def verify_bundled_contracts() -> dict[str, Any]:
-    """Verify bundled Ergo covenants, 14/14 VM proofs, 16-tx devnet & public testnet proofs, basis.es comparison, and Celaut vectors."""
+# SHA-256 of the 19 binary ErgoTree SHA-256 digests, in filename order.
+# Pin the compiled set independently of the manifest shipped beside the sources.
+_COMPILED_TREES_SHA256 = "473d7bca80e681497b825690f61fb9bb061e4a647ef147b01b1fe0fe24ab2b58"
+# Compact, key-sorted JSON of the reference VM reports in _VM_SUITES order.
+_VM_LEDGER_SHA256 = "b7d8e15ff6769ea94dcbc1e260ff5ea7e83206602a0ed4e3efc6314ac3554d37"
+_TAPROOT_TXID = "8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41"
+_V14B_MAINNET_TXID = "bac88f554103b9209f3d6c8c1d3ffd1b41dfa8544aaa2b120fae964f42a63c0b"
+
+
+def _verify_manifest() -> dict[str, Any]:
     manifest = _load_package_json("COMPILED_MANIFEST.json")
-    vm = _load_package_json("VM_EXECUTION_BENCHMARKS.json")
+    contracts = manifest["contracts"]
+    if not (
+        len(contracts) == 19 and manifest["network"] == "mainnet"
+        and manifest["compiler"].startswith("ergo-6.0.8 ")
+    ):
+        raise ValueError("expected 19 Ergo 6.0.8 mainnet covenants")
+
+    compiled = hashlib.sha256()
+    for name, entry in sorted(contracts.items()):
+        if name != entry["file"] or pathlib.PureWindowsPath(name).name != name or not name.endswith(".es"):
+            raise ValueError("invalid covenant filename")
+        if hashlib.sha256(_load_package_bytes(name)).hexdigest() != entry["source_sha256"]:
+            raise ValueError(f"{name} source SHA-256 mismatch")
+        tree = bytes.fromhex(entry["ergo_tree_hex"])
+        if len(tree) != entry["ergo_tree_bytes"] or blake2b256(tree).hex() != entry["ergo_tree_blake2b256"]:
+            raise ValueError(f"{name} ErgoTree size or BLAKE2b-256 mismatch")
+        compiled.update(hashlib.sha256(tree).digest())
+    if compiled.hexdigest() != _COMPILED_TREES_SHA256:
+        raise ValueError("compiled ErgoTree SHA-256 mismatch")
+    return manifest
+
+
+# The reports use different field names. Keep the existing 'contracts --json'
+# keys while checking every recorded result, including the five base negatives.
+_VM_SUITES = (
+    # key, report, rows, Sigma result, cases, rejections
+    ("base", "VM_EXECUTION_BENCHMARKS.json", "benchmarks", "actual_sigma", 14, 5),
+    ("v12_bank", "V12_BANK_VM_PROOFS.json", "cases", "sigma_result", 12, 5),
+    ("v13_industrial", "V13_INDUSTRIAL_VM_PROOFS.json", "cases", "result", 15, 7),
+    ("v14_btc_spv", "V14_BTC_SPV_VM_PROOFS.json", "cases", "result", 20, 13),
+    ("v14b_bounty", "V14B_BOUNTY_VM_PROOFS.json", "cases", "sigma_prop", 17, 12),
+    ("v15_zk_privacy", "V15_ZK_PRIVACY_VM_PROOFS.json", "results", "sigma_result", 17, 10),
+    ("v16_dark_bank", "V16_DARK_BANK_VM_PROOFS.json", "results", "sigma_result", 22, 16),
+    ("v17_batch_btc", "V17_BATCH_BTC_VM_PROOFS.json", "results", "sigma_result", 33, 21),
+    ("v18_cycle_netting", "V18_CYCLE_NETTING_VM_PROOFS.json", "results", "sigma_result", 31, 19),
+)
+
+
+def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
+    """Recount the bundled VM records. No JVM is started."""
+    results: dict[str, Any] = {}
+    reports = []
+    total = 0
+    hostile = {"script_false": 0, "gated_sig": 0, "parse_error": 0}
+    for key, filename, rows_key, sigma_key, expected, negatives in _VM_SUITES:
+        report = _load_package_json(filename)
+        reports.append(report)
+        rows = report[rows_key]
+        engine = report.get("compiler") or report.get("engine") or report.get("vm")
+        if not engine.startswith("ergo-6.0.8 ") or not (
+            len(rows) == report["cases_passed"] == report["cases_total"] == expected
+        ):
+            raise ValueError(f"{filename} VM version or case count mismatch")
+        if key in ("v14b_bounty", "v18_cycle_netting"):
+            tree = report if key == "v14b_bounty" else report["contract"]
+            name = report["contract"] if key == "v14b_bounty" else tree["file"]
+            if any(tree[k] != contracts[name][k] for k in ("ergo_tree_bytes", "ergo_tree_blake2b256")):
+                raise ValueError(f"{filename} does not match the compiled covenant")
+
+        seen = set()
+        rejected = 0
+        for row in rows:
+            case = row.get("case") or row.get("test") or row.get("name")
+            if not case or case in seen or row["passed"] is not True:
+                raise ValueError(f"{filename} missing, duplicate or failed VM case")
+            seen.add(case)
+            sigma = row[sigma_key]
+            if sigma == "TrivialProp(False)" or (
+                sigma_key == "sigma_prop" and json.loads(sigma) == {"op": -46, "condition": False}
+            ):
+                kind = "script_false"
+            elif case == "v13_bill_block_witness_diversion_without_beneficiary_sig" and sigma.startswith("Compound(-106;"):
+                kind = "gated_sig"
+            elif case == "v14_relay_t2_03_reject_tampered_reorg_avl_proof" and sigma.startswith("HTTP_400:"):
+                kind = "parse_error"
+            else:
+                continue
+            rejected += 1
+            if key != "base":
+                hostile[kind] += 1
+
+        if rejected != negatives or (key != "base" and rejected != report["adversarial_rejections"]):
+            raise ValueError(f"{filename} rejection count mismatch")
+        total += len(rows)
+        if key == "base":
+            results["vm_proofs_passed"] = f"{len(rows)}/{expected}"
+            results["base_rejections"] = rejected
+        else:
+            results[f"{key}_vm_proofs_passed"] = f"{len(rows)}/{expected}"
+            results[f"{key}_adversarial_rejections"] = rejected
+
+    if total != 181 or hostile != {"script_false": 101, "gated_sig": 1, "parse_error": 1}:
+        raise ValueError("unexpected Ergo VM ledger totals")
+    # Bind the full transcripts, including positive results and costs. Ignore
+    # OS-specific newlines and whitespace in packaged copies of the reports.
+    encoded = json.dumps(reports, sort_keys=True, separators=(",", ":")).encode("ascii")
+    if hashlib.sha256(encoded).hexdigest() != _VM_LEDGER_SHA256:
+        raise ValueError("Ergo VM ledger SHA-256 mismatch")
+    results["total_ergo6_vm_proofs_passed"] = f"{total}/{total}"
+    results["total_adversarial_rejections"] = sum(hostile.values())
+    results["rejection_breakdown"] = hostile
+    return results
+
+
+def verify_bundled_contracts() -> dict[str, Any]:
+    """Verify the manifest, recorded VM cases, chain receipts and comparison data."""
+    manifest = _verify_manifest()
+    ledger = _verify_vm_ledger(manifest["contracts"])
     cmp = _load_package_json("BASIS_VS_V03R_VM_PROOF.json")
     chain = _load_package_json("ERGO6_CHAIN_PROOFS.json")
     testnet = _load_package_json("ERGO_TESTNET_LIVE_PROOFS.json")
     celaut = _load_package_json("celaut_265_711_golden_vectors.json")
 
-    v03r_src = _load_package_bytes("v03r_anti_omission_reserve.es")
-    v03c_src = _load_package_bytes("v03c_prepaid_channel.es")
-    v12_src = _load_package_bytes("v12_autonomous_bank_vault.es")
-    v12_claim_src = _load_package_bytes("v12_discount_claim.es")
-    v13_bill_src = _load_package_bytes("v13_work_escrow_bill.es")
-    v13_pool_src = _load_package_bytes("v13_clearing_syndicate_pool.es")
-    v14_relay_src = _load_package_bytes("v14_bitcoin_header_relay.es")
-    v14_btc_src = _load_package_bytes("v14_btc_settled_real_bill.es")
-    v14b_bounty_src = _load_package_bytes("v14b_relay_tip_bounty.es")
-    v15_bill_src = _load_package_bytes("v15_zk_dark_pool_bill.es")
-    v15_vault_src = _load_package_bytes("v15_zk_solvency_vault.es")
-    v16_bank_src = _load_package_bytes("v16_dark_pool_clearing_bank.es")
-    v17_bank_src = _load_package_bytes("v17_btc_spv_batch_dark_bank.es")
-    v17_bill_src = _load_package_bytes("v17_batchable_dark_pool_bill.es")
-    v18_cycle_src = _load_package_bytes("v18_zk_cycle_netting.es")
-    v12_vm = _load_package_json("V12_BANK_VM_PROOFS.json")
-    v13_vm = _load_package_json("V13_INDUSTRIAL_VM_PROOFS.json")
     v14_vm = _load_package_json("V14_BTC_SPV_VM_PROOFS.json")
-    v14b_vm = _load_package_json("V14B_BOUNTY_VM_PROOFS.json")
-    v15_vm = _load_package_json("V15_ZK_PRIVACY_VM_PROOFS.json")
-    v16_vm = _load_package_json("V16_DARK_BANK_VM_PROOFS.json")
-    v17_vm = _load_package_json("V17_BATCH_BTC_VM_PROOFS.json")
-    v18_vm = _load_package_json("V18_CYCLE_NETTING_VM_PROOFS.json")
-    assert hashlib.sha256(v03r_src).hexdigest() == manifest["contracts"]["v03r_anti_omission_reserve.es"]["source_sha256"]
-    assert hashlib.sha256(v03c_src).hexdigest() == manifest["contracts"]["v03c_prepaid_channel.es"]["source_sha256"]
-    assert hashlib.sha256(v12_src).hexdigest() == manifest["contracts"]["v12_autonomous_bank_vault.es"]["source_sha256"]
-    assert hashlib.sha256(v12_claim_src).hexdigest() == manifest["contracts"]["v12_discount_claim.es"]["source_sha256"]
-    assert hashlib.sha256(v13_bill_src).hexdigest() == manifest["contracts"]["v13_work_escrow_bill.es"]["source_sha256"]
-    assert hashlib.sha256(v13_pool_src).hexdigest() == manifest["contracts"]["v13_clearing_syndicate_pool.es"]["source_sha256"]
-    assert hashlib.sha256(v14_relay_src).hexdigest() == manifest["contracts"]["v14_bitcoin_header_relay.es"]["source_sha256"]
-    assert hashlib.sha256(v14_btc_src).hexdigest() == manifest["contracts"]["v14_btc_settled_real_bill.es"]["source_sha256"]
-    assert hashlib.sha256(v14b_bounty_src).hexdigest() == manifest["contracts"]["v14b_relay_tip_bounty.es"]["source_sha256"]
-    assert hashlib.sha256(v15_bill_src).hexdigest() == manifest["contracts"]["v15_zk_dark_pool_bill.es"]["source_sha256"]
-    assert hashlib.sha256(v15_vault_src).hexdigest() == manifest["contracts"]["v15_zk_solvency_vault.es"]["source_sha256"]
-    assert hashlib.sha256(v16_bank_src).hexdigest() == manifest["contracts"]["v16_dark_pool_clearing_bank.es"]["source_sha256"]
-    assert hashlib.sha256(v17_bank_src).hexdigest() == manifest["contracts"]["v17_btc_spv_batch_dark_bank.es"]["source_sha256"]
-    assert hashlib.sha256(v17_bill_src).hexdigest() == manifest["contracts"]["v17_batchable_dark_pool_bill.es"]["source_sha256"]
-    assert hashlib.sha256(v18_cycle_src).hexdigest() == manifest["contracts"]["v18_zk_cycle_netting.es"]["source_sha256"]
-    assert vm["cases_passed"] == vm["cases_total"] == 14
-    assert v12_vm["cases_passed"] == v12_vm["cases_total"] == 12
-    assert v12_vm["adversarial_rejections"] == 5
-    assert v13_vm["cases_passed"] == v13_vm["cases_total"] == 15
-    assert v13_vm["adversarial_rejections"] == 7
-    assert v14_vm["cases_passed"] == v14_vm["cases_total"] == 20
-    assert v14_vm["adversarial_rejections"] == 13
     finality = v14_vm["finality"]
     assert finality["cases_passed"] == finality["cases_total"] == len(finality["cases"]) == 14
     assert finality["adversarial_rejections"] == 10 and all(c["passed"] for c in finality["cases"])
-    assert v14b_vm["cases_passed"] == v14b_vm["cases_total"] == 17
-    assert v14b_vm["adversarial_rejections"] == 12
-    assert v15_vm["cases_passed"] == v15_vm["cases_total"] == 17
-    assert v15_vm["adversarial_rejections"] == 10
-    assert v16_vm["cases_passed"] == v16_vm["cases_total"] == 22
-    assert v16_vm["adversarial_rejections"] == 16
-    assert v17_vm["cases_passed"] == v17_vm["cases_total"] == 33
-    assert v17_vm["adversarial_rejections"] == 21
-    assert v18_vm["cases_passed"] == v18_vm["cases_total"] == 31
-    assert v18_vm["adversarial_rejections"] == 19
     assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
     assert chain["summary"]["all_invariants_passed"] is True
@@ -456,49 +516,19 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v03c_ergotree_bytes": manifest["contracts"]["v03c_prepaid_channel.es"]["ergo_tree_bytes"],
         "v12_bank_vault_ergotree_bytes": manifest["contracts"]["v12_autonomous_bank_vault.es"]["ergo_tree_bytes"],
         "v12_discount_claim_ergotree_bytes": manifest["contracts"]["v12_discount_claim.es"]["ergo_tree_bytes"],
-        "v12_bank_vm_proofs_passed": f"{v12_vm['cases_passed']}/{v12_vm['cases_total']}",
-        "v12_bank_adversarial_rejections": v12_vm["adversarial_rejections"],
         "v13_work_bill_ergotree_bytes": manifest["contracts"]["v13_work_escrow_bill.es"]["ergo_tree_bytes"],
         "v13_syndicate_pool_ergotree_bytes": manifest["contracts"]["v13_clearing_syndicate_pool.es"]["ergo_tree_bytes"],
-        "v13_industrial_vm_proofs_passed": f"{v13_vm['cases_passed']}/{v13_vm['cases_total']}",
-        "v13_industrial_adversarial_rejections": v13_vm["adversarial_rejections"],
         "v14_btc_relay_ergotree_bytes": manifest["contracts"]["v14_bitcoin_header_relay.es"]["ergo_tree_bytes"],
         "v14_btc_bill_ergotree_bytes": manifest["contracts"]["v14_btc_settled_real_bill.es"]["ergo_tree_bytes"],
-        "v14_btc_spv_vm_proofs_passed": f"{v14_vm['cases_passed']}/{v14_vm['cases_total']}",
-        "v14_btc_spv_adversarial_rejections": v14_vm["adversarial_rejections"],
         "v14_finality_vm_proofs_passed": f"{finality['cases_passed']}/{finality['cases_total']}",
         "v14b_relay_tip_bounty_ergotree_bytes": manifest["contracts"]["v14b_relay_tip_bounty.es"]["ergo_tree_bytes"],
-        "v14b_bounty_vm_proofs_passed": f"{v14b_vm['cases_passed']}/{v14b_vm['cases_total']}",
-        "v14b_bounty_adversarial_rejections": v14b_vm["adversarial_rejections"],
         "v15_dark_bill_ergotree_bytes": manifest["contracts"]["v15_zk_dark_pool_bill.es"]["ergo_tree_bytes"],
         "v15_solvency_vault_ergotree_bytes": manifest["contracts"]["v15_zk_solvency_vault.es"]["ergo_tree_bytes"],
-        "v15_zk_privacy_vm_proofs_passed": f"{v15_vm['cases_passed']}/{v15_vm['cases_total']}",
-        "v15_zk_privacy_adversarial_rejections": v15_vm["adversarial_rejections"],
         "v16_dark_bank_ergotree_bytes": manifest["contracts"]["v16_dark_pool_clearing_bank.es"]["ergo_tree_bytes"],
-        "v16_dark_bank_vm_proofs_passed": f"{v16_vm['cases_passed']}/{v16_vm['cases_total']}",
-        "v16_dark_bank_adversarial_rejections": v16_vm["adversarial_rejections"],
         "v17_dark_bank_ergotree_bytes": manifest["contracts"]["v17_btc_spv_batch_dark_bank.es"]["ergo_tree_bytes"],
         "v17_batch_bill_ergotree_bytes": manifest["contracts"]["v17_batchable_dark_pool_bill.es"]["ergo_tree_bytes"],
-        "v17_batch_btc_vm_proofs_passed": f"{v17_vm['cases_passed']}/{v17_vm['cases_total']}",
-        "v17_batch_btc_adversarial_rejections": v17_vm["adversarial_rejections"],
         "v18_cycle_netting_ergotree_bytes": manifest["contracts"]["v18_zk_cycle_netting.es"]["ergo_tree_bytes"],
-        "v18_cycle_netting_vm_proofs_passed": f"{v18_vm['cases_passed']}/{v18_vm['cases_total']}",
-        "v18_cycle_netting_adversarial_rejections": v18_vm["adversarial_rejections"],
-        "total_ergo6_vm_proofs_passed": (
-            f"{vm['cases_passed'] + v12_vm['cases_passed'] + v13_vm['cases_passed'] + v14_vm['cases_passed'] + v14b_vm['cases_passed'] + v15_vm['cases_passed'] + v16_vm['cases_passed'] + v17_vm['cases_passed'] + v18_vm['cases_passed']}/"
-            f"{vm['cases_total'] + v12_vm['cases_total'] + v13_vm['cases_total'] + v14_vm['cases_total'] + v14b_vm['cases_total'] + v15_vm['cases_total'] + v16_vm['cases_total'] + v17_vm['cases_total'] + v18_vm['cases_total']}"
-        ),
-        "total_adversarial_rejections": (
-            v12_vm["adversarial_rejections"]
-            + v13_vm["adversarial_rejections"]
-            + v14_vm["adversarial_rejections"]
-            + v14b_vm["adversarial_rejections"]
-            + v15_vm["adversarial_rejections"]
-            + v16_vm["adversarial_rejections"]
-            + v17_vm["adversarial_rejections"]
-            + v18_vm["adversarial_rejections"]
-        ),
-        "vm_proofs_passed": f"{vm['cases_passed']}/{vm['cases_total']}",
+        **ledger,
         "chain_proofs_mined_txs": chain["summary"]["confirmed_protocol_transactions"],
         "chain_proofs_negative_rejected": chain["summary"]["negative_attacks_rejected"],
         "chain_proofs_network": f"ergo-{chain['node']['app_version']}-{chain['node']['network']}",
@@ -510,6 +540,180 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v03r_atomic_clear_cost": cmp["comparisons"]["valun_v03r_atomic_cooperative_clear_zero_erg_moved"]["cost"],
         "celaut_golden_vectors": len(vectors_list) if isinstance(vectors_list, list) else 20,
     }
+
+
+def _verify_ergo() -> dict[str, Any]:
+    contracts = _verify_manifest()["contracts"]
+    ledger = _verify_vm_ledger(contracts)
+    result = {
+        "covenants_verified": len(contracts),
+        "compiled_sha256": _COMPILED_TREES_SHA256,
+        "vm_ledger_sha256": _VM_LEDGER_SHA256,
+        "vm_proofs_passed": ledger["total_ergo6_vm_proofs_passed"],
+        "hostile_rejections": ledger["total_adversarial_rejections"],
+        "rejection_breakdown": ledger["rejection_breakdown"],
+        "base_rejections": ledger["base_rejections"],
+    }
+    for label, name in (("v14b", "v14b_relay_tip_bounty.es"), ("v18", "v18_zk_cycle_netting.es")):
+        result[label] = {k: contracts[name][k] for k in ("ergo_tree_bytes", "ergo_tree_blake2b256")}
+    return result
+
+
+def _btc_spv_summary(res: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "ok": bool(res["verified"]),
+        "network": res["network"],
+        "txid": res["txid"],
+        "btc_height": res["btc_height"],
+        "tip_height": res["tip_height"],
+        "pow_headers_verified": res["pow_headers_verified"],
+        "tx_index": res["tx_index"],
+        "merkle_depth": res["merkle_depth"],
+        "target_vout": res["target_vout"],
+        "value_sats": res["value_sats"],
+        "scriptpubkey_hex": res["scriptpubkey_hex"],
+        "scriptpubkey_address": res.get("scriptpubkey_address", ""),
+        "cve_2017_12842_coinbase_verified": res["cve_2017_12842_coinbase_verified"],
+        "ergo_relay_genesis_digest_hex": res["ergo_relay_genesis_digest_hex"],
+        "ergo_relay_tip_digest_hex": res["ergo_relay_tip_digest_hex"],
+        "ergo_relay_append_avl_proof_bytes": res["ergo_relay_append_avl_proof_bytes"],
+        "ergo_v14_avl_lookup_proof_bytes": res["ergo_v14_avl_lookup_proof_bytes"],
+    }
+
+
+def _verify_bitcoin_spv() -> dict[str, Any]:
+    from .btc_spv import verify_and_build_ergo_spv_proofs
+
+    fixture = _load_package_json("btc_mainnet_978288_fitz_taproot_spv.json")
+    proof = verify_and_build_ergo_spv_proofs(fixture)
+    if not (
+        proof["verified"] is True and proof["txid"] == _TAPROOT_TXID
+        and proof["target_vout"] == 0 and proof["value_sats"] == 5_671
+        and proof["scriptpubkey_hex"].startswith("5120") and len(proof["scriptpubkey_hex"]) == 68
+        and proof["btc_height"] == 978_288 and proof["tip_height"] == 978_290
+        and proof["pow_headers_verified"] == 3 and proof["merkle_depth"] == 12
+        and proof["cve_2017_12842_coinbase_verified"] is True
+    ):
+        raise ValueError("Bitcoin Mainnet Taproot proof mismatch")
+    # Compare the regenerated relay and lookup proof bytes, not just their lengths.
+    for field in ("ergo_relay_tip_digest_hex", "ergo_relay_append_extension", "ergo_v14_path1_extension"):
+        if proof[field] != fixture[field]:
+            raise ValueError(f"Scorex AVL+ proof mismatch ({field})")
+    return _btc_spv_summary(proof)
+
+
+def _verify_cycle_net() -> dict[str, Any]:
+    from .zk_cycle_netting import run_v18_cycle_net_demo
+
+    demo = run_v18_cycle_net_demo(include_adversarial=True)
+    metrics = demo["metrics"]
+    verification = demo["verification"]
+    if not (
+        demo["ok"] is True and verification["valid"] is True
+        and verification["cycle_k"] == metrics["parties_count"] == 4
+        and metrics["gross_obligations_usd"] == 10_000_000
+        and metrics["net_residual_usd"] == 200_000 and metrics["compression_pct"] == 98.0
+        and metrics["base_money_moved_usd"] == verification["base_money_moved"] == 0
+        and metrics["ergo_l1_atomic_tx_count"] == 1 and metrics["range_bit_width"] == 64
+        and verification["range64_proofs_verified"] == 4
+    ):
+        raise ValueError("V18 cycle proof or clearing totals mismatch")
+    rejections = {
+        row["attack"]: row["rejection_reason"]
+        for key, row in demo.items() if key.endswith("_transcript") and row["verified"] is False
+    }
+    summary = demo["adversarial_summary"]
+    if (
+        summary != {"total": 5, "rejected": 5, "all_rejected": True}
+        or len(rejections) != 5
+        or any(not reason or reason.startswith("exception:") for reason in rejections.values())
+    ):
+        raise ValueError("V18 did not reject all five tamper transcripts")
+    return {
+        "metrics": metrics,
+        "range64_proofs_verified": verification["range64_proofs_verified"],
+        "adversarial_summary": summary,
+        "rejections": rejections,
+    }
+
+
+def _verify_receipt(report: dict[str, Any]) -> str:
+    checks = report["checks"]
+    ergo = checks["ergo"]
+    btc = checks["bitcoin_spv"]
+    v18 = checks["v18_cycle_net"]
+    counts = ergo["rejection_breakdown"]
+    metrics = v18["metrics"]
+    adv = v18["adversarial_summary"]
+    width = 72
+    border = "+" + "-" * (width + 2) + "+"
+
+    def timed(label: str, check: dict[str, Any]) -> str:
+        return f"{label:<{width - 14}}{check['elapsed_ms']:>11.2f} ms"
+
+    def tree(label: str) -> str:
+        entry = ergo[label]
+        return f"{label.upper()} {entry['ergo_tree_bytes']:,} B  {entry['ergo_tree_blake2b256'][:16]}"
+
+    lines = [
+        timed("valun-core verify  |  OFFLINE  |  3/3 PASS", report),
+        "",
+        timed("PASS  Ergo 6.0.8 covenants + recorded VM proofs", ergo),
+        f"  {ergo['covenants_verified']}/19 SHA-256  |  {ergo['vm_proofs_passed']} unmodified ergo-6.0.8.jar",
+        f"  {ergo['hostile_rejections']} hostile rejections  |  {ergo['base_rejections']} base rejections counted separately",
+        f"  V12-V18  |  {counts['script_false']} script-false + {counts['gated_sig']} gated-sig + {counts['parse_error']} parse-error",
+        f"  {tree('v14b')}  |  {tree('v18')}",
+        "",
+        timed("PASS  Bitcoin Mainnet Taproot SPV", btc),
+        f"  TX  {btc['txid']}",
+        f"  {btc['value_sats']:,} sats  |  double-SHA256 PoW #{btc['btc_height']:,}..#{btc['tip_height']:,}",
+        f"  SegWit Merkle depth {btc['merkle_depth']}  |  CVE-2017-12842 coinbase  |  Scorex AVL+",
+        "",
+        timed("PASS  V18 blind multilateral cycle netting", v18),
+        f"  {metrics['parties_count']}-party  |  ${metrics['gross_obligations_usd']:,.0f} -> ${metrics['net_residual_usd']:,.0f}"
+        f"  |  {metrics['compression_pct']:.1f}% compression",
+        f"  ${metrics['base_money_moved_usd']:,.0f} base money moved  |  {metrics['ergo_l1_atomic_tx_count']} atomic L1 TX (local)",
+        f"  {v18['range64_proofs_verified']}x 64-bit Range64 proofs  |  {adv['rejected']}/{adv['total']} live tamper transcripts rejected",
+        "",
+        f"Ergo Mainnet  |  hardened v0.9.4 V14B TX {report['v14b_mainnet_txid'][:8]}...",
+        "Inspect online  |  uvx valun-core spv bounty-claim",
+    ]
+    return "\n".join([border, *(f"| {line:<{width}} |" for line in lines), border])
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    start = time.perf_counter()
+    checks = {}
+    report = {
+        "schema": "valun-verify/1",
+        "ok": True,
+        "offline": True,
+        "checks": checks,
+        "v14b_mainnet_txid": _V14B_MAINNET_TXID,
+    }
+    for name, verify in (
+        ("ergo", _verify_ergo),
+        ("bitcoin_spv", _verify_bitcoin_spv),
+        ("v18_cycle_net", _verify_cycle_net),
+    ):
+        before = time.perf_counter()
+        try:
+            checks[name] = {"ok": True, **verify()}
+        except Exception as exc:
+            # Keep malformed evidence and proof failures machine-readable even under -O.
+            checks[name] = {"ok": False, "error": str(exc) or type(exc).__name__}
+        checks[name]["elapsed_ms"] = round((time.perf_counter() - before) * 1000, 2)
+        if not checks[name]["ok"]:
+            report["ok"] = False
+            break
+    report["elapsed_ms"] = round((time.perf_counter() - start) * 1000, 2)
+    if args.json:
+        print(json.dumps(report, indent=2))
+    elif report["ok"]:
+        print(_verify_receipt(report))
+    else:
+        print(f"FAIL  {name}  {ascii(checks[name]['error'])}", file=sys.stderr)
+    return 0 if report["ok"] else 2
 
 
 def _cmd_demo(args: argparse.Namespace) -> int:
@@ -566,11 +770,12 @@ def _cmd_contracts(args: argparse.Namespace) -> int:
     print(f"V15 ZK Dark-Pool Stack  : {res['v15_dark_bill_ergotree_bytes']} B Bill + {res['v15_solvency_vault_ergotree_bytes']} B Solvency Vault ({res['v15_zk_privacy_vm_proofs_passed']} VM proofs, 0 SNARKs)")
     print(f"V16.1 / V17 Dark Bank   : {res['v16_dark_bank_ergotree_bytes']} B V16.1 ({res['v16_dark_bank_vm_proofs_passed']}) | {res['v17_dark_bank_ergotree_bytes']} B V17 Bank + {res['v17_batch_bill_ergotree_bytes']} B Batch Bill ({res['v17_batch_btc_vm_proofs_passed']})")
     print(
-        f"Live Ergo 6.0.8 VM      : {res['total_ergo6_vm_proofs_passed']} total proofs verified, "
+        f"Ergo 6.0.8 VM ledger    : {res['total_ergo6_vm_proofs_passed']} recorded proofs verified, "
         f"{res['total_adversarial_rejections']} exploits rejected "
         f"(base {res['vm_proofs_passed']} + V12 {res['v12_bank_vm_proofs_passed']} + V13 {res['v13_industrial_vm_proofs_passed']} "
         f"+ V14 {res['v14_btc_spv_vm_proofs_passed']} + V14B {res['v14b_bounty_vm_proofs_passed']} "
-        f"+ V15 {res['v15_zk_privacy_vm_proofs_passed']} + V16 {res['v16_dark_bank_vm_proofs_passed']} + V17 {res['v17_batch_btc_vm_proofs_passed']})"
+        f"+ V15 {res['v15_zk_privacy_vm_proofs_passed']} + V16 {res['v16_dark_bank_vm_proofs_passed']} "
+        f"+ V17 {res['v17_batch_btc_vm_proofs_passed']} + V18 {res['v18_cycle_netting_vm_proofs_passed']})"
     )
     print(f"Full-Chain PoW Proofs   : {res['chain_proofs_mined_txs']} mined txs + {res['chain_proofs_negative_rejected']} attacks rejected ({res['chain_proofs_network']})")
     print(f"Public Ergo Testnet     : {res['public_testnet_mined_txs']}/16 mined txs confirmed (heights {res['public_testnet_heights']}, third-party peer verified={res['public_testnet_peer_verified']})")
@@ -603,6 +808,8 @@ def _load_or_create_node_seed(args: argparse.Namespace) -> bytes:
 
 
 def _cmd_node_start(args: argparse.Namespace) -> int:
+    from .node import ValunNode
+
     seed_bytes = _load_or_create_node_seed(args)
     owner_kp = KeyPair.from_seed(seed_bytes, domain="valun/owner/1")
     bank_kp = KeyPair.from_seed(seed_bytes, domain="valun/bank/1")
@@ -696,6 +903,8 @@ def _cmd_node_start(args: argparse.Namespace) -> int:
 
 
 def _cmd_node_card(args: argparse.Namespace) -> int:
+    from .p2p import DirectPeerTransport
+
     card = DirectPeerTransport.fetch_peer_card(args.url)
     print(
         json.dumps(
@@ -716,6 +925,9 @@ def _cmd_node_card(args: argparse.Namespace) -> int:
 
 def run_live_connect(peer_url: str) -> dict[str, Any]:
     """Execute a live cryptographic P2P handshake, Par-vs-Wildcat quote, and Acceptance House check against any remote ValunNode."""
+    from .node import ValunNode
+    from .work_oracle import ExecMode, ExecX86Oracle
+
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="valun-connect-") as tmp:
         tmp_path = pathlib.Path(tmp)
@@ -1234,32 +1446,12 @@ def _cmd_spv(args: argparse.Namespace) -> int:
         print(f"  Ergo TX ID         : {res['tx_id']}")
         return 0
 
-    from .btc_spv import fetch_btc_spv_bundle, verify_and_build_ergo_spv_proofs
-
     if args.offline:
-        raw = _load_package_json("btc_mainnet_978288_fitz_taproot_spv.json")
-        res = verify_and_build_ergo_spv_proofs(raw)
+        summary = _verify_bitcoin_spv()
     else:
-        res = fetch_btc_spv_bundle(args.txid, target_vout=int(args.vout), confs=int(args.confs))
-    summary = {
-        "ok": bool(res["verified"]),
-        "network": res["network"],
-        "txid": res["txid"],
-        "btc_height": res["btc_height"],
-        "tip_height": res["tip_height"],
-        "pow_headers_verified": res["pow_headers_verified"],
-        "tx_index": res["tx_index"],
-        "merkle_depth": res["merkle_depth"],
-        "target_vout": res["target_vout"],
-        "value_sats": res["value_sats"],
-        "scriptpubkey_hex": res["scriptpubkey_hex"],
-        "scriptpubkey_address": res.get("scriptpubkey_address", ""),
-        "cve_2017_12842_coinbase_verified": res["cve_2017_12842_coinbase_verified"],
-        "ergo_relay_genesis_digest_hex": res["ergo_relay_genesis_digest_hex"],
-        "ergo_relay_tip_digest_hex": res["ergo_relay_tip_digest_hex"],
-        "ergo_relay_append_avl_proof_bytes": res["ergo_relay_append_avl_proof_bytes"],
-        "ergo_v14_avl_lookup_proof_bytes": res["ergo_v14_avl_lookup_proof_bytes"],
-    }
+        from .btc_spv import fetch_btc_spv_bundle
+
+        summary = _btc_spv_summary(fetch_btc_spv_bundle(args.txid, target_vout=int(args.vout), confs=int(args.confs)))
     if args.json:
         print(json.dumps(summary, indent=2))
         return 0
@@ -1272,6 +1464,8 @@ def _cmd_spv(args: argparse.Namespace) -> int:
 
 
 def _cmd_mainnet(args: argparse.Namespace) -> int:
+    from .ergo_mainnet import ErgoMainnetClient
+
     bank_url = (getattr(args, "bank_url", None) or "").rstrip("/")
     if args.mainnet_cmd == "status":
         res = _http_json_call(f"{bank_url}/bank/mainnet") if bank_url else ErgoMainnetClient().scan_live_state(force=True)
@@ -1736,7 +1930,7 @@ def _cmd_privacy(args: argparse.Namespace) -> int:
         l1 = res["l1_attestation"]["covenant"]
         vm = res["l1_attestation"]["vm_proofs"]
         adv = res["adversarial_summary"]
-        print(f"valun-core v{__version__} -- V18 Zero-Knowledge Multilateral Cycle Netting (CLS/DTCC Killer)")
+        print(f"valun-core v{__version__} -- V18 Blind Multilateral Cycle Netting")
         print(f"  Gross Debt Book      : ${m['gross_obligations_usd']:,.2f} across {m['parties_count']} parties (A -> B -> C -> D -> A)")
         print(f"  Uniform Cycle Delta  : ${m['uniform_delta_usd']:,.2f} per edge | Total Cancelled: ${m['cancelled_obligations_usd']:,.2f} ({m['compression_pct']:.1f}% compression)")
         print(f"  Net Residual Left    : ${m['net_residual_usd']:,.2f} ({m['surviving_edges']} surviving + {m['extinguished_edges']} extinguished, {m['auth_tokens_burned']} authToken burned)")
@@ -1765,6 +1959,7 @@ def run_p2p_batch_cosign_demo() -> dict[str, Any]:
     zero-coordinator Direct P2P CBOR V17 Multi-Peer Ergo 6.0.8 Sigma co-signing round + adversarial bait-and-switch check!
     """
     from .ergo_tx import ERGO_MINER_FEE_TREE_HEX, p2pk_ergo_tree_hex, sigma_byte
+    from .node import ValunNode
     from .p2p import P2PError
 
     t0 = time.monotonic()
@@ -1941,6 +2136,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=f"valun-core {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
+    p_verify = sub.add_parser("verify", help="Check Ergo VM records, Bitcoin SPV and V18 cycle netting offline")
+    p_verify.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_verify.set_defaults(func=_cmd_verify)
+
     p_demo = sub.add_parser("demo", help="Run live 6-node + Acceptance House free-banking proof")
     p_demo.add_argument("--json", action="store_true", help="Output structured JSON")
     p_demo.set_defaults(func=_cmd_demo)
@@ -1957,7 +2156,7 @@ def main(argv: list[str] | None = None) -> int:
     p_priv_dc = priv_sub.add_parser("dark-clear", help="Execute V16 Confidential Multilateral Dark-Pool Clearing with 64-bit range proofs")
     p_priv_dc.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_dc.set_defaults(func=_cmd_privacy)
-    p_priv_cn = priv_sub.add_parser("cycle-net", help="Execute V18 Blind Multilateral Cycle Netting (4-party $10M -> <$400K residual, $0 base money)")
+    p_priv_cn = priv_sub.add_parser("cycle-net", help="Prove V18 blind cycle netting (4 parties, $10M -> $200K)")
     p_priv_cn.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_cn.set_defaults(func=_cmd_privacy)
 
@@ -2031,7 +2230,7 @@ def main(argv: list[str] | None = None) -> int:
     p_spv = sub.add_parser("spv", help="Pure-Python Bitcoin Mainnet SPV, BitcoinHeaderRelay Advancer & Permissionless Clearing")
     spv_sub = p_spv.add_subparsers(dest="spv_cmd", required=True)
     p_spv_v = spv_sub.add_parser("verify-btc", help="Verify any confirmed Bitcoin Mainnet TX + generate Ergo V14/BitcoinHeaderRelay AVL+ proofs")
-    p_spv_v.add_argument("txid", nargs="?", default="8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41", help="64-hex confirmed Bitcoin Mainnet TXID")
+    p_spv_v.add_argument("txid", nargs="?", default=_TAPROOT_TXID, help="64-hex confirmed Bitcoin Mainnet TXID")
     p_spv_v.add_argument("--vout", type=int, default=0, help="Target output index (default 0)")
     p_spv_v.add_argument("--confs", type=int, default=3, help="Confirming PoW headers 1..6 (default 3)")
     p_spv_v.add_argument("--offline", action="store_true", help="Verify bundled real Bitcoin #978,288 Taproot fixture completely offline")
