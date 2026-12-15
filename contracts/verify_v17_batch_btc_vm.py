@@ -54,6 +54,7 @@ from valun_core.ergo_tx import (
     sigma_group_element,
     sigma_int,
     sigma_long,
+    vlq_encode,
 )
 from valun_core.schnorr import G, KeyPair, N, _point_mul, encode_point
 from valun_core.treasury import OWNER_TREASURY_ERGO_TREE_HEX, OWNER_TREASURY_PUBKEY_HEX
@@ -112,6 +113,70 @@ def sigma_kind(val: dict) -> str:
     if "h" in val:
         return f"ProveDlog({val['h'][:12]}...)"
     return str(val)[:60]
+
+
+def verify_serialized_box_size(vault: dict) -> dict:
+    """Measure the bank tree inside SELF, including every ErgoBox field and VLQ."""
+    max_long = (1 << 63) - 1
+    worst = make_ergo_box(
+        value=max_long, ergo_tree_hex=vault["ergoTree"], creation_height=(1 << 31) - 1,
+        assets=[dict(vault["assets"][0]), dict(vault["assets"][1], amount=max_long)],
+        registers=dict(vault["additionalRegisters"], R5=sigma_coll_long([max_long] * 7)),
+        tx_id_hex="ff" * 32, index=32767,
+    )
+    tree_bytes = len(bytes.fromhex(vault["ergoTree"]))
+    assert tree_bytes <= 3560, tree_bytes
+    profiles = []
+    for name, box in (("realistic", vault), ("max_long_registers_and_supply", worst)):
+        regs = box["additionalRegisters"]
+        assert list(regs) == ["R4", "R5", "R6", "R7", "R8"]
+        assert [len(bytes.fromhex(regs[r])) for r in ("R4", "R6", "R7", "R8")] == [101, 34, 98, 34]
+        # R5 has its collection tag/count plus seven signed, zigzag VLQ Longs.
+        if box is worst:
+            assert len(bytes.fromhex(regs["R5"])) == 2 + 7 * 10
+        fields = {
+            "value": vlq_encode(box["value"]),
+            "ergo_tree": bytes.fromhex(box["ergoTree"]),
+            "creation_height": vlq_encode(box["creationHeight"]),
+            "tokens": vlq_encode(len(box["assets"])) + b"".join(
+                bytes.fromhex(t["tokenId"]) + vlq_encode(t["amount"]) for t in box["assets"]
+            ),
+            "registers": vlq_encode(len(regs)) + b"".join(bytes.fromhex(v) for v in regs.values()),
+            "transaction_reference": bytes.fromhex(box["transactionId"]) + vlq_encode(box["index"]),
+        }
+        serialized = b"".join(fields.values())
+        box_bytes = len(serialized)
+        assert blake2b256(serialized).hex() == box["boxId"]
+        assert box_bytes <= 4096, (name, box_bytes)
+        assert box_bytes <= 3990, (name, box_bytes)
+        ctx = make_ergo_like_context(height=1_938_200, boxes_to_spend=[box], outputs=[box])
+        assert_fixture_balanced(ctx)
+        # The context retains the actual bank ErgoTree: the measurement must not
+        # accidentally substitute this tiny probe for the bank's proposition.
+        probe = (
+            "{ sigmaProp(SELF.bytes.size <= 4096 && "
+            f"SELF.bytes.size == {box_bytes} && SELF.propositionBytes.size == {tree_bytes} && "
+            "blake2b256(SELF.bytes) == SELF.id) }"
+        )
+        st, resp = http_json("POST", "/script/executeWithContext", {
+            "script": probe, "treeVersion": 1, "context": ctx, "env": {}, "namedConstants": {},
+        })
+        assert st == 200 and isinstance(resp, dict), (name, st, resp)
+        assert assert_sigma_prop_exact(resp["value"], expect_trivial=True), (name, resp)
+        profiles.append({
+            "name": name, "serialized_box_bytes": box_bytes,
+            "field_bytes": {k: len(v) for k, v in fields.items()},
+            "box_id": box["boxId"], "probe_source": probe,
+            "context": ctx, "sigma_result": resp["value"], "cost": resp["cost"],
+        })
+        print(f"[PASS] {name} SELF.bytes.size={box_bytes} <= 4096 (ErgoTree={tree_bytes})")
+    worst_bytes = max(p["serialized_box_bytes"] for p in profiles)
+    return {
+        "max_box_size": 4096, "target_box_size": 3990,
+        "worst_case_serialized_box_bytes": worst_bytes, "headroom_bytes": 4096 - worst_bytes,
+        "ergo_jar_sha256": hashlib.sha256(ERGO_JAR.read_bytes()).hexdigest(),
+        "profiles": profiles,
+    }
 
 
 def main() -> int:
@@ -596,6 +661,7 @@ scorex {{
                 print("ERROR: Ergo 6.0.8 offline VM did not boot", file=sys.stderr)
                 return 2
 
+            box_size_proof = verify_serialized_box_size(v17_gen)
             if "--replay-recovery" in sys.argv:
                 return replay_recovery_suite(17, http_json)
             # Action 2 must be literal false for every nonzero active count.
@@ -640,6 +706,7 @@ scorex {{
         "contracts": {
             "v17_btc_spv_batch_dark_bank": {
                 "ergo_tree_bytes": c["v17_btc_spv_batch_dark_bank.es"]["ergo_tree_bytes"],
+                "worst_case_serialized_box_bytes": box_size_proof["worst_case_serialized_box_bytes"],
                 "ergo_tree_blake2b256": c["v17_btc_spv_batch_dark_bank.es"]["ergo_tree_blake2b256"],
                 "p2s_address": c["v17_btc_spv_batch_dark_bank.es"]["p2s_address"],
             },
@@ -652,13 +719,14 @@ scorex {{
         "btc_mainnet_spv_bridge_block": btc_height,
         "btc_mainnet_spv_bridge_tx_id": fix.get("txid") or fix.get("btc_tx_id") or "e6e78b761482471dec8db1cfebae108be4aace8217cf99bd7ae408bac73db923",
         "recovery": recovery,
+        "serialized_box_size_proof": box_size_proof,
         "cases_total": len(results),
         "cases_passed": passed,
         "adversarial_rejections": adv_rejected,
         "results": results,
     }
     PROOFS_OUT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    for fname in ("V17_BATCH_BTC_VM_PROOFS.json", "v17_btc_spv_batch_dark_bank.es", "v17_batchable_dark_pool_bill.es", "COMPILED_MANIFEST.json"):
+    for fname in ("V17_BATCH_BTC_VM_PROOFS.json", "v17_btc_spv_batch_dark_bank.es", "COMPILED_MANIFEST.json"):
         shutil.copy2(CONTRACTS_DIR / fname, PKG_DATA / fname)
     print(f"\nVERIFIED {passed}/{len(results)} V17 IRONCLAD VM PROOFS ({adv_rejected} ADVERSARIAL EXPLOITS REJECTED)!")
     return 0
