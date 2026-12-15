@@ -1,10 +1,10 @@
 {
   // V14 Bitcoin header relay. R4..R8 always describe the canonical chain.
   // R8: height+1 (BE64) -> hash32 | merkleRoot32 | work32 | time4 | bits4 | epoch4.
-  // R9: empty/absent or staged height (BE64) | staged AVL digest33.
+  // R9: empty/absent or staged height (BE64) | staged AVL digest33 | work32.
   // Only the staged prefix through that height is authoritative. Re-read its
   // work, difficulty, epoch and entire MTP window via authenticated lookups.
-  // A fresh challenge always starts at canonical R8, even with R9 occupied.
+  // A fresh challenge starts at canonical R8 and must beat any occupied stage.
 
   val powLimit              = byteArrayToBigInt(fromBase16("00000000ffff0000000000000000000000000000000000000000000000000000"))
   val twoTo254              = byteArrayToBigInt(fromBase16("4000000000000000000000000000000000000000000000000000000000000000"))
@@ -35,6 +35,8 @@
 
   val tipHeight    = tipMeta.getOrElse(0, 0L)
   val stage = SELF.R9[Coll[Byte]].getOrElse(Coll[Byte]())
+  val stagedWork = if (stage.size == 73) byteArrayToBigInt(stage.slice(41, 73)) else 0.toBigInt
+  val stageOk = stage.size == 0 || (stage.size == 73 && stagedWork >= 0.toBigInt && stagedWork < twoTo255Minus1)
 
   val hasSucc = OUTPUTS.size > 0
   val succ    = OUTPUTS(0)
@@ -62,15 +64,16 @@
   val avlPacked  = getVar[Coll[Byte]](1).getOrElse(Coll[Byte]())
   val meta       = getVar[Coll[Long]](2).getOrElse(Coll[Long]())
   val count = headersRaw.size / 80
-  val core = hasSelfNft && stateShapeOk && succCoreOk && succ.value >= SELF.value
+  val core = hasSelfNft && stateShapeOk && stageOk && succCoreOk && succ.value >= SELF.value
   val batch = count >= 1 && count <= 6 && headersRaw.size % 80 == 0 && meta.size >= 1
 
   val update = if (core && !refresh && batch) {
       // [0] append, [1,H,L] direct reorg, [2,H,L] start/replace, [2,L] extend.
       val mode = meta(0)
       val isAppend = mode == 0L && meta.size == 1
-      val resume = mode == 2L && meta.size == 2 && stage.size == 41
+      val resume = mode == 2L && meta.size == 2 && stage.size == 73
       val start = (mode == 1L || mode == 2L) && meta.size == 3
+      val challengeStart = mode == 2L && start
       val tree = if (resume) headersTree.updateDigest(stage.slice(8, 41)) else headersTree
       val forkH = if (resume) byteArrayToLong(stage.slice(0, 8)) else meta.getOrElse(1, 0L)
       val winLen = meta(meta.size - 1).toInt
@@ -92,8 +95,15 @@
             longToByteArray(forkH - (winLen - 1 - k).toLong + 1L)
           })
           val checkOlder = winLen < 11 && forkH >= winLen.toLong
-          val allKeys    = if (checkOlder) winKeys ++ Coll(longToByteArray(forkH - winLen.toLong + 1L)) else winKeys
+          val parentKeys = if (checkOlder) winKeys ++ Coll(longToByteArray(forkH - winLen.toLong + 1L)) else winKeys
+          // A mode-2 start must diverge at its first header, even with empty R9.
+          val allKeys = if (challengeStart) parentKeys ++ Coll(longToByteArray(forkH + 2L)) else parentKeys
           val lookedUp   = tree.getMany(allKeys, lookupProof)
+          val diverges = if (challengeStart) {
+            val child = lookedUp(parentKeys.size)
+            child.isDefined && child.get.size == 108 &&
+            child.get.slice(0, 32) != sha256(sha256(headersRaw.slice(0, 80)))
+          } else true
 
           val winVals = lookedUp.slice(0, winLen)
           val olderAbsentOk = if (checkOlder) !(lookedUp(winLen).isDefined) else true
@@ -101,7 +111,7 @@
             opt.isDefined && opt.get.size == 108
           })
 
-          if (olderAbsentOk && allPresent108) {
+          if (olderAbsentOk && allPresent108 && diverges) {
             val ancVal = winVals(winLen - 1).get
             val ancHash = ancVal.slice(0, 32)
             val ancWork = byteArrayToBigInt(ancVal.slice(64, 96))
@@ -111,7 +121,7 @@
             val forkWin = winVals.map({ (opt: Option[Coll[Byte]]) =>
               byteArrayToBigInt(Coll(0.toByte) ++ opt.get.slice(96, 100)).toLong
             })
-            val workDomOk = ancWork >= 0.toBigInt && ancWork < twoTo255Minus1
+            val workDomOk = ancWork >= 0.toBigInt && ancWork < twoTo255Minus1 && (!resume || ancWork == stagedWork)
             ((workDomOk, ancHash), ((Coll(forkH, forkNBits, forkEpochStart), ancWork), forkWin))
           } else {
             ((false, tipHash), ((tipMeta, cumWork), recentTimes))
@@ -234,7 +244,8 @@
         val finalOps  = res._2._2._2
 
         val promote = finalWork > cumWork
-        if (finalOk && (promote || mode == 2L)) {
+        if (finalOk && (promote || mode == 2L) &&
+            (mode != 2L || stage.size == 0 || finalWork > stagedWork)) {
           // The staged tree still contains the canonical suffix beyond forkH.
           // Replace overlap first. Insert beyond the old tip. Only a winning
           // shorter chain must delete any remaining orphan keys.
@@ -260,9 +271,11 @@
             succ.R6[Coll[Long]].get == finalWin &&
             succ.R7[BigInt].get == finalWork &&
             succ.R8[AvlTree].get == nextTree &&
-            outStage.size == 0 && (newH >= tipHeight || tipHeight - newH <= tail.size.toLong)
+            outStage == (if (isAppend) stage else Coll[Byte]()) &&
+            (newH >= tipHeight || tipHeight - newH <= tail.size.toLong)
           } else {
-            canonicalUnchanged && outStage == longToByteArray(newH) ++ nextTree.digest
+            // The final AVL record already contains the exact fixed-width work.
+            canonicalUnchanged && outStage == longToByteArray(newH) ++ nextTree.digest ++ finalOps(count - 1)._2.slice(64, 96)
           }
         } else false
       } else false
