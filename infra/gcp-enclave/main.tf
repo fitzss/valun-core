@@ -107,7 +107,7 @@ resource "google_iam_workload_identity_pool_provider" "attestation" {
     "google.subject"         = "assertion.sub"
     "attribute.hwmodel"      = "assertion.hwmodel"
     "attribute.dbgstat"      = "assertion.dbgstat"
-    "attribute.secboot"      = "assertion.secboot"
+    "attribute.secboot"      = "string(assertion.secboot)"
     "attribute.swname"       = "assertion.swname"
     "attribute.image_digest" = "assertion.submods.container.image_digest"
   }
