@@ -424,6 +424,9 @@ def verify_bundled_contracts() -> dict[str, Any]:
     assert v13_vm["adversarial_rejections"] == 7
     assert v14_vm["cases_passed"] == v14_vm["cases_total"] == 20
     assert v14_vm["adversarial_rejections"] == 13
+    finality = v14_vm["finality"]
+    assert finality["cases_passed"] == finality["cases_total"] == len(finality["cases"]) == 14
+    assert finality["adversarial_rejections"] == 10 and all(c["passed"] for c in finality["cases"])
     assert v14b_vm["cases_passed"] == v14b_vm["cases_total"] == 17
     assert v14b_vm["adversarial_rejections"] == 12
     assert v15_vm["cases_passed"] == v15_vm["cases_total"] == 17
@@ -463,6 +466,7 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v14_btc_bill_ergotree_bytes": manifest["contracts"]["v14_btc_settled_real_bill.es"]["ergo_tree_bytes"],
         "v14_btc_spv_vm_proofs_passed": f"{v14_vm['cases_passed']}/{v14_vm['cases_total']}",
         "v14_btc_spv_adversarial_rejections": v14_vm["adversarial_rejections"],
+        "v14_finality_vm_proofs_passed": f"{finality['cases_passed']}/{finality['cases_total']}",
         "v14b_relay_tip_bounty_ergotree_bytes": manifest["contracts"]["v14b_relay_tip_bounty.es"]["ergo_tree_bytes"],
         "v14b_bounty_vm_proofs_passed": f"{v14b_vm['cases_passed']}/{v14b_vm['cases_total']}",
         "v14b_bounty_adversarial_rejections": v14b_vm["adversarial_rejections"],
@@ -556,6 +560,9 @@ def _cmd_contracts(args: argparse.Namespace) -> int:
     print(f"V03R Atomic clear(i, x) : cost = {res['v03r_atomic_clear_cost']} (0 ERG moved)")
     print(f"V03C Prepaid Channel    : {res['v03c_ergotree_bytes']} B (ChannelRef33 + proveDlog(payee))")
     print(f"V14 Bitcoin-SPV Stack   : {res['v14_btc_bill_ergotree_bytes']} B Bill + {res['v14_btc_relay_ergotree_bytes']} B MIT BitcoinHeaderRelay ({res['v14_btc_spv_vm_proofs_passed']} VM proofs, 0B SPV) + {res['v14b_relay_tip_bounty_ergotree_bytes']} B V14B Tip-Bounty ({res['v14b_bounty_vm_proofs_passed']} VM proofs, 0B gasless)")
+    print(f"Additional V14 finality proofs passed {res['v14_finality_vm_proofs_passed']}")
+    if max(res["v14_btc_bill_ergotree_bytes"], res["v14_btc_relay_ergotree_bytes"]) > 4096:
+        print("V14 deployment blocked by the Ergo 6.0.8 proposition size limit of 4,096 bytes.")
     print(f"V15 ZK Dark-Pool Stack  : {res['v15_dark_bill_ergotree_bytes']} B Bill + {res['v15_solvency_vault_ergotree_bytes']} B Solvency Vault ({res['v15_zk_privacy_vm_proofs_passed']} VM proofs, 0 SNARKs)")
     print(f"V16.1 / V17 Dark Bank   : {res['v16_dark_bank_ergotree_bytes']} B V16.1 ({res['v16_dark_bank_vm_proofs_passed']}) | {res['v17_dark_bank_ergotree_bytes']} B V17 Bank + {res['v17_batch_bill_ergotree_bytes']} B Batch Bill ({res['v17_batch_btc_vm_proofs_passed']})")
     print(

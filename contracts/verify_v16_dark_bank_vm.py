@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -25,6 +26,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from contracts._escape_hatch_vm import replay_recovery_suite, run_recovery_suite
 from contracts._vm_proof_helpers import (
     assert_fixture_balanced,
     assert_sigma_prop_exact,
@@ -53,8 +55,8 @@ CONTRACTS_DIR = ROOT / "contracts"
 MANIFEST_PATH = CONTRACTS_DIR / "COMPILED_MANIFEST.json"
 PROOFS_OUT = CONTRACTS_DIR / "V16_DARK_BANK_VM_PROOFS.json"
 PKG_DATA = ROOT / "valun_core" / "package_data"
-API_PORT = 19076
-P2P_PORT = 19053
+API_PORT = int(os.getenv("VALUN_ERGO_API_PORT", "19076"))
+P2P_PORT = int(os.getenv("VALUN_ERGO_P2P_PORT", "19053"))
 API_KEY = "valun-v16-dark-bank-vm"
 
 
@@ -569,6 +571,7 @@ scorex {{
   network {{
     bindAddress = "127.0.0.1:{P2P_PORT}"
     knownPeers = []
+    upnpEnabled = false
     maxConnections = 0
   }}
   restApi {{
@@ -581,6 +584,7 @@ scorex {{
         )
         proc = subprocess.Popen(
             ["java", "-Xmx1G", "-jar", str(ERGO_JAR), "--mainnet", "-c", str(conf_path)],
+            cwd=tmp,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -601,6 +605,9 @@ scorex {{
                 print("ERROR: Ergo 6.0.8 offline VM did not boot within 45s", file=sys.stderr)
                 return 2
 
+            if "--replay-recovery" in sys.argv:
+                return replay_recovery_suite(16, http_json)
+            recovery = run_recovery_suite(16, http_json)
             results = []
             passed = 0
             adv_rejected = 0
@@ -640,6 +647,7 @@ scorex {{
         "ergo_tree_bytes": manifest["contracts"]["v16_dark_pool_clearing_bank.es"]["ergo_tree_bytes"],
         "ergo_tree_blake2b256": manifest["contracts"]["v16_dark_pool_clearing_bank.es"]["ergo_tree_blake2b256"],
         "p2s_address": manifest["contracts"]["v16_dark_pool_clearing_bank.es"]["p2s_address"],
+        "recovery": recovery,
         "cases_total": len(results),
         "cases_passed": passed,
         "adversarial_rejections": adv_rejected,

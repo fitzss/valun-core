@@ -42,7 +42,31 @@
   val var2Opt  = getVar[Long](2)
   val var2Long = var2Opt.getOrElse(0L)
 
-  if (action == 1.toByte) {
+  if (action == 4.toByte && INPUTS.size >= 2 && OUTPUTS.size >= 3) {
+    // Path 4 pairs with Action 7. R8 = maturity (8-byte BE) || salted digest (24 bytes).
+    // Every permitted split, transfer and audit preserves R8, even on box recreation.
+    val maturity = byteArrayToLong(saltedSpec.slice(0, 8))
+    val vault = INPUTS(0)
+    val successor = OUTPUTS(0)
+    val payout = OUTPUTS(1)
+    val valid =
+      shapeValid &&
+      maturity > 0L && maturity <= HEIGHT.toLong - 2160L &&
+      INPUTS(1).id == SELF.id &&
+      SELF.tokens.size == 1 && SELF.tokens(0)._2 == 1L &&
+      vault.tokens.size == 2 && vault.tokens(1)._1 == SELF.tokens(0)._1 &&
+      successor.propositionBytes == vault.propositionBytes &&
+      successor.tokens.size == 2 && successor.tokens(0) == vault.tokens(0) &&
+      successor.tokens(1)._1 == SELF.tokens(0)._1 &&
+      successor.tokens(1)._2 == vault.tokens(1)._2 + 1L &&
+      var1Opt.isDefined && var2Long > 0L &&
+      vault.value - successor.value == var2Long &&
+      payout.propositionBytes == proveDlog(stealthBenefPk).propBytes &&
+      payout.value == var2Long && payout.tokens.size == 0 &&
+      pedersenC == pedersenH.exp(var2Long.toBigInt).multiply(var1Pt)
+
+    sigmaProp(valid) && proveDlog(stealthBenefPk) && proveDlog(var1Pt)
+  } else if (action == 1.toByte) {
     // Path 1: Batchable Selective Pedersen Opening & Dedicated Per-Bill Payout Verification (T1-03 v0.9.4!)
     //   - Verifies dedicated payout box at `OUTPUTS(payoutOutIdx)` (`pIdx >= 1`, `R4 == SELF.id`, `0` tokens).
     //   - When carrying `billAuthId` (`SELF.tokens.size == 1`), strictly requires `OUTPUTS(0).tokens(1)._2 > INPUTS(0).tokens(1)._2`

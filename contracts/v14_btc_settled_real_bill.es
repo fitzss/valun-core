@@ -15,7 +15,8 @@
   //     Bitcoin transaction (`sats == 0L`), making both multi-bill replay and unrelated historical
   //     payment replay cryptographically impossible!
   //   - T2-02 Compatibility: Accepts both 96B (v1 live canary) and 108B (v2 cross-epoch authenticated)
-  //     BitcoinHeaderRelay AvlTree records (`hdrVal.slice(32, 64)` = merkleRootInternal).
+  //     BitcoinHeaderRelay AvlTree records (hash32 || Merkle root32 || cumulative work32
+  //     followed in v2 by time, nBits and epoch start). Relay R7 authenticates tip work.
   //
   // Box Layout:
   //   tokens : Any collateral tokens (rsBTC, USE, SigUSD, etc.) — conserved 100% identically!
@@ -196,23 +197,37 @@
             val targetVout = byteArrayToLong(safeMeta.slice(16, 24))
             val avlProof   = if (metaAndAvl.size > 24) metaAndAvl.slice(24, metaAndAvl.size) else Coll[Byte]()
 
+            // The payment block counts as confirmation one. Compare differences to
+            // avoid overflowing either the confirmation count or signed 256-bit work.
             val confsOk =
               txIndex >= 1L &&
               btcHeight >= minBtcHeight &&
               tipHeight >= btcHeight &&
-              (tipHeight - btcHeight + 1L) >= minConfs
+              tipHeight - btcHeight >= minConfs - 1L
 
             if (confsOk) {
               val hdrValOpt = headersTree.get(longToByteArray(btcHeight + 1L), avlProof)
               if (hdrValOpt.isDefined && (hdrValOpt.get.size == 96 || hdrValOpt.get.size == 108)) {
                 val expectedRoot = hdrValOpt.get.slice(32, 64)
+                val blockWork = byteArrayToBigInt(hdrValOpt.get.slice(64, 96))
+                val tipWork = relay.R7[BigInt].getOrElse(0.toBigInt)
+                // Fixed bill policy across retargets. Easier blocks may take longer
+                // to accumulate 2^78 work units per required successor.
+                val workFloor = byteArrayToBigInt(fromBase16("40000000000000000000"))
+                val workOk =
+                  blockWork > 0.toBigInt && tipWork > 0.toBigInt &&
+                  (if (tipHeight == btcHeight) tipWork == blockWork else tipWork > blockWork) &&
+                  tipWork - blockWork >= (minConfs - 1L).toBigInt * workFloor
+                // Preserve legacy destinations. OP_1 must be a direct push of 32 bytes.
+                val spkOk = expectedSpk(0) != 81.toByte ||
+                  (expectedSpk.size == 34 && expectedSpk(1) == 32.toByte)
                 val bCb0         = cbPacked.getOrElse(0, 0.toByte)
                 val bCb1         = cbPacked.getOrElse(1, 0.toByte)
                 val c0           = if (bCb0 < 0) bCb0.toInt + 256 else bCb0.toInt
                 val c1           = if (bCb1 < 0) bCb1.toInt + 256 else bCb1.toInt
                 val cbLen        = c0 * 256 + c1
 
-                if (2 + cbLen <= cbPacked.size) {
+                if (workOk && spkOk && 2 + cbLen <= cbPacked.size) {
                   val cbBytes = cbPacked.slice(2, 2 + cbLen)
                   val cbSibs  = cbPacked.slice(2 + cbLen, cbPacked.size)
                   val depth   = txSibs.size / 32

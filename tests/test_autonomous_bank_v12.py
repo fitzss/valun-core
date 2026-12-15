@@ -70,14 +70,17 @@ def test_v12_contracts_vm_proofs_and_mainnet_genesis_bundle() -> None:
     assert res["v13_industrial_vm_proofs_passed"] == "15/15"
     assert res["v13_industrial_adversarial_rejections"] == 7
     assert res["v14_btc_relay_ergotree_bytes"] == 4224
-    assert res["v14_btc_bill_ergotree_bytes"] == 5474
+    assert res["v14_btc_bill_ergotree_bytes"] == 5637
     assert res["v14_btc_spv_vm_proofs_passed"] == "20/20"
     assert res["v14_btc_spv_adversarial_rejections"] == 13
-    assert res["v15_dark_bill_ergotree_bytes"] == 1589
-    assert res["v15_solvency_vault_ergotree_bytes"] == 582
+    assert res["v15_dark_bill_ergotree_bytes"] == 1960
+    assert res["v15_solvency_vault_ergotree_bytes"] == 1731
     assert res["v15_zk_privacy_vm_proofs_passed"] == "17/17"
     assert res["v15_zk_privacy_adversarial_rejections"] == 10
+    assert res["v16_dark_bank_ergotree_bytes"] == 2799
     assert res["v16_dark_bank_vm_proofs_passed"] == "22/22"
+    assert res["v17_dark_bank_ergotree_bytes"] == 3465
+    assert res["v17_batch_bill_ergotree_bytes"] == 1948
     assert res["v17_batch_btc_vm_proofs_passed"] == "33/33"
     assert res["total_ergo6_vm_proofs_passed"] == "181/181"
 

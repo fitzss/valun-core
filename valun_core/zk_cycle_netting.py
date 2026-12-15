@@ -1,11 +1,12 @@
 """Valun V18: Zero-Knowledge Multilateral Cycle Netting Engine (Pure Python 3.12+, Zero External Deps).
 
-Implements the CLS/DTCC-killer multilateral debt-compression primitive backed by unmodified Ergo 6.0.8
+Models the multilateral debt-compression equations checked by Ergo 6.0.8
 L1 Sigma consensus (`contracts/v18_zk_cycle_netting.es`):
-  - Atomically cancels circular confidential obligations of `3 <= K <= 8` parties (`A -> B -> ... -> A`)
-    by a uniform positive hidden clearing amount `Delta >= 1` in ONE Ergo L1 transaction with `$0` base
-    money moved and ZERO bilateral invoice amounts or wallet addresses disclosed.
-  - Matches `contracts/v18_zk_cycle_netting.es` algebra byte-for-byte:
+  - A cycle has 3 <= K <= 16 parties. A positive hidden delta reduces every obligation.
+    The off-chain transcript is independent of transaction admission. Ten or more
+    surviving outputs exceed the 6.0.8 default relay size with binary Range64.
+    Always measure the signed transaction, including collateral returns and fees.
+  - Uses the same algebra as the covenant, with separate off-chain proof encoding:
       * NUMS secondary generator `H   = 024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53`
       * Exact negation          `-H   = 034afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53`
       * Strict `Delta >= 1` proof via 64-bit CDS Sigma Range Proof (`Range64`) on `C_delta + (-H)`
@@ -50,7 +51,11 @@ V18_CYCLE_NETTING_SCHEMA = "valun-v18-zk-cycle-netting/1"
 V18_COVENANT_FILENAME = "v18_zk_cycle_netting.es"
 V18_VM_PROOFS_FILENAME = "V18_CYCLE_NETTING_VM_PROOFS.json"
 V18_MIN_CYCLE_K = 3
-V18_MAX_CYCLE_K = 8
+V18_MAX_CYCLE_K = 16
+# The measured v1 tree uses a separate binary Range64 per survivor plus one
+# for delta. Even ignoring headers, fees and the sponsor, ten residuals need
+# 11 * (64 * 33 + 64 * 88) + 10 * 1624 bytes, above the jar's 96 KiB policy.
+V18_MAX_RELAY_SURVIVORS = 9
 V18_RANGE_BITS = 64
 
 NEG_H_POINT = _point_neg(H_POINT)
@@ -145,6 +150,7 @@ def load_v18_covenant_metadata() -> dict[str, Any]:
                 "cases_total": int(vdata.get("cases_total", 0)),
                 "positive_cases": int(vdata.get("positive_cases", 0)),
                 "adversarial_rejections": int(vdata.get("adversarial_rejections", 0)),
+                "combined_vm": vdata.get("combined_vm", {}),
             }
             break
 
@@ -164,10 +170,10 @@ def prove_v18_blind_cycle_netting(
     cycle_id: str | None = None,
     seed: bytes | None = None,
 ) -> dict[str, Any]:
-    """Generate a V18 Zero-Knowledge Multilateral Cycle Netting proof over `3 <= K <= 8` hidden obligations.
+    """Generate a V18 Zero-Knowledge Multilateral Cycle Netting proof over `3 <= K <= 16` hidden obligations.
 
     Proves in 100% Zero Knowledge (ZERO bilateral invoice amounts or plaintext identities in proof):
-      1. Closed simple Hamiltonian cycle `A -> B -> ... -> A` with `3 <= K <= 8`, no self-loops,
+      1. Closed simple Hamiltonian cycle `A -> B -> ... -> A` with `3 <= K <= 16`, no self-loops,
          pairwise distinct blinded 33B stealth debtor tags, and pairwise distinct 32B `billId`s.
       2. Strict `Delta >= 1` via 64-bit CDS Sigma Range Proof (`Range64`) on `C_delta + (-H)`.
       3. Single shared `C_delta` subtracted atomically from ALL `K` edges:
@@ -396,7 +402,8 @@ def prove_v18_blind_cycle_netting(
             "auth_tokens_in": k,
             "auth_tokens_out": surviving_count,
             "auth_tokens_burned": extinguished_count,
-            "ergo_l1_atomic_tx_count": 1,
+            "ergo_l1_atomic_tx_count": 1 if surviving_count <= V18_MAX_RELAY_SURVIVORS else None,
+            "exceeds_relay_size_floor": surviving_count > V18_MAX_RELAY_SURVIVORS,
             "range_bit_width": bit_length,
         },
         "prove_ms": elapsed_ms,
@@ -589,6 +596,10 @@ def verify_v18_blind_cycle_netting_detailed(proof: dict[str, Any]) -> dict[str, 
 
         l1 = proof.get("l1_covenant_binding")
         if isinstance(l1, dict):
+            if surviving > V18_MAX_RELAY_SURVIVORS and l1.get("ergo_l1_atomic_tx_count") is not None:
+                return {"valid": False, "reason": "oversize_atomic_claim"}
+            if "exceeds_relay_size_floor" in l1 and l1["exceeds_relay_size_floor"] is not (surviving > V18_MAX_RELAY_SURVIVORS):
+                return {"valid": False, "reason": "relay_size_flag_mismatch"}
             if int(l1.get("auth_tokens_in", -1)) != k:
                 return {"valid": False, "reason": "l1_auth_tokens_in_mismatch"}
             if int(l1.get("auth_tokens_out", -1)) != surviving:
@@ -844,6 +855,7 @@ __all__ = [
     "V18_DELTA_RANGE_DOMAIN",
     "V18_EDGE_CONSERVATION_DOMAIN",
     "V18_MAX_CYCLE_K",
+    "V18_MAX_RELAY_SURVIVORS",
     "V18_MIN_CYCLE_K",
     "V18_RANGE_BITS",
     "V18_RESIDUAL_RANGE_DOMAIN",

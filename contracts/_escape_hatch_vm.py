@@ -1,0 +1,373 @@
+"""Additional Ergo 6.0.8 reductions. Legacy receipt counters stay versioned separately."""
+
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+
+from contracts._vm_proof_helpers import (
+    assert_fixture_balanced, assert_sigma_prop_exact, build_l1_range24_bit_commitments,
+)
+from valun_core.cbor import blake2b256
+from valun_core.ergo_mainnet import decode_sigma_coll_long
+from valun_core.ergo_sigma_prover import compute_tx_id
+from valun_core.ergo_tx import (
+    ERGO_MINER_FEE_TREE_HEX, make_ergo_box, make_ergo_like_context, p2pk_ergo_tree_hex, sigma_byte,
+    sigma_coll_byte, sigma_coll_group_element, sigma_coll_long, sigma_group_element,
+    sigma_int, sigma_long,
+)
+from valun_core.escape_hatch_l1 import (
+    BANKS, BILLS, MAX_FEE, build_unilateral_settlement, verify_v18_creditor_cover,
+)
+from valun_core.schnorr import KeyPair
+from valun_core.zk_privacy import ESCAPE_GRACE_BLOCKS, pedersen_commit, timed_spec_hash
+
+DIR = Path(__file__).resolve().parent
+MATURITY = 1_940_000
+HEIGHT = MATURITY + ESCAPE_GRACE_BLOCKS
+FACE = 5_000_000
+BLIND = 71
+NFT = "ab" * 32
+AUTH = "cd" * 32
+BEARER = KeyPair.from_seed(b"escape-bearer")
+COLD = KeyPair.from_seed(b"escape-cold").pubkey
+HOT = KeyPair.from_seed(b"escape-hot").pubkey
+RG = pedersen_commit(0, BLIND)[0]
+RECEIPTS = {
+    15: "V15_ZK_PRIVACY_VM_PROOFS.json", 16: "V16_DARK_BANK_VM_PROOFS.json",
+    17: "V17_BATCH_BTC_VM_PROOFS.json", 18: "V18_CYCLE_NETTING_VM_PROOFS.json",
+}
+
+
+def replay_recovery_suite(version, http_json):
+    """Replay the recorded contexts without regenerating fixtures or writing receipts."""
+    report = json.loads((DIR / RECEIPTS[version]).read_text())["recovery"]
+    manifest = json.loads((DIR / "COMPILED_MANIFEST.json").read_text())["contracts"]
+    jar = Path(r"C:\Users\fitzd\ergo-mainnet\ergo-6.0.8.jar")
+    if hashlib.sha256(jar.read_bytes()).hexdigest() != report["ergo_jar_sha256"]:
+        raise AssertionError("replay JAR differs from recorded JAR")
+    for row in report["results"]:
+        source = (DIR / row["script"]).read_text(encoding="utf-8")
+        if (hashlib.sha256(source.encode()).hexdigest() != row["source_sha256"] or
+                manifest[row["script"]]["ergo_tree_blake2b256"] != row["ergo_tree_blake2b256"] or
+                hashlib.sha256(json.dumps(row["context"], sort_keys=True).encode()).hexdigest() != row["context_sha256"]):
+            raise AssertionError(f"{row['name']}: stale or altered receipt")
+        status, response = http_json("POST", "/script/executeWithContext", {
+            "script": source, "treeVersion": 1, "context": row["context"], "env": {}, "namedConstants": {},
+        })
+        if status != 200 or response.get("value") != row["sigma_result"] or response.get("cost") != row["cost"]:
+            raise AssertionError(f"{row['name']}: replay result/cost mismatch: {response}")
+    print(f"V{version} REPLAY: {len(report['results'])}/{report['cases_total']} exact AST/cost matches")
+    return 0
+
+
+def fixture(version):
+    trees = json.loads((DIR / "COMPILED_MANIFEST.json").read_text())["contracts"]
+    bill_tree = trees[BILLS[version]]["ergo_tree_hex"]
+    pins = blake2b256(bytes.fromhex(bill_tree))
+    keys = COLD + HOT
+    meta = [3_000_000, 100, 1, 7]
+    if version != 15:
+        meta.insert(1, 2_000_000)
+        keys += KeyPair.from_seed(b"escape-treasury").pubkey
+        if version == 17:
+            pins += bytes.fromhex(trees["v14_btc_settled_real_bill.es"]["ergo_tree_blake2b256"]) + b"R" * 32
+            meta.append(2)
+        meta.append(MATURITY - 50)
+    regs = {
+        "R4": sigma_coll_byte(keys), "R5": sigma_coll_long(meta),
+        "R6": sigma_group_element(pedersen_commit(FACE, BLIND + 19)[0]),
+        "R7": sigma_coll_byte(pins),
+    }
+    if version != 15:
+        regs["R8"] = sigma_coll_byte(b"A" * 32)
+    vault = make_ergo_box(
+        value=FACE + meta[0], ergo_tree_hex=trees[BANKS[version]]["ergo_tree_hex"],
+        creation_height=MATURITY - 10, registers=regs,
+        assets=[{"tokenId": NFT, "amount": 1}, {"tokenId": AUTH, "amount": 99}],
+    )
+    bill = make_ergo_box(
+        value=2_500_000, ergo_tree_hex=bill_tree, creation_height=MATURITY - 10, index=1,
+        assets=[{"tokenId": AUTH, "amount": 1}], registers={
+            "R4": sigma_coll_byte(HOT), "R5": sigma_group_element(BEARER.pubkey),
+            "R6": sigma_group_element(pedersen_commit(FACE, BLIND)[0]),
+            "R7": sigma_coll_group_element([KeyPair.from_seed(bytes([i])).pubkey for i in range(4)]),
+            "R8": sigma_coll_byte(timed_spec_hash(MATURITY, blake2b256(b"terms"))),
+            "R9": sigma_coll_byte(bytes(72)),
+        },
+    )
+    return dict(vault=vault, bill=bill, vault_nft_id=NFT, auth_id=AUTH, bearer_pk=BEARER.pubkey,
+                value=FACE, blinding=BLIND, height=HEIGHT, fee=MAX_FEE)
+
+
+def dlog(pk):
+    return {"op": -51, "h": pk.hex()}
+
+
+def cand(*pks):
+    return {"op": -106, "args": [dlog(pk) for pk in pks]}
+
+
+def _box(candidate, tx_id, index):
+    return make_ergo_box(
+        value=candidate["value"], ergo_tree_hex=candidate["ergoTree"],
+        assets=candidate["assets"], registers=candidate["additionalRegisters"],
+        tx_id_hex=tx_id, creation_height=candidate["creationHeight"], index=index,
+    )
+
+
+def run_recovery_suite(version, http_json):
+    results = []
+    manifest = json.loads((DIR / "COMPILED_MANIFEST.json").read_text())["contracts"]
+    status, info = http_json("GET", "/info")
+    if status != 200 or info.get("appVersion") != "6.0.8":
+        raise AssertionError("recovery proofs require Ergo 6.0.8")
+
+    def check(name, source, boxes, tx, index=0, expected=None, height=HEIGHT, *, bilateral=False):
+        # Recompute IDs even for adversarial mutations. Supply the same transaction
+        # and both extensions when reducing either side of a co-spend.
+        boxes = [_box(b, b["transactionId"], b["index"]) for b in boxes]
+        tx = deepcopy(tx)
+        for inp, box in zip(tx["inputs"], boxes, strict=True):
+            inp["boxId"] = box["boxId"]
+        tx_id = compute_tx_id(tx)
+        outputs = [_box(b, tx_id, i) for i, b in enumerate(tx["outputs"])]
+        ctx = make_ergo_like_context(height=height, boxes_to_spend=boxes, outputs=outputs,
+                                     self_index=index, extension=tx["inputs"][index]["extension"])
+        spending = ctx["spendingTransaction"]
+        spending["id"] = tx_id
+        for inp, ref in zip(spending["inputs"], tx["inputs"], strict=True):
+            inp["spendingProof"]["extension"] = ref["extension"]
+        positive = expected is not None and not bilateral
+        if expected is not None:
+            assert_fixture_balanced(ctx)
+        source_text = (DIR / source).read_text(encoding="utf-8")
+        source_hash = hashlib.sha256(source_text.encode()).hexdigest()
+        if source_hash != manifest[source]["source_sha256"]:
+            raise AssertionError(f"{source}: recompile changed source before proving")
+        payload = {"script": source_text, "treeVersion": 1,
+                   "context": ctx, "env": {}, "namedConstants": {}}
+        status, resp = http_json("POST", "/script/executeWithContext", payload)
+        if status != 200 or not isinstance(resp, dict):
+            raise AssertionError(f"{name}: HTTP {status} {str(resp)[:900]}")
+        ast = resp["value"]
+        if expected == "issue":
+            ok = assert_sigma_prop_exact(ast, required_dlogs={HOT.hex(), pedersen_commit(0, 11)[0].hex()},
+                                         min_cor_count=24)
+        elif expected is None:
+            ok = ast.get("condition") is False
+        else:
+            ok = ast == expected
+        if not ok:
+            raise AssertionError(f"{name}: unexpected Sigma tree {str(ast)[:500]}")
+        print(f"[PASS] {name} cost={resp['cost']}")
+        results.append(dict(name=name, expect_ok=positive, passed=True, cost=resp["cost"],
+                            outcome="authorized_issuance" if expected == "issue" else "unilateral" if positive else "bilateral_required" if bilateral else "rejected",
+                            script=source, source_sha256=source_hash,
+                            ergo_tree_blake2b256=manifest[source]["ergo_tree_blake2b256"],
+                            context_sha256=hashlib.sha256(json.dumps(ctx, sort_keys=True).encode()).hexdigest(),
+                            context=ctx, sigma_result=ast))
+
+    if version == 18:
+        _check_v18(check)
+    else:
+        _check_reserves(version, check)
+    positives = sum(r["expect_ok"] for r in results)
+    print(f"V{version} RECOVERY: {len(results)}/{len(results)} passed "
+          f"({positives} positive, {len(results) - positives} negative)")
+    return dict(schema="valun-unilateral-recovery-vm-proofs/1", version=version,
+                engine="ergo-6.0.8 /script/executeWithContext treeVersion=1 (Sigma reductions)",
+                ergo_jar_sha256=hashlib.sha256(Path(r"C:\Users\fitzd\ergo-mainnet\ergo-6.0.8.jar").read_bytes()).hexdigest(),
+                cases_total=len(results), cases_passed=len(results), positive_cases=positives,
+                adversarial_rejections=len(results) - positives,
+                bilateral_required=sum(r["outcome"] == "bilateral_required" for r in results), results=results)
+
+
+def _check_reserves(version, check):
+    args = fixture(version)
+    bank, bill = BANKS[version], BILLS[version]
+    inputs = [args["vault"], args["bill"]]
+    tx = build_unilateral_settlement(**args)
+    required = cand(BEARER.pubkey, RG)
+    for i, source in enumerate((bank, bill)):
+        label = "bank" if not i else "bill"
+        check(label + "_at_grace", source, inputs, tx, i, required)
+        check(label + "_after_grace", source, inputs, tx, i, required, HEIGHT + 1)
+        recreated = deepcopy(inputs)
+        recreated[1]["creationHeight"] = HEIGHT
+        check(label + "_recreation_keeps_maturity", source, recreated, tx, i, required)
+        funded_args = deepcopy(args)
+        funded_args["funding"] = make_ergo_box(
+            value=2_000_000, ergo_tree_hex=p2pk_ergo_tree_hex(BEARER.pubkey),
+            creation_height=MATURITY, tx_id_hex="31" * 32,
+        )
+        funded = build_unilateral_settlement(**funded_args)
+        check(label + "_bearer_fee_funding", source, inputs + [funded_args["funding"]], funded, i, required)
+        exact_args = deepcopy(args)
+        exact_args["bill"]["value"] = MAX_FEE
+        exact = build_unilateral_settlement(**exact_args)
+        check(label + "_no_change", source, [inputs[0], exact_args["bill"]], exact, i, required)
+        last_args = deepcopy(args)
+        last_args["vault"]["additionalRegisters"]["R6"] = inputs[1]["additionalRegisters"]["R6"]
+        last = build_unilateral_settlement(**last_args)
+        check(label + "_last_liability_identity", source, [last_args["vault"], inputs[1]], last, i, required)
+        early = deepcopy(tx)
+        for o in early["outputs"]:
+            o["creationHeight"] = HEIGHT - 1
+        check(label + "_one_block_early", source, inputs, early, i, height=HEIGHT - 1)
+        wrong = deepcopy(tx)
+        wrong["outputs"][0]["value"] -= 1
+        wrong["outputs"][1]["value"] += 1
+        for inp in wrong["inputs"]:
+            inp["extension"]["2"] = sigma_long(FACE + 1)
+        # Keep the reserve above its floor so only the opening is inconsistent.
+        richer = dict(inputs[0], value=inputs[0]["value"] + 1)
+        wrong["outputs"][0]["value"] += 1
+        check(label + "_v_plus_one", source, [richer, inputs[1]], wrong, i)
+        check(label + "_missing_auth", source, [inputs[0], dict(inputs[1], assets=[])], tx, i)
+        wrong = deepcopy(tx)
+        wrong["outputs"][1]["ergoTree"] = p2pk_ergo_tree_hex(HOT)
+        check(label + "_wrong_recipient", source, inputs, wrong, i)
+        wrong = deepcopy(tx)
+        wrong["inputs"][i]["extension"]["1"] = sigma_group_element(HOT)
+        check(label + "_wrong_blinding", source, inputs, wrong, i)
+        wrong = deepcopy(tx)
+        wrong["outputs"][0]["assets"][1]["amount"] -= 1
+        check(label + "_token_burn", source, inputs, wrong, i)
+        for maturity, name in ((0, "zero_maturity"), (HEIGHT, "reset_maturity")):
+            altered = deepcopy(inputs)
+            altered[1]["additionalRegisters"]["R8"] = sigma_coll_byte(maturity.to_bytes(8, "big") + bytes(24))
+            check(label + "_" + name, source, altered, tx, i)
+
+    def reject(name, *, successor=None, regs=None, boxes=inputs):
+        bad = deepcopy(tx)
+        out = bad["outputs"][0]
+        out.update(successor or {})
+        out["additionalRegisters"].update(regs or {})
+        check(name, bank, boxes, bad)
+
+    vr = inputs[0]["additionalRegisters"]
+    reject("missing_subtraction", regs={"R6": vr["R6"]})
+    reject("wrong_authority", boxes=[inputs[0], dict(inputs[1], assets=[{"tokenId": "ae"*32, "amount": 1}])])
+    reject("untrusted_bill_script", boxes=[inputs[0], dict(inputs[1], ergoTree=p2pk_ergo_tree_hex(HOT))])
+    reject("changed_vault_tree", successor={"ergoTree": p2pk_ergo_tree_hex(HOT)})
+    reject("changed_bill_pin", regs={"R7": sigma_coll_byte(bytes(96 if version == 17 else 32))})
+    reject("changed_keys", regs={"R4": sigma_coll_byte(bytes(66 if version == 15 else 99))})
+    for j in range(2 if version == 15 else 3):
+        altered = decode_sigma_coll_long(vr["R5"])
+        altered[j] += 1
+        reject(f"changed_policy_{j}", regs={"R5": sigma_coll_long(altered)})
+    if version != 15:
+        reject("changed_book", regs={"R8": sigma_coll_byte(bytes(32))})
+    meta = decode_sigma_coll_long(tx["outputs"][0]["additionalRegisters"]["R5"])
+    for j in range(2 if version == 15 else 3, len(meta)):
+        altered = meta.copy()
+        altered[j] += 1
+        reject(f"changed_counter_{j}", regs={"R5": sigma_coll_long(altered)})
+    poor = dict(inputs[0], value=inputs[0]["value"] - 1)
+    reject("below_floor", boxes=[poor, inputs[1]], successor={"value": meta[0] - 1})
+    bad = deepcopy(tx)
+    bad["outputs"][3]["value"] += 1
+    check("reserve_siphon", bank, [richer, inputs[1]], bad)
+    bad = deepcopy(tx)
+    bad["outputs"][2]["value"] += 1
+    bad["outputs"][3]["value"] -= 1
+    check("excess_fee", bank, inputs, bad)
+    bad = deepcopy(tx)
+    bad["outputs"][2]["ergoTree"] = p2pk_ergo_tree_hex(HOT)
+    check("fake_fee", bank, inputs, bad)
+    bad = deepcopy(tx)
+    bad["outputs"][3]["ergoTree"] = p2pk_ergo_tree_hex(HOT)
+    check("redirect_change", bank, inputs, bad)
+    bad = deepcopy(tx)
+    bad["outputs"].append(deepcopy(bad["outputs"][3]))
+    check("extra_output", bank, inputs, bad)
+    funded_args["funding"]["ergoTree"] = p2pk_ergo_tree_hex(HOT)
+    check("foreign_fee_input", bank, inputs + [funded_args["funding"]], funded)
+    bad = deepcopy(tx)
+    bad["outputs"][1]["additionalRegisters"]["R4"] = sigma_coll_byte(bytes.fromhex(inputs[1]["boxId"]))
+    check("legacy_payout_tag", bank, inputs, bad)
+    bad = deepcopy(tx)
+    bad["inputs"][1]["extension"].update({"0": sigma_byte(1), "3": sigma_int(1)})
+    if version != 17:
+        del bad["inputs"][1]["extension"]["3"]
+    check("legacy_open_with_action7", bill, inputs, bad, 1)
+    bad = deepcopy(tx)
+    bad["inputs"][1]["extension"]["0"] = sigma_byte(0)
+    check("split_with_action7", bill, inputs, bad, 1)
+    bad = deepcopy(tx)
+    bad["outputs"][0]["assets"][1]["amount"] -= 2
+    check("path4_with_split_token_delta", bill, inputs, bad, 1)
+    _check_issue(version, inputs, check)
+
+
+def _check_issue(version, outputs, check):
+    # Reach the exact active state used above from a blinded zero balance.
+    vault, bill = outputs
+    regs = vault["additionalRegisters"]
+    meta = decode_sigma_coll_long(regs["R5"])
+    meta[2 if version == 15 else 3] -= 1
+    before = dict(vault, transactionId="21"*32, creationHeight=MATURITY-20,
+                  assets=[vault["assets"][0], {"tokenId": AUTH, "amount": 100}],
+                  additionalRegisters=dict(regs, R5=sigma_coll_long(meta),
+                                           R6=sigma_group_element(pedersen_commit(0, 8)[0])))
+    sponsor = make_ergo_box(value=bill["value"], ergo_tree_hex=p2pk_ergo_tree_hex(HOT),
+                           creation_height=MATURITY-20, tx_id_hex="22"*32)
+    ext = {"0": sigma_byte(3 if version == 15 else 0),
+           "1": sigma_group_element(pedersen_commit(0, 11)[0]),
+           "3": sigma_coll_group_element(build_l1_range24_bit_commitments(FACE, BLIND))}
+    tx = {"inputs": [{"extension": ext}, {"extension": {}}], "outputs": outputs}
+    check("authenticated_issue", BANKS[version], [before, sponsor], tx, expected="issue", height=MATURITY-10)
+    if version == 15:
+        bad = deepcopy(tx)
+        bad["outputs"][1]["assets"] = []
+        check("issue_missing_auth", BANKS[version], [before, sponsor], bad, height=MATURITY-10)
+        bad = deepcopy(tx)
+        del bad["inputs"][0]["extension"]["3"]
+        check("issue_missing_range", BANKS[version], [before, sponsor], bad, height=MATURITY-10)
+
+
+def _check_v18(check):
+    script = "v18_zk_cycle_netting.es"
+    tree = json.loads((DIR / "COMPILED_MANIFEST.json").read_text())["contracts"][script]["ergo_tree_hex"]
+    recipient = p2pk_ergo_tree_hex(BEARER.pubkey)
+    box = make_ergo_box(
+        value=FACE, ergo_tree_hex=tree, creation_height=MATURITY-10,
+        assets=[{"tokenId": AUTH, "amount": 1}], registers={
+            "R4": sigma_coll_byte(COLD + BEARER.pubkey),
+            "R5": sigma_group_element(pedersen_commit(FACE, BLIND)[0]),
+            "R6": sigma_coll_byte(b"i"*64), "R7": sigma_coll_long([MATURITY, 1_000_000, 0, 0]),
+            "R8": sigma_coll_byte(blake2b256(bytes.fromhex(recipient))),
+        })
+    assert verify_v18_creditor_cover(obligation=box, creditor_pk=BEARER.pubkey, auth_id=AUTH,
+                                     value=FACE, blinding=BLIND, height=MATURITY)
+    payout = make_ergo_box(value=FACE, ergo_tree_hex=recipient, creation_height=MATURITY-1)
+    tx = {"inputs": [{"extension": {"0": sigma_byte(1)}}], "outputs": [payout]}
+    check("funded_creditor_at_maturity", script, [box], tx, expected=dlog(BEARER.pubkey), height=MATURITY)
+    check("funded_creditor_after_maturity", script, [box], tx, expected=dlog(BEARER.pubkey))
+    funding = make_ergo_box(value=MAX_FEE, ergo_tree_hex=recipient, creation_height=MATURITY-1, tx_id_hex="34"*32)
+    fee = make_ergo_box(value=MAX_FEE, ergo_tree_hex=ERGO_MINER_FEE_TREE_HEX, creation_height=MATURITY-1)
+    funded = deepcopy(tx)
+    funded["inputs"].append({"extension": {}})
+    funded["outputs"].append(fee)
+    check("creditor_funds_fee", script, [box, funding], funded, expected=dlog(BEARER.pubkey))
+    both = cand(COLD, BEARER.pubkey)
+    check("early_requires_both", script, [box], tx, expected=both, height=MATURITY-1, bilateral=True)
+    payout["ergoTree"] = p2pk_ergo_tree_hex(HOT)
+    check("redirect_requires_both", script, [box], tx, expected=both, bilateral=True)
+    payout["ergoTree"] = recipient
+    underpaid = deepcopy(funded)
+    underpaid["outputs"][0]["value"] -= 1
+    underpaid["outputs"][1]["value"] += 1
+    check("underpay_requires_both", script, [box, funding], underpaid, expected=both, bilateral=True)
+    unauthenticated = deepcopy(box)
+    unauthenticated["assets"] = []
+    check("missing_auth", script, [unauthenticated], tx)
+    loop = deepcopy(box)
+    loop["additionalRegisters"]["R4"] = sigma_coll_byte(BEARER.pubkey * 2)
+    check("self_loop", script, [loop], tx)
+    excessive = deepcopy(funded)
+    excessive["outputs"][1]["value"] = 2_000_001
+    check("excess_fee", script, [box, funding], excessive)
+    payout["assets"] = box["assets"]
+    check("auth_escape", script, [box], tx)

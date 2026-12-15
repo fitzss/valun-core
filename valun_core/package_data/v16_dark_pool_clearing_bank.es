@@ -32,6 +32,12 @@
 
   val pedersenH     = decodePoint(fromBase16("024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53"))
   val negHu         = decodePoint(fromBase16("0369419fdf4bb8846fd3a8f3b1774f0be089e0a3067b14d38471c80ad1b8a5d434"))
+
+  // All callers check the digit count before splitting or reconstructing.
+  def reconstruct24(bits: Coll[GroupElement]) = bits.slice(1, 24).fold(bits(0), {
+    (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci)
+  })
+
   val minerFeeHash  = fromBase16("e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375")
   val sweepCooldown = 30L
   val action        = getVar[Byte](0).getOrElse((-1).toByte)
@@ -117,9 +123,7 @@
       val rangeBits    = rangeBitsOpt.getOrElse(Coll[GroupElement]())
       val bitsOk       = rangeBitsOpt.isDefined && rangeBits.size == 24
       val rangeReconOk = if (bitsOk) {
-        val recon = rangeBits.slice(1, 24).fold(rangeBits(0), { (acc: GroupElement, ci: GroupElement) =>
-          acc.multiply(acc).multiply(ci)
-        })
+        val recon = reconstruct24(rangeBits)
         recon == out1C
       } else false
 
@@ -261,8 +265,8 @@
       val rangeReconOk = if (bitsOk) {
         val b0     = rangeBits.slice(0, 24)
         val b1     = rangeBits.slice(24, 48)
-        val recon0 = b0.slice(1, 24).fold(b0(0), { (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci) })
-        val recon1 = b1.slice(1, 24).fold(b1(0), { (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci) })
+        val recon0 = reconstruct24(b0)
+        val recon1 = reconstruct24(b1)
         recon0 == c0 && recon1 == c1
       } else false
 
@@ -294,6 +298,41 @@
       } else {
         sigmaProp(false)
       }
+    } else if (action == 7.toByte && INPUTS.size >= 2 && OUTPUTS.size >= 3) {
+      // Unilateral settlement. Only the bill deposit and optional bearer input fund fees.
+      // Var 1 = rG, var 2 = v. Both scripts verify the same opening and bearer.
+      val bill = INPUTS(1)
+      val payout = OUTPUTS(1)
+      val fee = OUTPUTS(2)
+      val bearer = bill.R5[GroupElement].get
+      val commitment = bill.R6[GroupElement].get
+      val terms = bill.R8[Coll[Byte]].get
+      val maturity = if (terms.size == 32) byteArrayToLong(terms.slice(0, 8)) else 0L
+      val recipient = proveDlog(bearer).propBytes
+      val escapeOk =
+        selfPreserved &&
+        INPUTS(0).id == SELF.id &&
+        (INPUTS.size == 2 || (INPUTS.size == 3 && INPUTS(2).tokens.size == 0 &&
+          INPUTS(2).propositionBytes == recipient)) &&
+        blake2b256(bill.propositionBytes) == v15BillHash &&
+        bill.tokens.size == 1 && bill.tokens(0)._1 == billAuthId && bill.tokens(0)._2 == 1L &&
+        selfOut.tokens(1)._2 == authSupplyIn + 1L &&
+        maturity > 0L && maturity <= HEIGHT.toLong - 2160L &&
+        var1Opt.isDefined && var2Long > 0L &&
+        commitment == pedersenH.exp(var2Long.toBigInt).multiply(var1Pt) &&
+        cLiab == outLiab.multiply(commitment) &&
+        activeBills > 0L && outMeta(3) == activeBills - 1L && outMeta(4) == totalSettled + 1L &&
+        outMeta(5) == lastSweepHeight && outR8 == SELF.R8[Coll[Byte]].get &&
+        SELF.value - selfOut.value == var2Long && selfOut.value >= 2000000L &&
+        payout.value == var2Long && payout.propositionBytes == recipient &&
+        blake2b256(fee.propositionBytes) == minerFeeHash &&
+        fee.value > 0L && fee.value <= 1500000L &&
+        (OUTPUTS.size == 3 || (OUTPUTS.size == 4 && OUTPUTS(3).propositionBytes == recipient)) &&
+        OUTPUTS.slice(1, OUTPUTS.size).forall({ (o: Box) =>
+          o.tokens.size == 0 && !(o.R4[Coll[Byte]].isDefined)
+        })
+
+      sigmaProp(escapeOk) && proveDlog(bearer) && proveDlog(var1Pt)
     } else {
       sigmaProp(false)
     }

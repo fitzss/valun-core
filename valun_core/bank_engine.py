@@ -1313,6 +1313,8 @@ class AutonomousBankEngine:
                 maturity_blocks=int(payload.get("maturity_blocks", 720)),
                 relay_nft_id_hex=str(payload["relay_nft_id_hex"]).strip() if payload.get("relay_nft_id_hex") else None,
                 work_spec=str(payload.get("work_spec", "valun/v14/btc-settled-real-bill")),
+                taproot_internal_key_hex=payload.get("taproot_internal_key_hex"),
+                vault_nft_id_hex=payload.get("vault_nft_id_hex"),
                 provided_utxos=payload.get("utxos") if isinstance(payload.get("utxos"), list) else None,
                 creation_height=int(payload["creation_height"]) if payload.get("creation_height") is not None else None,
             )
@@ -1824,6 +1826,8 @@ class AutonomousBankEngine:
     def privacy_zk_cycle_net(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Run V18 Zero-Knowledge Multilateral Cycle Netting (CLS/DTCC-killer) with real adversarial transcripts."""
         from .zk_cycle_netting import (
+            V18_MAX_CYCLE_K,
+            V18_MIN_CYCLE_K,
             build_v18_adversarial_transcripts,
             prove_v18_blind_cycle_netting,
             run_v18_cycle_net_demo,
@@ -1837,8 +1841,11 @@ class AutonomousBankEngine:
                 **res,
                 "v18_covenant": self._contract_meta("v18_zk_cycle_netting.es"),
             }
-        if not isinstance(raw_edges, list) or not (3 <= len(raw_edges) <= 8):
-            raise BankEngineError("edges must be a JSON array of 3..8 circular obligations", error_code="E_ZK_CYCLE_EDGES")
+        if not isinstance(raw_edges, list) or not (V18_MIN_CYCLE_K <= len(raw_edges) <= V18_MAX_CYCLE_K):
+            raise BankEngineError(
+                f"edges must be a JSON array of {V18_MIN_CYCLE_K}..{V18_MAX_CYCLE_K} circular obligations",
+                error_code="E_ZK_CYCLE_EDGES",
+            )
         delta = int(payload["delta"]) if payload.get("delta") is not None else None
         bit_length = int(payload.get("bit_length", 64))
         if bit_length != 64:
@@ -1876,7 +1883,8 @@ class AutonomousBankEngine:
                 "net_residual": residual,
                 "compression_pct": round((cancelled * 100.0) / gross, 2) if gross > 0 else 0.0,
                 "base_money_moved": 0,
-                "ergo_l1_atomic_tx_count": 1,
+                "ergo_l1_atomic_tx_count": proof["l1_covenant_binding"]["ergo_l1_atomic_tx_count"],
+                "exceeds_relay_size_floor": proof["l1_covenant_binding"]["exceeds_relay_size_floor"],
                 "surviving_edges": int(proof.get("surviving_count", 0)),
                 "extinguished_edges": int(proof.get("extinguished_count", 0)),
                 "bilateral_amounts_disclosed_in_proof": 0,
@@ -4185,14 +4193,18 @@ class AutonomousBankEngine:
         from .btc_spv import (
             CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT,
             CANONICAL_MAINNET_RELAY_INIT_CUM_WORK,
+            decode_sigma_big_int,
             pack_v14_spv_extension,
             reconstruct_relay_avl_prover,
+            v14_finality_ok,
         )
         import struct as _struct
 
         relay_digest_hex = str(relay_dec["avl_digest_hex"]).lower()
         if relay_digest_hex == str(spv["ergo_relay_tip_digest_hex"]).lower():
             v14_ext = spv["ergo_v14_path1_extension"]
+            block_work = int(spv["block_cum_work_hex"], 16)
+            expected_tip_work = int(spv["tip_cum_work_hex"], 16)
             live_avl_root_verified = True
         else:
             anchor_h = int(payload.get("anchor_height", CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT))
@@ -4213,7 +4225,7 @@ class AutonomousBankEngine:
                 allow_net=allow_net,
             )
             try:
-                live_prover, _, cached = reconstruct_relay_avl_prover(
+                live_prover, expected_tip_work, cached = reconstruct_relay_avl_prover(
                     anchor_height=anchor_h,
                     tip_height=relay_tip_h,
                     init_cum_work=init_work,
@@ -4234,6 +4246,7 @@ class AutonomousBankEngine:
                     f"Bitcoin height #{spv['btc_height']} is not yet indexed in live relay box (tip #{relay_tip_h})",
                     error_code="E_RELAY_MISSING_BTC_HEIGHT",
                 )
+            block_work = int.from_bytes(looked[64:96], "big", signed=True)
             live_avl_lookup_proof = live_prover.generate_proof()
             v14_ext = pack_v14_spv_extension(
                 stripped_tx=bytes.fromhex(spv["stripped_tx_hex"]),
@@ -4246,6 +4259,17 @@ class AutonomousBankEngine:
                 avl_lookup_proof=live_avl_lookup_proof,
             )
             live_avl_root_verified = True
+
+        relay_regs = self._normalize_box_regs(relay_box.get("additionalRegisters"))
+        try:
+            tip_work = decode_sigma_big_int(relay_regs.get("R7", ""))
+        except ValueError as exc:
+            raise BankEngineError("invalid relay R7 chainwork", error_code="E_BAD_RELAY_BOX") from exc
+        if tip_work != expected_tip_work or not v14_finality_ok(
+            block_height=spv["btc_height"], tip_height=relay_tip_h, min_confs=v14_dec["min_confs"],
+            block_work=block_work, tip_work=tip_work,
+        ):
+            raise BankEngineError("insufficient V14 Bitcoin depth or chainwork", error_code="E_V14_FINALITY")
 
         v17_regs = self._normalize_box_regs(v17_box.get("additionalRegisters"))
         meta_v17 = decode_sigma_coll_long(v17_regs["R5"])

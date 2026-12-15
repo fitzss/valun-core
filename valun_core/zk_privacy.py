@@ -329,6 +329,16 @@ def _note_stream_pad(shared_s33: bytes, length: int) -> bytes:
     return bytes(out[:length])
 
 
+ESCAPE_GRACE_BLOCKS = 2160
+
+
+def timed_spec_hash(maturity_height: int, digest: bytes) -> bytes:
+    """Immutable R8 for timed bills. Preserve 192 bits of the salted work digest."""
+    if not 0 < maturity_height <= (1 << 31) - 1 - ESCAPE_GRACE_BLOCKS or len(digest) != 32:
+        raise ValueError("unreachable maturity or invalid digest")
+    return maturity_height.to_bytes(8, "big") + digest[:24]
+
+
 def create_shielded_dark_pool_bill(
     *,
     recipient_spend_pubkey33: bytes,
@@ -336,6 +346,7 @@ def create_shielded_dark_pool_bill(
     amount_nanoerg: int,
     work_spec: str,
     ring_pubkeys33: list[bytes] | None = None,
+    maturity_height: int | None = None,
 ) -> dict[str, Any]:
     """Create a fully shielded V15 Dark-Pool Commercial Bill (unlinkable stealth key + Pedersen C + viewing note)."""
     validate_pubkey(recipient_spend_pubkey33)
@@ -363,6 +374,9 @@ def create_shielded_dark_pool_bill(
     # Salted work-spec commitment (zero repo/client leakage on-chain)
     salt16 = os.urandom(16)
     salted_spec_hash = blake2b256(salt16 + work_spec.encode("utf-8"))
+
+    if maturity_height is not None:
+        salted_spec_hash = timed_spec_hash(maturity_height, salted_spec_hash)
 
     # Encrypted Viewing-Key Note Envelope:
     # Plaintext (72B): u64be(amount) || u256be(blinding_r) || salt16 || mac16(blake2b256(S || payload)[:16])
@@ -411,6 +425,7 @@ def decrypt_with_viewing_key(
     spend_pubkey33: bytes,
     public_registers: dict[str, Any],
     expected_work_spec: str | None = None,
+    expected_maturity_height: int | None = None,
 ) -> dict[str, Any]:
     """Zcash-style Read-Only Viewing Key decryption & full cryptographic verification (ZERO spend key needed!)."""
     view_sk = int.from_bytes(view_secret_bytes, "big") % N
@@ -446,7 +461,10 @@ def decrypt_with_viewing_key(
     pedersen_ok = pedersen_verify_opening(pedersen_c33, amount, blinding_r)
     spec_match = None
     if expected_work_spec is not None:
-        spec_match = blake2b256(salt16 + expected_work_spec.encode("utf-8")) == salted_spec_hash
+        expected = blake2b256(salt16 + expected_work_spec.encode("utf-8"))
+        if expected_maturity_height is not None:
+            expected = timed_spec_hash(expected_maturity_height, expected)
+        spec_match = expected == salted_spec_hash
 
     return {
         "ok": pedersen_ok,

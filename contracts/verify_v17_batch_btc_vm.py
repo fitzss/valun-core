@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import shutil
 import struct
@@ -30,13 +31,14 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from contracts._escape_hatch_vm import replay_recovery_suite, run_recovery_suite
 from contracts._vm_proof_helpers import (
     assert_fixture_balanced,
     assert_sigma_prop_exact,
     build_l1_range24_bit_commitments,
     build_op_return_btc_tx_and_merkle,
 )
-from valun_core.btc_spv import ScorexBatchAVLProver
+from valun_core.btc_spv import ScorexBatchAVLProver, header_work
 from valun_core.cbor import blake2b256
 from valun_core.ergo_tx import (
     ERGO_MINER_FEE_TREE_HEX,
@@ -64,8 +66,8 @@ MANIFEST_PATH = CONTRACTS_DIR / "COMPILED_MANIFEST.json"
 FIXTURE_PATH = CONTRACTS_DIR / "btc_mainnet_980061_spv_fixture.json"
 PROOFS_OUT = CONTRACTS_DIR / "V17_BATCH_BTC_VM_PROOFS.json"
 PKG_DATA = ROOT / "valun_core" / "package_data"
-API_PORT = 19077
-P2P_PORT = 19054
+API_PORT = int(os.getenv("VALUN_ERGO_API_PORT", "19077"))
+P2P_PORT = int(os.getenv("VALUN_ERGO_P2P_PORT", "19054"))
 API_KEY = "valun-v17-batch-btc-vm"
 RSBTC_TOKEN_ID = "7a51950e5f548549ec1aa63ffdc38279505b11e7e803d01bcf8347e0123c88b0"
 USE_TOKEN_ID = "a55b8735ed1a99e46c2c89f8994aacdf4b1109bdcf682f1e5b34479c6e392669"
@@ -323,7 +325,7 @@ def main() -> int:
             "R4": sigma_coll_byte(block_hash_internal),
             "R5": sigma_coll_long([btc_height + 6, 0x1702D0A3, 1796000000]),
             "R6": sigma_coll_long([1797200000]),
-            "R7": sigma_big_int(1 << 80),
+            "R7": sigma_big_int((1 << 80) + 6 * header_work(0x1702D0A3)),
             "R8": sigma_avl_tree(avl_digest33, tree_flags=0x07, key_length=8, value_length_opt=108),
         },
         tx_id_hex="d1" * 32, index=0,
@@ -559,6 +561,7 @@ scorex {{
   network {{
     bindAddress = "127.0.0.1:{P2P_PORT}"
     knownPeers = []
+    upnpEnabled = false
     maxConnections = 0
   }}
   restApi {{
@@ -571,6 +574,7 @@ scorex {{
         )
         proc = subprocess.Popen(
             ["java", "-Xmx1G", "-jar", str(ERGO_JAR), "--mainnet", "-c", str(conf_path)],
+            cwd=tmp,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -591,6 +595,9 @@ scorex {{
                 print("ERROR: Ergo 6.0.8 offline VM did not boot", file=sys.stderr)
                 return 2
 
+            if "--replay-recovery" in sys.argv:
+                return replay_recovery_suite(17, http_json)
+            recovery = run_recovery_suite(17, http_json)
             results = []
             passed = 0
             adv_rejected = 0
@@ -639,6 +646,7 @@ scorex {{
         },
         "btc_mainnet_spv_bridge_block": btc_height,
         "btc_mainnet_spv_bridge_tx_id": fix.get("txid") or fix.get("btc_tx_id") or "e6e78b761482471dec8db1cfebae108be4aace8217cf99bd7ae408bac73db923",
+        "recovery": recovery,
         "cases_total": len(results),
         "cases_passed": passed,
         "adversarial_rejections": adv_rejected,

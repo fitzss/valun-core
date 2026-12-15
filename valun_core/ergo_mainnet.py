@@ -38,6 +38,7 @@ from .ergo_tx import (
     sigma_group_element,
 )
 from .schnorr import KeyPair, validate_pubkey
+from .taproot import BECH32_CHARSET, Settlement, bech32_hrp_expand, bech32_polymod, p2tr_scriptpubkey
 from .zk_privacy import (
     NUMS_H_HEX,
     StealthIdentity,
@@ -180,24 +181,7 @@ def decode_mainnet_p2pk_address(address: str) -> bytes:
     return pubkey33
 
 
-_BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-_BECH32_MAP = {c: i for i, c in enumerate(_BECH32_CHARSET)}
-
-
-def _bech32_polymod(values: list[int]) -> int:
-    gen = (0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)
-    chk = 1
-    for v in values:
-        b = chk >> 25
-        chk = ((chk & 0x1FFFFFF) << 5) ^ v
-        for i in range(5):
-            if (b >> i) & 1:
-                chk ^= gen[i]
-    return chk
-
-
-def _bech32_hrp_expand(hrp: str) -> list[int]:
-    return [ord(x) >> 5 for x in hrp] + [0] + [ord(x) & 31 for x in hrp]
+_BECH32_MAP = {c: i for i, c in enumerate(BECH32_CHARSET)}
 
 
 def _convertbits(data: list[int], frombits: int, tobits: int) -> bytes:
@@ -235,7 +219,7 @@ def btc_address_to_scriptpubkey(address: str) -> bytes:
             data = [_BECH32_MAP[ch] for ch in data_str]
         except KeyError as exc:
             raise ErgoMainnetError(f"invalid Bech32 character {exc}", error_code="E_BAD_BTC_ADDRESS") from exc
-        pm = _bech32_polymod(_bech32_hrp_expand(hrp) + data)
+        pm = bech32_polymod(bech32_hrp_expand(hrp) + data)
         witver = data[0]
         if witver == 0:
             if pm != 1:
@@ -248,8 +232,11 @@ def btc_address_to_scriptpubkey(address: str) -> bytes:
         prog = _convertbits(data[1:-6], 5, 8)
         if witver == 0 and len(prog) not in (20, 32):
             raise ErgoMainnetError("v0 witness program must be 20B (P2WPKH) or 32B (P2WSH)", error_code="E_BAD_BTC_ADDRESS")
-        if witver == 1 and len(prog) != 32:
-            raise ErgoMainnetError("Taproot v1 witness program must be 32B", error_code="E_BAD_BTC_ADDRESS")
+        if witver == 1:
+            try:
+                return p2tr_scriptpubkey(prog)
+            except ValueError as exc:
+                raise ErgoMainnetError("invalid Taproot output key", error_code="E_BAD_BTC_ADDRESS") from exc
         op_ver = 0x00 if witver == 0 else (0x50 + witver)
         return bytes([op_ver, len(prog)]) + prog
 
@@ -2000,10 +1987,18 @@ class ErgoMainnetClient:
         maturity_blocks: int = 720,
         relay_nft_id_hex: str | None = None,
         work_spec: str = "valun/v14/btc-settled-real-bill",
+        taproot_internal_key_hex: str | None = None,
+        vault_nft_id_hex: str | None = None,
         provided_utxos: list[dict[str, Any]] | None = None,
         creation_height: int | None = None,
     ) -> dict[str, Any]:
-        """Build an exact EIP-12 & Ergo 6.0.8 TX minting a live Mainnet V14 Bitcoin-Settled Free-Banking Real Bill."""
+        """Build an unsigned single-bill issuance.
+
+        Supplying an internal key and vault ID requires the beneficiary's address
+        to match the settlement derived from the first funding box and final terms.
+        The first input can only be spent once. The resulting SELF.id depends on R4
+        and is bound separately by the payment's OP_RETURN.
+        """
         debtor_pk33 = decode_mainnet_p2pk_address(debtor_address)
         benef_erg_addr = (beneficiary_ergo_address or debtor_address).strip()
         benef_pk33 = decode_mainnet_p2pk_address(benef_erg_addr)
@@ -2086,6 +2081,24 @@ class ErgoMainnetClient:
         debtor_prop_hash = blake2b256(bytes.fromhex(p2pk_ergo_tree_hex(debtor_pk33)))
         benef_prop_hash = blake2b256(bytes.fromhex(p2pk_ergo_tree_hex(benef_pk33)))
 
+        binding = {}
+        if taproot_internal_key_hex is not None or vault_nft_id_hex is not None:
+            try:
+                internal = bytes.fromhex(taproot_internal_key_hex or "")
+                settlement = Settlement(
+                    bytes.fromhex(selected[0]["boxId"]), bytes.fromhex(vault_nft_id_hex or ""),
+                    work_pred_hash, sats, maturity_h,
+                )
+                if settlement.scriptpubkey(internal) != btc_spk:
+                    raise ValueError("beneficiary address does not match the funded obligation")
+            except (TypeError, ValueError) as exc:
+                raise ErgoMainnetError(str(exc), error_code="E_TAPROOT_BINDING") from exc
+            binding = {
+                "taproot_bill_id": settlement.bill_id32.hex(),
+                "taproot_vault_nft_id": settlement.vault_nft_id32.hex(),
+                "taproot_commitment": settlement.commitment().hex(),
+            }
+
         v14_output = {
             "value": str(coll_erg),
             "ergoTree": self.v14_btc_bill_meta["ergo_tree_hex"],
@@ -2149,6 +2162,9 @@ class ErgoMainnetClient:
         return {
             "ok": True,
             "schema": "valun-v14-mainnet-btc-settled-real-bill-tx/1",
+            # executeWithContext evaluates the script in isolation. Output
+            # validation separately enforces SigmaConstants.MaxPropositionBytes.
+            "exceeds_ergo_proposition_limit": len(bytes.fromhex(v14_output["ergoTree"])) > 4096,
             "network": "mainnet",
             "creation_height": height,
             "maturity_ergo_height": maturity_h,
@@ -2158,6 +2174,7 @@ class ErgoMainnetClient:
                 "debtor_address": debtor_address,
                 "beneficiary_btc_address": beneficiary_btc_address,
                 "beneficiary_btc_spk_hex": btc_spk.hex(),
+                **binding,
                 "beneficiary_ergo_fallback_address": benef_erg_addr,
                 "min_sats": sats,
                 "min_confs": int(min_confs),

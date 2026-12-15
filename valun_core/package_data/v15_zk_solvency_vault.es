@@ -27,6 +27,7 @@
   //   #2: Long         — disclosedTotalLiabilities (action 1)
 
   val pedersenH = decodePoint(fromBase16("024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53"))
+  val minerFeeHash = fromBase16("e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375")
   val action    = getVar[Byte](0).getOrElse((-1).toByte)
 
   val keys        = SELF.R4[Coll[Byte]].get
@@ -72,13 +73,50 @@
       selfOut.tokens == SELF.tokens &&
       outR4 == keys &&
       outR7 == v15BillHash &&
-      outMeta.size == 3 &&
+      meta.size == 3 && outMeta.size == 3 &&
       outMeta(0) == minFloor &&
       outMeta(1) == maxBills &&
       outLiabOpt.isDefined &&
       selfOut.value >= minFloor
 
-    if (action == 0.toByte) {
+    // Tokenized vaults use R5 = [floor, max, active, settled] and a dedicated auth pool.
+    // Keep the three-field legacy vault disjoint. An unmarked bill proves no origin.
+    val billAuthId = if (SELF.tokens.size == 2) SELF.tokens(1)._1 else vaultNftId
+    val authSupplyIn = if (SELF.tokens.size == 2) SELF.tokens(1)._2 else 0L
+    val tokenized =
+      uniqueVaultInput && keys.size == 66 && v15BillHash.size == 32 &&
+      SELF.tokens.size == 2 && SELF.tokens(0)._2 == 1L && authSupplyIn >= 1L &&
+      selfOut.tokens.size == 2 && selfOut.tokens(0) == SELF.tokens(0) &&
+      selfOut.tokens(1)._1 == billAuthId &&
+      selfOut.propositionBytes == SELF.propositionBytes &&
+      outR4 == keys && outR7 == v15BillHash && outLiabOpt.isDefined &&
+      meta.size == 4 && outMeta.size == 4 &&
+      outMeta(0) == minFloor && outMeta(1) == maxBills && selfOut.value >= minFloor
+
+    if (action == 3.toByte) {
+      // Funded issuance. Apply the same 24-bit, 100000 nanoERG quantum as V16.
+      val bits = getVar[Coll[GroupElement]](3).getOrElse(Coll[GroupElement]())
+      val negHu = decodePoint(fromBase16("0369419fdf4bb8846fd3a8f3b1774f0be089e0a3067b14d38471c80ad1b8a5d434"))
+      val terms = billOut.R8[Coll[Byte]].getOrElse(Coll[Byte]())
+      val maturity = if (terms.size == 32) byteArrayToLong(terms.slice(0, 8)) else 0L
+      val issueOk =
+        tokenized && authSupplyIn > 1L && activeBills < maxBills &&
+        var1Opt.isDefined && hasBillOut && cNewBillOpt.isDefined &&
+        maturity > HEIGHT.toLong && maturity <= 2147481487L &&
+        blake2b256(billOut.propositionBytes) == v15BillHash &&
+        billOut.tokens.size == 1 && billOut.tokens(0)._1 == billAuthId && billOut.tokens(0)._2 == 1L &&
+        selfOut.tokens(1)._2 == authSupplyIn - 1L &&
+        selfOut.value >= SELF.value && outMeta(2) == activeBills + 1L &&
+        outMeta(3) == meta(3) && outLiab == cLiab.multiply(cNewBill).multiply(var1Pt) &&
+        bits.size == 24 &&
+        bits.slice(1, 24).fold(bits(0), { (a: GroupElement, b: GroupElement) => a.multiply(a).multiply(b) }) == cNewBill
+      if (issueOk) {
+        val rangeProof = bits.fold(sigmaProp(true), { (a: SigmaProp, b: GroupElement) =>
+          a && (proveDlog(b) || proveDlog(b.multiply(negHu)))
+        })
+        rangeProof && proveDlog(var1Pt) && proveDlog(bankHotPk)
+      } else sigmaProp(false)
+    } else if (action == 0.toByte) {
       // Action 0: Homomorphic Blinded Underwriting!
       // Spawns pinned V15 Dark-Pool Bill at OUTPUTS(1) & homomorphically adds its hidden commitment
       // C_newBill straight into vault R6: C_liab_out == C_liab_in * C_newBill * deltaR
@@ -109,6 +147,40 @@
         cLiab == pedersenH.exp(safeLiab.toBigInt).multiply(var1Pt)
 
       sigmaProp(solvencyOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
+    } else if (action == 7.toByte && INPUTS.size >= 2 && OUTPUTS.size >= 3) {
+      // Unilateral settlement. Only the bill deposit and optional bearer input fund fees.
+      // Var 1 = rG, var 2 = v. Both scripts verify the same opening and bearer.
+      val bill = INPUTS(1)
+      val payout = OUTPUTS(1)
+      val fee = OUTPUTS(2)
+      val bearer = bill.R5[GroupElement].get
+      val commitment = bill.R6[GroupElement].get
+      val terms = bill.R8[Coll[Byte]].get
+      val maturity = if (terms.size == 32) byteArrayToLong(terms.slice(0, 8)) else 0L
+      val recipient = proveDlog(bearer).propBytes
+      val escapeOk =
+        tokenized &&
+        INPUTS(0).id == SELF.id &&
+        (INPUTS.size == 2 || (INPUTS.size == 3 && INPUTS(2).tokens.size == 0 &&
+          INPUTS(2).propositionBytes == recipient)) &&
+        blake2b256(bill.propositionBytes) == v15BillHash &&
+        bill.tokens.size == 1 && bill.tokens(0)._1 == billAuthId && bill.tokens(0)._2 == 1L &&
+        selfOut.tokens(1)._2 == authSupplyIn + 1L &&
+        maturity > 0L && maturity <= HEIGHT.toLong - 2160L &&
+        var1Opt.isDefined && var2Long > 0L &&
+        commitment == pedersenH.exp(var2Long.toBigInt).multiply(var1Pt) &&
+        cLiab == outLiab.multiply(commitment) &&
+        activeBills > 0L && outMeta(2) == activeBills - 1L && outMeta(3) == meta(3) + 1L &&
+        SELF.value - selfOut.value == var2Long && selfOut.value >= 2000000L &&
+        payout.value == var2Long && payout.propositionBytes == recipient &&
+        blake2b256(fee.propositionBytes) == minerFeeHash &&
+        fee.value > 0L && fee.value <= 1500000L &&
+        (OUTPUTS.size == 3 || (OUTPUTS.size == 4 && OUTPUTS(3).propositionBytes == recipient)) &&
+        OUTPUTS.slice(1, OUTPUTS.size).forall({ (o: Box) =>
+          o.tokens.size == 0 && !(o.R4[Coll[Byte]].isDefined)
+        })
+
+      sigmaProp(escapeOk) && proveDlog(bearer) && proveDlog(var1Pt)
     } else {
       sigmaProp(false)
     }

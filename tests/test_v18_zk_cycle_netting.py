@@ -2,12 +2,12 @@
 
 Covers:
   1. Ergo 6.0.8 compiled manifest integrity & `package_data` byte-for-byte parity (all 19 contracts).
-  2. Real unmodified `ergo-6.0.8.jar` Sigma VM proof receipt (`30/30` passed, `18` adversarial rejections, `Range64`).
+  2. Real unmodified `ergo-6.0.8.jar` Sigma VM proof receipt (`31/31` passed, `19` adversarial rejections, `Range64`).
   3. NUMS generator `H` and exact inverse `-H` curve identity (`H + (-H) == O`).
   4. 3-node partial residual & 3-node 100% full cycle wipeout (zero auth token escape).
   5. 4-party $10,000,000 ($10M) CLS/DTCC benchmark (`98.0%` compression >= 96%, `$200K` residual < `$400K`,
      `$0` base money moved, 1 atomic Ergo L1 TX, zero plaintext amounts/names leaked inside ZK proof).
-  6. 8-node max-K cycle & strict `3 <= K <= 8` bounds (`K=2` and `K=9` rejected).
+  6. Mixed cycles up to 16 parties and strict lower and upper bounds.
   7. Independent rejection of EVERY adversarial forgery class by `verify_v18_blind_cycle_netting`.
 """
 
@@ -189,7 +189,7 @@ def test_v18_4party_10m_cls_demo_compression_privacy_and_adversarial_transcripts
         assert verify_v18_blind_cycle_netting(tr["tampered_proof"]) is False
 
 
-def test_v18_cycle_bounds_k2_k8_k9_and_unit_scale() -> None:
+def test_v18_cycle_bounds_k2_k8_k17_and_unit_scale() -> None:
     # K = 2 rejected
     with pytest.raises(ValueError):
         prove_v18_blind_cycle_netting(
@@ -199,12 +199,12 @@ def test_v18_cycle_bounds_k2_k8_k9_and_unit_scale() -> None:
             ]
         )
 
-    # K = 9 rejected
-    edges9 = [{"debtor": f"P{i}", "creditor": f"P{(i + 1) % 9}", "amount": 500} for i in range(9)]
+    # One over the new maximum must still be rejected.
+    edges17 = [{"debtor": f"P{i}", "creditor": f"P{(i + 1) % 17}", "amount": 500} for i in range(17)]
     with pytest.raises(ValueError):
-        prove_v18_blind_cycle_netting(edges9)
+        prove_v18_blind_cycle_netting(edges17)
 
-    # K = 8 max cycle succeeds and verifies!
+    # Retain the original eight-party unit-scale regression.
     edges8 = [
         {"debtor": f"Bank-{i}", "creditor": f"Bank-{(i + 1) % 8}", "amount": 1_000_000 + i * 10_000}
         for i in range(8)
@@ -370,12 +370,25 @@ def test_v18_cli_privacy_cycle_net_pure_ascii_and_http_endpoint(tmp_path: pathli
         assert body["metrics"]["compression_pct"] == 98.0
         assert body["metrics"]["net_residual_usd"] == 200_000.0
         assert body["metrics"]["base_money_moved_usd"] == 0.0
-        assert body["v18_covenant"]["ergo_tree_bytes"] == 2405
+        assert body["v18_covenant"]["ergo_tree_bytes"] == 1624
         assert verify_v18_blind_cycle_netting(body["proof"]) is True
         assert body["adversarial_summary"]["all_rejected"] is True
         assert verify_v18_blind_cycle_netting(body["adversarial_delta_zero_transcript"]["tampered_proof"]) is False
         assert verify_v18_blind_cycle_netting(body["adversarial_underflow_transcript"]["tampered_proof"]) is False
         assert verify_v18_blind_cycle_netting(body["adversarial_mismatched_delta_transcript"]["tampered_proof"]) is False
+
+        edges = [{"debtor": f"N{i}", "creditor": f"N{(i + 1) % 16}", "amount": 2 + i % 2} for i in range(16)]
+        request = urllib.request.Request(
+            f"{base}/bank/privacy/zk-cycle-net",
+            data=json.dumps({"edges": edges}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=60) as resp:
+            scaled = json.load(resp)
+        assert scaled["ok"] and scaled["metrics"]["parties_count"] == 16
+        assert scaled["metrics"]["surviving_edges"] == scaled["metrics"]["extinguished_edges"] == 8
+        assert scaled["metrics"]["ergo_l1_atomic_tx_count"] == 1
+        assert not scaled["metrics"]["exceeds_relay_size_floor"]
 
         with urllib.request.urlopen(f"{base}/openapi.json", timeout=10) as resp:
             oa = json.loads(resp.read().decode("utf-8"))
@@ -383,4 +396,88 @@ def test_v18_cli_privacy_cycle_net_pure_ascii_and_http_endpoint(tmp_path: pathli
         assert "/bank/attestation" in oa["paths"]
     finally:
         node.stop()
+
+
+@pytest.mark.parametrize("k", [9, 12, 16])
+def test_v18_scaled_mixed_cycle(k: int) -> None:
+    edges = [
+        {"debtor": f"B{i}", "creditor": f"B{(i+1) % k}", "amount": 1 if i % 2 else (1 << 64) - 1}
+        for i in range(k)
+    ]
+    proof = prove_v18_blind_cycle_netting(edges, seed=b"mixed-v18")
+    checked = verify_v18_blind_cycle_netting_detailed(proof)
+    assert checked["valid"] and checked["cycle_k"] == k
+    assert checked["range64_proofs_verified"] == 1 + (k + 1) // 2
+    assert checked["extinguished_edges"] == k // 2
+    assert proof["l1_covenant_binding"]["auth_tokens_burned"] == k // 2
+    assert proof["l1_covenant_binding"]["ergo_l1_atomic_tx_count"] == 1
+    if k == 16:
+        proof["edges"].append(copy.deepcopy(proof["edges"][0]))
+        proof["edges_count"] = 17
+        assert verify_v18_blind_cycle_netting_detailed(proof)["reason"] == "invalid_cycle_length_17"
+    edges[0]["amount"] = 1 << 64
+    with pytest.raises(ValueError, match="exceeds"):
+        prove_v18_blind_cycle_netting(edges)
+
+
+def test_v18_large_transcript_is_not_an_atomic_relay_claim() -> None:
+    edges = [{"debtor": f"N{i}", "creditor": f"N{(i+1) % 10}", "amount": 3} for i in range(10)]
+    proof = prove_v18_blind_cycle_netting(edges, delta=1, seed=b"too-many-survivors")
+    assert verify_v18_blind_cycle_netting(proof)
+    binding = proof["l1_covenant_binding"]
+    assert binding["ergo_l1_atomic_tx_count"] is None and binding["exceeds_relay_size_floor"]
+    binding["ergo_l1_atomic_tx_count"] = 1
+    assert verify_v18_blind_cycle_netting_detailed(proof)["reason"] == "oversize_atomic_claim"
+    binding["ergo_l1_atomic_tx_count"] = None
+    binding["exceeds_relay_size_floor"] = False
+    assert verify_v18_blind_cycle_netting_detailed(proof)["reason"] == "relay_size_flag_mismatch"
+
+
+def test_v18_signed_cost_and_size_receipts() -> None:
+    vm = json.loads((CONTRACTS_DIR / V18_VM_PROOFS_FILENAME).read_text(encoding="utf-8"))
+    assert vm["combined_vm"] == {
+        "positive_cases": 40, "adversarial_rejections": 25, "cases_passed": 65, "cases_total": 65,
+    }
+    extra = vm["scaling"]["results"]
+    assert len(extra) == 34 and all(r["passed"] for r in extra)
+    assert sum(r["expect_ok"] for r in extra) == 28
+    assert all(r["sigma_result"] == "TrivialProp(False)" for r in extra if not r["expect_ok"])
+    bench = vm["benchmark"]
+    assert bench["adv14_exceeds_max_k8_rejected"]
+    assert not bench["jar_codes"]["matching"]
+    assert set(bench["prover_rejections"]) == {"balanced_digit_2", "inflated_without_vector"}
+    assert all(r["control_proof_rejected"] for r in bench["prover_rejections"].values())
+    profiles = bench["profiles"]
+    for label, p in profiles.items():
+        k = p["k"]
+        assert len(p["verified_costs"]) == len(p["extension_bytes"]) == len(p["proof_bytes"]) == k + 1
+        assert p["cycle_jit"] == sum(p["reduction_costs"][:-1])
+        assert p["cycle_proof_bytes"] == sum(p["proof_bytes"][:-1])
+        assert p["cycle_jit"] < sum(p["verified_costs"]) <= p["stateful_cost"]
+        assert p["stateful_cost"] < min(p["max_tx_cost"], p["max_block_cost"])
+        assert p["transaction_bytes"] < p["max_block_bytes"]
+        assert p["fits_policy"] == (p["transaction_bytes"] <= p["max_tx_bytes"]) == (p["surviving"] <= 9)
+        if label.startswith("binary_v1_"):
+            assert p["tree_blake2b256"] == vm["contract"]["ergo_tree_blake2b256"]
+    assert profiles["base4_v1_k4"]["extension_bytes"][1] == 1066
+    assert profiles["base8_v1_k4"]["extension_bytes"][1] == 736
+    assert profiles["base4_v1_k4"]["proof_bytes"][1] == 6424
+    assert profiles["base8_v1_k4"]["proof_bytes"][1] == 9016
+    for k in (4, 8):
+        before, after = (profiles[f"{v}_v1_k{k}"] for v in ("baseline", "binary"))
+        assert after["cycle_jit"] < before["cycle_jit"]
+        assert after["stateful_cost"] < before["stateful_cost"]
+        assert after["transaction_bytes"] < before["transaction_bytes"]
+        assert after["proof_bytes"] == before["proof_bytes"]
+        assert after["extension_bytes"][0] == 4272 < before["extension_bytes"][0]
+    for k in (12, 16):
+        p = profiles[f"binary_v1_k{k}_s{k // 2}"]
+        assert p["fits_policy"] and p["surviving"] == k // 2
+        assert p["reduction_costs"][:-1] == [r["cost"] for r in extra if r["name"].startswith(f"v18_k{k}_")]
+        for i in range(1, k):
+            assert p["proof_bytes"][i] == (0 if i % 2 else 5656)
+            assert p["extension_bytes"][i] == (7 if i % 2 else 2122)
+    assert profiles["binary_v1_k16_s9"]["fits_policy"]
+    assert not profiles["binary_v1_k16_s10"]["fits_policy"]
+    assert not profiles["binary_v1_k16_s16"]["fits_policy"]
 

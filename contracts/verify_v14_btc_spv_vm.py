@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import shutil
 import struct
@@ -35,7 +36,7 @@ from contracts._vm_proof_helpers import (
     assert_sigma_prop_exact,
     build_op_return_btc_tx_and_merkle,
 )
-from valun_core.btc_spv import ScorexBatchAVLProver, parse_btc_header
+from valun_core.btc_spv import V14_WORK_PER_SUCCESSOR, ScorexBatchAVLProver, header_work, parse_btc_header
 from valun_core.cbor import blake2b256
 from valun_core.ergo_tx import (
     ERGO_MINER_FEE_TREE_HEX,
@@ -49,6 +50,7 @@ from valun_core.ergo_tx import (
     sigma_coll_long,
 )
 from valun_core.schnorr import KeyPair
+from valun_core.taproot import Settlement
 
 ERGO_JAR = pathlib.Path(r"C:\Users\fitzd\ergo-mainnet\ergo-6.0.8.jar")
 CONTRACTS_DIR = ROOT / "contracts"
@@ -57,8 +59,8 @@ FIXTURE_PATH = CONTRACTS_DIR / "btc_mainnet_980061_spv_fixture.json"
 RETARGET_FIXTURE_PATH = CONTRACTS_DIR / "btc_mainnet_977760_retarget_fixture.json"
 PROOFS_OUT = CONTRACTS_DIR / "V14_BTC_SPV_VM_PROOFS.json"
 PKG_DATA = ROOT / "valun_core" / "package_data"
-API_PORT = 19071
-P2P_PORT = 19048
+API_PORT = int(os.environ.get("VALUN_ERGO_API_PORT", "19071"))
+P2P_PORT = int(os.environ.get("VALUN_ERGO_P2P_PORT", "19048"))
 API_KEY = "valun-v14-btc-spv-vm"
 
 RSBTC_TOKEN_ID = "7a51950e5f548549ec1aa63ffdc38279505b11e7e803d01bcf8347e0123c88b0"
@@ -131,6 +133,9 @@ def run_suite() -> dict:
     relay_meta = manifest["contracts"]["v14_bitcoin_header_relay.es"]
     relay_tree = relay_meta["ergo_tree_hex"]
     relay_src = (CONTRACTS_DIR / "v14_bitcoin_header_relay.es").read_text(encoding="utf-8")
+    for src, meta in ((v14_src, v14_meta), (relay_src, relay_meta)):
+        if hashlib.sha256(src.encode()).hexdigest() != meta["source_sha256"]:
+            raise ValueError("stale manifest, recompile before running VM proofs")
 
     btc_height = int(fx["btc_height"])
     paid_sats = int(fx["value_sats"])
@@ -197,7 +202,8 @@ def run_suite() -> dict:
     v14_in = make_v14_box()
     v14_in_id32 = bytes.fromhex(v14_in["boxId"])
 
-    # Build consensus-valid Bitcoin TX + paired coinbase + 108B Scorex AVL record bound to v14_in.boxId (T2-01!)
+    # Synthetic settlement and paired coinbase with a real Scorex proof. The
+    # historical block supplies example fields only. Its Merkle root differs.
     spv_pkg = build_op_return_btc_tx_and_merkle(
         expected_spk=expected_spk,
         paid_sats=paid_sats,
@@ -222,7 +228,10 @@ def run_suite() -> dict:
         "4": sigma_byte(1),
     }
 
-    def make_relay_box(*, tip_height: int = btc_height + 5, nft_id: str = relay_nft, digest33: bytes = avl_digest33) -> dict:
+    def make_relay_box(
+        *, tip_height: int = btc_height + 5, nft_id: str = relay_nft, digest33: bytes = avl_digest33,
+        tip_work: int = (1 << 80) + 5 * header_work(0x1702D0A3), record_size: int = 108,
+    ) -> dict:
         return make_ergo_box(
             value=10_000_000,
             ergo_tree_hex=relay_tree,
@@ -232,8 +241,8 @@ def run_suite() -> dict:
                 "R4": sigma_coll_byte(block_hash_internal),
                 "R5": sigma_coll_long([tip_height, 0x1702D0A3, 1796000000]),
                 "R6": sigma_coll_long([1797200000]),
-                "R7": sigma_big_int(1 << 80),
-                "R8": sigma_avl_tree(digest33, tree_flags=0x07, key_length=8, value_length_opt=108),
+                "R7": sigma_big_int(tip_work),
+                "R8": sigma_avl_tree(digest33, tree_flags=0x07, key_length=8, value_length_opt=record_size),
             },
             tx_id_hex="d1" * 32,
             index=0,
@@ -242,17 +251,20 @@ def run_suite() -> dict:
     fee_box = make_ergo_box(value=1_100_000, ergo_tree_hex=ERGO_MINER_FEE_TREE_HEX, creation_height=1_937_800, index=1)
     sponsor_in = make_ergo_box(value=1_100_000, ergo_tree_hex=debtor_tree, creation_height=1_937_700, tx_id_hex="f9" * 32, index=1)
     cases: list[dict] = []
+    # Keep the pinned v0.9.4 receipt intact and report additional proofs separately.
+    finality_cases: list[dict] = []
 
-    def run_case(name: str, script_src: str, adversarial: bool, ctx: dict, check_fn, *, allow_error: bool = False) -> None:
+    def run_case(name: str, script_src: str, adversarial: bool, ctx: dict, check_fn, *, allow_error: bool = False,
+                 results: list[dict] = cases) -> None:
         if not adversarial:
             assert_fixture_balanced(ctx)
         st, r = exec_v6(script_src, ctx)
         val, cost, summary = fmt_res(st, r)
-        if allow_error and st != 200:
+        if adversarial and allow_error and st == 400:
             ok = True
         else:
             ok = bool(st == 200 and val and check_fn(val))
-        cases.append({"case": name, "adversarial": adversarial, "passed": ok, "cost": cost, "result": summary})
+        results.append({"case": name, "adversarial": adversarial, "passed": ok, "cost": cost, "result": summary})
         print(f"[{'PASS' if ok else 'FAIL'}] {name:56s} | cost={str(cost):>6s} | {summary}")
 
     relay_ok = make_relay_box(tip_height=btc_height + 5)
@@ -382,6 +394,57 @@ def run_suite() -> dict:
     run_case("v14_reject_diverted_self_funded_fee_output", v14_src, True, make_ergo_like_context(
         height=maturity_h, boxes_to_spend=[v14_in], outputs=[agent_seize, fake_fee], extension={"4": sigma_byte(2)},
     ), lambda v: assert_sigma_prop_exact(v, expect_trivial=False))
+
+    # Regenerate the matching tag and AVL proof for each changed box/record.
+    # All failures below must yield TrivialProp(False), never HTTP errors.
+    base = 1 << 80
+    floor = 5 * V14_WORK_PER_SUCCESSOR
+    obligation = Settlement(blake2b256(b"fixture issuance"), blake2b256(b"fixture vault"),
+                            work_pred_hash, paid_sats, maturity_h)
+    p2tr = obligation.scriptpubkey(agent_benef.pubkey[1:])
+
+    def check_finality(
+        name: str, accept: bool, *, block_work: int = base, tip_work: int = base + floor,
+        successors: int = 5, min_confs: int = 6, size: int = 108, spk: bytes = expected_spk,
+    ) -> None:
+        bill = make_v14_box(spk=spk, min_confs=min_confs)
+        payment = build_op_return_btc_tx_and_merkle(
+            expected_spk=spk, paid_sats=paid_sats, bill_box_id32=bytes.fromhex(bill["boxId"]),
+            work_pred_hash32=work_pred_hash,
+        )
+        record = (block_hash_internal + payment["merkle_root_internal"] +
+                  block_work.to_bytes(32, "big") + val108[96:size])
+        digest, proof = build_single_entry_scorex_avl(key8, record)
+        relay = make_relay_box(tip_height=btc_height + successors, digest33=digest,
+                               tip_work=tip_work, record_size=size)
+        ctx = make_ergo_like_context(
+            height=1_937_800, boxes_to_spend=[bill], data_boxes=[relay], outputs=[debtor_full],
+            extension={
+                "0": sigma_coll_byte(payment["stripped_tx"]),
+                "1": sigma_coll_byte(payment["tx_sibs"]),
+                "2": sigma_coll_byte(payment["cb_packed"]),
+                "3": sigma_coll_byte(struct.pack(">QQQ", btc_height, 1, 0) + proof),
+                "4": sigma_byte(1),
+            },
+        )
+        assert_fixture_balanced(ctx)
+        run_case("v14_finality_" + name, v14_src, not accept, ctx,
+                 lambda v: assert_sigma_prop_exact(v, expect_trivial=accept), results=finality_cases)
+
+    check_finality("p2tr_exact_floor", True, spk=p2tr)
+    check_finality("legacy96_exact_floor", True, size=96)
+    check_finality("payment_at_tip", True, successors=0, min_confs=1, tip_work=base)
+    check_finality("extra_depth_reaches_floor", True, successors=10)
+    check_finality("reject_one_unit_short", False, tip_work=base + floor - 1, spk=p2tr)
+    check_finality("reject_legacy96_one_unit_short", False, size=96, tip_work=base + floor - 1)
+    check_finality("reject_low_difficulty", False, successors=10, tip_work=base + 10 * header_work(0x1D00FFFF))
+    check_finality("reject_frozen", False, tip_work=base)
+    check_finality("reject_regression", False, tip_work=base - 1)
+    check_finality("reject_zero_block_work", False, block_work=0)
+    check_finality("reject_signed_block_work", False, block_work=(1 << 256) - 1)
+    check_finality("reject_inconsistent_tip", False, successors=0, min_confs=1, tip_work=base + 1)
+    check_finality("reject_p2tr_short", False, spk=p2tr[:-1])
+    check_finality("reject_p2tr_bad_push", False, spk=b"\x51\x1f" + p2tr[2:])
 
     # ------------------------------------------------------------------
     # T2-02 & T2-03: REAL BITCOIN MAINNET RETARGET #977,760 (485 * 2016)
@@ -531,12 +594,19 @@ def run_suite() -> dict:
     bad_ctx["preHeader"]["timestamp"] = (int(info_61["n_time"]) + 600) * 1000
     run_case("v14_relay_t2_03_reject_tampered_reorg_avl_proof", relay_src, True, bad_ctx, lambda v: assert_sigma_prop_exact(v, expect_trivial=False), allow_error=True)
 
-    passed = sum(1 for c in cases if c["passed"])
-    adv_passed = sum(1 for c in cases if c["adversarial"] and c["passed"])
+    def counts(rows: list[dict]) -> dict:
+        return {
+            "cases_total": len(rows),
+            "cases_passed": sum(c["passed"] for c in rows),
+            "adversarial_rejections": sum(c["adversarial"] and c["passed"] for c in rows),
+        }
+
     return {
         "schema": "valun-v14-btc-spv-vm-proofs/2",
         "compiler": manifest["compiler"],
         "tree_version": 3,
+        "settlement_fixture": "Synthetic tagged payments and relay states using historical block fields",
+        "min_work_per_required_successor": str(V14_WORK_PER_SUCCESSOR),
         "relay_abi_credit": "Composes with MIT a-shannon/ergo-bitcoin-spv BitcoinHeaderRelay (108B cross-epoch authenticated AvlTree 0x07)",
         "real_bitcoin_mainnet_proof_fixture": {
             "btc_height": btc_height,
@@ -559,10 +629,10 @@ def run_suite() -> dict:
             "ergo_tree_blake2b256": relay_meta["ergo_tree_blake2b256"],
             "p2s_address": relay_meta["p2s_address"],
         },
-        "cases_total": len(cases),
-        "cases_passed": passed,
-        "adversarial_rejections": adv_passed,
+        **counts(cases),
         "cases": cases,
+        "finality": {**counts(finality_cases), "cases": finality_cases},
+        "combined": counts(cases + finality_cases),
     }
 
 
@@ -626,8 +696,10 @@ scorex {{
                 "btc_mainnet_977760_retarget_fixture.json",
             ):
                 shutil.copy2(CONTRACTS_DIR / fn, PKG_DATA / fn)
-            print(f"\nSUMMARY: {result['cases_passed']}/{result['cases_total']} V14 IRONCLAD VM proofs PASSED ({result['adversarial_rejections']} adversarial exploits rejected)")
-            return 0 if result["cases_passed"] == result["cases_total"] else 1
+            total = result["combined"]
+            print(f"\nSUMMARY: {total['cases_passed']}/{total['cases_total']} V14 VM proofs passed "
+                  f"({total['adversarial_rejections']} adversarial rejections)")
+            return 0 if total["cases_passed"] == total["cases_total"] else 1
         finally:
             proc.terminate()
             try:

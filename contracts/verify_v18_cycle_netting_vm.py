@@ -1,33 +1,21 @@
-"""Formal & Adversarial Ergo 6.0.8 Sigma VM Verification for V18 Zero-Knowledge Multilateral Cycle Netting.
+"""Offline V18 covenant verification against the unmodified Ergo 6.0.8 jar.
 
-Boots real unmodified `C:\\Users\\fitzd\\ergo-mainnet\\ergo-6.0.8.jar` offline (127.0.0.1, zero peers)
-and executes 31 real Sigma VM scenarios (12 strictly balanced positive Leader/Follower/Action-1 paths
-+ 19 adversarial exploit rejections) directly inside `/script/executeWithContext` (treeVersion=1):
+Run from a checkout containing ca85eb7. The node binds only to loopback, with
+VALUN_ERGO_API_PORT and VALUN_ERGO_P2P_PORT defaulting to 19110 and 19111.
+For fully offline builds, point VALUN_SCALA_DIR at the three pinned Scala 2.12.20
+compiler jars named below. Otherwise only the compiler dependencies are downloaded.
 
-  - True 64-bit native Ergo L1 `Range64` proofs (`unit = 1`, 64x `COR(ProveDlog(C_b), ProveDlog(C_b * -H))`):
-      * Leader (`INPUTS(0)`) proves `C_delta * (-H)` in `[0, 2^64 - 1]` (`Delta >= 1`) + surviving
-        `OUTPUTS(0).R5` in `[0, 2^64 - 1]` (128 CORs + K DLogs!)
-      * Every surviving Follower (`INPUTS(i)`) proves `OUTPUTS(i).R5` in `[0, 2^64 - 1]` (64 CORs!)
-  - Positive proofs cover:
-      * 3-node partial residual compression (Leader + Follower 1 + Follower 2)
-      * 3-node 100% full cycle wipeout & atomic `authTokenId` burn (Leader + Follower)
-      * 4-party `$10,000,000` (`$10M`) mixed cycle (`$2.60M -> $2.50M -> $2.45M -> $2.45M`, `Delta = $2.45M`,
-        `98.0%` compression leaving `$0.15M, $0.05M, $0, $0` in 1 atomic L1 TX - Leader + surviving + extinguished Followers!)
-      * Action 1 bilateral cooperative extinguish + maturity collateral release
-  - Hostile exploit rejections cover all 17 Operation Ironclad attack classes (Delta=0 no-op, negative
-    residual underflow, mismatched Delta inflation, broken/K=2 cycle, duplicate node/billId replay,
-    unauthenticated fake bill, blinding cheat, ERG collateral & miner-fee siphon, fake extinguish
-    redirect & auth-token escape, forged 2*H bit commitment, spoofed non-V18 leader, self-loop, and
-    cross-action leader hijack).
-
-Writes `contracts/V18_CYCLE_NETTING_VM_PROOFS.json` and syncs ONLY `v18_zk_cycle_netting.es`,
-`V18_CYCLE_NETTING_VM_PROOFS.json`, and `COMPILED_MANIFEST.json` into `valun_core/package_data/`.
+The original 31-case receipt remains separate from 34 additional VM reductions.
+V18Signed.scala signs synthetic transactions, verifies every proof after a wire
+round trip and runs the node's stateless and stateful checks. Only metrics leave
+the test driver. No wallet, private network state or transaction submission.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -36,14 +24,15 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from contracts._escape_hatch_vm import replay_recovery_suite, run_recovery_suite
 from contracts._vm_proof_helpers import (
     assert_fixture_balanced,
     assert_sigma_prop_exact,
-    build_l1_range24_bit_commitments,
     count_cor_nodes,
 )
 from valun_core.cbor import blake2b256
@@ -68,8 +57,8 @@ CONTRACTS_DIR = ROOT / "contracts"
 MANIFEST_PATH = CONTRACTS_DIR / "COMPILED_MANIFEST.json"
 PROOFS_OUT = CONTRACTS_DIR / "V18_CYCLE_NETTING_VM_PROOFS.json"
 PKG_DATA = ROOT / "valun_core" / "package_data"
-API_PORT = 19078
-P2P_PORT = 19055
+API_PORT = int(os.getenv("VALUN_ERGO_API_PORT", "19078"))
+P2P_PORT = int(os.getenv("VALUN_ERGO_P2P_PORT", "19055"))
 API_KEY = "valun-v18-cycle-netting-vm"
 V18_RANGE_BITS = 64
 V18_UNIT_SCALE = 1
@@ -98,7 +87,7 @@ def sigma_kind(val: dict) -> str:
         return f"TrivialProp({val['condition']})"
     cors = count_cor_nodes(val)
     if "op" in val:
-        op_map = {152: "CAND", -106: "CAND", 151: "COR", -105: "COR", -51: "ProveDlog", 205: "ProveDlog"}
+        op_map = {150: "CAND", -106: "CAND", 151: "COR", -105: "COR", -51: "ProveDlog", 205: "ProveDlog"}
         name = op_map.get(val["op"], str(val["op"]))
         if name == "ProveDlog" and "h" in val:
             return f"ProveDlog({val['h'][:12]}...)"
@@ -108,22 +97,324 @@ def sigma_kind(val: dict) -> str:
     return str(val)[:60]
 
 
-def build_range64_bits(value: int, blinding_r: int) -> list[bytes]:
-    return build_l1_range24_bit_commitments(
-        value,
-        blinding_r,
-        unit=V18_UNIT_SCALE,
-        bit_length=V18_RANGE_BITS,
+def build_range64_bits(
+    value: int, blinding_r: int, witnesses: list[int] | None = None, width: int = 1,
+) -> list[bytes]:
+    """Synthetic VM fixtures only. Retain the digit witnesses for the actual Sigma prover."""
+    if not 0 <= value < 2**64:
+        raise ValueError("out of range")
+    count = (64 + width - 1) // width
+    masks = []
+    acc = 0
+    for i in range(count - 1):
+        mask = int.from_bytes(blake2b256(f"fixture:{width}:{blinding_r}:{i}".encode()), "big") % (N - 1) + 1
+        masks.append(mask)
+        acc = ((acc << width) + mask) % N
+    masks.append((blinding_r - (acc << width)) % N)
+    if witnesses is not None:
+        witnesses.extend(masks)
+    return [
+        fast_pedersen_commit((value >> (width * (count - i - 1))) % (1 << width), mask)[0]
+        for i, mask in enumerate(masks)
+    ]
+
+
+def signed_request(fx: dict, tree: str | None = None, *, legacy: bool = False) -> dict:
+    # The jar's empty state has an upcoming block at height 1. Use fresh synthetic
+    # box IDs at that height, keeping all registers, amounts and scripts unchanged.
+    def at_genesis(b):
+        script = tree if tree and b["ergoTree"] == fx["in_boxes"][0]["ergoTree"] else b["ergoTree"]
+        return make_ergo_box(value=b["value"], ergo_tree_hex=script, creation_height=1,
+                             assets=b["assets"], registers=b["additionalRegisters"],
+                             tx_id_hex=b["transactionId"], index=b["index"])
+
+    leader = dict(fx["leader_ext"])
+    if not legacy:
+        del leader["3"]
+    ctx = make_ergo_like_context(height=1, boxes_to_spend=list(map(at_genesis, fx["inputs"])),
+                                 outputs=list(map(at_genesis, fx["outputs"])), extension=leader)
+    ctx["preHeader"]["version"] = 4
+    ctx["scriptVersion"] = 3
+    for inp, ext in zip(ctx["spendingTransaction"]["inputs"], [leader, *fx["follower_exts"], {}], strict=True):
+        inp["spendingProof"]["extension"] = dict(ext)
+    assert_fixture_balanced(ctx)
+    return {"context": ctx, "keys": [[format(x, "x") for x in row] for row in fx["keys"]]}
+
+
+@contextmanager
+def offline_node():
+    api_key_hash = hashlib.blake2b(API_KEY.encode("utf-8"), digest_size=32).hexdigest()
+    with tempfile.TemporaryDirectory(prefix="valun-v18-vm-", dir=ROOT) as tmp:
+        tp = pathlib.Path(tmp)
+        (tp / "data").mkdir(parents=True, exist_ok=True)
+        conf_path = tp / "offline.conf"
+        conf_path.write_text(
+            f"""
+ergo {{
+  directory = "{(tp / 'data').as_posix()}"
+  node {{
+    mining = false
+    offlineGeneration = true
+    useExternalMiner = false
+  }}
+}}
+scorex {{
+  network {{
+    bindAddress = "127.0.0.1:{P2P_PORT}"
+    knownPeers = []
+    maxConnections = 0
+  }}
+  restApi {{
+    bindAddress = "127.0.0.1:{API_PORT}"
+    apiKeyHash = "{api_key_hash}"
+  }}
+}}
+""".strip(),
+            encoding="utf-8",
+        )
+        proc = subprocess.Popen(
+            ["java", "-Xmx1G", "-jar", str(ERGO_JAR), "--mainnet", "-c", str(conf_path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            cwd=tp,
+        )
+        try:
+            ready = False
+            deadline = time.monotonic() + 45.0
+            node_version = ""
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    print(f"ERGO_NODE_EXITED_EARLY code={proc.returncode}", file=sys.stderr)
+                    raise RuntimeError("offline node unavailable")
+                st, info = http_json("GET", "/info", timeout=3.0)
+                if st == 200 and isinstance(info, dict):
+                    node_version = str(info.get("appVersion") or "").strip()
+                    if node_version != "6.0.8":
+                        print(f"ERROR: expected Ergo appVersion 6.0.8, got {node_version!r}", file=sys.stderr)
+                        raise RuntimeError("offline node unavailable")
+                    ready = True
+                    break
+                time.sleep(0.5)
+            if not ready:
+                print("ERROR: Ergo 6.0.8 offline VM did not boot", file=sys.stderr)
+                raise RuntimeError("offline node unavailable")
+
+            yield node_version, tp
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except Exception:
+                proc.kill()
+
+
+def compile_script(src: str, version: int = 1) -> dict:
+    status, address = http_json("POST", "/script/p2sAddress", {"source": src, "treeVersion": version})
+    if status != 200:
+        raise ValueError(str(address)[:800])
+    status, res = http_json("GET", "/script/addressToTree/" + address["address"])
+    if status != 200:
+        raise ValueError(str(res)[:800])
+    tree = bytes.fromhex(res["tree"])
+    assert tree[0] & 7 == version
+    return {
+        "source_sha256": hashlib.sha256(src.encode()).hexdigest(),
+        "p2s_address": address["address"],
+        "ergo_tree_hex": tree.hex(),
+        "ergo_tree_bytes": len(tree),
+        "ergo_tree_blake2b256": blake2b256(tree).hex(),
+    }
+
+
+# The Scala tools compile only the small test driver. Only the supplied node
+# jar and the freshly compiled driver classes are on its runtime classpath.
+SCALA_21220 = {
+    "scala-compiler": "c88676d75c69721b717ea6c441ece04fff262abab9d210a2936abc2be3731fa2",
+    "scala-library": "4d8a8f984cce31a329a24f10b0bf336f042cb62aeb435290a1b20243154cfccb",
+    "scala-reflect": "5f1914cdc7a70580ea6038d929ebb25736ecf2234f677e2d47f8a4b2bc81e1fb",
+}
+
+
+def sign_and_verify(tp, requests):
+    tools = pathlib.Path(os.getenv("VALUN_SCALA_DIR", str(tp))).resolve()
+    jars = []
+    for name, digest in SCALA_21220.items():
+        path = tools / (name + ".jar")
+        if "VALUN_SCALA_DIR" not in os.environ:
+            url = f"https://repo.maven.apache.org/maven2/org/scala-lang/{name}/2.12.20/{name}-2.12.20.jar"
+            with urllib.request.urlopen(url, timeout=60) as response:
+                path.write_bytes(response.read())
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"unexpected Scala 2.12.20 compiler dependency: {path}")
+        jars.append(str(path))
+    classes = tp / "driver"
+    classes.mkdir()
+    subprocess.run(
+        ["java", "-cp", os.pathsep.join(jars), "scala.tools.nsc.Main", "-classpath",
+         os.pathsep.join([jars[1], str(ERGO_JAR)]), "-d", str(classes), str(CONTRACTS_DIR / "V18Signed.scala")],
+        check=True, cwd=tp, timeout=90,
     )
+    result = subprocess.run(
+        ["java", "-Xmx1G", "-cp", os.pathsep.join([str(classes), str(ERGO_JAR)]), "V18Signed"],
+        input="".join(json.dumps(req) + "\n" for req in requests.values()),
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=tp, timeout=300,
+    )
+    if result.returncode:
+        raise RuntimeError("\n".join(line[:250] for line in result.stderr.splitlines()[:18]))
+    lines = result.stdout.splitlines()
+    codes, = [json.loads(line[6:]) for line in lines if line.startswith("CODES ")]
+    rows = [json.loads(line[4:]) for line in lines if line.startswith("V18 ")]
+    return codes, dict(zip(requests, rows, strict=True))
+
+
+def radix_source(source: str, width: int) -> str:
+    """Change only the shared Range64 helper. Radix 8 has a binary high digit."""
+    n = (64 + width - 1) // width
+    scaled = "a"
+    for _ in range(width):
+        scaled = f"{scaled}.multiply({scaled})"
+    source = source.replace("proof.size == 64", f"proof.size == {n}")
+    source = source.replace("proof.slice(1, 64)", f"proof.slice(1, {n})")
+    source = source.replace("a.multiply(a).multiply(p)", scaled + ".multiply(p)")
+    if width == 3:
+        source = source.replace(
+            "proof.fold(sigmaProp(true)",
+            "proof.slice(1, 22).fold(proveDlog(proof(0)) || proveDlog(proof(0).multiply(negH))",
+        )
+    branches = " || ".join("proveDlog(p" + ".multiply(negH)" * d + ")" for d in range(2**width))
+    return source.replace("proveDlog(p) || proveDlog(p.multiply(negH))", branches)
+
+
+def fold_variants(source):
+    i = source.index("      val recon = proof.slice")
+    j = source.index("    } else sigmaProp(false)\n  }", i)
+    fused = source[:i] + """      val top = proof(0)
+      val first = proveDlog(top) || proveDlog(top.multiply(negH))
+      val state = proof.slice(1, 64).fold((top, first), { (s: (GroupElement, SigmaProp), p: GroupElement) =>
+        (s._1.multiply(s._1).multiply(p), s._2 && (proveDlog(p) || proveDlog(p.multiply(negH))))
+      })
+      if (state._1 == target) state._2 else sigmaProp(false)
+""" + source[j:]
+    constants = source.replace("== 64", "== digitCount").replace("slice(1, 64)", "slice(1, digitCount)")
+    constants = constants.replace("  val negH ", "  val digitCount = 64\n  val negH ")
+    return {"fused": fused, "constants": constants}
+
+
+def baseline_source(name: str) -> str:
+    return subprocess.check_output(
+        ["git", "show", f"ca85eb735be7fcf8360fa751dbbf2fe38c77bc35:contracts/{name}"], cwd=ROOT
+    ).decode("utf-8")
+
+
+def benchmark(tp, source, build, parties, fx4, fx8, fx3, inflated, scaled):
+    base = baseline_source("v18_zk_cycle_netting.es")
+    unsigned = source.replace("k >= 3 && k <= 16",
+                              "k.toBigInt.toUnsigned >= 3.toBigInt.toUnsigned && k.toBigInt.toUnsigned <= 16.toBigInt.toUnsigned")
+    scripts = {"baseline": base, "binary": source, "base4": radix_source(source, 2),
+               "base8": radix_source(source, 3), "unsigned_k": unsigned}
+    scripts.update(fold_variants(source))
+    requests = {}
+    profiles = {}
+
+    def add(label, variant, version, fixture, *, fits=True):
+        meta = compile_script(scripts[variant], version)
+        requests[label] = signed_request(fixture, meta["ergo_tree_hex"], legacy=(variant == "baseline"))
+        profiles[label] = {
+            "tree_version": version, "tree_bytes": meta["ergo_tree_bytes"],
+            "tree_blake2b256": meta["ergo_tree_blake2b256"],
+            "k": fixture["k"], "surviving": sum(b is not None for b in fixture["out_bits"]),
+            "fits_policy": fits,
+        }
+
+    for variant in ("baseline", "binary"):
+        for version in (1, 3):
+            for fx in (fx4, fx8):
+                add(f"{variant}_v{version}_k{fx['k']}", variant, version, fx)
+    for width in (2, 3):
+        fx = build(tag="fx4-10m-mixed", parties=parties[:4], width=width,
+                   amounts=[260_000_000, 250_000_000, 245_000_000, 245_000_000], delta=245_000_000)
+        for version in (1, 3):
+            add(f"base{1 << width}_v{version}_k4", f"base{1 << width}", version, fx)
+    add("unsigned_k_v3_k4", "unsigned_k", 3, fx4)
+    for variant in ("constants", "fused"):
+        for version in (1, 3):
+            add(f"{variant}_v{version}_k4", variant, version, fx4)
+
+    # The historical K=9 over-limit case still runs against its own original covenant.
+    legacy = build(tag="fx9-over-max", parties=[KeyPair.from_seed(f"v18-over9-party-{i}".encode()) for i in range(9)],
+                   amounts=[500_000] * 9, delta=500_000)
+    ctx = signed_request(legacy, compile_script(base)["ergo_tree_hex"], legacy=True)["context"]
+    st, resp = http_json("POST", "/script/executeWithContext", {
+        "script": base, "env": {}, "namedConstants": {}, "treeVersion": 1, "context": ctx,
+    })
+    assert st == 200 and assert_sigma_prop_exact(resp["value"], expect_trivial=False)
+
+    for (k, survivors), fx in scaled.items():
+        add(f"binary_v1_k{k}_s{survivors}", "binary", 1, fx, fits=survivors <= 9)
+
+    quad = build(tag="scale-16-8", parties=parties[:16], width=2,
+                 amounts=scaled[16, 8]["amounts"], delta=500_000)
+    add("base4_v1_k16_s8", "base4", 1, quad)
+
+    # 100000 contains a 10 pair. Replace it by 02 without changing Horner's sum.
+    # The last changed commitment now needs an unknown DLog for BOTH branches.
+    bad = signed_request(fx3)
+    digits = fx3["out_bits"][1].copy()
+    i = f"{100_000:064b}".index("10")
+    for j, shift in ((i, -1), (i + 1, 2)):
+        digits[j] = encode_point(_point_add(decode_point(digits[j]), _point_mul(shift % N, H_POINT)))
+    ext = bad["context"]["spendingTransaction"]["inputs"][1]["spendingProof"]["extension"]
+    ext["4"] = sigma_coll_group_element(digits)
+    requests["balanced_digit_2"] = dict(bad, reject=1)
+    requests["inflated_without_vector"] = dict(signed_request(dict(fx3, outputs=inflated)), reject=0)
+
+    for req in requests.values():
+        if "reject" in req:
+            req["control"] = signed_request(fx3)["context"]
+
+    codes, rows = sign_and_verify(tp, requests)
+    assert not codes["matching"]
+    for label, profile in profiles.items():
+        row = rows.pop(label)
+        k = profile["k"]
+        assert len(row["proof_bytes"]) == len(row["verified_costs"]) == len(row["reduction_costs"]) == k + 1
+        assert row["stateful_cost"] >= sum(row["verified_costs"])
+        assert row["stateful_cost"] < min(row["max_tx_cost"], row["max_block_cost"])
+        assert row["transaction_bytes"] < row["max_block_bytes"]
+        assert (row["transaction_bytes"] <= row["max_tx_bytes"]) == profile["fits_policy"]
+        profile.update(row, cycle_jit=sum(row["reduction_costs"][:k]), cycle_proof_bytes=sum(row["proof_bytes"][:k]))
+        print(label, profile["tree_bytes"], profile["cycle_jit"], row["transaction_bytes"], row["stateful_cost"])
+    for label, failure in rows.items():
+        assert failure["prover_rejected_input"] == requests[label]["reject"]
+        assert failure["control_proof_rejected"]
+    return {
+        "baseline_commit": "ca85eb735be7fcf8360fa751dbbf2fe38c77bc35",
+        "adv14_exceeds_max_k8_rejected": True,
+        "input_order": "leader, K-1 followers, P2PK sponsor",
+        "state": "empty upcoming block at height 1, launch parameters with block version 4",
+        "profiles": profiles,
+        "proof_rejections": len(rows),
+        "prover_rejections": rows,
+        "jar_codes": codes,
+    }
 
 
 def main() -> int:
+    if not __debug__:
+        raise RuntimeError("run verification with assertions enabled")
+    with offline_node() as (version, tp):
+        return run(version, tp)
+
+
+def run(node_version, tp) -> int:
     assert verify_nums_h(), "NUMS generator H self-check failed"
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     v18_meta = manifest["contracts"]["v18_zk_cycle_netting.es"]
-    v18_tree = v18_meta["ergo_tree_hex"]
     v18_src = (CONTRACTS_DIR / "v18_zk_cycle_netting.es").read_text(encoding="utf-8")
 
+    v18_meta.update(compile_script(v18_src))
+    assert v18_meta["source_sha256"] == hashlib.sha256((CONTRACTS_DIR / v18_meta["file"]).read_bytes()).hexdigest()
+    v18_tree = v18_meta["ergo_tree_hex"]
     h_cur = 1_940_000
     maturity_h = h_cur + 2_000
     min_box_val = 1_500_000
@@ -137,7 +428,7 @@ def main() -> int:
     party_c = KeyPair.from_seed(b"v18-party-gamma-stealth")
     party_d = KeyPair.from_seed(b"v18-party-delta-stealth")
     parties_8 = [KeyPair.from_seed(f"v18-max8-party-{i}".encode()) for i in range(8)]
-    parties_9 = [KeyPair.from_seed(f"v18-over9-party-{i}".encode()) for i in range(9)]
+    parties_17 = [KeyPair.from_seed(f"v18-over17-party-{i}".encode()) for i in range(17)]
     sponsor_kp = KeyPair.from_seed(b"v18-fee-sponsor")
     attacker_kp = KeyPair.from_seed(b"v18-attacker")
 
@@ -206,11 +497,13 @@ def main() -> int:
         amounts: list[int],
         delta: int,
         fee_value: int = 1_000_000,
+        width: int = 1,
     ) -> dict:
         k = len(parties)
         assert len(amounts) == k and delta >= 1
-        c_delta, r_delta = pedersen_commit(delta, int.from_bytes(blake2b256(f"{tag}:r_delta".encode()), "big") % (N - 1) + 1)
-        delta_bits = build_range64_bits(delta - 1, r_delta)
+        c_delta, r_delta = fast_pedersen_commit(delta, int.from_bytes(blake2b256(f"{tag}:r_delta".encode()), "big") % (N - 1) + 1)
+        keys = [[] for _ in parties] + [[int.from_bytes(sponsor_kp.secret_bytes, "big")]]
+        delta_bits = build_range64_bits(delta - 1, r_delta, keys[0], width)
 
         in_boxes: list[dict] = []
         out_boxes: list[dict] = []
@@ -225,7 +518,7 @@ def main() -> int:
             deb = parties[i].pubkey
             cred = parties[(i + 1) % k].pubkey
             r_in = int.from_bytes(blake2b256(f"{tag}:r_in:{i}".encode()), "big") % (N - 1) + 1
-            c_in, _ = pedersen_commit(amounts[i], r_in)
+            c_in, _ = fast_pedersen_commit(amounts[i], r_in)
             bid = blake2b256(f"{tag}:bill:{i}".encode())
             sh = blake2b256(f"{tag}:spec:{i}".encode())
             r_ins.append(r_in)
@@ -254,7 +547,7 @@ def main() -> int:
                 if dr == 0:
                     r_out = (r_out + 1) % N or 1
                     dr = (r_in - r_delta - r_out) % N
-                c_out, _ = pedersen_commit(residual, r_out)
+                c_out, _ = fast_pedersen_commit(residual, r_out)
                 dr_pt = KeyPair.from_secret(dr.to_bytes(32, "big")).pubkey
                 out_b = mk_obligation_box(
                     debtor_pk=deb,
@@ -270,7 +563,7 @@ def main() -> int:
                 )
                 out_boxes.append(out_b)
                 delta_r_pts.append(dr_pt)
-                out_bits.append(build_range64_bits(residual, r_out))
+                out_bits.append(build_range64_bits(residual, r_out, keys[i], width))
                 r_outs.append(r_out)
             else:
                 dr = (r_in - r_delta) % N
@@ -288,6 +581,8 @@ def main() -> int:
                 delta_r_pts.append(dr_pt)
                 out_bits.append(None)
                 r_outs.append(None)
+
+            keys[0].append(dr)
 
         sponsor = make_ergo_box(
             value=fee_value,
@@ -324,6 +619,8 @@ def main() -> int:
             follower_exts.append(fext)
 
         return {
+            "amounts": amounts,
+            "keys": keys,
             "k": k,
             "c_delta": c_delta,
             "r_delta": r_delta,
@@ -345,7 +642,7 @@ def main() -> int:
         }
 
     # ------------------------------------------------------------------
-    # Build 3 canonical positive cycle fixtures
+    # Canonical positive cycle fixtures
     # ------------------------------------------------------------------
     # 1) 3-node partial compression (all 3 survive)
     fx3_partial = build_cycle_fixture(
@@ -370,18 +667,18 @@ def main() -> int:
         amounts=[260_000_000, 250_000_000, 245_000_000, 245_000_000],
         delta=245_000_000,
     )
-    # 4) 8-party max-K blind cycle (proves upper bound K=8 executes under budget!)
+    # Original upper-bound fixture, retained for paired cost measurements.
     fx8_max = build_cycle_fixture(
         tag="fx8-max-k",
         parties=parties_8,
         amounts=[1_050_000, 1_040_000, 1_030_000, 1_020_000, 1_010_000, 1_000_000, 1_000_000, 1_080_000],
         delta=1_000_000,
     )
-    # 9-party over-max-K fixture (for adv14 rejection)
-    fx9_over = build_cycle_fixture(
-        tag="fx9-over-max",
-        parties=parties_9,
-        amounts=[500_000] * 9,
+    # 17-party over-max-K fixture (for adv14 rejection)
+    fx17_over = build_cycle_fixture(
+        tag="fx17-over-max",
+        parties=parties_17,
+        amounts=[500_000] * 17,
         delta=500_000,
     )
 
@@ -411,7 +708,7 @@ def main() -> int:
     )
 
     # ------------------------------------------------------------------
-    # Build 17 Adversarial Exploit Fixtures
+    # Adversarial fixtures
     # ------------------------------------------------------------------
     # Adv 1: Delta == 0 no-op spam (C_delta = 0*H + r*G -> C_delta * (-H) = -H + r*G; cannot reconstruct 0-bit range!)
     c_zero, r_zero = pedersen_commit(0, 1234567)
@@ -619,9 +916,9 @@ def main() -> int:
     adv9b_inputs = fx3_wipeout["in_boxes"] + [adv9b_sponsor]
     adv9b_outputs = fx3_wipeout["out_boxes"] + [fx3_wipeout["fee_box"], rogue_tok_out]
 
-    # Adv 10: Forged Range64 bit commitment (replace bit 0 with 2*H + r*G instead of {0,1}*H + r*G!)
+    # Adv 10: Forge the low digit and break Horner reconstruction.
     forged_bits = list(fx3_partial["out_bits"][1])  # type: ignore[arg-type]
-    # Add +H to LSB (which is index 63 in MSB-first list) -> shifts 1*H to 2*H, breaking Horner reconstruction!
+    # The signed benchmark also tests a digit of 2 that preserves reconstruction.
     forged_lsb_pt = _point_add(decode_point(forged_bits[-1]), H_POINT)
     assert forged_lsb_pt is not None
     forged_bits[-1] = encode_point(forged_lsb_pt)
@@ -668,10 +965,10 @@ def main() -> int:
     )
 
     # ------------------------------------------------------------------
-    # All 27 Scenarios: (name, expect_ok, ctx, check_fn)
+    # Original scenarios: (name, expect_ok, ctx, check_fn)
     # ------------------------------------------------------------------
     scenarios: list[tuple[str, bool, dict, object]] = [
-        # === 10 POSITIVE SCENARIOS ===
+        # === 12 POSITIVE SCENARIOS ===
         (
             "v18_3cycle_partial_leader_in0",
             True,
@@ -824,7 +1121,7 @@ def main() -> int:
             ),
             lambda v: assert_sigma_prop_exact(v, min_cor_count=64),
         ),
-        # === 18 HOSTILE EXPLOIT REJECTIONS ===
+        # === 19 HOSTILE EXPLOIT REJECTIONS ===
         (
             "adv1_delta_zero_noop_spam",
             False,
@@ -1030,13 +1327,13 @@ def main() -> int:
             lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
         (
-            "adv14_exceeds_max_k8_rejected",
+            "adv14_exceeds_max_k16_rejected",
             False,
             _ctx(
-                self_box=fx9_over["in_boxes"][0],
-                inputs=fx9_over["inputs"],
-                outputs=fx9_over["outputs"],
-                extension=fx9_over["leader_ext"],
+                self_box=fx17_over["in_boxes"][0],
+                inputs=fx17_over["inputs"],
+                outputs=fx17_over["outputs"],
+                extension=fx17_over["leader_ext"],
             ),
             lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),
@@ -1053,99 +1350,122 @@ def main() -> int:
         ),
     ]
 
-    api_key_hash = hashlib.blake2b(API_KEY.encode("utf-8"), digest_size=32).hexdigest()
-    with tempfile.TemporaryDirectory(prefix="valun-v18-vm-") as tmp:
-        tp = pathlib.Path(tmp)
-        (tp / "data").mkdir(parents=True, exist_ok=True)
-        conf_path = tp / "offline.conf"
-        conf_path.write_text(
-            f"""
-ergo {{
-  directory = "{(tp / 'data').as_posix()}"
-  node {{
-    mining = false
-    offlineGeneration = true
-    useExternalMiner = false
-  }}
-}}
-scorex {{
-  network {{
-    bindAddress = "127.0.0.1:{P2P_PORT}"
-    knownPeers = []
-    maxConnections = 0
-  }}
-  restApi {{
-    bindAddress = "127.0.0.1:{API_PORT}"
-    apiKeyHash = "{api_key_hash}"
-  }}
-}}
-""".strip(),
-            encoding="utf-8",
+    if "--replay-recovery" in sys.argv:
+        return replay_recovery_suite(18, http_json)
+    recovery = run_recovery_suite(18, http_json)
+    results = []
+    passed = 0
+    adv_rejected = 0
+    for name, expect_ok, ctx, check_fn in scenarios:
+        if expect_ok:
+            assert_fixture_balanced(ctx)
+        payload = {"script": v18_src, "env": {}, "namedConstants": {}, "treeVersion": 1, "context": ctx}
+        st, resp = http_json("POST", "/script/executeWithContext", payload)
+        if st != 200 or not isinstance(resp, dict):
+            print(f"FAIL {name}: HTTP {st} {resp}")
+            return 1
+        val = resp["value"]
+        cost = int(resp["cost"])
+        ok = bool(check_fn(val))
+        if ok:
+            passed += 1
+            if not expect_ok:
+                adv_rejected += 1
+        print(f"[{'PASS' if ok else 'FAIL'}] {name:48s} cost={cost:6d} -> {sigma_kind(val)}")
+        results.append(
+            {
+                "name": name,
+                "expect_ok": expect_ok,
+                "passed": ok,
+                "cost": cost,
+                "sigma_result": sigma_kind(val),
+            }
         )
-        proc = subprocess.Popen(
-            ["java", "-Xmx1G", "-jar", str(ERGO_JAR), "--mainnet", "-c", str(conf_path)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        try:
-            ready = False
-            deadline = time.monotonic() + 45.0
-            node_version = ""
-            while time.monotonic() < deadline:
-                if proc.poll() is not None:
-                    print(f"ERGO_NODE_EXITED_EARLY code={proc.returncode}", file=sys.stderr)
-                    return 2
-                st, info = http_json("GET", "/info", timeout=3.0)
-                if st == 200 and isinstance(info, dict):
-                    node_version = str(info.get("appVersion") or "").strip()
-                    if node_version != "6.0.8":
-                        print(f"ERROR: expected Ergo appVersion 6.0.8, got {node_version!r}", file=sys.stderr)
-                        return 2
-                    ready = True
-                    break
-                time.sleep(0.5)
-            if not ready:
-                print("ERROR: Ergo 6.0.8 offline VM did not boot", file=sys.stderr)
-                return 2
+        if not ok:
+            return 1
 
-            results = []
-            passed = 0
-            adv_rejected = 0
-            for name, expect_ok, ctx, check_fn in scenarios:
-                if expect_ok:
-                    assert_fixture_balanced(ctx)
-                payload = {"script": v18_src, "env": {}, "namedConstants": {}, "treeVersion": 1, "context": ctx}
-                st, resp = http_json("POST", "/script/executeWithContext", payload)
-                if st != 200 or not isinstance(resp, dict):
-                    print(f"FAIL {name}: HTTP {st} {resp}")
-                    return 1
-                val = resp["value"]
-                cost = int(resp["cost"])
-                ok = bool(check_fn(val))
-                if ok:
-                    passed += 1
-                    if not expect_ok:
-                        adv_rejected += 1
-                print(f"[{'PASS' if ok else 'FAIL'}] {name:48s} cost={cost:6d} -> {sigma_kind(val)}")
-                results.append(
-                    {
-                        "name": name,
-                        "expect_ok": expect_ok,
-                        "passed": ok,
-                        "cost": cost,
-                        "sigma_result": sigma_kind(val),
-                    }
-                )
-                if not ok:
-                    return 1
-        finally:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except Exception:
-                proc.kill()
+    parties = [party_a, party_b, party_c, party_d] + parties_17[4:]
+    scaled = {}
+    for k, survivors in [(9, 0), (12, 6), (16, 8), (16, 9), (16, 10), (16, 16)]:
+        # Alternate return and residual outputs. Include a high bit at the largest K.
+        order = list(range(0, k, 2)) + list(range(1, k, 2))
+        amounts = [500_000] * k
+        for i in order[:survivors]:
+            amounts[i] += 1 + i
+        if k == 16:
+            amounts[0] = (1 << 64) - 1
+        fx = build_cycle_fixture(tag=f"scale-{k}-{survivors}", parties=parties[:k], amounts=amounts, delta=500_000)
+        scaled[k, survivors] = fx
 
+    # Keep the v0.9.4 totals stable for the published aggregate receipt. The
+    # expanded suite is independently counted and linked to the signed profiles.
+    extra = []
+    for k in (12, 16):
+        fx = scaled[k, k // 2]
+        for i, ext in enumerate([fx["leader_ext"], *fx["follower_exts"]]):
+            ext = {key: value for key, value in ext.items() if key != "3"}
+            expected = 64 * (int(i == 0) + int(fx["out_bits"][i] is not None))
+            required = {point.hex() for point in fx["delta_r_pts"]} if i == 0 else set()
+            ctx = _ctx(self_box=fx["in_boxes"][i], inputs=fx["inputs"], outputs=fx["outputs"], extension=ext)
+            extra.append((f"v18_k{k}_input_{i}", True, ctx, expected, required))
+
+    def negative(name, fx, i, ext, outputs=None):
+        ctx = _ctx(self_box=fx["in_boxes"][i], inputs=fx["inputs"],
+                   outputs=outputs or fx["outputs"], extension=ext)
+        extra.append((name, False, ctx, 0, set()))
+
+    negative("k17_last_follower", fx17_over, 16, fx17_over["follower_exts"][-1])
+    fx = scaled[16, 8]
+    leader = {k: v for k, v in fx["leader_ext"].items() if k != "3"}
+    negative("short_delta", fx, 0, {**leader, "4": sigma_coll_group_element(fx["delta_bits"][:-1])})
+    negative("short_leader_residual", fx, 0, {**leader, "5": sigma_coll_group_element(fx["out_bits"][0][1:])})
+    bits = fx["out_bits"][14]
+    follow = fx["follower_exts"][13]
+    negative("long_last_residual", fx, 14, {**follow, "4": sigma_coll_group_element(bits + bits[:1])})
+    negative("survivor_as_extinguished", fx, 14, {"0": sigma_byte(0), "1": sigma_int(15)})
+    wrapped = list(fx["outputs"])
+    regs = dict(wrapped[14]["additionalRegisters"])
+    regs["R5"] = sigma_group_element(fast_pedersen_commit(N - 1, fx["r_outs"][14])[0])
+    wrapped[14] = dict(wrapped[14], additionalRegisters=regs)
+    max_bits = build_range64_bits((1 << 64) - 1, fx["r_outs"][14])
+    negative("minus_one_as_uint64_max", fx, 14, {**follow, "4": sigma_coll_group_element(max_bits)}, wrapped)
+
+    scale_results = []
+    for name, expect_ok, ctx, expected, required in extra:
+        if expect_ok:
+            assert_fixture_balanced(ctx)
+        st, response = http_json("POST", "/script/executeWithContext", {
+            "script": v18_src, "treeVersion": 1, "env": {}, "namedConstants": {}, "context": ctx,
+        })
+        if st != 200:
+            raise ValueError(f"{name}: {response}")
+        prop = response["value"]
+        if expected:
+            ok = count_cor_nodes(prop) == expected and assert_sigma_prop_exact(
+                prop, required_dlogs=required, min_cor_count=expected)
+        else:
+            ok = assert_sigma_prop_exact(prop, expect_trivial=expect_ok)
+        if not ok:
+            raise AssertionError(name)
+        scale_results.append({"name": name, "expect_ok": expect_ok, "passed": ok,
+                              "cost": response["cost"], "sigma_result": sigma_kind(prop)})
+
+    bench = benchmark(tp, v18_src, build_cycle_fixture, parties, fx4_10m, fx8_max, fx3_partial, adv3_outputs, scaled)
+    for k in (12, 16):
+        profile = bench["profiles"][f"binary_v1_k{k}_s{k // 2}"]
+        costs = [r["cost"] for r in scale_results if r["name"].startswith(f"v18_k{k}_")]
+        assert costs == profile["reduction_costs"][:k], (costs, profile["reduction_costs"])
+    n_positive = sum(r["expect_ok"] for r in scale_results)
+    n_negative = len(scale_results) - n_positive
+    assert (passed, adv_rejected, n_positive, n_negative) == (31, 19, 28, 6)
+    assert len(bench["prover_rejections"]) == 2
     report = {
+        "jar_sha256": hashlib.sha256(ERGO_JAR.read_bytes()).hexdigest(),
+        "benchmark": bench,
+        "scaling": {"cases_total": len(scale_results), "cases_passed": len(scale_results),
+                    "positive_cases": n_positive, "adversarial_rejections": n_negative, "results": scale_results},
+        "combined_vm": {"positive_cases": 12 + n_positive, "adversarial_rejections": adv_rejected + n_negative,
+                        "cases_passed": passed + len(scale_results), "cases_total": len(results) + len(scale_results)},
         "schema": "valun-v18-cycle-netting-vm-proofs/1",
         "compiler": f"ergo-{node_version} (unmodified sigmastate /script/executeWithContext, treeVersion=1)",
         "nums_pedersen_h_hex": NUMS_H_HEX,
@@ -1158,20 +1478,19 @@ scorex {{
             "ergo_tree_blake2b256": v18_meta["ergo_tree_blake2b256"],
             "p2s_address": v18_meta["p2s_address"],
         },
+        "recovery": recovery,
         "cases_total": len(results),
         "cases_passed": passed,
         "positive_cases": passed - adv_rejected,
         "adversarial_rejections": adv_rejected,
         "results": results,
     }
+    MANIFEST_PATH.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     PROOFS_OUT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     for fname in ("v18_zk_cycle_netting.es", "V18_CYCLE_NETTING_VM_PROOFS.json", "COMPILED_MANIFEST.json"):
         shutil.copy2(CONTRACTS_DIR / fname, PKG_DATA / fname)
-    # Remove any stray ergo.log produced by Ergo JVM in repo root
-    for stray in (ROOT / "ergo.log", CONTRACTS_DIR / "ergo.log"):
-        if stray.exists():
-            stray.unlink()
     print(f"\nVERIFIED {passed}/{len(results)} V18 CYCLE NETTING VM PROOFS ({adv_rejected} ADVERSARIAL EXPLOITS REJECTED, Range{V18_RANGE_BITS})!")
+    print(f"Scaling: {n_positive} accepted, {n_negative} rejected. Verified two independent proof rejections.")
     return 0
 
 

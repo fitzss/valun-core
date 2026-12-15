@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,8 +23,8 @@ import urllib.request
 ERGO_JAR = pathlib.Path(r"C:\Users\fitzd\ergo-mainnet\ergo-6.0.8.jar")
 CONTRACTS_DIR = pathlib.Path(__file__).resolve().parent
 MANIFEST_PATH = CONTRACTS_DIR / "COMPILED_MANIFEST.json"
-API_PORT = 19053
-P2P_PORT = 19030
+API_PORT = int(os.getenv("VALUN_ERGO_API_PORT", "19053"))
+P2P_PORT = int(os.getenv("VALUN_ERGO_P2P_PORT", "19030"))
 API_KEY = "valun-offline-compile"
 SMAX_V03R_BYTES = 3072
 REQUIRED_CONTRACTS = (
@@ -54,7 +56,7 @@ def http_json(method: str, path: str, payload: dict | None = None) -> tuple[int,
     headers = {"api_key": API_KEY, "Content-Type": "application/json"}
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=60) as resp:
             raw = resp.read().decode("utf-8")
             return resp.status, json.loads(raw)
     except urllib.error.HTTPError as exc:
@@ -94,6 +96,7 @@ scorex {{
   network {{
     bindAddress = "127.0.0.1:{P2P_PORT}"
     knownPeers = []
+    upnpEnabled = false
     maxConnections = 0
   }}
   restApi {{
@@ -115,6 +118,7 @@ scorex {{
                 "-c",
                 str(conf_path),
             ],
+            cwd=tmp,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -142,7 +146,10 @@ scorex {{
                 print("ERROR: Ergo offline compiler timed out waiting for /info", file=sys.stderr)
                 return 1
 
+            previous = json.loads(MANIFEST_PATH.read_text(encoding="utf-8")) if MANIFEST_PATH.exists() else {}
             compiled = {}
+            previous = (json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))["contracts"]
+                        if MANIFEST_PATH.exists() else {})
             failed = []
             for es_file in es_files:
                 src = es_file.read_text(encoding="utf-8")
@@ -169,12 +176,19 @@ scorex {{
                     "ergo_tree_bytes": ergo_tree_bytes,
                     "ergo_tree_blake2b256": hashlib.blake2b(bytes.fromhex(ergo_tree_hex), digest_size=32).hexdigest(),
                 }
+                prior = previous.get("contracts", {}).get(es_file.name, {})
+                if prior.get("source_sha256") == src_sha256 and "notes" in prior:
+                    entry["notes"] = prior["notes"]
                 if es_file.name == "v03r_anti_omission_reserve.es":
                     # Worst-case V03R box size with K=16 roster (R5=656B, R6=16*8=128B, R7=99B, R4=33B, R8=12B, hdr/tokens~120B)
                     worst_case_k16_box_bytes = ergo_tree_bytes + 656 + 128 + 99 + 33 + 12 + 120
                     entry["v03r_worst_case_k16_box_bytes"] = worst_case_k16_box_bytes
                     entry["v03r_under_3072b_limit"] = worst_case_k16_box_bytes <= SMAX_V03R_BYTES
                     entry["v03r_headroom_bytes"] = SMAX_V03R_BYTES - worst_case_k16_box_bytes
+                # Keep the V14B verification note only while its source and compiled tree match.
+                old = previous.get(es_file.name, {})
+                if "notes" in old and all(old.get(k) == v for k, v in entry.items()):
+                    entry = {**old, **entry}
                 compiled[es_file.name] = entry
                 print(
                     f"COMPILED_OK {es_file.name}: {ergo_tree_bytes}B ErgoTree | p2s={p2s_addr[:24]}..."
@@ -195,6 +209,10 @@ scorex {{
                 "contracts": compiled,
             }
             MANIFEST_PATH.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            package_data = CONTRACTS_DIR.parent / "valun_core" / "package_data"
+            package_data.mkdir(parents=True, exist_ok=True)
+            for source in (*es_files, MANIFEST_PATH):
+                shutil.copy2(source, package_data / source.name)
             print(f"WROTE {MANIFEST_PATH} ({len(compiled)} contracts compiled cleanly!)")
             return 0
         finally:

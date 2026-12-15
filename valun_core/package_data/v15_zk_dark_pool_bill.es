@@ -55,8 +55,8 @@
 
   // For tokenized V16-authenticated bills on Path 0, children live at OUTPUTS(1) & OUTPUTS(2) alongside V16 Vault OUTPUTS(0);
   // for standalone untokenized bills (`SELF.tokens.size == 0`), children live at OUTPUTS(0) & OUTPUTS(1).
-  val childA    = if (hasAuthTok) out1 else out0
-  val childB    = if (hasAuthTok) out2 else out1
+  val childA    = if (action != 0.toByte) SELF else if (hasAuthTok) out1 else out0
+  val childB    = if (action != 0.toByte) SELF else if (hasAuthTok) out2 else out1
 
   val out0R4    = childA.R4[Coll[Byte]].getOrElse(Coll[Byte]())
   val out0R5Opt = childA.R5[GroupElement]
@@ -75,17 +75,43 @@
   val out1R8    = childB.R8[Coll[Byte]].getOrElse(Coll[Byte]())
   val out1R9    = childB.R9[Coll[Byte]].getOrElse(Coll[Byte]())
 
-  val p0R4    = out0.R4[Coll[Byte]].getOrElse(Coll[Byte]())
-  val p0R5Opt = out0.R5[GroupElement]
+  // Avoid evaluating bill-typed registers on the vault (R5 is Coll[Long]).
+  val p0 = if (action == 2.toByte || action == 3.toByte) out0 else SELF
+  val p0R4    = p0.R4[Coll[Byte]].getOrElse(Coll[Byte]())
+  val p0R5Opt = p0.R5[GroupElement]
   val p0R5    = p0R5Opt.getOrElse(groupGenerator)
-  val p0R6Opt = out0.R6[GroupElement]
+  val p0R6Opt = p0.R6[GroupElement]
   val p0R6    = p0R6Opt.getOrElse(groupGenerator)
-  val p0R7    = out0.R7[Coll[GroupElement]].getOrElse(Coll[GroupElement]())
-  val p0R8    = out0.R8[Coll[Byte]].getOrElse(Coll[Byte]())
-  val p0R9    = out0.R9[Coll[Byte]].getOrElse(Coll[Byte]())
+  val p0R7    = p0.R7[Coll[GroupElement]].getOrElse(Coll[GroupElement]())
+  val p0R8    = p0.R8[Coll[Byte]].getOrElse(Coll[Byte]())
+  val p0R9    = p0.R9[Coll[Byte]].getOrElse(Coll[Byte]())
 
   if (!shapeValid) {
     sigmaProp(false)
+  } else if (action == 4.toByte && INPUTS.size >= 2 && OUTPUTS.size >= 3) {
+    // Path 4 pairs with Action 7. R8 = maturity (8-byte BE) || salted digest (24 bytes).
+    // Every permitted split, transfer and audit preserves R8, even on box recreation.
+    val maturity = byteArrayToLong(saltedSpec.slice(0, 8))
+    val vault = INPUTS(0)
+    val successor = OUTPUTS(0)
+    val payout = OUTPUTS(1)
+    val valid =
+      shapeValid &&
+      maturity > 0L && maturity <= HEIGHT.toLong - 2160L &&
+      INPUTS(1).id == SELF.id &&
+      SELF.tokens.size == 1 && SELF.tokens(0)._2 == 1L &&
+      vault.tokens.size == 2 && vault.tokens(1)._1 == SELF.tokens(0)._1 &&
+      successor.propositionBytes == vault.propositionBytes &&
+      successor.tokens.size == 2 && successor.tokens(0) == vault.tokens(0) &&
+      successor.tokens(1)._1 == SELF.tokens(0)._1 &&
+      successor.tokens(1)._2 == vault.tokens(1)._2 + 1L &&
+      var1Opt.isDefined && var2Long > 0L &&
+      vault.value - successor.value == var2Long &&
+      payout.propositionBytes == proveDlog(stealthBenefPk).propBytes &&
+      payout.value == var2Long && payout.tokens.size == 0 &&
+      pedersenC == pedersenH.exp(var2Long.toBigInt).multiply(var1Pt)
+
+    sigmaProp(valid) && proveDlog(stealthBenefPk) && proveDlog(var1Pt)
   } else if (action == 0.toByte) {
     // Path 0: Zero-Knowledge Confidential Split with Strict Token Conservation + V16 Co-Spend + 24-Bit Range Proofs (T1-03 & T1-06 v0.9.4!)
     val rangeBitsOpt = getVar[Coll[GroupElement]](4)

@@ -2,6 +2,8 @@
   "schema": "valun-v14-btc-spv-vm-proofs/2",
   "compiler": "ergo-6.0.8 (sigmastate offline /script/p2sAddress)",
   "tree_version": 3,
+  "settlement_fixture": "Synthetic tagged payments and relay states using historical block fields",
+  "min_work_per_required_successor": "302231454903657293676544",
   "relay_abi_credit": "Composes with MIT a-shannon/ergo-bitcoin-spv BitcoinHeaderRelay (108B cross-epoch authenticated AvlTree 0x07)",
   "real_bitcoin_mainnet_proof_fixture": {
     "btc_height": 980061,
@@ -14,9 +16,9 @@
   },
   "v14_contract": {
     "file": "v14_btc_settled_real_bill.es",
-    "ergo_tree_bytes": 5474,
-    "ergo_tree_blake2b256": "75abcb76620f24000d170caa6eaba5403cf9c58eee4c7d3ec541ac0764d5827b",
-    "p2s_address": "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"
+    "ergo_tree_bytes": 5637,
+    "ergo_tree_blake2b256": "0a50f22b4c33b3fc25bfdbcae75c58fb2a322ef7c7b21f5f140fb1d1ecce65cf",
+    "p2s_address": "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"
   },
   "v14_relay_contract": {
     "file": "v14_bitcoin_header_relay.es",
@@ -32,14 +34,14 @@
       "case": "v14_path1_opreturn_bound_btc_spv_settle_0B",
       "adversarial": false,
       "passed": true,
-      "cost": 13270,
+      "cost": 13331,
       "result": "TrivialProp(True)"
     },
     {
       "case": "v14_path1_zero_erg_self_funded_btc_spv_settle_0B",
       "adversarial": false,
       "passed": true,
-      "cost": 13310,
+      "cost": 13371,
       "result": "TrivialProp(True)"
     },
     {
@@ -95,28 +97,28 @@
       "case": "v14_t2_01_reject_multi_bill_btc_tx_replay",
       "adversarial": true,
       "passed": true,
-      "cost": 13264,
+      "cost": 13325,
       "result": "TrivialProp(False)"
     },
     {
       "case": "v14_t2_01_reject_btc_tx_missing_op_return_tag",
       "adversarial": true,
       "passed": true,
-      "cost": 13227,
+      "cost": 13288,
       "result": "TrivialProp(False)"
     },
     {
       "case": "v14_t2_01_reject_multi_op_return_15x_replay",
       "adversarial": true,
       "passed": true,
-      "cost": 13270,
+      "cost": 13331,
       "result": "TrivialProp(False)"
     },
     {
       "case": "v14_reject_btc_underpaid_by_1_satoshi",
       "adversarial": true,
       "passed": true,
-      "cost": 13262,
+      "cost": 13323,
       "result": "TrivialProp(False)"
     },
     {
@@ -168,5 +170,115 @@
       "cost": null,
       "result": "HTTP_400:{'error': 400, 'reason': 'bad.request', 'detail': 'Cannot invoke \"String.isEmpty()\" because \"detail\" is null'}"
     }
-  ]
+  ],
+  "finality": {
+    "cases_total": 14,
+    "cases_passed": 14,
+    "adversarial_rejections": 10,
+    "cases": [
+      {
+        "case": "v14_finality_p2tr_exact_floor",
+        "adversarial": false,
+        "passed": true,
+        "cost": 13344,
+        "result": "TrivialProp(True)"
+      },
+      {
+        "case": "v14_finality_legacy96_exact_floor",
+        "adversarial": false,
+        "passed": true,
+        "cost": 13330,
+        "result": "TrivialProp(True)"
+      },
+      {
+        "case": "v14_finality_payment_at_tip",
+        "adversarial": false,
+        "passed": true,
+        "cost": 13330,
+        "result": "TrivialProp(True)"
+      },
+      {
+        "case": "v14_finality_extra_depth_reaches_floor",
+        "adversarial": false,
+        "passed": true,
+        "cost": 13331,
+        "result": "TrivialProp(True)"
+      },
+      {
+        "case": "v14_finality_reject_one_unit_short",
+        "adversarial": true,
+        "passed": true,
+        "cost": 12900,
+        "result": "TrivialProp(False)"
+      },
+      {
+        "case": "v14_finality_reject_legacy96_one_unit_short",
+        "adversarial": true,
+        "passed": true,
+        "cost": 12895,
+        "result": "TrivialProp(False)"
+      },
+      {
+        "case": "v14_finality_reject_low_difficulty",
+        "adversarial": true,
+        "passed": true,
+        "cost": 12896,
+        "result": "TrivialProp(False)"
+      },
+      {
+        "case": "v14_finality_reject_frozen",
+        "adversarial": true,
+        "passed": true,
+        "cost": 12880,
+        "result": "TrivialProp(False)"
+      },
+      {
+        "case": "v14_finality_reject_regression",
+        "adversarial": true,
+        "passed": true,
+        "cost": 12880,
+        "result": "TrivialProp(False)"
+      },
+      {
+        "case": "v14_finality_reject_zero_block_work",
+        "adversarial": true,
+        "passed": true,
+        "cost": 12872,
+        "result": "TrivialProp(False)"
+      },
+      {
+        "case": "v14_finality_reject_signed_block_work",
+        "adversarial": true,
+        "passed": true,
+        "cost": 12872,
+        "result": "TrivialProp(False)"
+      },
+      {
+        "case": "v14_finality_reject_inconsistent_tip",
+        "adversarial": true,
+        "passed": true,
+        "cost": 12879,
+        "result": "TrivialProp(False)"
+      },
+      {
+        "case": "v14_finality_reject_p2tr_short",
+        "adversarial": true,
+        "passed": true,
+        "cost": 12907,
+        "result": "TrivialProp(False)"
+      },
+      {
+        "case": "v14_finality_reject_p2tr_bad_push",
+        "adversarial": true,
+        "passed": true,
+        "cost": 12915,
+        "result": "TrivialProp(False)"
+      }
+    ]
+  },
+  "combined": {
+    "cases_total": 34,
+    "cases_passed": 34,
+    "adversarial_rejections": 23
+  }
 }

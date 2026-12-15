@@ -506,6 +506,22 @@ def compute_merkle_root(leaf_internal32: bytes, index: int, branch_display_hex: 
 
 
 MAX_SIGNED_BIGINT_255 = (1 << 255) - 1
+V14_WORK_PER_SUCCESSOR = 1 << 78
+
+
+def v14_finality_ok(
+    *, block_height: int, tip_height: int, min_confs: int, block_work: int, tip_work: int
+) -> bool:
+    """Mirror V14 Path 1 on authenticated values. Work includes the payment block at both ends."""
+    if any(type(v) is not int for v in (block_height, tip_height, min_confs, block_work, tip_work)):
+        return False
+    if not (0 <= block_height <= tip_height < 1 << 63 and 1 <= min_confs <= tip_height - block_height + 1):
+        return False
+    if not (0 < block_work <= tip_work <= MAX_SIGNED_BIGINT_255):
+        return False
+    if tip_height == block_height:
+        return tip_work == block_work
+    return tip_work > block_work and tip_work - block_work >= (min_confs - 1) * V14_WORK_PER_SUCCESSOR
 
 
 def relay_avl_entry(btc_height: int, hdr_info: dict[str, Any], cum_work: int) -> tuple[bytes, bytes]:
@@ -895,6 +911,7 @@ def verify_and_build_ergo_spv_proofs(bundle: dict[str, Any]) -> dict[str, Any]:
         "cve_2017_12842_coinbase_verified": True,
         "pow_headers_verified": len(append_headers_hex_list),
         "tip_height": cur_h,
+        "block_cum_work_hex": lookup_val[64:96].hex(),
         "tip_cum_work_hex": f"{cur_work:064x}",
         "target_output": target_out,
         "ergo_relay_genesis_digest_hex": genesis_digest33.hex(),
