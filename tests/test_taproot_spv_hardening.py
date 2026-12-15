@@ -299,3 +299,21 @@ def test_packaged_vm_receipts():
         assert c["result"] == ("TrivialProp(False)" if c["adversarial"] else "TrivialProp(True)")
     assert {"v14_finality_reject_low_difficulty", "v14_finality_reject_one_unit_short",
             "v14_finality_legacy96_exact_floor", "v14_finality_p2tr_exact_floor"} <= {c["case"] for c in cases}
+    staged = receipt["staged"]
+    assert staged["cases_total"] == staged["cases_passed"] == len(staged["cases"]) == 34
+    assert staged["adversarial_rejections"] == 25
+    required = {
+        "v14_relay_start_append_resume_across_new_tip": "TrivialProp(True)",
+        "v14_relay_reject_stage_expiry_at_71_blocks": "TrivialProp(False)",
+        "v14_relay_allow_stage_expiry_at_72_blocks": "TrivialProp(True)",
+        "v14_relay_reject_target_eq_1_0x03000001": "TrivialProp(False)",
+    }
+    by_name = {c["case"]: c for c in staged["cases"]}
+    for name, result in required.items():
+        assert by_name[name]["passed"]
+        assert by_name[name]["result"] == result
+    assert manifest["v14_bitcoin_header_relay.es"]["ergo_tree_bytes"] == 2935
+    sizes = receipt["sample_serialized_box_bytes"]
+    assert sizes["relay_staged"] <= sizes["relay_staged_worst_case"] <= 4096
+    for label, check in receipt["serialized_box_vm_checks"].items():
+        assert check["bytes"] == sizes[label] and check["result"] == "TrivialProp(True)"

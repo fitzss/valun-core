@@ -683,8 +683,10 @@ def run_suite() -> dict:
         tree.generate_proof()
         return tree
 
+    stage_height = 1_937_800
+
     def stage_box(digest: bytes, pending: bytes = b"", *, height: int = old_tip,
-                  canonical: bool = True) -> dict:
+                  canonical: bool = True, work_delta: int = 0) -> dict:
         rec = records[height]
         tip = dsha256(b"orphan" + key(height)) if canonical else rec[:32]
         return make_ergo_box(
@@ -694,7 +696,7 @@ def run_suite() -> dict:
                 "R4": sigma_coll_byte(tip),
                 "R5": sigma_coll_long([height, *struct.unpack(">II", rec[100:])]),
                 "R6": sigma_coll_long([history[h]["n_time"] for h in range(max(first, height - 10), height + 1)]),
-                "R7": sigma_big_int(int.from_bytes(rec[64:96], "big")),
+                "R7": sigma_big_int(int.from_bytes(rec[64:96], "big") + work_delta),
                 "R8": sigma_avl_tree(digest, tree_flags=7, key_length=8, value_length_opt=108),
                 "R9": sigma_coll_byte(pending),
             },
@@ -733,18 +735,21 @@ def run_suite() -> dict:
                 "2": sigma_coll_long([2, parent, length] if is_start else [2, length])}
 
     def staged(name: str, accept: bool, before: dict, after: dict, extension: dict,
-               now: int = info_61["n_time"]) -> None:
+               now: int = info_61["n_time"], *, ergo_height: int = stage_height) -> None:
         ctx = make_ergo_like_context(
-            height=1_937_800, timestamp_ms=now * 1000, boxes_to_spend=[before, sponsor_in],
+            height=ergo_height, timestamp_ms=now * 1000, boxes_to_spend=[before, sponsor_in],
             outputs=[after, fee_box], extension=extension,
         )
         assert_fixture_balanced(ctx)
         run_case("v14_relay_" + name, relay_src, not accept, ctx,
                  lambda v: assert_sigma_prop_exact(v, expect_trivial=accept), results=staged_cases)
 
-    def pending_at(h: int, tree: ScorexBatchAVLProver, *, work_override: bytes | None = None) -> bytes:
+    def pending_at(h: int, tree: ScorexBatchAVLProver, *, work_override: bytes | None = None,
+                   max_key_h: int = old_tip, at_height: int = stage_height) -> bytes:
         work32 = records[h][64:96] if work_override is None else work_override
-        return struct.pack(">Q", h) + tree.digest() + work32
+        pending = struct.pack(">Q", h) + tree.digest() + work32 + struct.pack(">QI", max_key_h, at_height)
+        assert len(pending) == 85
+        return pending
 
     challenge = incumbent()
     original = challenge.digest()
@@ -777,7 +782,7 @@ def run_suite() -> dict:
     staged("reject_ancestor_absent_from_r8", False, stage_box(absent_digest),
            stage_box(absent_digest, pending_at(split, absent)), absent_tx)
     staged("reject_unverified_stage_digest", False, before,
-           stage_box(original, struct.pack(">Q", split) + original + records[split][64:96]), tx1)
+           stage_box(original, pending_at(split, incumbent())), tx1)
     staged("reject_wrong_promoted_avl", False, staged_box, stage_box(original, height=winner, canonical=False), tx2)
     staged("reject_uncleared_stage", False, staged_box,
            stage_box(digest_at_61, pending_at(split, challenge), height=winner, canonical=False), tx2)
@@ -832,6 +837,66 @@ def run_suite() -> dict:
     beyond = batch(alt, old_tip, winner)
     staged("promote_after_tie", True, tied, promoted, beyond)
 
+    # RC3: expiry is inclusive at 72 Ergo blocks and renews the stage timestamp.
+    staged("reject_stage_expiry_at_71_blocks", False, staged_box,
+           stage_box(original, pending_at(split - 1, lower_tree, at_height=stage_height + 71)),
+           shorter, ergo_height=stage_height + 71)
+    staged("allow_stage_expiry_at_72_blocks", True, staged_box,
+           stage_box(original, pending_at(split - 1, lower_tree, at_height=stage_height + 72)),
+           shorter, ergo_height=stage_height + 72)
+
+    # RC3: stage six headers, append canonically while preserving R9, then
+    # resume using the staged tree's max key (two updates and one insertion).
+    # The incumbent has one less cumulative work unit, making the resume win.
+    import copy
+
+    canonical_tree = incumbent()
+    def less_work_record(h: int) -> bytes:
+        rec = records[h]
+        return rec[:64] + (int.from_bytes(rec[64:96], "big") - 1).to_bytes(32, "big") + rec[96:]
+
+    canonical_tree.update(key(old_tip), less_work_record(old_tip))
+    canonical_tree.generate_proof()
+    canonical_digest = canonical_tree.digest()
+    resumed_tree = copy.deepcopy(canonical_tree)
+    start_tx = batch(resumed_tree, fork, split)
+    pending = pending_at(split, resumed_tree)
+    staged_input = stage_box(canonical_digest, pending, canonical=False, work_delta=-1)
+    staged("start_before_append_resume", True,
+           stage_box(canonical_digest, canonical=False, work_delta=-1), staged_input, start_tx)
+    canonical_tree.insert(key(winner), less_work_record(winner))
+    append_proof = canonical_tree.generate_proof()
+    appended = stage_box(canonical_tree.digest(), pending, height=winner, canonical=False, work_delta=-1)
+    append_tx = {"0": sigma_coll_byte(hdrs_raw[winner]), "1": sigma_coll_byte(append_proof),
+                 "2": sigma_coll_long([0])}
+    staged("append_preserves_85_byte_stage", True, staged_input, appended, append_tx)
+    resume_tx = batch(resumed_tree, split, winner)
+    staged("start_append_resume_across_new_tip", True, appended,
+           stage_box(resumed_tree.digest(), height=winner, canonical=False), resume_tx)
+
+    # A target of one must return False without evaluating overflowing chainwork.
+    target_one = 0x03000001
+    target_input = stage_box(original)
+    target_input["additionalRegisters"]["R5"] = sigma_coll_long([old_tip, target_one, info_60["n_time"]])
+    target_header = bytearray(hdrs_raw[winner])
+    target_header[4:36] = dsha256(b"orphan" + key(old_tip))
+    target_header[72:76] = struct.pack("<I", target_one)
+    # Keep the hash positive so rejection exercises the compact target guard.
+    for nonce in range(100):
+        target_header[76:80] = struct.pack("<I", nonce)
+        if dsha256(target_header)[31] < 128:
+            break
+    staged("reject_target_eq_1_0x03000001", False, target_input, stage_box(original),
+           {"0": sigma_coll_byte(target_header), "1": sigma_coll_byte(b""), "2": sigma_coll_long([0])})
+
+    # Reject legacy stage encoding and invalid signed domains at the input boundary.
+    for name, pending_bad in (
+        ("legacy_73_byte_stage", pending[:73]),
+        ("negative_stage_max_key", pending[:73] + struct.pack(">qI", -1, stage_height)),
+        ("negative_stage_work", pending[:41] + b"\xff" * 32 + pending[73:]),
+    ):
+        staged("reject_" + name, False, stage_box(original, pending_bad), staged_box, tx1)
+
     def box_bytes(box: dict) -> int:
         # Exact ErgoBox serialization, including the transaction reference.
         tokens = box["assets"]
@@ -845,7 +910,26 @@ def run_suite() -> dict:
     sample_sizes = {"bill_two_collateral_tokens": box_bytes(v14_in),
                     "bill_67_byte_destination": box_bytes(make_v14_box(spk=b"\x00" * 67)),
                     "relay_canonical": box_bytes(before), "relay_staged": box_bytes(staged_box)}
+    # Upper bound all variable-width canonical registers, ERG, height and index.
+    worst = copy.deepcopy(staged_box)
+    worst.update(value=(1 << 63) - 1, creationHeight=(1 << 31) - 1, index=32767)
+    worst["additionalRegisters"].update({
+        "R5": sigma_coll_long([(1 << 63) - 1] * 3),
+        "R6": sigma_coll_long([(1 << 63) - 1] * 11),
+        "R7": sigma_big_int((1 << 255) - 2),
+    })
+    sample_sizes["relay_staged_worst_case"] = box_bytes(worst)
+    assert sample_sizes["relay_staged_worst_case"] <= 4096, sample_sizes
     assert max(sample_sizes.values()) <= 4096, sample_sizes
+    serialized_checks = {}
+    for label, box in (("relay_staged", staged_box), ("relay_staged_worst_case", worst)):
+        ctx = make_ergo_like_context(height=stage_height, boxes_to_spend=[box], outputs=[box])
+        status, response = exec_v6("{ sigmaProp(SELF.bytes.size == " + str(sample_sizes[label]) + ") }", ctx)
+        value, cost, result = fmt_res(status, response)
+        assert status == 200, response
+        assert_sigma_prop_exact(value, expect_trivial=True)
+        serialized_checks[label] = {"bytes": sample_sizes[label], "http_status": status,
+                                    "result": result, "cost": cost}
 
     def counts(rows: list[dict]) -> dict:
         return {
@@ -861,6 +945,8 @@ def run_suite() -> dict:
         "tree_version": 3,
         "max_proposition_bytes": 4096,
         "sample_serialized_box_bytes": sample_sizes,
+        "serialized_box_vm_checks": serialized_checks,
+        "relay_staged_under_3100_bytes": sample_sizes["relay_staged_worst_case"] <= 3100,
         "settlement_fixture": "Synthetic tagged payments and relay states using historical block fields",
         "min_work_per_required_successor": str(V14_WORK_PER_SUCCESSOR),
         "relay_abi_credit": "Composes with MIT a-shannon/ergo-bitcoin-spv BitcoinHeaderRelay (108B cross-epoch authenticated AvlTree 0x07)",
@@ -1004,6 +1090,12 @@ scorex {{
                 print("ERROR: Ergo 6.0.8 offline VM failed to start", file=sys.stderr)
                 return 1
             result = run_suite()
+            if PROOFS_OUT.exists():
+                prior = json.loads(PROOFS_OUT.read_text(encoding="utf-8")).get("v17_compatibility", {})
+                # Retain prior compatibility evidence only for the same bill tree and VM.
+                if (prior.get("v14_ergo_tree_blake2b256") == result["v14_contract"]["ergo_tree_blake2b256"]
+                        and prior.get("ergo_jar_sha256") == result["ergo_jar_sha256"]):
+                    result["v17_compatibility"] = prior
             PROOFS_OUT.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
             for fn in (
                 "COMPILED_MANIFEST.json",

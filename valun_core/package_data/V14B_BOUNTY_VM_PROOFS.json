@@ -1,132 +1,491 @@
 {
-  "schema": "valun-v14b-bounty-vm-proofs/1",
+  "schema": "valun-v14b-bounty-vm-proofs/2",
+  "ergo_jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
   "compiler": "ergo-6.0.8 (sigmastate offline /script/p2sAddress)",
   "contract": "v14b_relay_tip_bounty.es",
-  "ergo_tree_bytes": 1087,
-  "ergo_tree_blake2b256": "47ebe5afdb51ed35708b729c9e941991c745cc2353708616230babb0e73325c8",
-  "p2s_address": "3N5Ht1bHcfyyyKC5618rJc88DtfVVhjApsNAuuCMaQWYbBvPRJC27BLjMYzmJq1mBKmWgYq4s1dvapC62sFYxPATRhj9mwsdLcPgK5QHUufYdxpMthE4JAhSomjxAo4xNnNtDpdXuYuedVeMhcLdWQaKcRw4gNSVrj5fgXMayAKQZ1DZkxdR3mHWPvuWeCUW8Q2h5fYQwYFYDFn8JqP4T9zkauLZgnuYDSt5hR3xUGBoitCey3NdvSfMBijPRJPxkp79Rza28ZBtQcUCDCM1nvATTcRgDkQEYKTjLATQkEYiMfHF6bjPiwjakwX8rWZ5FyzHn7nzLia4Hb47f9zC6TuVBa81LpNESvTXk4sQrhuMrcTqgfugGa5F2Hm9LweBEBzosSG8eCod7pYKrqZvuL451CyyHyAzkt1daKeRhkiMTCKJY2BHBxwBDRR4doBuUNNnD8ufbSWiE1tSuwaR3DMmzzNdUbapZp9hPCyLqHPyrWCdwNM9TN7PMvpiUBVST9S41VEpWy9bz7NY2EMNr3hT88qzLFeeVUp8YgoYdYx9n9qAdLoqQ9q9raQAj3NGtNDjadcTRyS1V4ei5iELoaPsuCapxsMmUUkFyACG3cvQQQHGJKkY3eaNmTfM26K5a6ttf4NMVYWTDjMcAZTdJg8VX2XU4fw36RfcwLHkGZJiix64i6SYw8Nor54gHS5MPmML51MmsGZEQqTwnJ5A7B252znidfVVVdBBSMmkfJhHk7nyL9PQc8rRaoFcg4Qr59YqKTW87swWdHThugNZfrpDC2YZL6o2kWaKX3tdXL5MzWdwnqySrPzLi2e7w5PMfghf4H6NdjBCjV9XYjKcZkZFMMxiTR1STKc7cmo1osu1tS913nUwS1434zvD6K6Wjvd9sGXZUadXv86Ew7PecQepkS8f77inFg7aqncnLWmCkV9Tq8pg2oUmxQY5zjSEtsg6AdY7n6TCMSSQtdkVToN8VmBCr7C4yZitQvtSnD7SaT7HsjamEJsnY252YnhQYWf25nkEUpp6Ptu7TY4stMQSLSE6R2tfpacY1DJEbM7t3DwrP6TjE7GwdLdJwwtTwmsw29A1aSAmP3peZi9H6pcGWr2mwrmeBDXjkobu1KDw7Uu9GVCFqdsgJC2uoeZGfWz24Hkdv8TCJPiZ48oyogjKy7LkFgGMatSzzxi6oMwStNFP37iaiFM71Yi9rbo23eCWDZVsNaCrWHEJFJA84uBoBL8zZ3gvv6gYvFsuAhYaaPWmQcgyyRyxv6vkbYF3AMhiYUY2pdhpxUyJFTyNgjbuube7bTE9NdJPkiVXc4fiAYadpAhnJHqFNqPdqeFUbcvF3GdiuREAZcgABK474tyK8mi6Pnzs6fwANB4pBuY4hCoZERxNUDJ5tZQFNNmsJLY6GuDGqmaXugau2wzskZrNWYKQkxzXX5TGC8isx7rahWnkVKZBSkNAV2xaR9HNJfZugFLc1Mj7wxm8WqQ",
-  "cases_passed": 17,
-  "cases_total": 17,
-  "adversarial_rejections": 12,
+  "ergo_tree_bytes": 1166,
+  "ergo_tree_blake2b256": "8bd4bd92073d0747a3382842fb45f3702e5c21e2bdaa26354dfffc9c1d7e4def",
+  "p2s_address": "2VcZvLUF8XJjUDjawSWkiuGoHMmDAm4KyfKvfHRGvfdsLPA3owJzvArkxWB3MArdEdGrba5KLi4NdxK2cvACbdMLLrCNRQQXhDXwywPAx5QF64NBfcXdBc9QDwPcXDiRDdaGLQCMQYx29qFCvtD8gxB6miBVUxyRuswa56X8S5zkX498uVdakQa9jTMvFi5S23h9dtQtCRJnygj91p9vjLo8L9HwVHYeJEwyuNQNBZxCzdThMbvPNNEF5fHBHwmPhbKVppceJAWzLGQtdFH1pVnEWizrN2MhWMJbnx4tEwQHA5tXoiHZhapxgMdtRyfKJPTrXcvrxkuVjhP12MWdGf1cmhd79dHkd1zFaAd76aVkxKFX9c36XnQodb4UmhjyWvz4sC4ZoYK3JrfUMGUkwea1yaoRziMQfF7edtc9oLSn3bJRiivU3ekrdRvvDYRXApWwETDRxLjX6GFnqzBQhzFHPWfEhXXPpVsechpynJb7tyMm3qNNo7vwYn1mEmGABuL5F9SJ3VZiK4L4ZAnbkMHxdRUsX1xHeeeEVBEMzobqvKXoWVgoFK4jEbxdUqjYiTf3qYpQC8fBGpTj46hgAdDPZ8YiAUdNJRaTjdKZj7sMHX2pPLSmoS2ewGotd2gEbB24XmtgNVfg7acfVWR2UmmBfiWmkU8HGK9qN72Efw3e5Vpa7FWf4ZcoXCBY6wT1hzsjrNwQHf9QRZQauD2QmPR6aV8pgn7hY8CciSc79UpHKwi1GtwHf5a5MwnTW7D38NwTbJxyt6soRWByZAN4CWpmDEowzTVbfPx3LU6mUYkn6yhMSdfg5f7M7fJaQsbtwEGkBZhnE5eGnLw65b3Rk6hS83p7jq7SBhofAG5ZkFdu31Jp5sEhr5zTbAy3YWcv31GtDTEvrQTpHM985dJNHkULi69drzScabdAK2kXn3eMuwoUpiC1D9EAaLRncPexG5XiukRzko8nEyrnQR4PW6y6gfpJqfj3YmPJiMQfE9srwo1HZSiesDHeBwiStwiM1McWjJMm8oPK3aLfhTUaW3d3VkaMaP9owxEx1sFksSqSDLX6XHDVQtjdPdegAEMK7T9rzyvzeQsZ6Bwqe7zvNpaHLSQU7sNwnGp2maLzPapoxfeRwYbM3MT2xLCbF33NkgV4yF5uXbmnseM7aH74bh3D91jtwbcq3xCS1RcwkCef55VfVh44P8pAauhimzDULvMh62chBUJwyKdLXgc8MsiY9Ru1tWL4DLb7b9ddiVZVnNmf1hT4DJTxYxoSccq9Q1QCm6RTwNSbUNN2bD4cns5uANmWJV5aGYRyKEuXCnLejH9hduGFtmo7vNdj7ThmGFzh5Xq8mZR5xdhD3XSixWX7dQcjWzckrm8vbE8C1JjUjQsnxtLsAdUVZaTM18TgSkPxpZvcBAvf5qVsbYPP2GxTXjEFhV911vhQ9tHHgG7tCvZiT6Q8f9Ljs7U7VDRefg8u1A9nuoNdZh7zRnjsSgnPeDAGRavFPoHojJyHJKyUavKLvj6Dn3WnbqBvDjtW72wujCTgKVYgxnvuQjw4mJDLULBYsAyv6j7qhGL2KMSWpQ928a2QKyfe5RoFn9d",
+  "cases_passed": 53,
+  "cases_total": 53,
+  "adversarial_rejections": 37,
   "cases": [
     {
       "case": "pos_action0_6header_gasless_claim_0B",
       "expected": "TRUE",
       "passed": true,
-      "cost": 368,
-      "sigma_prop": "{\"op\": -45, \"condition\": true}"
+      "cost": 373,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "58a7c478f86c9b994d101150107ab7458b5990f924667f043494b8d419cbebce"
     },
     {
       "case": "pos_action0_3header_partial_claim_0B",
       "expected": "TRUE",
       "passed": true,
-      "cost": 368,
-      "sigma_prop": "{\"op\": -45, \"condition\": true}"
+      "cost": 373,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "ef1a34d999c45bedd371cf44fa091c0d1d76988f2c0fc7ed0e88726c59e12309"
     },
     {
       "case": "pos_action1_permissionless_topup_0B",
       "expected": "TRUE",
       "passed": true,
-      "cost": 211,
-      "sigma_prop": "{\"op\": -45, \"condition\": true}"
+      "cost": 218,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "cb2967e2768a169b2dfdb4c97c6e047067f58468a64f95654c3e2d09744709bd"
     },
     {
       "case": "pos_action2_cold_key_reclaim",
       "expected": "PROVE_DLOG_COLD",
       "passed": true,
-      "cost": 191,
-      "sigma_prop": "{\"op\": -51, \"h\": \"03d0fa98993fe6b1ea5fcf99c0bcd43f8d3a52947209d8bd01ca2bb5bbecb0a310\"}"
-    },
-    {
-      "case": "pos_action3_post_target_immutable_treasury_sweep_0B",
-      "expected": "TRUE",
-      "passed": true,
-      "cost": 294,
-      "sigma_prop": "{\"op\": -45, \"condition\": true}"
+      "cost": 199,
+      "sigma_prop": "{\"op\": -51, \"h\": \"03d0fa98993fe6b1ea5fcf99c0bcd43f8d3a52947209d8bd01ca2bb5bbecb0a310\"}",
+      "http_status": 200,
+      "context_sha256": "cb97d3b91a1c82a0252d3145962f13e8662b898513f44441a28c75e77b169a17"
     },
     {
       "case": "adv1_stale_branch_below_high_water_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 309,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "cost": 318,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "394bd818d7fb84866fef85e8b64010447b1b7bf938863165583467a243f50811"
     },
     {
       "case": "adv2_duplicate_replay_same_height_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 312,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "cost": 321,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "f467148b6c1657d3991545cc669365cd20dc03e347d8daf35a0913b2859b79e1"
     },
     {
       "case": "adv3_empty_loop_spam_zero_headers_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 303,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "cost": 311,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "69f3901d5438b79a57b18e765c2b204490a972f71fb1571a8904214a19b341df"
     },
     {
       "case": "adv4_non_increasing_chainwork_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 303,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "cost": 311,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "dd353d636417ec06695187aece338d529470177facfcf055ae5e6465c9648f6d"
     },
     {
       "case": "adv5_overclaim_by_1_nanoerg_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 386,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "cost": 393,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "472f89e131d3082e866b52115b0f62a419f2973cac81486653ba5403526eeefb"
     },
     {
       "case": "adv6_breach_min_reserve_floor_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 375,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "cost": 377,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "65f78ed9d5682f5e0a6738a102456e1b68dfde103c7273bbadba69d4b0234ded"
     },
     {
       "case": "adv7_spoofed_relay_nft_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 234,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "cost": 239,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "dfe95d04b421cb24249d80f526e4fc5f958498c210bb72d65f2eb4a09a7acd9c"
     },
     {
       "case": "adv8_tampered_high_water_counter_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 371,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "cost": 374,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "ec710632f3821a9df947249081d3717594b414d9129bb60069630bb71c9cfce9"
     },
     {
-      "case": "adv9_treasury_sweep_redirect_to_attacker_rejected",
+      "case": "pos_action0_7height_gap_clamped_to_6",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 372,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "02ce783c79a302a7aa16d7dd8346f62d96a77fc9df74a860e2470270d44683ab"
+    },
+    {
+      "case": "adv_action0_7height_gap_overclaim_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 392,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "eef93551ce12ca8188d4d584d923214862d29cf9675be3f900a2d50ea6fe3084"
+    },
+    {
+      "case": "adv_action0_7height_gap_paid_counter_7_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 373,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "a1b8e575f630a4b19762b48659b3f400dcfa89fc2b96a1def2b325ba69f285b2"
+    },
+    {
+      "case": "pos_action0_target_cap_pays_only_2",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 373,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "1d7737d762e025ef1a9d6daea7008a78be90863fc6e50bb65e82f64f63260e28"
+    },
+    {
+      "case": "adv_action0_after_target_no_payment_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 323,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "89a24118882ce20a9caac630afdd2147bb4624199b12a07047fa9cee064a5a02"
+    },
+    {
+      "case": "pos_action0_overflow_safe_bounty_cap",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 371,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "2cd399a96ff2dbc1e57a18924942cc5fb316286e7f401db5c2b5dbc98d058de4"
+    },
+    {
+      "case": "pos_action0_nondivisible_per_tx_cap",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 373,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "920920d9a418d24b5aaa37e4d5bff2c984e1476d7254de8e3a080c1c4a9d866c"
+    },
+    {
+      "case": "adv_action0_per_tx_cap_plus_one_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 393,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "a4620713f410184a69d6e13e8c6bf3210925d7cb6ec0dbd75c1c86c12b570d41"
+    },
+    {
+      "case": "adv_action1_insufficient_topup_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 230,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "e952322580e2a41e8d32a357f289c9669975aa3c437c8c5f9aaba3f11230e33a"
+    },
+    {
+      "case": "adv_action1_parameter_mutation_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 223,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "10ca7c097d3cc90897dca1a4feab979f58b68b7bef659d589b3847d7367edc7d"
+    },
+    {
+      "case": "pos_action2_cold_rescue_invalid_economic_params",
+      "expected": "PROVE_DLOG_COLD",
+      "passed": true,
+      "cost": 186,
+      "sigma_prop": "{\"op\": -51, \"h\": \"03d0fa98993fe6b1ea5fcf99c0bcd43f8d3a52947209d8bd01ca2bb5bbecb0a310\"}",
+      "http_status": 200,
+      "context_sha256": "f3c5974d798f3e3388be7aa0f0909db0073d2cbc8c32d7b0ad6f4849d13bd606"
+    },
+    {
+      "case": "adv_action2_invalid_cold_sec1_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 163,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "4ec61ed1ddf7bd4699a27258e8494c0af3566de6de9b5d74b9f7db2161a0db88"
+    },
+    {
+      "case": "pos_action3_live_0034_erg_terminal_sweep",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 257,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "908d2d77c0d8952d06adc39c0bd600702b8a24ab5dfa202509526d2b5cad1e90"
+    },
+    {
+      "case": "pos_action3_one_output_full_recovery",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 224,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "1c9b1ac4f1ad9eab98203bb284f48e702c13cb0fbf593a07850f75d61c19ac66"
+    },
+    {
+      "case": "pos_action3_small_1m_one_output_recovery",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 224,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "9270159e61bfa2c58cec854a0ac0a2ccf71a698f44b11d5ccf86fd8a396931af"
+    },
+    {
+      "case": "pos_action3_small_1m_sponsored_fee",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 257,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "fb38bbf2db4c8ae1aa3f78bf21943ee7c3ec4a757e6ac96c80749ec895f4a8e6"
+    },
+    {
+      "case": "pos_action3_fee_at_1100000_cap",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 257,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "f6cff6280d56093b1b0d943e476d359778b2fc7c30a2c4e8f207770519e0b52c"
+    },
+    {
+      "case": "pos_action3_relay_data_input_unlock",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 309,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "f59a1c6e2b305a0f172a1dfb9d293aff4efe40e2b15a7fe1338af248397a9937"
+    },
+    {
+      "case": "pos_action3_relay_above_target_unlock",
+      "expected": "TRUE",
+      "passed": true,
+      "cost": 309,
+      "sigma_prop": "{\"op\": -45, \"condition\": true}",
+      "http_status": 200,
+      "context_sha256": "8a45696cc34bd1015ae1bb522319acb857b98a86d1c34f606423d992b1268984"
+    },
+    {
+      "case": "adv_action3_before_target_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 173,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "1b1648f22af10afb74feb81d1179d3e3c2d4441754aa629388a9ededb3edf5d7"
+    },
+    {
+      "case": "adv_action3_relay_below_target_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 219,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "1813ffd98b84eccfa316b3df85891eba69735a301b46fc8223e626cc921a1684"
+    },
+    {
+      "case": "adv_action3_fake_relay_nft_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 205,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "21a7db98460adea4fe4e465a7e75c624d523a486dd57df803be3a2cf03af5daf"
+    },
+    {
+      "case": "adv_action3_relay_nft_amount_2_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 210,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "c0c20d2cc439cbca7c49ff468c53233e006421024df1239ac337381cbfb7827d"
+    },
+    {
+      "case": "adv_action3_relay_extra_token_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 198,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "1e561ca59ad5947a6225f091588f27d974d542be613b23a8a21ef9158012e3f6"
+    },
+    {
+      "case": "adv_action3_relay_no_token_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 198,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "21b06e554446700bd597f0aa4e6c10308fd93c32e3fed69dd873e8b81c64f105"
+    },
+    {
+      "case": "adv_action3_relay_meta_short_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 213,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "9bc8d604514f1fb739a138d6f5b1aa790016937ed18e2fe1f1c5074e39ae058d"
+    },
+    {
+      "case": "adv_action3_relay_meta_long_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 213,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "39b6cbc45cc6f74b789dc139e631a170849312abc3c98b82ce1b98de1b99eebe"
+    },
+    {
+      "case": "adv_action3_only_data_input_zero_can_unlock",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 219,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "1169d64858e35aeb904cbdf1ebcb59743da2d553400e93bfaf57b9707e062412"
+    },
+    {
+      "case": "adv_action3_wrong_treasury_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 208,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "3e473b9def31d8d1c9b90dcdd3b1b62620f0c1ae24c82fbcb1418eaeab921fb5"
+    },
+    {
+      "case": "adv_action3_wrong_fee_script_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 238,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "77b7d3fc52653d57fd27ca55e658457956b7c25e4c8329625995a38a16698315"
+    },
+    {
+      "case": "adv_action3_fee_over_1100000_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 249,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "bdb8a95ac42fe4fe6652d0ce8bcd70ed13173548a4303625eb4c8412cefe554c"
+    },
+    {
+      "case": "adv_action3_zero_fee_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 246,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "71ab3095c3bd8048f0e2cb7959538f612560c51099ebe4517dfdae4d839efd17"
+    },
+    {
+      "case": "adv_action3_short_treasury_by_one_rejected",
       "expected": "FALSE",
       "passed": true,
       "cost": 257,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "55e6c3c2871a71128319a41358b4066c643252a720dde0a8a84b8be00d40491d"
     },
     {
-      "case": "adv10_new01_action3_divert_out2_to_attacker_rejected",
+      "case": "adv_action3_one_output_short_by_one_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 280,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "cost": 224,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "e36205d8f74bd37dd7deb44a7eea8018a60c7c0cd5869a4ef834c3b52fb9c21e"
     },
     {
-      "case": "adv11_new01_action3_excessive_fee_ratio_siphon_rejected",
+      "case": "adv_action3_treasury_below_dust_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 289,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "cost": 215,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "d0e24952961a486fe1be60496802662d8c955f27c0cb5cdde827504eabf82be8"
     },
     {
-      "case": "adv12_new01_action3_partial_chained_sweep_rejected",
+      "case": "adv_action3_tokenized_self_rejected",
       "expected": "FALSE",
       "passed": true,
-      "cost": 248,
-      "sigma_prop": "{\"op\": -46, \"condition\": false}"
+      "cost": 172,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "b13d0bde5fd6e6a1c42b6439bee23944a90f89097f5a702696d23654e65f8872"
+    },
+    {
+      "case": "adv_action3_tokenized_treasury_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 212,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "e3c0dd602eda3491127256e3ece8915caea94be1876d861a3fe41755b7d53025"
+    },
+    {
+      "case": "adv_action3_tokenized_fee_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 243,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "7e8a9074c36365b2423f2682ae265576bcdad0c3044f1b499499030f729525a0"
+    },
+    {
+      "case": "adv_action3_self_not_first_input_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 181,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "cb8cd78e543c1712644bfbd147640b6c247f86e34057868154530534a2f85b03"
+    },
+    {
+      "case": "adv_action3_repeated_continuation_siphon_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 188,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "675f21d8bba9ce45916a5c6b6936f7d0bf30ff0cdd7e24fe5a1d62e0d52a415c"
+    },
+    {
+      "case": "adv_action3_continuation_as_out0_rejected",
+      "expected": "FALSE",
+      "passed": true,
+      "cost": 206,
+      "sigma_prop": "{\"op\": -46, \"condition\": false}",
+      "http_status": 200,
+      "context_sha256": "7e941c183adc49e5bfdc308daa8c33ec74f1dcb7f6970b2d709f194f5404cc60"
     }
   ]
 }

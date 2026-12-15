@@ -15,7 +15,7 @@
   //   0 = Permissionless Relay Tip-Bounty Claim (0 B proof; composes with INPUTS(0) BitcoinHeaderRelay)
   //   1 = Permissionless Bounty Reserve Top-Up  (0 B proof; adds >= 0.001 ERG)
   //   2 = Sovereign Owner Cold-Key Governance   (proveDlog(ownerColdPk))
-  //   3 = Post-Target Surplus Sweep to Immutable Owner Treasury (0 B proof once highWater >= maxTarget)
+  //   3 = Terminal Full Sweep to Immutable Owner Treasury (watermark or relay data input reaches target)
 
   val minerFeeHash = fromBase16("e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375")
   val action = getVar[Byte](0).getOrElse(0.toByte)
@@ -68,24 +68,18 @@
       val oldTipH = oldMeta(0)
       val newTipH = newMeta(0)
       val cappedNewTip = if (newTipH > maxTargetHeight) maxTargetHeight else newTipH
-      val paidHeaders  = cappedNewTip - highWaterTipHeight
-
-      // Hard economic invariants:
-      //  1) Strictly increasing Bitcoin PoW chainwork (`newWork > oldWork`) verified by INPUTS(0) relay script
-      //  2) Anti-stale-branch & anti-reorg-farming: `oldTipH >= highWaterTipHeight` and `newTipH > highWaterTipHeight`
-      //  3) Bounded batch: `1 <= paidHeaders <= 6` (each BTC height paid AT MOST ONCE!)
-      //  4) Hard per-header cap (`paidHeaders * bountyPerHeader`) & per-TX cap (`maxBountyPerTx`)
-      //  5) Hard reserve floor (`selfOut.value >= minReserveFloor`) & exact monotonic watermark update
+      val rawDelta     = cappedNewTip - highWaterTipHeight
+      val paidHeaders  = if (rawDelta > 6L) 6L else rawDelta
       val progressOk =
         newWork > oldWork &&
         oldTipH >= highWaterTipHeight &&
         newTipH > highWaterTipHeight &&
-        paidHeaders >= 1L &&
-        paidHeaders <= 6L
+        rawDelta >= 1L
 
       if (progressOk) {
-        val rawBounty     = paidHeaders * bountyPerHeader
-        val allowedPayout = if (rawBounty > maxBountyPerTx) maxBountyPerTx else rawBounty
+        val allowedPayout =
+          if (bountyPerHeader > maxBountyPerTx / paidHeaders) maxBountyPerTx
+          else paidHeaders * bountyPerHeader
         val expectedR5    = Coll(
           bountyPerHeader,
           maxBountyPerTx,
@@ -130,36 +124,38 @@
     sigmaProp(false)
   }
 
-  // Action 3: Permissionless Post-Target Surplus Sweep STRICTLY to Immutable Owner Treasury (NEW-01 hardened!)
-  //   - Enforces out2 == canonical Ergo miner fee script (`minerFeeHash`), <= 1,500,000 nanoERG, 0 tokens
-  //   - Enforces proportional ratio `out1.value >= out2.value * 50L` (max 1.96% fee ratio; blocks 83.33% siphon!)
-  //   - Enforces single atomic full-surplus sweep (`out0.value == minReserveFloor`) & 0 tokens on out1
+  // Action 3: Terminal full sweep; no continuation and at most one bounded miner fee.
+  val relayTargetReached = if (CONTEXT.dataInputs.size >= 1) {
+    val rd = CONTEXT.dataInputs(0)
+    val rm = rd.R5[Coll[Long]].getOrElse(Coll[Long]())
+    rd.tokens.size == 1 && rd.tokens(0)._1 == relayNftId && rd.tokens(0)._2 == 1L &&
+    rm.size == 3 && rm(0) >= maxTargetHeight
+  } else false
+
   val isTreasurySweepOk = if (
     action == 3.toByte &&
     paramsOk &&
-    highWaterTipHeight >= maxTargetHeight &&
+    (highWaterTipHeight >= maxTargetHeight || relayTargetReached) &&
+    SELF.tokens.size == 0 &&
     INPUTS(0).id == SELF.id &&
-    OUTPUTS.size == 3
+    (OUTPUTS.size == 1 || OUTPUTS.size == 2)
   ) {
     val out0 = OUTPUTS(0)
-    val out1 = OUTPUTS(1)
-    val out2 = OUTPUTS(2)
     val expectedTreasuryProp = fromBase16("0008cd") ++ ownerTreasuryPk
-    val swept = SELF.value - out0.value - out2.value
-    out0.propositionBytes == SELF.propositionBytes &&
-    out0.tokens == SELF.tokens &&
-    out0.R4[Coll[Byte]].getOrElse(Coll[Byte]()) == r4 &&
-    out0.R5[Coll[Long]].getOrElse(Coll[Long]()) == r5 &&
-    out0.value == minReserveFloor &&
-    out1.propositionBytes == expectedTreasuryProp &&
-    out1.tokens.size == 0 &&
-    out1.value >= swept &&
-    out1.value >= 1000000L &&
-    blake2b256(out2.propositionBytes) == minerFeeHash &&
-    out2.tokens.size == 0 &&
-    out2.value > 0L &&
-    out2.value <= 1500000L &&
-    out1.value >= out2.value * 50L
+    val feeOk = if (OUTPUTS.size == 2) {
+      val out1 = OUTPUTS(1)
+      blake2b256(out1.propositionBytes) == minerFeeHash &&
+      out1.tokens.size == 0 &&
+      out1.value > 0L &&
+      out1.value <= 1100000L &&
+      out0.value >= SELF.value - out1.value
+    } else {
+      out0.value >= SELF.value
+    }
+    out0.propositionBytes == expectedTreasuryProp &&
+    out0.tokens.size == 0 &&
+    out0.value >= 1000000L &&
+    feeOk
   } else {
     false
   }
