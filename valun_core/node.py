@@ -601,6 +601,7 @@ class ValunNode:
                 "privacy_zk_range_proof": "/bank/privacy/zk-range-proof",
                 "privacy_zk_dark_clear": "/bank/privacy/zk-dark-clear",
                 "privacy_zk_cycle_net": "/bank/privacy/zk-cycle-net",
+                "privacy_attempt_exploit": "/bank/privacy/attempt-exploit",
             },
         }
 
@@ -713,6 +714,8 @@ class ValunNode:
                 return 200, self.bank_engine.privacy_zk_dark_clear(payload)
             if path == "/bank/privacy/zk-cycle-net":
                 return 200, self.bank_engine.privacy_zk_cycle_net(payload)
+            if path == "/bank/privacy/attempt-exploit":
+                return 200, self.bank_engine.privacy_attempt_exploit(payload)
             return 404, {"ok": False, "error": "E_NOT_FOUND", "path": path}
         except BankEngineError as exc:
             return 400, {"ok": False, "error": exc.error_code, "message": str(exc)}

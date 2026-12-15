@@ -760,3 +760,78 @@ def test_public_acceptance_house_survives_15_consecutive_connect_clients(tmp_pat
     finally:
         node.stop()
 
+
+def test_privacy_attack_playground_and_tdx_verifier_endpoints(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify Panel A/B/C HTML (zero innerHTML), all 4 real exploit rejections, and Intel TDX verifier.js endpoint."""
+    monkeypatch.setenv("VALUN_PUBLIC_PREVIEW_ONLY", "1")
+    owner_kp = KeyPair.generate()
+    bank_kp = KeyPair.generate()
+    node = ValunNode(
+        peer_id="delta-privacy-lab",
+        db_path=tmp_path / "delta.sqlite3",
+        owner_pubkey=owner_kp.pubkey,
+        bank_keypair=bank_kp,
+        host="127.0.0.1",
+        port=0,
+        auto_start=True,
+    )
+    try:
+        base = node.endpoint_url
+        st_h, hdr_h, body_h = _get(f"{base}/privacy", accept="text/html")
+        assert st_h == 200 and "text/html" in hdr_h["content-type"]
+        html_text = body_h.decode("utf-8")
+        assert "innerHTML" not in html_text
+        assert "Panel A · Live V18 Blind Cycle Netting ($10M → $200K)" in html_text
+        assert "Panel B · Attempt Exploit" in html_text
+        assert "Panel C · Live Intel TDX Browser Attestation Verifier" in html_text
+        assert "1. Inflate 1 Sat in Range64" in html_text
+        assert "2. Replay 1 BTC TX Across 2 Bills" in html_text
+        assert "3. Siphon V14B Relay Bounty" in html_text
+        assert "4. Break V18 Cycle Conservation" in html_text
+        assert "GCP_INTEL_TDX" in html_text
+        assert "https://enclave.valun.tech" in html_text
+
+        st_js, hdr_js, body_js = _get(f"{base}/bank/attestation/verifier.js", accept="*/*")
+        assert st_js == 200 and "javascript" in hdr_js["content-type"]
+        js_text = body_js.decode("utf-8")
+        assert 'DEFAULT_HWMODEL = "GCP_INTEL_TDX"' in js_text
+        assert "verifyRemoteEnclave" in js_text
+
+        expected = {
+            "range64_inflate_1sat": ("E_RANGE64_INFLATION_REJECTED", "v16_dark_pool_clearing_bank.es", "adv2_t1_03_action0_negative_wrap_erasure_rejected"),
+            "v14_btc_tx_replay": ("E_V14_MULTI_OP_RETURN_REPLAY", "v14_btc_settled_real_bill.es", "v14_t2_01_reject_multi_op_return_15x_replay"),
+            "v14b_bounty_siphon": ("E_V14B_FEE_RATIO_SIPHON", "v14b_relay_tip_bounty.es", "adv11_new01_action3_excessive_fee_ratio_siphon_rejected"),
+            "v18_break_conservation": ("E_V18_CYCLE_CONSERVATION_BROKEN", "v18_zk_cycle_netting.es", "adv3_mismatched_delta_inflation"),
+        }
+        for attack_id, (code, cov_file, vm_case) in expected.items():
+            req = urllib.request.Request(
+                f"{base}/bank/privacy/attempt-exploit",
+                data=json.dumps({"attack": attack_id}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                assert resp.status == 200
+                data = json.loads(resp.read().decode("utf-8"))
+            assert data["ok"] is True
+            assert data["rejected"] is True
+            assert data["verifier_accepted_tampered"] is False
+            assert data["rejection_code"] == code
+            assert data["covenant"]["file"] == cov_file
+            assert len(data["covenant"]["ergo_tree_blake2b256"]) == 64
+            assert data["vm_reference"]["vm_case"] == vm_case
+            assert data["vm_reference"]["vm_verdict"] == "TrivialProp(False)"
+
+        # Unknown attack fails closed with HTTP 400
+        bad_req = urllib.request.Request(
+            f"{base}/bank/privacy/attempt-exploit",
+            data=json.dumps({"attack": "unknown_attack"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(bad_req, timeout=10)
+        assert exc_info.value.code == 400
+    finally:
+        node.stop()
+

@@ -1193,6 +1193,7 @@ class DirectPeerTransport:
                     or path.startswith("/bank/privacy/zk-range-proof")
                     or path.startswith("/bank/privacy/zk-dark-clear")
                     or path.startswith("/bank/privacy/zk-cycle-net")
+                    or path.startswith("/bank/privacy/attempt-exploit")
                 ):
                     return True
                 if is_direct_localhost:
@@ -1280,6 +1281,14 @@ class DirectPeerTransport:
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("Vary", "Accept")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self._finish_response(body)
+
+                def _send_js(self, body: bytes) -> None:
+                    self.send_response(200)
+                    self._send_cors_headers()
+                    self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
                     self.send_header("X-Content-Type-Options", "nosniff")
                     self._finish_response(body)
 
@@ -1473,6 +1482,8 @@ class DirectPeerTransport:
                                         "zk_range_proof": "POST /bank/privacy/zk-range-proof",
                                         "zk_dark_clear": "POST /bank/privacy/zk-dark-clear",
                                         "zk_cycle_net": "POST /bank/privacy/zk-cycle-net",
+                                        "attempt_exploit": "POST /bank/privacy/attempt-exploit",
+                                        "tdx_verifier_js": "GET /bank/attestation/verifier.js",
                                     },
                                 },
                             )
@@ -1488,6 +1499,16 @@ class DirectPeerTransport:
                             self._send_json(200, bstat)
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
+                        return
+                    if path == "/bank/attestation/verifier.js":
+                        try:
+                            js_path = Path(__file__).resolve().parent.parent / "enclave" / "verify_attestation_browser.js"
+                            if not js_path.is_file():
+                                self._send_json(404, {"ok": False, "error": "E_VERIFIER_NOT_FOUND"})
+                                return
+                            self._send_js(js_path.read_bytes())
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
                         return
                     if path == "/bank/attestation" and get_attestation is not None:
                         raw_peer_ip = str((self.client_address or ("", 0))[0])
@@ -1569,6 +1590,7 @@ class DirectPeerTransport:
                             "/bank/privacy/zk-range-proof",
                             "/bank/privacy/zk-dark-clear",
                             "/bank/privacy/zk-cycle-net",
+                            "/bank/privacy/attempt-exploit",
                         )
                         and handle_bank_post is not None
                     ):

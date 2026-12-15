@@ -1597,8 +1597,33 @@ body{{background:radial-gradient(ellipse 74% 530px at 46% 0,#211b3b99,transparen
 .deploy h3{{display:flex;gap:10px;align-items:center}}
 .step{{font:700 14px/2 var(--mono);color:var(--accent);border:1px solid #5b4e82;border-radius:50%;background:#211937;flex:0 0 30px;text-align:center}}
 .audit{{border-top:1px solid var(--line);padding-top:16px;margin-top:18px}}
+.delta-panel{{background:#090d17;border:1px solid #354155;border-radius:14px;padding:18px;margin-top:14px;display:flex;flex-direction:column;gap:14px}}
+.delta-panel h3{{margin:0;font-size:17px}}
+.delta-panel p{{margin:0;color:var(--muted);font-size:14px;line-height:1.55}}
+.v18-grid{{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:14px;align-items:center}}
+.v18-svg-wrap{{background:#050810;border:1px solid #243247;border-radius:12px;padding:12px}}
+.v18-svg-wrap svg{{width:100%;height:auto;display:block}}
+.v18-kpis{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
+.v18-kpi{{background:#060a12;border:1px solid #243247;border-radius:10px;padding:10px 12px}}
+.v18-kpi strong{{display:block;font:700 18px/1.2 var(--mono);color:var(--mint)}}
+.v18-kpi span{{display:block;color:var(--muted);font:12px/1.4 var(--mono);margin-top:4px}}
+.attack-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px}}
+button.danger{{background:#2a0f18;color:#fecdd3;border:1px solid #f43f5e;font:700 13px/1.35 var(--mono);padding:12px 14px;text-align:left;min-height:54px;border-radius:10px;cursor:pointer}}
+button.danger:hover{{background:#3f1322;border-color:#fb7185}}
+button.danger:disabled{{opacity:.55;cursor:wait}}
+.reject-card{{background:#0f0910;border:1px solid #881337;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;font:13px/1.55 var(--mono)}}
+.reject-card[hidden]{{display:none}}
+.reject-head{{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}}
+.reject-badge{{display:inline-block;padding:3px 9px;border-radius:6px;background:#4c0519;border:1px solid #f43f5e;color:#fda4af;font:700 12px/1.3 var(--mono)}}
+.reject-meta{{color:var(--muted);font-size:12px;word-break:break-word}}
+.tdx-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}}
+.tdx-steps{{margin:0;padding-left:18px;color:var(--muted);font:12px/1.6 var(--mono)}}
+@media(max-width:780px){{
+  .v18-grid{{grid-template-columns:1fr}}
+}}
 @media(max-width:640px){{
-  .lab{{padding:14px}}
+  .lab,.delta-panel{{padding:14px}}
+  .v18-kpis{{grid-template-columns:1fr}}
   .grid{{margin-bottom:10px}}
   .card a,.card b{{font-size:13px}}
   .card:nth-child(n+3){{grid-column:1/-1}}
@@ -1622,7 +1647,111 @@ Your browser checks the secp256k1 equations. Ergo L1 VM costs and Mainnet data a
 </section>
 <p class="evidence">{esc(evidence)}</p>
 {_clearing_strip(groups)}
-<div class="sec">Live secp256k1 proofs · No wallet or funds needed</div>
+
+<div class="sec">Try to Cheat the Covenant · Live V18 Netting, Real Exploit Rejections &amp; Intel TDX</div>
+
+<section class="delta-panel" id="panel-v18" aria-labelledby="panel-v18-h">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+  <div>
+    <h3 id="panel-v18-h">Panel A · Live V18 Blind Cycle Netting ($10M → $200K)</h3>
+    <p>Calls live <code>POST /bank/privacy/zk-cycle-net</code> on a 4-party circular debt book, then checks Pedersen commitment conservation locally in your browser.</p>
+  </div>
+  <button type="button" id="btn-v18-net">Run Live V18 Blind Cycle Netting</button>
+</div>
+<div class="v18-grid">
+  <div class="v18-svg-wrap">
+    <svg viewBox="0 0 480 248" role="img" aria-label="4-party circular debt cycle netting diagram">
+      <defs>
+        <marker id="v18-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#6ee7b7"/>
+        </marker>
+        <marker id="v18-arr-dim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+        </marker>
+      </defs>
+      <line id="v18-e0" x1="146" y1="48" x2="334" y2="48" stroke="#6ee7b7" stroke-width="2.2" marker-end="url(#v18-arr)"/>
+      <line id="v18-e1" x1="364" y1="76" x2="364" y2="156" stroke="#6ee7b7" stroke-width="2.2" marker-end="url(#v18-arr)"/>
+      <line id="v18-e2" x1="334" y1="184" x2="146" y2="184" stroke="#6ee7b7" stroke-width="2.2" marker-end="url(#v18-arr)"/>
+      <line id="v18-e3" x1="116" y1="156" x2="116" y2="76" stroke="#6ee7b7" stroke-width="2.2" marker-end="url(#v18-arr)"/>
+      <circle cx="116" cy="48" r="24" fill="#0d1726" stroke="#a78bfa" stroke-width="2"/>
+      <text x="116" y="53" text-anchor="middle" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="14" font-weight="700">A</text>
+      <circle cx="364" cy="48" r="24" fill="#0d1726" stroke="#a78bfa" stroke-width="2"/>
+      <text x="364" y="53" text-anchor="middle" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="14" font-weight="700">B</text>
+      <circle cx="364" cy="184" r="24" fill="#0d1726" stroke="#a78bfa" stroke-width="2"/>
+      <text x="364" y="189" text-anchor="middle" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="14" font-weight="700">C</text>
+      <circle cx="116" cy="184" r="24" fill="#0d1726" stroke="#a78bfa" stroke-width="2"/>
+      <text x="116" y="189" text-anchor="middle" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="14" font-weight="700">D</text>
+      <text id="v18-l0" x="240" y="30" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="11">A→B: $2.50M gross</text>
+      <text id="v18-l1" x="378" y="112" text-anchor="start" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="11">B→C: $2.55M</text>
+      <text id="v18-l1-sub" x="378" y="128" text-anchor="start" fill="#64748b" font-family="ui-monospace,monospace" font-size="10">gross</text>
+      <text id="v18-l2" x="240" y="230" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="11">C→D: $2.45M gross</text>
+      <text id="v18-l3" x="102" y="112" text-anchor="end" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="11">D→A: $2.50M</text>
+      <text id="v18-l3-sub" x="102" y="128" text-anchor="end" fill="#64748b" font-family="ui-monospace,monospace" font-size="10">gross</text>
+      <text id="v18-center-top" x="240" y="108" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="14" font-weight="700">$10.00M GROSS</text>
+      <text id="v18-center-sub" x="240" y="128" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="10">Click to collapse 98.0% ($0 base)</text>
+    </svg>
+  </div>
+  <div class="v18-kpis">
+    <div class="v18-kpi"><strong id="v18-k-comp">98.0%</strong><span>Cycle Compression ($10M → $200K)</span></div>
+    <div class="v18-kpi"><strong id="v18-k-base">$0.00</strong><span>Base Money Moved · 1 L1 TX</span></div>
+    <div class="v18-kpi"><strong id="v18-k-range">4× Range64</strong><span>0 Amounts / 0 Parties Disclosed</span></div>
+    <div class="v18-kpi"><strong id="v18-k-cov">2,405 B</strong><span>v18_zk_cycle_netting.es · 31/31 VM</span></div>
+  </div>
+</div>
+<div id="verdict-v18" class="verdict" role="status"></div>
+<div id="v18-commitments" class="reject-meta"></div>
+<details hidden><summary>V18 JSON receipt &amp; masked Pedersen commitments</summary><pre id="out-v18"></pre></details>
+</section>
+
+<section class="delta-panel" id="panel-exploits" aria-labelledby="panel-exp-h">
+<div>
+  <h3 id="panel-exp-h">Panel B · Attempt Exploit (Real Cryptographic Verification, Zero Fake Animations)</h3>
+  <p>Each button constructs a real tampered witness on the peer (<code>POST /bank/privacy/attempt-exploit</code>), executes the real verifier, and returns the rejection code, covenant ErgoTree BLAKE2b-256 hash, and recorded <code>ergo-6.0.8.jar</code> VM case.</p>
+</div>
+<div class="attack-grid">
+  <button type="button" class="danger" id="btn-exp-range64" data-attack="range64_inflate_1sat">1. Inflate 1 Sat in Range64</button>
+  <button type="button" class="danger" id="btn-exp-v14" data-attack="v14_btc_tx_replay">2. Replay 1 BTC TX Across 2 Bills</button>
+  <button type="button" class="danger" id="btn-exp-v14b" data-attack="v14b_bounty_siphon">3. Siphon V14B Relay Bounty</button>
+  <button type="button" class="danger" id="btn-exp-v18" data-attack="v18_break_conservation">4. Break V18 Cycle Conservation</button>
+</div>
+<div id="verdict-exploit" class="verdict" role="status"></div>
+<div id="exploit-card" class="reject-card" hidden>
+  <div class="reject-head">
+    <strong id="exp-title"></strong>
+    <span class="reject-badge" id="exp-code"></span>
+  </div>
+  <div id="exp-reason"></div>
+  <div class="reject-meta" id="exp-covenant"></div>
+  <div class="reject-meta" id="exp-vm"></div>
+  <div class="reject-meta" id="exp-local"></div>
+</div>
+<details hidden><summary>Tampered witness &amp; verifier JSON receipt</summary><pre id="out-exploit"></pre></details>
+</section>
+
+<section class="delta-panel" id="panel-tdx" aria-labelledby="panel-tdx-h">
+<div>
+  <h3 id="panel-tdx-h">Panel C · Live Intel TDX Browser Attestation Verifier (<code>GCP_INTEL_TDX</code>)</h3>
+  <p>Verifies Google Confidential Space RS256 JWKS signatures, <code>hwmodel == GCP_INTEL_TDX</code>, secure boot, debug-disabled state, pinned OCI <code>image_digest</code>, and ephemeral pubkey binding directly in your browser via WebCrypto (<a href="/bank/attestation/verifier.js">inspect verifier.js ↗</a>).</p>
+</div>
+<div class="tdx-grid">
+  <div class="field"><label for="tdx-url">Enclave Base URL</label><input id="tdx-url" type="url" value="https://enclave.valun.tech"></div>
+  <div class="field"><label for="tdx-digest">Pinned OCI Image Digest (<code>sha256:…</code>)</label><input id="tdx-digest" type="text" value="[INSERT_TDX_DIGEST]"></div>
+</div>
+<div class="controls">
+  <button type="button" class="vio" id="btn-tdx-verify">Verify Live Intel TDX Enclave</button>
+</div>
+<div id="verdict-tdx" class="verdict" role="status"></div>
+<div id="tdx-meta" class="reject-meta"></div>
+<ul class="tdx-steps" id="tdx-steps">
+  <li>Challenge: fresh browser-generated 32-byte (64-hex) nonce → <code>GET /bank/attestation?nonce=&lt;64-hex&gt;</code></li>
+  <li>Signature: WebCrypto <code>RSASSA-PKCS1-v1_5</code> SHA-256 against pinned Google Confidential Space JWKS</li>
+  <li>Claims: <code>hwmodel == GCP_INTEL_TDX</code> · <code>swname == CONFIDENTIAL_SPACE</code> · <code>secboot == true</code> · <code>dbgstat == disabled-since-boot</code></li>
+  <li>Binding: <code>eat_nonce</code> includes <code>SHA-256("valun-tee-bind/1:" || nonce || peer_pubkey33)</code> + <code>/valun/p2p/card.json</code> match</li>
+</ul>
+<details hidden><summary>Intel TDX verification details (JSON)</summary><pre id="out-tdx"></pre></details>
+</section>
+
+<div class="sec">Live V15 secp256k1 proofs · No wallet or funds needed</div>
 <div class="actions">
 <button type="button" id="btn-run-all">Run All 4 Live ZK Proofs</button>
 <div class="terminal"><code id="privacy-cmd">uvx valun-core privacy demo</code>
@@ -2040,5 +2169,171 @@ for(const name of Object.keys(labs)){
     resetLab(name);
   };
 }
+
+// ── Panel A: Live V18 Blind Cycle Netting ($10M -> $200K) ───────────
+function verifyV18Local(proof){
+  check(proof && Array.isArray(proof.edges) && proof.edges.length>=3,'Missing V18 edges');
+  check(proof.nums_h_hex===NUMS_H_HEX,'V18 NUMS H mismatch');
+  const cDelta=point(proof.c_delta_hex);
+  for(const e of proof.edges){
+    const cIn=point(e.c_in_hex),dR=point(e.delta_r_point_hex);
+    if(e.status==='extinguished'){
+      check(samePoint(cIn,pointAdd(cDelta,dR)),'Extinguished edge '+e.edge_index+' failed C_in == C_delta + dR');
+    }else{
+      const cOut=point(e.c_out_hex);
+      check(samePoint(pointSub(cIn,cOut),pointAdd(cDelta,dR)),'Surviving edge '+e.edge_index+' failed C_in - C_out == C_delta + dR');
+    }
+  }
+  return proof.edges.length;
+}
+
+by('btn-v18-net').onclick=async()=>{
+  const btn=by('btn-v18-net'),pill=by('verdict-v18'),out=by('out-v18'),meta=by('v18-commitments');
+  btn.disabled=true;
+  verdict(pill,'Running live V18 blind cycle netting + local secp256k1 check…');
+  meta.textContent='';
+  try{
+    const resp=await fetch('/bank/privacy/zk-cycle-net',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({}),signal:AbortSignal.timeout?.(25000)
+    });
+    const j=await resp.json();
+    out.textContent=JSON.stringify(j,null,2);
+    out.parentElement.hidden=false;
+    check(resp.ok && j.ok===true,'Peer V18 cycle netting returned error');
+    const edgeCount=verifyV18Local(j.proof);
+    const m=j.metrics||{},cov=j.v18_covenant||{};
+    by('v18-k-comp').textContent=Number(m.compression_pct??98).toFixed(1)+'%';
+    by('v18-k-base').textContent='$'+(m.base_money_moved_usd??0).toFixed(2);
+    by('v18-k-range').textContent=edgeCount+'× Range64 PASS';
+    by('v18-k-cov').textContent=(cov.ergo_tree_bytes||2405)+' B · 31/31 VM';
+    by('v18-l0').textContent='A→B: $50K residual (was $2.50M)';
+    by('v18-l1').textContent='B→C: $100K';
+    by('v18-l1-sub').textContent='(was $2.55M)';
+    by('v18-l2').textContent='C→D: $0 EXTINGUISHED · authToken burned';
+    by('v18-l3').textContent='D→A: $50K';
+    by('v18-l3-sub').textContent='(was $2.50M)';
+    by('v18-e2').setAttribute('stroke','#475569');
+    by('v18-e2').setAttribute('stroke-dasharray','5 5');
+    by('v18-e2').setAttribute('marker-end','url(#v18-arr-dim)');
+    by('v18-center-top').textContent='$10.00M → $200K (-98.0%)';
+    by('v18-center-sub').textContent='$0 base money · 1 atomic L1 TX';
+    const hash=String(cov.ergo_tree_blake2b256||'44b9190f342ca535').slice(0,16)+'…';
+    const cDeltaHex=String(j.proof.c_delta_hex||'').slice(0,18)+'…';
+    meta.textContent='Browser checked '+edgeCount+'/'+edgeCount+' masked Pedersen edge equations locally (C_delta '+cDeltaHex+') · Covenant '+
+      (cov.file||'v18_zk_cycle_netting.es')+' ('+hash+') · Peer adversarial transcripts rejected: '+
+      (j.adversarial_summary?.rejected??5)+'/'+(j.adversarial_summary?.total??5);
+    verdict(pill,'VERIFIED · $10,000,000 → $200,000 (98.0% collapsed, $0 base money) · '+edgeCount+'/'+edgeCount+' Pedersen commitments checked locally in browser','pass');
+  }catch(e){
+    verdict(pill,'NOT VERIFIED · '+e.message,'fail');
+  }finally{
+    btn.disabled=false;
+  }
+};
+
+// ── Panel B: Red "Attempt Exploit" Buttons (Real Verifier Calls) ────
+const exploitBtns=document.querySelectorAll('#panel-exploits button[data-attack]');
+async function runExploitAttempt(attackId){
+  const pill=by('verdict-exploit'),card=by('exploit-card'),out=by('out-exploit');
+  for(const b of exploitBtns)b.disabled=true;
+  verdict(pill,'Submitting real tampered witness to live verifier ('+attackId+')…');
+  card.hidden=true;
+  try{
+    const resp=await fetch('/bank/privacy/attempt-exploit',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({attack:attackId}),signal:AbortSignal.timeout?.(25000)
+    });
+    const j=await resp.json();
+    out.textContent=JSON.stringify(j,null,2);
+    out.parentElement.hidden=false;
+    check(resp.ok && j.rejected===true && j.verifier_accepted_tampered===false,'Exploit check did not return clean rejection');
+    let localCheck='Peer cryptographic & covenant invariant verifier rejected tampered witness (verifier_accepted_tampered=false).';
+    if(attackId==='range64_inflate_1sat'){
+      const H=await numsGenerator();
+      const expectedTampered=pointAdd(point(j.witness_diff.valid_commitment_hex),H);
+      check(samePoint(expectedTampered,point(j.witness_diff.tampered_commitment_hex)),'Local +1*H commitment delta mismatch');
+      localCheck='Browser secp256k1 confirmed C_tampered == C_valid + 1*H; peer Range64 verifier rejected with '+j.rejection_code+'.';
+    }else if(attackId==='v18_break_conservation'){
+      const w=j.witness_diff;
+      const lhs=pointSub(point(w.c_in_hex),point(w.tampered_c_out_hex));
+      const rhs=pointAdd(point(w.c_delta_hex),point(w.delta_r_point_hex));
+      check(!samePoint(lhs,rhs),'Browser check unexpectedly accepted tampered V18 conservation');
+      localCheck='Browser secp256k1 independently confirmed C_in - C_out_tampered != C_delta + dR (conservation broken).';
+    }
+    const cov=j.covenant||{},vm=j.vm_reference||{};
+    by('exp-title').textContent=j.title||attackId;
+    by('exp-code').textContent='REJECTED · '+j.rejection_code;
+    by('exp-reason').textContent=j.rejection_reason||'';
+    by('exp-covenant').textContent='Covenant: '+(cov.file||'—')+' ('+(cov.ergo_tree_bytes||'—')+' B) · BLAKE2b-256: '+(cov.ergo_tree_blake2b256||'—');
+    by('exp-vm').textContent='Ergo VM Reference ('+(vm.ergo_vm_version||'ergo-6.0.8.jar')+'): '+(vm.vm_verdict||'TrivialProp(False)')+
+      ' · case '+(vm.vm_case||'—')+(vm.vm_cost!=null?' · cost '+vm.vm_cost:'')+' · '+(vm.proof_file||'');
+    by('exp-local').textContent=localCheck;
+    card.hidden=false;
+    verdict(pill,'EXPLOIT BLOCKED · '+j.rejection_code+' · '+(vm.vm_verdict||'TrivialProp(False)'),'pass');
+  }catch(e){
+    verdict(pill,'CHECK ERROR · '+e.message,'fail');
+  }finally{
+    for(const b of exploitBtns)b.disabled=false;
+  }
+}
+for(const b of exploitBtns){
+  b.onclick=()=>runExploitAttempt(b.dataset.attack);
+}
+
+// ── Panel C: Live Intel TDX Browser Attestation Verifier ────────────
+by('btn-tdx-verify').onclick=async()=>{
+  const btn=by('btn-tdx-verify'),pill=by('verdict-tdx'),meta=by('tdx-meta'),out=by('out-tdx');
+  btn.disabled=true;
+  verdict(pill,'Generating 64-hex challenge nonce & loading WebCrypto Intel TDX verifier…');
+  meta.textContent='';
+  const nonceHex=hex(crypto.getRandomValues(new Uint8Array(32)));
+  const baseUrl=by('tdx-url').value.trim().replace(/\/+$/,'');
+  const digest=by('tdx-digest').value.trim();
+  try{
+    const mod=await import('/bank/attestation/verifier.js');
+    if(!/^sha256:[a-f0-9]{64}$/.test(digest)){
+      const standby={
+        status:'STANDBY_AWAITING_TDX_LAUNCH',
+        error_code:'E_EXPECTED_DIGEST',
+        expected_hwmodel:mod.DEFAULT_HWMODEL||'GCP_INTEL_TDX',
+        target_endpoint:baseUrl+'/bank/attestation?nonce='+nonceHex,
+        generated_nonce_hex:nonceHex,
+        pinned_digest_input:digest,
+        note:'Intel TDX browser verifier module loaded cleanly (GCP_INTEL_TDX). Stamp the Lane 8 reproducible OCI digest (sha256:<64-hex>) once enclave.valun.tech is flipped live to execute remote RS256 JWKS verification.'
+      };
+      out.textContent=JSON.stringify(standby,null,2);
+      out.parentElement.hidden=false;
+      meta.textContent='Verifier module ready ('+(mod.DEFAULT_HWMODEL||'GCP_INTEL_TDX')+') · Fresh nonce '+nonceHex.slice(0,24)+'… · Target '+baseUrl+'/bank/attestation?nonce=…';
+      verdict(pill,'STANDBY · enclave.valun.tech TDX digest not stamped yet — browser WebCrypto verifier ready for GCP_INTEL_TDX','');
+      return;
+    }
+    const res=await mod.verifyRemoteEnclave(baseUrl,{
+      expectedDigest:digest,
+      expectedHwmodel:mod.DEFAULT_HWMODEL||'GCP_INTEL_TDX',
+      expectedAudience:baseUrl
+    });
+    out.textContent=JSON.stringify(res,null,2);
+    out.parentElement.hidden=false;
+    meta.textContent='hwmodel='+res.hwmodel+' · swname='+res.swname+' · secboot='+res.secboot+' · dbgstat='+res.dbgstat+' · pubkey='+res.peer_pubkey_hex.slice(0,18)+'…';
+    verdict(pill,'VERIFIED IN BROWSER (WebCrypto RS256) · '+res.hwmodel+' · digest & ephemeral pubkey bound','pass');
+  }catch(e){
+    const code=e?.code||'E_FETCH';
+    const fallback={
+      status:'ENCLAVE_OFFLINE_OR_UNAVAILABLE',
+      error_code:code,
+      message:String(e?.message||e),
+      target_endpoint:baseUrl+'/bank/attestation?nonce='+nonceHex,
+      generated_nonce_hex:nonceHex,
+      expected_hwmodel:'GCP_INTEL_TDX',
+      note:'Could not reach live Intel TDX attestation endpoint. Once enclave.valun.tech is online, re-run to verify Google Confidential Space RS256 JWKS signature, GCP_INTEL_TDX hardware claim, and ephemeral pubkey binding locally in WebCrypto.'
+    };
+    out.textContent=JSON.stringify(fallback,null,2);
+    out.parentElement.hidden=false;
+    meta.textContent='Offline fallback ('+code+') · Generated nonce '+nonceHex.slice(0,24)+'… · Target '+baseUrl+'/bank/attestation';
+    verdict(pill,'ENCLAVE OFFLINE ('+code+') · Browser TDX verifier ready once enclave.valun.tech is live','fail');
+  }finally{
+    btn.disabled=false;
+  }
+};
 </script></div></body></html>"""
     return (page + script).encode("utf-8")

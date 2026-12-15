@@ -4,6 +4,7 @@ export const OIDC_DISCOVERY_URL = EXPECTED_ISSUER + "/.well-known/openid-configu
 export const GOOGLE_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/metadata/jwk/signer@confidentialspace-sign.iam.gserviceaccount.com";
 export const DEFAULT_AUDIENCE = "https://enclave.valun.tech";
+export const DEFAULT_HWMODEL = "GCP_INTEL_TDX";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const domain = encoder.encode("valun-tee-bind/1:");
@@ -183,7 +184,7 @@ async function authenticate(token, options) {
 
 export async function verifyAttestationToken(token, options = {}) {
   const { expectedDigest, callerNonce, peerPubkey, expectedAudience = DEFAULT_AUDIENCE,
-    clockSkewSec = 60, nowTs } = options;
+    expectedHwmodel = DEFAULT_HWMODEL, clockSkewSec = 60, nowTs } = options;
   if (typeof expectedDigest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(expectedDigest)) {
     fail("E_EXPECTED_DIGEST", "Expected sha256: and 64 lowercase hex digits");
   }
@@ -205,7 +206,9 @@ export async function verifyAttestationToken(token, options = {}) {
   if (c.exp <= now - clockSkewSec) fail("E_EXPIRED", "Token expired");
   if (c.iat > now + clockSkewSec || c.nbf > now + clockSkewSec) fail("E_NOT_YET_VALID", "Future token");
   if (c.exp <= c.iat) fail("E_TIME", "exp must follow iat");
-  if (c.hwmodel !== "GCP_INTEL_TDX") fail("E_HWMODEL", "Intel TDX (GCP_INTEL_TDX) required");
+  if (c.hwmodel !== expectedHwmodel) {
+    fail("E_HWMODEL", expectedHwmodel === "GCP_INTEL_TDX" ? "Intel TDX (GCP_INTEL_TDX) required" : `Unexpected hardware model (expected ${expectedHwmodel})`);
+  }
   if (c.swname !== "CONFIDENTIAL_SPACE") fail("E_SWNAME", "Confidential Space required");
   if (c.secboot !== true) fail("E_SECBOOT", "Secure boot required");
   if (c.dbgstat !== "disabled-since-boot") fail("E_DBGSTAT", "Debug must be disabled since boot");
