@@ -53,6 +53,12 @@
     (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci)
   })
 
+  // Both issuance and splitting require every bit's native L1 COR proof.
+  def rangeZk(bits: Coll[GroupElement]) = bits.fold(sigmaProp(true), {
+    (acc: SigmaProp, ci: GroupElement) =>
+      acc && (proveDlog(ci) || proveDlog(ci.multiply(negHu)))
+  })
+
   val minerFeeHash  = fromBase16("e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375")
   val sweepCooldown = 30L
   val action        = getVar[Byte](0).getOrElse((-1).toByte)
@@ -122,6 +128,13 @@
     val var2Opt    = getVar[Long](2)
     val var2Long   = var2Opt.getOrElse(-1L)
 
+    def authBill(b: Box) =
+      b.tokens.size == 1 && b.tokens(0)._1 == billAuthId && b.tokens(0)._2 == 1L
+
+    // Exact equality enforces all seven slots, including the immutable policy.
+    def okMeta(counters: Coll[Long]) =
+      outMeta == meta.slice(0, 3) ++ counters
+
     val selfTokensBaseOk =
       hasTwoTokens &&
       selfOut.tokens.size == 2 &&
@@ -139,10 +152,6 @@
       outR4 == keys &&
       outR7 == billPins &&
       outR8.size == 32 &&
-      outMeta.size == 7 &&
-      outMeta(0) == minFloor &&
-      outMeta(1) == sweepBuffer &&
-      outMeta(2) == maxBills &&
       outLiabOpt.isDefined &&
       selfOut.value >= minFloor
 
@@ -151,9 +160,7 @@
       val batchOutBills = OUTPUTS.filter({ (o: Box) => blake2b256(o.propositionBytes) == v17BillHash })
       val k             = batchOutBills.size.toLong
       val allHaveR6     = batchOutBills.forall({ (b: Box) => b.R6[GroupElement].isDefined })
-      val allAuthTok    = batchOutBills.forall({ (b: Box) =>
-        b.tokens.size == 1 && b.tokens(0)._1 == billAuthId && b.tokens(0)._2 == 1L
-      })
+      val allAuthTok    = batchOutBills.forall({ (b: Box) => authBill(b) })
       val allMatureOk = batchOutBills.forall({ (b: Box) =>
         val termsOpt = b.R8[Coll[Byte]]
         val terms = termsOpt.getOrElse(Coll[Byte]())
@@ -187,17 +194,11 @@
         selfOut.tokens(1)._2 == authSupplyIn - k &&
         activeBills + k <= maxBills &&
         selfOut.value >= SELF.value &&
-        outMeta(3) == activeBills + k &&
-        outMeta(4) == totalSettled &&
-        outMeta(5) == btcSpvSettled &&
-        outMeta(6) == lastSweepHeight &&
+        okMeta(Coll(activeBills + k, totalSettled, btcSpvSettled, lastSweepHeight)) &&
         outLiab == foldedOut.multiply(var1Pt)
 
       if (batchUnderwriteOk) {
-        val bitRangeZk = rangeBits.fold(sigmaProp(true), { (acc: SigmaProp, ci: GroupElement) =>
-          acc && (proveDlog(ci) || proveDlog(ci.multiply(negHu)))
-        })
-        bitRangeZk && proveDlog(var1Pt) && proveDlog(bankHotPk)
+        rangeZk(rangeBits) && proveDlog(var1Pt) && proveDlog(bankHotPk)
       } else {
         sigmaProp(false)
       }
@@ -212,10 +213,7 @@
         var2Long >= 0L &&
         SELF.value >= var2Long + minFloor &&
         selfOut.value >= SELF.value &&
-        outMeta(3) == activeBills &&
-        outMeta(4) == totalSettled &&
-        outMeta(5) == btcSpvSettled &&
-        outMeta(6) == lastSweepHeight &&
+        okMeta(Coll(activeBills, totalSettled, btcSpvSettled, lastSweepHeight)) &&
         outLiab == cLiab &&
         cLiab == pedersenH.exp(safeLiab.toBigInt).multiply(var1Pt)
 
@@ -224,9 +222,7 @@
       // Action 3: Authenticated Multi-Bill Atomic Batch Blinded Settlement & Capital Recycling (T1-03!)
       val batchInBills = INPUTS.filter({ (in: Box) =>
         blake2b256(in.propositionBytes) == v17BillHash &&
-        in.tokens.size == 1 &&
-        in.tokens(0)._1 == billAuthId &&
-        in.tokens(0)._2 == 1L
+        authBill(in)
       })
       val allV17In = INPUTS.filter({ (in: Box) => blake2b256(in.propositionBytes) == v17BillHash })
       val k         = batchInBills.size.toLong
@@ -244,10 +240,7 @@
         selfOut.tokens(1)._2 == authSupplyIn + k &&
         activeBills >= k &&
         selfOut.value >= SELF.value &&
-        outMeta(3) == activeBills - k &&
-        outMeta(4) == totalSettled + k &&
-        outMeta(5) == btcSpvSettled &&
-        outMeta(6) == lastSweepHeight &&
+        okMeta(Coll(activeBills - k, totalSettled + k, btcSpvSettled, lastSweepHeight)) &&
         cLiab == foldedIn.multiply(var1Pt)
 
       sigmaProp(batchSettleOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
@@ -280,10 +273,7 @@
         out1.value >= 1000000L &&
         selfOut.value >= minFloor + sweepBuffer + var2Long &&
         HEIGHT.toLong >= lastSweepHeight + sweepCooldown &&
-        outMeta(3) == activeBills &&
-        outMeta(4) == totalSettled &&
-        outMeta(5) == btcSpvSettled &&
-        outMeta(6) == HEIGHT.toLong &&
+        okMeta(Coll(activeBills, totalSettled, btcSpvSettled, HEIGHT.toLong)) &&
         outLiab == cLiab &&
         cLiab == pedersenH.exp(safeLiab.toBigInt).multiply(var1Pt)
 
@@ -320,10 +310,7 @@
         relayMatch &&
         out0ToDebtor &&
         selfOut.value >= SELF.value + 1000000L &&
-        outMeta(3) == activeBills &&
-        outMeta(4) == totalSettled + 1L &&
-        outMeta(5) == btcSpvSettled + 1L &&
-        outMeta(6) == lastSweepHeight &&
+        okMeta(Coll(activeBills, totalSettled + 1L, btcSpvSettled + 1L, lastSweepHeight)) &&
         outLiab == cLiab &&
         outR8 == selfR8
 
@@ -344,9 +331,7 @@
       val splitAuthOk =
         hasSplitIo &&
         blake2b256(inBill.propositionBytes) == v17BillHash &&
-        inBill.tokens.size == 1 &&
-        inBill.tokens(0)._1 == billAuthId &&
-        inBill.tokens(0)._2 == 1L &&
+        authBill(inBill) &&
         blake2b256(child0.propositionBytes) == v17BillHash &&
         blake2b256(child1.propositionBytes) == v17BillHash &&
         child0.tokens == inBill.tokens &&
@@ -384,16 +369,10 @@
         homOk &&
         activeBills + 1L <= maxBills &&
         selfOut.value >= SELF.value &&
-        outMeta(3) == activeBills + 1L &&
-        outMeta(4) == totalSettled &&
-        outMeta(5) == btcSpvSettled &&
-        outMeta(6) == lastSweepHeight
+        okMeta(Coll(activeBills + 1L, totalSettled, btcSpvSettled, lastSweepHeight))
 
       if (coSplitOk) {
-        val bitRangeZk = rangeBits.fold(sigmaProp(true), { (acc: SigmaProp, ci: GroupElement) =>
-          acc && (proveDlog(ci) || proveDlog(ci.multiply(negHu)))
-        })
-        bitRangeZk && proveDlog(var1Pt) && proveDlog(bankHotPk)
+        rangeZk(rangeBits) && proveDlog(var1Pt) && proveDlog(bankHotPk)
       } else {
         sigmaProp(false)
       }
@@ -414,14 +393,14 @@
         (INPUTS.size == 2 || (INPUTS.size == 3 && INPUTS(2).tokens.size == 0 &&
           INPUTS(2).propositionBytes == recipient)) &&
         blake2b256(bill.propositionBytes) == v17BillHash &&
-        bill.tokens.size == 1 && bill.tokens(0)._1 == billAuthId && bill.tokens(0)._2 == 1L &&
+        authBill(bill) &&
         selfOut.tokens(1)._2 == authSupplyIn + 1L &&
         maturity > 0L && maturity <= HEIGHT.toLong - 2160L &&
         var1Opt.isDefined && var2Long > 0L &&
         commitment == pedersenH.exp(var2Long.toBigInt).multiply(var1Pt) &&
         cLiab == outLiab.multiply(commitment) &&
-        activeBills > 0L && outMeta(3) == activeBills - 1L && outMeta(4) == totalSettled + 1L &&
-        outMeta(5) == btcSpvSettled && outMeta(6) == lastSweepHeight && outR8 == selfR8 &&
+        activeBills > 0L && okMeta(Coll(activeBills - 1L, totalSettled + 1L, btcSpvSettled, lastSweepHeight)) &&
+        outR8 == selfR8 &&
         SELF.value - selfOut.value == var2Long && selfOut.value >= 2000000L &&
         payout.value == var2Long && payout.propositionBytes == recipient &&
         blake2b256(fee.propositionBytes) == minerFeeHash &&
