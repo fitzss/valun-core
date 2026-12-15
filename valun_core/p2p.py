@@ -24,6 +24,7 @@ Implements:
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -1183,6 +1184,7 @@ class DirectPeerTransport:
             get_concurrency_sem = threading.BoundedSemaphore(24)
             rate_lock = threading.Lock()
             rate_hits: dict[str, list[float]] = {}
+            attest_rate_hits: dict[str, list[float]] = {}
 
             def _check_heavy_rate_limit(client_ip: str, path: str, *, is_direct_localhost: bool = False) -> bool:
                 if not (
@@ -1206,6 +1208,35 @@ class DirectPeerTransport:
                     if len(rate_hits) > 1024:
                         rate_hits.clear()
                     return True
+
+            def _check_attestation_rate_limit(client_ip: str, *, is_direct_localhost: bool = False) -> bool:
+                if is_direct_localhost:
+                    return True
+                now_m = time.monotonic()
+                with rate_lock:
+                    bucket = [t for t in attest_rate_hits.get(client_ip, []) if now_m - t < 60.0]
+                    if len(bucket) >= 20:
+                        attest_rate_hits[client_ip] = bucket
+                        return False
+                    bucket.append(now_m)
+                    attest_rate_hits[client_ip] = bucket
+                    if len(attest_rate_hits) > 1024:
+                        attest_rate_hits.clear()
+                    return True
+
+            def _resolve_client_ip(raw_peer_ip: str, headers: Any) -> tuple[str, bool]:
+                """V094-02: Trust proxy IP headers ONLY for the configured deployment boundary."""
+                is_loopback = raw_peer_ip in ("127.0.0.1", "::1")
+                trust_local_proxy = (
+                    os.environ.get("VALUN_TRUST_LOCAL_PROXY_HEADER", "").strip().lower() in ("1", "true", "yes")
+                )
+                if trust_local_proxy and is_loopback:
+                    real_ip = str(headers.get("X-Real-Client-IP") or "").strip()
+                    return (real_ip or raw_peer_ip), False
+                if os.environ.get("FLY_APP_NAME", "").strip():
+                    fly_ip = str(headers.get("Fly-Client-IP") or "").strip()
+                    return (fly_ip or raw_peer_ip), False
+                return raw_peer_ip, is_loopback
 
             class _Handler(BaseHTTPRequestHandler):
                 protocol_version = "HTTP/1.1"
@@ -1459,6 +1490,11 @@ class DirectPeerTransport:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
                     if path == "/bank/attestation" and get_attestation is not None:
+                        raw_peer_ip = str((self.client_address or ("", 0))[0])
+                        client_ip, is_direct_localhost = _resolve_client_ip(raw_peer_ip, self.headers)
+                        if not _check_attestation_rate_limit(client_ip, is_direct_localhost=is_direct_localhost):
+                            self._send_json(429, {"ok": False, "error": "E_RATE_LIMITED"})
+                            return
                         try:
                             status, payload = get_attestation(urllib.parse.urlsplit(self.path).query)
                             self._send_json(status, payload)
@@ -1486,9 +1522,7 @@ class DirectPeerTransport:
                         return
                     path = urllib.parse.urlsplit(self.path).path
                     raw_peer_ip = str((self.client_address or ("", 0))[0])
-                    fly_client_ip = str(self.headers.get("Fly-Client-IP") or "").strip()
-                    client_ip = fly_client_ip or raw_peer_ip
-                    is_direct_localhost = raw_peer_ip in ("127.0.0.1", "::1") and not fly_client_ip
+                    client_ip, is_direct_localhost = _resolve_client_ip(raw_peer_ip, self.headers)
                     if not _check_heavy_rate_limit(client_ip, path, is_direct_localhost=is_direct_localhost):
                         self._send_json(429, {"ok": False, "error": "E_RATE_LIMITED"})
                         return

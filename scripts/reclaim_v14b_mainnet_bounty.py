@@ -260,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Dry-run-first Action 2 reclaim/upgrade tool for live legacy V14B Mainnet bounty box (NEW-01)."
     )
-    parser.add_argument("--box-id", default=LIVE_LEGACY_V14B_BOX_ID, help="Target legacy V14B boxId to reclaim/upgrade")
+    parser.add_argument("--box-id", default="", help=f"Optional explicit legacy V14B boxId (defaults to canonical live box {LIVE_LEGACY_V14B_BOX_ID[:12]}...)")
     parser.add_argument("--mode", choices=("both", "reclaim", "upgrade"), default="both")
     parser.add_argument("--offline-box-json", default="", help="Load box JSON from file instead of querying live Mainnet")
     parser.add_argument(
@@ -297,10 +297,14 @@ def main(argv: list[str] | None = None) -> int:
         height = 1_938_400
     else:
         raw_boxes = client.fetch_unspent_boxes(LEGACY_V092_V14B_BOUNTY_P2S, limit=20)
-        live_box = next((b for b in raw_boxes if str(b.get("boxId")) == args.box_id), None)
-        if live_box is None and raw_boxes:
+        want_box_id = args.box_id.strip() or LIVE_LEGACY_V14B_BOX_ID
+        live_box = next((b for b in raw_boxes if str(b.get("boxId")) == want_box_id), None)
+        if live_box is None and not args.box_id.strip() and raw_boxes:
             live_box = raw_boxes[0]
         if live_box is None:
+            if args.box_id.strip():
+                print(f"ERROR: explicit --box-id {args.box_id.strip()} not found unspent at legacy V14B P2S.", file=sys.stderr)
+                return 1
             print(f"NO LIVE LEGACY V14B BOX FOUND at {LEGACY_V092_V14B_BOUNTY_P2S[:20]}... (already spent/upgraded!).")
             return 0
         height = client._resolve_live_height()

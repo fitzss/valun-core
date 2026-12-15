@@ -90,6 +90,8 @@ def supervise(state, command, ram, tls_mode):
                 ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"],
                 env=caddy_env))
         node_env = child_env.copy()
+        if tls_mode != "off":
+            node_env["VALUN_TRUST_LOCAL_PROXY_HEADER"] = "1"
         if state:
             node_env["VALUN_NODE_SEED"] = state.seed.hex()
             del state.seed

@@ -172,6 +172,8 @@ def test_new02_and_t4_01_o1_cur_tip_deadlock_and_preview_lockdown(
     cold_kp = KeyPair.from_seed(b"v094-new02-cold")
     monkeypatch.delenv("VALUN_PUBLIC_PREVIEW_ONLY", raising=False)
     monkeypatch.delenv("VALUN_OPERATOR_TOKEN", raising=False)
+    monkeypatch.delenv("VALUN_TRUST_LOCAL_PROXY_HEADER", raising=False)
+    monkeypatch.setenv("FLY_APP_NAME", "valun-peer")
 
     with ValunNode(
         peer_id="v094-new02-node",
@@ -301,6 +303,8 @@ def test_new04_fast_solvency_reject_fly_client_ip_rate_limit_and_v17_builders(
     cold_kp = KeyPair.from_seed(b"v094-new04-cold")
     monkeypatch.delenv("VALUN_PUBLIC_PREVIEW_ONLY", raising=False)
     monkeypatch.delenv("VALUN_OPERATOR_TOKEN", raising=False)
+    monkeypatch.delenv("VALUN_TRUST_LOCAL_PROXY_HEADER", raising=False)
+    monkeypatch.setenv("FLY_APP_NAME", "valun-peer")
 
     with ValunNode(
         peer_id="v094-new04-node",
@@ -474,3 +478,172 @@ def test_t4_02_junk_nft_filter_t4_05_fly_mounts_and_t3_06_no_asserts(monkeypatch
     live_bounties = snap["live_v14b_bounty_vaults"]
     assert len(live_bounties) == 1
     assert live_bounties[0]["box_id"] == LIVE_LEGACY_V14B_BOX_ID
+
+
+def test_v094_01_custom_edge_and_100pct_wipeout_zk_cycle_net(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """V094-01: Custom edges (both partial and 100%-wipeout) on POST /bank/privacy/zk-cycle-net succeed cleanly."""
+    mn = ErgoMainnetClient(primary_url="", secondary_url="", explorer_api_url="")
+    hot_kp = KeyPair.from_seed(b"v094-01-hot")
+    cold_kp = KeyPair.from_seed(b"v094-01-cold")
+    monkeypatch.delenv("VALUN_PUBLIC_PREVIEW_ONLY", raising=False)
+    monkeypatch.delenv("FLY_APP_NAME", raising=False)
+    monkeypatch.delenv("VALUN_TRUST_LOCAL_PROXY_HEADER", raising=False)
+
+    with ValunNode(
+        peer_id="v094-01-node",
+        db_path=str(tmp_path / "v094_01.db"),
+        bank_keypair=hot_kp,
+        owner_pubkey=cold_kp.pubkey,
+        host="127.0.0.1",
+        port=0,
+        mainnet_client=mn,
+        auto_start=True,
+    ) as node:
+        base = node.endpoint_url
+        # 1. Partial custom 3-edge cycle using amount_usd_cents
+        partial_req = urllib.request.Request(
+            f"{base}/bank/privacy/zk-cycle-net",
+            data=json.dumps(
+                {
+                    "edges": [
+                        {"debtor": "Desk-1", "creditor": "Desk-2", "amount_usd_cents": 500_000},
+                        {"debtor": "Desk-2", "creditor": "Desk-3", "amount_usd_cents": 400_000},
+                        {"debtor": "Desk-3", "creditor": "Desk-1", "amount_usd_cents": 300_000},
+                    ]
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(partial_req, timeout=30) as resp:
+            assert resp.status == 200
+            body_p = json.loads(resp.read().decode("utf-8"))
+        assert body_p["ok"] is True
+        assert body_p["adversarial_summary"]["total"] == 5
+        assert body_p["adversarial_summary"]["all_rejected"] is True
+        assert body_p["metrics"]["uniform_delta"] == 300_000
+        assert body_p["metrics"]["cancelled_obligations"] == 900_000
+        assert body_p["metrics"]["net_residual"] == 300_000
+
+        # 2. 100%-wipeout custom 3-edge cycle (surviving_count == 0 -> NO StopIteration!)
+        wipe_req = urllib.request.Request(
+            f"{base}/bank/privacy/zk-cycle-net",
+            data=json.dumps(
+                {
+                    "edges": [
+                        {"debtor": "Bank-X", "creditor": "Bank-Y", "amount_units": 750_000},
+                        {"debtor": "Bank-Y", "creditor": "Bank-Z", "amount_units": 750_000},
+                        {"debtor": "Bank-Z", "creditor": "Bank-X", "amount_units": 750_000},
+                    ]
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(wipe_req, timeout=30) as resp:
+            assert resp.status == 200
+            body_w = json.loads(resp.read().decode("utf-8"))
+        assert body_w["ok"] is True
+        assert body_w["adversarial_summary"]["all_rejected"] is True
+        assert body_w["metrics"]["compression_pct"] == 100.0
+        assert body_w["metrics"]["surviving_edges"] == 0
+        assert body_w["metrics"]["extinguished_edges"] == 3
+
+
+def test_v094_02_enclave_caddy_proxy_ip_attestation_throttle_and_root_mcp_dockerfile(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """V094-02: Caddy strips Fly-Client-IP & sets X-Real-Client-IP; enclave throttles heavy POST + GET /bank/attestation."""
+    caddyfile = (REPO_ROOT / "infra" / "gcp-enclave" / "Caddyfile").read_text(encoding="utf-8")
+    assert "header_up -Fly-Client-IP" in caddyfile
+    assert "header_up X-Real-Client-IP {remote_host}" in caddyfile
+
+    root_dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert 'ENTRYPOINT ["valun-core", "mcp"]' in root_dockerfile
+    assert "USER valun" in root_dockerfile
+
+    mn = ErgoMainnetClient(primary_url="", secondary_url="", explorer_api_url="")
+    hot_kp = KeyPair.from_seed(b"v094-02-hot")
+    cold_kp = KeyPair.from_seed(b"v094-02-cold")
+    monkeypatch.delenv("FLY_APP_NAME", raising=False)
+    monkeypatch.setenv("VALUN_TRUST_LOCAL_PROXY_HEADER", "1")
+
+    with ValunNode(
+        peer_id="v094-02-enclave-node",
+        db_path=str(tmp_path / "v094_02.db"),
+        bank_keypair=hot_kp,
+        owner_pubkey=cold_kp.pubkey,
+        host="127.0.0.1",
+        port=0,
+        mainnet_client=mn,
+        auto_start=True,
+    ) as node:
+        base = node.endpoint_url
+        # 1. Heavy POST behind local Caddy 127.0.0.1 MUST rate-limit per X-Real-Client-IP
+        #    AND ignore spoofed varying Fly-Client-IP headers!
+        hit_post_429 = False
+        for i in range(32):
+            req = urllib.request.Request(
+                f"{base}/bank/privacy/zk-solvency",
+                data=json.dumps({"reserve_nanoerg": 100, "min_reserve_floor_nanoerg": 50, "hidden_bill_amounts_nanoerg": [1] * 20}).encode(),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Real-Client-IP": "198.51.100.10",
+                    "Fly-Client-IP": f"198.51.100.{100 + i}",  # Spoofed varying header MUST be ignored!
+                },
+                method="POST",
+            )
+            try:
+                urllib.request.urlopen(req, timeout=5)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 429:
+                    hit_post_429 = True
+                    assert json.loads(exc.read().decode())["error"] == "E_RATE_LIMITED"
+                    break
+        assert hit_post_429 is True
+
+        # Distinct real IP behind Caddy MUST NOT be blocked by IP #1
+        req_other = urllib.request.Request(
+            f"{base}/bank/privacy/zk-solvency",
+            data=json.dumps({"reserve_nanoerg": 100, "min_reserve_floor_nanoerg": 50, "hidden_bill_amounts_nanoerg": [1] * 20}).encode(),
+            headers={"Content-Type": "application/json", "X-Real-Client-IP": "198.51.100.22"},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc2:
+            urllib.request.urlopen(req_other, timeout=5)
+        assert exc2.value.code == 400  # Not 429!
+
+        # 2. GET /bank/attestation?nonce=... MUST throttle at 20 req/min per real client IP!
+        hit_att_429 = False
+        for i in range(22):
+            nonce_hex = f"{i + 1:032x}"
+            req_att = urllib.request.Request(
+                f"{base}/bank/attestation?nonce={nonce_hex}",
+                headers={"X-Real-Client-IP": "198.51.100.77"},
+                method="GET",
+            )
+            try:
+                with urllib.request.urlopen(req_att, timeout=5) as resp:
+                    assert resp.status == 200
+                    body = json.loads(resp.read().decode("utf-8"))
+                    assert body["enclave_mode"] is False
+            except urllib.error.HTTPError as exc:
+                if exc.code == 429:
+                    hit_att_429 = True
+                    assert json.loads(exc.read().decode())["error"] == "E_RATE_LIMITED"
+                    break
+        assert hit_att_429 is True
+
+        # Distinct X-Real-Client-IP on /bank/attestation still succeeds with 200!
+        req_att_other = urllib.request.Request(
+            f"{base}/bank/attestation?nonce={'ab' * 16}",
+            headers={"X-Real-Client-IP": "198.51.100.88"},
+            method="GET",
+        )
+        with urllib.request.urlopen(req_att_other, timeout=5) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8"))["enclave_mode"] is False

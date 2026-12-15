@@ -1849,14 +1849,24 @@ class AutonomousBankEngine:
             raise BankEngineError(str(exc), error_code="E_ZK_CYCLE_NET") from exc
         ver = verify_v18_blind_cycle_netting_detailed(proof)
         adv = build_v18_adversarial_transcripts(proof)
-        gross = sum(int(e.get("amount", e.get("amount_cents", e.get("amount_nanoerg", 0)))) for e in raw_edges)
-        used_delta = int(delta) if delta is not None else min(
-            int(e.get("amount", e.get("amount_cents", e.get("amount_nanoerg", 0)))) for e in raw_edges
-        )
+        adv_summary = {
+            "total": len(adv),
+            "rejected": sum(1 for item in adv.values() if item["verified"] is False),
+            "all_rejected": all(item["verified"] is False for item in adv.values()),
+        }
+
+        def _edge_amount(edge: dict[str, Any]) -> int:
+            for key in ("amount", "amount_usd_cents", "amount_cents", "amount_units", "amount_nanoerg"):
+                if key in edge and edge[key] is not None:
+                    return int(edge[key])
+            return 0
+
+        gross = sum(_edge_amount(e) for e in raw_edges)
+        used_delta = int(delta) if delta is not None else min(_edge_amount(e) for e in raw_edges)
         cancelled = used_delta * len(raw_edges)
         residual = gross - cancelled
         return {
-            "ok": bool(ver.get("valid")) and bool(adv["adversarial_summary"]["all_rejected"]),
+            "ok": bool(ver.get("valid")) and bool(adv_summary["all_rejected"]),
             "schema": "valun-v18-zk-cycle-net-response/1",
             "metrics": {
                 "parties_count": len(raw_edges),
@@ -1867,11 +1877,14 @@ class AutonomousBankEngine:
                 "compression_pct": round((cancelled * 100.0) / gross, 2) if gross > 0 else 0.0,
                 "base_money_moved": 0,
                 "ergo_l1_atomic_tx_count": 1,
+                "surviving_edges": int(proof.get("surviving_count", 0)),
+                "extinguished_edges": int(proof.get("extinguished_count", 0)),
                 "bilateral_amounts_disclosed_in_proof": 0,
             },
             "verification": ver,
             "v18_covenant": self._contract_meta("v18_zk_cycle_netting.es"),
             "proof": proof,
+            "adversarial_summary": adv_summary,
             **adv,
         }
 

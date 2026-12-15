@@ -636,12 +636,21 @@ def build_v18_adversarial_transcripts(
     det_zero = verify_v18_blind_cycle_netting_detailed(tampered_zero)
     assert det_zero["valid"] is False
 
-    # 2. Negative residual underflow attack: commit edge 0's residual to (-10,000,000 mod N)*H + r*G
+    # 2. Negative residual underflow attack: commit residual to (-10,000,000 mod N)*H + r*G
+    #    (V094-01: supports 100%-wipeout cycles where surviving_count == 0 without StopIteration!)
     tampered_underflow = copy.deepcopy(valid_proof)
-    surv_idx = next(i for i, ep in enumerate(tampered_underflow["edges"]) if ep["status"] == "surviving")
+    surv_idx = next((i for i, ep in enumerate(tampered_underflow["edges"]) if ep["status"] == "surviving"), None)
     r_neg = _deterministic_scalar(seed, "adv_underflow")
     c_neg, _ = fast_pedersen_commit((N - 10_000_000) % N, r_neg)
-    tampered_underflow["edges"][surv_idx]["c_out_hex"] = c_neg.hex()
+    if surv_idx is not None:
+        tampered_underflow["edges"][surv_idx]["c_out_hex"] = c_neg.hex()
+    else:
+        surv_idx = 0
+        tampered_underflow["edges"][0]["status"] = "surviving"
+        tampered_underflow["edges"][0]["c_out_hex"] = c_neg.hex()
+        tampered_underflow["edges"][0]["residual_range_proof"] = prove_pedersen_range64(
+            value=10_000_000, blinding=r_neg, bit_length=bit_len, context_tag=V18_RESIDUAL_RANGE_DOMAIN
+        )
     det_underflow = verify_v18_blind_cycle_netting_detailed(tampered_underflow)
     assert det_underflow["valid"] is False
 
@@ -649,10 +658,11 @@ def build_v18_adversarial_transcripts(
     tampered_mismatch = copy.deepcopy(valid_proof)
     mm_idx = next(
         (i for i, ep in enumerate(tampered_mismatch["edges"]) if i != 0 and ep["status"] == "surviving"),
-        surv_idx,
+        1 if len(tampered_mismatch["edges"]) > 1 and tampered_mismatch["edges"][surv_idx]["status"] != "surviving" else surv_idx,
     )
     r_mm = _deterministic_scalar(seed, "adv_mismatch")
     rp_mm = prove_pedersen_range64(value=999_999, blinding=r_mm, bit_length=bit_len, context_tag=V18_RESIDUAL_RANGE_DOMAIN)
+    tampered_mismatch["edges"][mm_idx]["status"] = "surviving"
     tampered_mismatch["edges"][mm_idx]["c_out_hex"] = rp_mm["commitment_hex"]
     tampered_mismatch["edges"][mm_idx]["residual_range_proof"] = rp_mm
     det_mismatch = verify_v18_blind_cycle_netting_detailed(tampered_mismatch)

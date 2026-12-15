@@ -46,18 +46,18 @@ gcloud auth print-access-token | skopeo login -u oauth2accesstoken --password-st
 
 ### 1. Rebuild twice, push and pin the OCI manifest
 
-Use `v0.9.3` once as the registry tag. `python enclave/verify_reproducible.py` performs two clean builds. Capture its JSON result and compare it with the pushed manifest and the [registry digest](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/about-container-images). Never pin the tar checksum.
+Use `v0.9.4` once as the registry tag. `python enclave/verify_reproducible.py` performs two clean builds. Capture its JSON result and compare it with the pushed manifest and the [registry digest](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/about-container-images). Never pin the tar checksum.
 
 ```bash
 test -z "$(git status --porcelain)"
 release_commit=$(git rev-parse HEAD)
 rebuild=$(python enclave/verify_reproducible.py --json | jq -er '.builds[0].manifest_digest')
-./enclave/build_reproducible.sh --tag us-central1-docker.pkg.dev/$PROJECT_ID/valun-enclave/valun-core:v0.9.3 --push
+./enclave/build_reproducible.sh --tag us-central1-docker.pkg.dev/$PROJECT_ID/valun-enclave/valun-core:v0.9.4 --push
 IMAGE_DIGEST=$(cat dist/valun-enclave.oci.tar.digest)
 [[ $IMAGE_DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
 test "$rebuild" = "$IMAGE_DIGEST"
 registry_digest=$(gcloud artifacts docker images describe \
-  "us-central1-docker.pkg.dev/$PROJECT_ID/valun-enclave/valun-core:v0.9.3" \
+  "us-central1-docker.pkg.dev/$PROJECT_ID/valun-enclave/valun-core:v0.9.4" \
   --format='value(image_summary.digest)')
 test "$registry_digest" = "$IMAGE_DIGEST"
 printf 'commit=%s\nIMAGE_DIGEST="%s"\n' "$release_commit" "$IMAGE_DIGEST"

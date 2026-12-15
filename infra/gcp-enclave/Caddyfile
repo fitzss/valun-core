@@ -19,5 +19,8 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
 	}
-	reverse_proxy 127.0.0.1:8080
+	reverse_proxy 127.0.0.1:8080 {
+		header_up -Fly-Client-IP
+		header_up X-Real-Client-IP {remote_host}
+	}
 }

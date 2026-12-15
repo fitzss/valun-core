@@ -83,7 +83,7 @@ Small operator-funded Ergo Mainnet canary (**`0.0449 ERG` live on-chain TVL** ac
 
 ## How Valun Works
 
-The [offline VM reports](https://github.com/fitzss/valun-core/tree/main/contracts) record **181/181** Sigma proofs on unmodified `ergo-6.0.8.jar`, including **103 rejected exploits** across **19** compiled covenants (every positive fixture balance-verified with exact `SigmaProp` AST checks).
+The [offline VM reports](https://github.com/fitzss/valun-core/tree/main/contracts) record **181/181** Sigma proofs on unmodified `ergo-6.0.8.jar`, including **103 rejected exploits** (`101` explicit `TrivialProp(False)` + `1` gated-sig + `1` parse-error across V12–V18; excluding `5` base-suite rejections) across **19** compiled covenants (every positive fixture balance-verified with exact `SigmaProp` AST checks).
 
 | Pillar | What it does | Verified evidence |
 |---|---|---|
