@@ -1,7 +1,15 @@
 {
   "schema": "valun-v14-btc-spv-vm-proofs/2",
   "compiler": "ergo-6.0.8 (sigmastate offline /script/p2sAddress)",
+  "ergo_jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
   "tree_version": 3,
+  "max_proposition_bytes": 4096,
+  "sample_serialized_box_bytes": {
+    "bill_two_collateral_tokens": 3567,
+    "bill_67_byte_destination": 3609,
+    "relay_canonical": 2817,
+    "relay_staged": 2858
+  },
   "settlement_fixture": "Synthetic tagged payments and relay states using historical block fields",
   "min_work_per_required_successor": "302231454903657293676544",
   "relay_abi_credit": "Composes with MIT a-shannon/ergo-bitcoin-spv BitcoinHeaderRelay (108B cross-epoch authenticated AvlTree 0x07)",
@@ -16,15 +24,15 @@
   },
   "v14_contract": {
     "file": "v14_btc_settled_real_bill.es",
-    "ergo_tree_bytes": 5637,
-    "ergo_tree_blake2b256": "0a50f22b4c33b3fc25bfdbcae75c58fb2a322ef7c7b21f5f140fb1d1ecce65cf",
-    "p2s_address": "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"
+    "ergo_tree_bytes": 3212,
+    "ergo_tree_blake2b256": "9e4b6f782027a153354f4a7ac1c8d72745e73234691c1c58869f66c298f646bc",
+    "p2s_address": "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"
   },
   "v14_relay_contract": {
     "file": "v14_bitcoin_header_relay.es",
-    "ergo_tree_bytes": 4224,
-    "ergo_tree_blake2b256": "744aced99fc5491e1c1af6b2954241529bd78a2d1a5f9c1a0e79883137f43383",
-    "p2s_address": "49aAEM4zkqLN7qQEu28ewqXdeKPxjdgzhxBH9h1J3rsYMCavtTZakUD1eTZzrhTE1gyuH1sHvSw1oft499YvkyyGLpGA8tb1w6PhCauvv4kcYg3C3fq3NAzb2qgV2chnP6MsaTYC5t4VNRtYPacyCNftiVy5th18czeYiSgLG35fm366k3SHKoebitC1ujb8HM8UknHx7qXmfEDQ52Yq5tsnFoVqG4CkHDqb4pejPdx28fhtXs2ZkMvysthQ5QfadT4j6KvGxDyxfGdtmsmoXsmfeRu8PUumRPky32v1D6SrBYeGD5JmtxJyvr7Tag1Cusunjvv11gYNVnAQxCeJJz4ABuje2T6Xv53NtjAs3xutxu9e8Lxzos83U7YBTzTGZwWfNf21Qtx5xF1s8e6WQFRtRznCUnqYaPh5AW53FmfgyE16VUnwvVFjz1m7Hs5pV8Y6g86bU8DETAhiA6aagPCzPRBaVpnmx1DLGyuSQbnju2wKNCXbuKGYDWuUkYr5skxgFkmHRhoxaXG76mZySqjxogFfE2GjV93jbqXxexJPbVRFBDHEXtL4FvRHHLFCtBmtrUD2Q1sqD6PFY8u7QnFoyHFHHizDXQuvBuDMvDzRMKukzTJgvjvB3LdasmiZdeoeCEDtqdKwndNEnKupkoBnR1YG6ey9HWmp9w9vBEEwsH5kiRPhP7RKCgMgTLs7nAR6z1g7mx7nncDAoTgCkecviqjKD6ydBs1PykyoiH8SeSZCrFmsDwv3CNitcmgPf4stUvGZ3ML3HmkH3mF9VShRzYypVYUjGZnWwLqWV8MwpUCzYdCpvf26guGMCWy21vvPz2AtdfocHSJWFjqWFFSkr76Z6Nndraw3aV5Z2rgjNpq2q8Yx3BYAQnHpyBAAm21wf8M1d7epZUxd4eqJfrWDDL5Gqc8DoJz76Mtdvz6Br6XFha7Bd9AFHHFMTo2ap6vzJkxRQFCJ1edhhmzFhPxFrk4cwDJba8LiwjGccSCM11ay711PPSxCpeKQSH7aDj2HHW6T9kKVPmaFP3Mu7Ux8gsmUFrbL78NqQU5McgeYft2BFyPeEeTyzEiguNkeZFFmUwNJehRwVTQJGDm24TXdRHWy4wGV4KqdAuwvt5dc4pMmTAxb3moKBruPpToWWbsBK8aXCrZs4tJdvMCwSW3ZK2hSfFctBzAD3pZtw6czBGCcNbd81oGaVc1Ght3m7QS2qTbBRcEWo6MZKMRGqkeobh8vjoVUoAT1NWEzq3TUMwMx3zE3pYVjoe8Pd5FS3NUf24cvgPKyuETnpxggXNfmuJ3i8Uh3mQnDaM3CT31cecAbgqsDfV5WQbuWVsiTVSLftfzd4F9H4ukYmAtxqGk3EomMJ6TA6XuHSUGTPYAQNNQC3XbPXnkMfp1QWcDGtAdk3VfD1JFv4PjaaF6upZvtUnowf2e8RgETEerReD9DAF5XPQwkREAeJcCcSGdgfkyjLC77rQ84mfSgNYPdBjd9Pa8g3ZS7CjvLXn1QwZ1yVUPrroBAJa2AAGGfybLNrqzBQE9nWyEj7gaNmdp5cSpCpnudFq2RHCEesWRRCdk459BHqqzdi8ZPLGBickeWBKcZ6qYWzUQMck6UHe6gcPfiUUUNaPmAU59oPf5jcYFdrxkAqyuDnjcotDPGd42oMfaicZMgbrzgSPmUdoASQMYaPBzi9pW7Ba9k3QNQGpxifanQ8agoiRmXYqzzU13rBadffPQJCTv81g7xaRBVDmDCcovtych54Kf8HVrCEbuR9USZEX5xZdCFLFxLDXRQs4BVv1VwvEmkkan7kgEdVz8WJUBzpyMk7vbVTxo3eU1uxgNBXqMCCrZUsmCV57w7gY5sEibkmZ6DZze4YqRLxearP1LZvCpnzdtpt6edNt2ESgbZoqvXixxh2Bnurxt4d2y4GUt2xBfdGZT1aSUM1synKuP1fGZ3V8sCnz5LDcxmcZJKhTH6mR5QpmJi2vpaJyXviXXDbcgZ8uPdSG8KPZoqAbEf7a87QFK8Xoz2onL6VKAPK3vPyEHRXa2VTeXeykPyYDogMMEs6nM1j1SsUFJEvEpd5rc5duaQifrMeCTeb945R4eZ5R9np5952Scm7S5pVTCZ9ykxtN2tVBXLC6VkyPrNLVbQKajkVTQ4HUSNoqngyY9jdoZHGdXEMpRjoBrwvnvGDY3bhX3amwD74yugZF9LKgnKt3scyrKFWHKecSSyTzfKScJ5rTGyqPDxqpXNmUd4n1k6CEFb6uewe9vi7WuouW95W2pPDaZg76VxpXsaVjFnJ4iUMpLmNWBootmurtZPg4AmZWu9MkQJZgB3vpJZzsBnsSmmwsWJt6myonfGJxvbJdE1juMEstTA9Y84jZ7as2JWaUZf4zjBz5FNTEky6wStLR8m6arJrsNkvzorcij88GECipwwz4yGq1UAs6zkv8zuzzvmvvigBG6B9gsejYYocp6cExAPFpmdUjAxoXr4DgZ32pmsqJvVivyE93GFQLYyqPcrsiJoVhwhcn8h3ZFUF1VfKKzTAYox2MwvwxbYSW1LdFLKTC5zM18La47DiKpDW4iNrBdMfh8hnHC4kkVKtrwQA1jn2yX7ajD72M4azr33sNos6u5tpbVuX3fSXTNMyo9pC6M7zKnMmEhTZybiUVWtgbmxEwFVNgcSc8598gzy14smTgrkFp5yCxW3QDg9UMaDEGbBpST3y1ZdjvaqMFtU3t17eXokQKJucVWCiSosraPmmTMc37z33djqs4i2dWnXxXQWfJdByvCBYq2W9GywoJqUk2FotrQRqb8sfYh3t9X4HkDE1iuSAp2aMDRb8xLvVpxm8xx3iJUTzMRud4jzoaBcfgNQByXDaUC48jRRFvokiCQVRswKjcyVaJ71audaSqzJZXESNVp5VdqKXv9nFrmjaGQb3zMuc1iHfJ7A6xGc6oWQz9cck1PHFjhS7BgTeWgug7hV4jviXtfdGt2iZRbLhgxs848ZZpzKz1A8zUh4tQCMijw6iBRp2sCw2MjihkskgCk5GfGYNEkqJLqUv9W9zvN86X8dWgu5DKsQxSmcDY6s5ECNdFtjDPvAyfaEaVNMhpWovDR3pysHcq3ef1yHnDbHKJKZEtq6LxRhtWJMR5VfHkrmEzZsSzebEycMr1vengZbT5YzLVq7o9CrgoU8tb1cX5GkxU5Kp64aXSqQtCsoYSfwr5bQDSSfNk6JZeDK1oZfUD9HW4aWZHWwuJMoUhikN5qKCwr2r6Een6y3MVEU5sLm978WHkUr26TLzNUptqCuL5oGUQc24yup7p8krWnZoWbuGRHVYuWZfuDmcPnGvEvpdDYCr4UGjxCTGMrT1scGzWrxfnSsW9NZjSyYXbeC5t1QjZeeNDrrQTxSw7PZYkusgXYmxUWT8WWd5FHDqybAbVBqnFy3VUvnRTPh6K272CUeZCKcLm8G33LpszVDkb2WWxtb2BosFBdhScfRgaRm87bLSsbYv6HvvNf7MYZxYDmp67ePavWyfnhVHLhxBUr4boAHpPnDPG2JLREEeBKYvttxXCaUmDny5xbFfL9k84sYk1EzyC8VuK5qzxKtjryeD2CgP9nr1SyTDtUmhxFUG3WA5ABoLvK8e2HV1Zr53iT4mp2NLsoggbiWVQe5pD4kxFp7iUAJ8XTFAURqwz8Qvh7t9HS38Ma1z6s9rmsKPRQbsgbi9UrWsta3LNg8941NDHkyqSfbD534FbRWTwnrVgWa4YWfbxcNB6KYLBo8KTHkxynpNadDGPJXFC6SkrY4bvA7HswaK6gqgRjzC4LpqR9PBMG8T7feDq3RiGadCebJsPnA5R7NoD6Hxgh1uvg7byeJjJWa9KMqhagFEXX9jdaWZKxvyUi47z1CdHHAxNs2CzQ111Vhzr5bmEwjUeWiJcpS5Mm4VopLs9Ti1UeTWmao9drgz7GdBCTqbYRvQGkFFYyWHAmXAjr3aHiGEKjVKPHMBYVG79ZQPa1JW29pedT5LACS4zPGg1uSZuyeYT8A9kE8T2ZdDbnF9BMv9JJv5d5DrqV5Eq29bcuGfBREVT6E77mBpGRo41WLk7oePQmN4sNdhVyVAiskgN2tRqEjC7bwhn23cJcJ2U4UgwDBqBYQEnn4AjUhknEDLm3MZKVBrbhiCgLC6aeWQPaymHs1Z8nFTWTG7knxeV8R17tzuUeZKLTSFcTJa2ve6tbdvh7S9ghUHBcxMGGFJjCQ6S1VZGeufHftdstkBWNytACK534RtTHXm68uPfqwx3C8SxrMP7oNxncLhX5F2krjkv24YCta86xwxX21NyuFsVKhJsx2xpHzxssYsUAZ6zMm6KR3Nduhx5KEaH6JzjPj3FjTbUNpuf4X6ghrwMWwWimHKGkX8B3KsURVLsUrDu47jTLDenogdncsRd9XjhvSUWQsEJRp4gJ9t551ATX8CERDNwLEvghJjBAGwxk9xNLs7XJdFPVZBLAsZqyAEGEH9W6jmms65iZz7JFPHcgc4dG1vsREo77ZYu6uT9rA8FPM5Nn32MufJnxPQFUqrVNYFkBNPjDAEG7dh3h1BvzmQ7fpCvLEyeMWWnRKL65rs1svvZVjqfirNqnpBdc9HupSnbNt1GUStbmRR1WE22Wa2rz8WpkSzXJ2W9QN5aFxJKDGkakfkj3d9a1dA5Ho8QTcywXLe79v1jCM4DehvSZWmvFjhLmnU9kU8Rsjymw44Tu6AjzWoe9JkDHo59wbZskzqNKgK8L3VUZk5B5C9SKdvWoJyzUVegSR8cRbMgBjcV4mGK6chNyzU9iSR3EpgtRSmshH2e58bCKKESMgo8UY6kxe3Gt33ZZRvDf6PKNa9e7hDspySDqxjyBmWsCbpckeQQbK3PK5fKScn7RqSdKa8AXenTAcPDbLUDorN6RKVMeYJsoTj55fJ21qBQEXsSb8zPsHzH3xADXbULRZiFMyba3WmLbTR9RVQpCkxY73nbno6QBbzatHSdzEEtGo1EEivU1nN2jTLUoBBzWieDWVTkhDr8gYtPjhRKSCJT73XedaMuZ2FzEzgyKtyvoF9qQNfKvAz6cierGNv6HWZMnBNG8J6vETMLXw17cZGvxQvF128ebraAkuTrQXQhMMznAraWYqAdHcHjynxTSPYAX7WLsR3SGYGfmPaCnof6nLfsp5TC7UK7jRjuciypFNS6VzoYSMnr5HSVjMrxrN5h7HaAjFeekjE3boPqbPgBxmY4PLPepjvMtE57J3ZHfEAgyfCRFPeEixWpiHKf3kLEWVDf4TndreWs67D3NoDyHLxmr4GwqPQSmJNiojXQjEy7adGh13bXEyrx4Kp2WEui9XNzknQAFqGh4TkJBDT539dJeVdUUmES18wCUgHZ62n67TUk7CkmFEM9KMrmQK1T3udimSdixaxzh848QbqjSuhUxvsy4jHZ3YRz8j1P7g1UEoi5nCDJw8TU8P4sK17YTizmndR7iqtihrY1u4yELu6FckqbAXJJdZvYLwysSxQfK8othLVmRDgb4adnAaEZqsVubHMJmAA65fYyV4ACXGRWmiAjKS4Q6kWNWpdtsds8yYsMq3WES8vLE84dYoMdxHn1UHJ3GDpH3iBsmzFybBfh934LQdezYUak11f54mfTWU1SHJPTsZ6u7uXgdXS1R6ZpHXSzSFqRws7QNnVsY8KFmySAo9obttP3yASzjgnW4h3RvoLPRKC2ht75q9334uwL3NAhLBz1G8PjSqMP2vZLbRFHa1U9GiXJ6Yg1Fmkq9UGn8K7QMCk8E3dfs"
+    "ergo_tree_bytes": 2583,
+    "ergo_tree_blake2b256": "29dc7ece34e24f9c742230b304eb52838bfc6b1b8a77ea6faee8940a0ccc16e7",
+    "p2s_address": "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"
   },
   "cases_total": 20,
   "cases_passed": 20,
@@ -34,141 +42,161 @@
       "case": "v14_path1_opreturn_bound_btc_spv_settle_0B",
       "adversarial": false,
       "passed": true,
-      "cost": 13331,
-      "result": "TrivialProp(True)"
+      "cost": 1681,
+      "result": "TrivialProp(True)",
+      "context_sha256": "883f3345d478f2642416fa49b9ad855378e0ffb12b2be9bc63b2b0a452ab3fbd"
     },
     {
       "case": "v14_path1_zero_erg_self_funded_btc_spv_settle_0B",
       "adversarial": false,
       "passed": true,
-      "cost": 13371,
-      "result": "TrivialProp(True)"
+      "cost": 1722,
+      "result": "TrivialProp(True)",
+      "context_sha256": "69b58cda7b93ef8240cf6d00967a700a9018294376e587d1f4167c8a511d8dd8"
     },
     {
       "case": "v14_path2_zero_erg_agent_default_claim_0B",
       "adversarial": false,
       "passed": true,
-      "cost": 12664,
-      "result": "TrivialProp(True)"
+      "cost": 354,
+      "result": "TrivialProp(True)",
+      "context_sha256": "0edcbe30087ca32bb02b086e049222ee77870253fe72df6638e23198085e5070"
     },
     {
       "case": "v14_path0_cosigned_factoring_before_freeze",
       "adversarial": false,
       "passed": true,
-      "cost": 12885,
-      "result": "Compound(-106; {\"op\": -51, \"h\": \"030e69d052778561a9724294d2ee0cae2b76608092c5ced5e098a72ec08d4ebb72\"},{\"op\": -51, \"h\": \"0206e0f8d833c5c374c81ca5122c466242c48d8bec00aef9ea30ce6992291317f4\"})"
+      "cost": 571,
+      "result": "Compound(-106; {\"op\": -51, \"h\": \"030e69d052778561a9724294d2ee0cae2b76608092c5ced5e098a72ec08d4ebb72\"},{\"op\": -51, \"h\": \"0206e0f8d833c5c374c81ca5122c466242c48d8bec00aef9ea30ce6992291317f4\"})",
+      "context_sha256": "c144ca3c2a8de3c34ff3787fe1a225bfc42bb92dcb0d32410f5fe637497ba649"
     },
     {
       "case": "v14_path3_multilateral_clearing_coop_release",
       "adversarial": false,
       "passed": true,
-      "cost": 12695,
-      "result": "{\"op\": -51, \"h\": \"030e69d052778561a9724294d2ee0cae2b76608092c5ced5e098a72ec08d4ebb72\"}"
+      "cost": 385,
+      "result": "{\"op\": -51, \"h\": \"030e69d052778561a9724294d2ee0cae2b76608092c5ced5e098a72ec08d4ebb72\"}",
+      "context_sha256": "223d94b29fd69946a4b44d5a1c269ff202f77e269016399d74c819a576fb5dc8"
     },
     {
       "case": "v14_t1_02_lazy_decodepoint_path2_survives_bad_pk",
       "adversarial": false,
       "passed": true,
-      "cost": 12664,
-      "result": "TrivialProp(True)"
+      "cost": 354,
+      "result": "TrivialProp(True)",
+      "context_sha256": "a7ca5f165329d407dbba4a04a614a5ddd8c74cad04c394908c0b07076b73405a"
     },
     {
       "case": "v14_t1_01_reject_factoring_inside_freeze_window",
       "adversarial": true,
       "passed": true,
-      "cost": 12792,
-      "result": "TrivialProp(False)"
+      "cost": 482,
+      "result": "TrivialProp(False)",
+      "context_sha256": "130a8abe004080b6762b4ab42dc0ec1d0a09b968f9b07d93aecf25de9af5fcbe"
     },
     {
       "case": "v14_t1_02_reject_invalid_next_benef_pubkey",
       "adversarial": true,
       "passed": true,
-      "cost": 12845,
-      "result": "TrivialProp(False)"
+      "cost": 531,
+      "result": "TrivialProp(False)",
+      "context_sha256": "516c885328a550aad2b1d02f378ffdf995dda4f1c978a55e2c5da556b7c31610"
     },
     {
       "case": "v14_t1_02_reject_mismatched_next_benef_prophash",
       "adversarial": true,
       "passed": true,
-      "cost": 12885,
-      "result": "TrivialProp(False)"
+      "cost": 571,
+      "result": "TrivialProp(False)",
+      "context_sha256": "278a5459519056887144f2013036fb3212d19d5efc5787e1119b3f0db349d552"
     },
     {
       "case": "v14_t2_01_reject_multi_bill_btc_tx_replay",
       "adversarial": true,
       "passed": true,
-      "cost": 13325,
-      "result": "TrivialProp(False)"
+      "cost": 1681,
+      "result": "TrivialProp(False)",
+      "context_sha256": "33d01cd0f94c54d42b8bb741ebd463fe4c34dd670b0528c36fb65d11e9c450ac"
     },
     {
       "case": "v14_t2_01_reject_btc_tx_missing_op_return_tag",
       "adversarial": true,
       "passed": true,
-      "cost": 13288,
-      "result": "TrivialProp(False)"
+      "cost": 1366,
+      "result": "TrivialProp(False)",
+      "context_sha256": "93002bc5ad9c71113cf34208fcad2caf2dbfcc27c104dde804e27b1d1262936d"
     },
     {
       "case": "v14_t2_01_reject_multi_op_return_15x_replay",
       "adversarial": true,
       "passed": true,
-      "cost": 13331,
-      "result": "TrivialProp(False)"
+      "cost": 1959,
+      "result": "TrivialProp(False)",
+      "context_sha256": "bb8af4a9fdce218d2cf2f0f525f8041de8dfdbb4cfdf0e7fc1d9d6afa45b2209"
     },
     {
       "case": "v14_reject_btc_underpaid_by_1_satoshi",
       "adversarial": true,
       "passed": true,
-      "cost": 13323,
-      "result": "TrivialProp(False)"
+      "cost": 1680,
+      "result": "TrivialProp(False)",
+      "context_sha256": "c7aa4ba774a1fe00d6179abbf050b4d81616fba24d8be8216e3117e672889c30"
     },
     {
       "case": "v14_reject_insufficient_btc_confirmations",
       "adversarial": true,
       "passed": true,
-      "cost": 12765,
-      "result": "TrivialProp(False)"
+      "cost": 1125,
+      "result": "TrivialProp(False)",
+      "context_sha256": "5ef46fd19844ed698e049177ea57a61ebf273badef46f6cfd250f5088fdcbd87"
     },
     {
       "case": "v14_reject_fake_relay_nft_spoof",
       "adversarial": true,
       "passed": true,
-      "cost": 12661,
-      "result": "TrivialProp(False)"
+      "cost": 1020,
+      "result": "TrivialProp(False)",
+      "context_sha256": "a88726217cc8eea55440ddc251d8171a765b701a7e9e371618cedebb8dd6b1c3"
     },
     {
       "case": "v14_reject_early_zero_erg_default_claim",
       "adversarial": true,
       "passed": true,
-      "cost": 12655,
-      "result": "TrivialProp(False)"
+      "cost": 345,
+      "result": "TrivialProp(False)",
+      "context_sha256": "01f1b63b42c86f545505cad0cf83ce04f9a4b5c7ba4b99ba640275e8e1d6a60d"
     },
     {
       "case": "v14_reject_diverted_self_funded_fee_output",
       "adversarial": true,
       "passed": true,
-      "cost": 12632,
-      "result": "TrivialProp(False)"
+      "cost": 322,
+      "result": "TrivialProp(False)",
+      "context_sha256": "69d11683036f9d4583c2b8df0fdb7e4e492b62c4cd4082c4b06c3384c9d794ef"
     },
     {
       "case": "v14_relay_t2_02_cross_epoch_retarget_977760_reorg_0B",
       "adversarial": false,
       "passed": true,
-      "cost": 4364,
-      "result": "TrivialProp(True)"
+      "cost": 2577,
+      "result": "TrivialProp(True)",
+      "context_sha256": "33fe306103d8c6a8fc87f62eee153441389fcc59af841a4dac71274396a0ac1e"
     },
     {
       "case": "v14_relay_t2_03_reject_truncated_forkwin_mtp_drop",
       "adversarial": true,
       "passed": true,
-      "cost": 547,
-      "result": "TrivialProp(False)"
+      "cost": 539,
+      "result": "TrivialProp(False)",
+      "context_sha256": "957ad74cebf0f94011cf43be5d9034b6a91e15fbc9adcc98e028fd8c41ccd7e8"
     },
     {
       "case": "v14_relay_t2_03_reject_tampered_reorg_avl_proof",
       "adversarial": true,
       "passed": true,
       "cost": null,
-      "result": "HTTP_400:{'error': 400, 'reason': 'bad.request', 'detail': 'Cannot invoke \"String.isEmpty()\" because \"detail\" is null'}"
+      "result": "HTTP_400:{'error': 400, 'reason': 'bad.request', 'detail': 'Cannot invoke \"String.isEmpty()\" because \"detail\" is null'}",
+      "context_sha256": "a1b0beff85143c68209569fa60d5c9de2e40c6210004bb184a171472f160a04f"
     }
   ],
   "finality": {
@@ -180,99 +208,264 @@
         "case": "v14_finality_p2tr_exact_floor",
         "adversarial": false,
         "passed": true,
-        "cost": 13344,
-        "result": "TrivialProp(True)"
+        "cost": 1694,
+        "result": "TrivialProp(True)",
+        "context_sha256": "656c342aaf0de6869cdd3529931a68fc4ce7464b9d0c879f71eb9248b9326a47"
       },
       {
         "case": "v14_finality_legacy96_exact_floor",
         "adversarial": false,
         "passed": true,
-        "cost": 13330,
-        "result": "TrivialProp(True)"
+        "cost": 1681,
+        "result": "TrivialProp(True)",
+        "context_sha256": "5107195f9b37cc111506eb1ca27ca69434329a4cfe0d962e354fcb7893cd0535"
       },
       {
         "case": "v14_finality_payment_at_tip",
         "adversarial": false,
         "passed": true,
-        "cost": 13330,
-        "result": "TrivialProp(True)"
+        "cost": 1680,
+        "result": "TrivialProp(True)",
+        "context_sha256": "48fc8e8508d6080bf55e0635e6c5ba12fb7cba9c69c8fa11c0ea4f93bf7cb639"
       },
       {
         "case": "v14_finality_extra_depth_reaches_floor",
         "adversarial": false,
         "passed": true,
-        "cost": 13331,
-        "result": "TrivialProp(True)"
+        "cost": 1682,
+        "result": "TrivialProp(True)",
+        "context_sha256": "2a5881067a33d8b5363b59fb6cbde10f6d5f45ef6285534c0c6d67925ebf4273"
       },
       {
         "case": "v14_finality_reject_one_unit_short",
         "adversarial": true,
         "passed": true,
-        "cost": 12900,
-        "result": "TrivialProp(False)"
+        "cost": 1243,
+        "result": "TrivialProp(False)",
+        "context_sha256": "1d2849b159ed43428ae3fbb7dce5b51df01725ee1e171aa7d4c0794447635d27"
       },
       {
         "case": "v14_finality_reject_legacy96_one_unit_short",
         "adversarial": true,
         "passed": true,
-        "cost": 12895,
-        "result": "TrivialProp(False)"
+        "cost": 1239,
+        "result": "TrivialProp(False)",
+        "context_sha256": "a421cc7b5a1dbd711cd90bb2c57fe099f3c9c8cc8d3d786508398ac982dd807e"
       },
       {
         "case": "v14_finality_reject_low_difficulty",
         "adversarial": true,
         "passed": true,
-        "cost": 12896,
-        "result": "TrivialProp(False)"
+        "cost": 1240,
+        "result": "TrivialProp(False)",
+        "context_sha256": "56b402ff6024c8567bb037dd21e739a5da8b5f7bf6ac73fb93a227b6fb5bccd9"
       },
       {
         "case": "v14_finality_reject_frozen",
         "adversarial": true,
         "passed": true,
-        "cost": 12880,
-        "result": "TrivialProp(False)"
+        "cost": 1224,
+        "result": "TrivialProp(False)",
+        "context_sha256": "9b4c96f34949150dcfd1eda87aaa234828fc47f2e3c9812283ae41ae0138305d"
       },
       {
         "case": "v14_finality_reject_regression",
         "adversarial": true,
         "passed": true,
-        "cost": 12880,
-        "result": "TrivialProp(False)"
+        "cost": 1224,
+        "result": "TrivialProp(False)",
+        "context_sha256": "87685cb1ca52713b763f89365867dc4e11a857201dbc57a012aaf461815eb0f1"
       },
       {
         "case": "v14_finality_reject_zero_block_work",
         "adversarial": true,
         "passed": true,
-        "cost": 12872,
-        "result": "TrivialProp(False)"
+        "cost": 1216,
+        "result": "TrivialProp(False)",
+        "context_sha256": "062a57d9ca75b941f6b5d54f3e6312123fd57469b6cc3fe2d5efe7fbae33e0fa"
       },
       {
         "case": "v14_finality_reject_signed_block_work",
         "adversarial": true,
         "passed": true,
-        "cost": 12872,
-        "result": "TrivialProp(False)"
+        "cost": 1216,
+        "result": "TrivialProp(False)",
+        "context_sha256": "089c16cbb010281050094d18b0ff4ca796bf7dcc66261aa542711e94902e08d9"
       },
       {
         "case": "v14_finality_reject_inconsistent_tip",
         "adversarial": true,
         "passed": true,
-        "cost": 12879,
-        "result": "TrivialProp(False)"
+        "cost": 1222,
+        "result": "TrivialProp(False)",
+        "context_sha256": "1da1ae8984e7d0ddc36e68b1409d73951ff13dafde5168d89f42d0e43c3316d1"
       },
       {
         "case": "v14_finality_reject_p2tr_short",
         "adversarial": true,
         "passed": true,
-        "cost": 12907,
-        "result": "TrivialProp(False)"
+        "cost": 1250,
+        "result": "TrivialProp(False)",
+        "context_sha256": "45941cecfb727b258c2f515cb77412c487d23cae16e4102e8000f7f3afde4b46"
       },
       {
         "case": "v14_finality_reject_p2tr_bad_push",
         "adversarial": true,
         "passed": true,
-        "cost": 12915,
-        "result": "TrivialProp(False)"
+        "cost": 1257,
+        "result": "TrivialProp(False)",
+        "context_sha256": "b84a139c49cc8e348c809d471ee776fc229ece2dbe0cf730a5a460cbfb62d5ad"
+      }
+    ]
+  },
+  "encoding": {
+    "cases_total": 18,
+    "cases_passed": 18,
+    "adversarial_rejections": 14,
+    "cases": [
+      {
+        "case": "v14_encoding_input_script_252",
+        "adversarial": false,
+        "passed": true,
+        "cost": 1685,
+        "result": "TrivialProp(True)",
+        "context_sha256": "33d985a2d878077117d4dfed0a73a88402182594a42eff2c304ea75088b6a93c"
+      },
+      {
+        "case": "v14_encoding_input_script_253",
+        "adversarial": false,
+        "passed": true,
+        "cost": 1685,
+        "result": "TrivialProp(True)",
+        "context_sha256": "a9b0560aaef0cdb139ecede61146f67b421906a74eea3db1a12e5fa6c190465a"
+      },
+      {
+        "case": "v14_encoding_output_script_253",
+        "adversarial": false,
+        "passed": true,
+        "cost": 1965,
+        "result": "TrivialProp(True)",
+        "context_sha256": "c0b0a3776999e8bbb4eb84934c0301dea143e40d748ef5ca0c6de685dfae9948"
+      },
+      {
+        "case": "v14_encoding_sixteen_inputs_and_outputs",
+        "adversarial": false,
+        "passed": true,
+        "cost": 7128,
+        "result": "TrivialProp(True)",
+        "context_sha256": "9d9ef38a9041f9ece043aa7758eef0ed6b3d15db9550d7eedb83ee797d8c2f1b"
+      },
+      {
+        "case": "v14_encoding_reject_nonminimal_input",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1085,
+        "result": "TrivialProp(False)",
+        "context_sha256": "d1c6d7c4c8785784bea4bf1f4e15626ca5d12bb07e9394a531f1101cafe7c1d4"
+      },
+      {
+        "case": "v14_encoding_reject_u32_input_length",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1085,
+        "result": "TrivialProp(False)",
+        "context_sha256": "03c38b315ca9dc45a075034aa2cc86a110c34403ec93c4acdeb6e8e08d4a4577"
+      },
+      {
+        "case": "v14_encoding_reject_nonminimal_output",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1676,
+        "result": "TrivialProp(False)",
+        "context_sha256": "13a2448fc2c71d58f452321290462170f5d666fb37fa11395db33de9ddca137d"
+      },
+      {
+        "case": "v14_encoding_reject_u32_output_length",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1676,
+        "result": "TrivialProp(False)",
+        "context_sha256": "cad51fec871a34d095c6fcfb87115c1fad3e12713a1d2db34de267dd46f362c4"
+      },
+      {
+        "case": "v14_encoding_reject_unstripped_segwit",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1257,
+        "result": "TrivialProp(False)",
+        "context_sha256": "db62f937cbc2fa9880d4d9457378fc7823ad2d04465536dc2cb7f12ae6936c26"
+      },
+      {
+        "case": "v14_encoding_reject_signed_satoshis",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1676,
+        "result": "TrivialProp(False)",
+        "context_sha256": "e018d9eb6cc919c376114821ed89071fb4120b9c048badea035da986e971159f"
+      },
+      {
+        "case": "v14_encoding_reject_above_supply",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1676,
+        "result": "TrivialProp(False)",
+        "context_sha256": "93d47871161a4773746bb26b357e56306b7fc59561e1a161779d92a5a183a094"
+      },
+      {
+        "case": "v14_encoding_reject_truncated_locktime",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1676,
+        "result": "TrivialProp(False)",
+        "context_sha256": "e890d993dd68cf83874a85c6ccdeeee3f29fec27fd1612878cb669ab45412be2"
+      },
+      {
+        "case": "v14_encoding_reject_64_byte_payment",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1070,
+        "result": "TrivialProp(False)",
+        "context_sha256": "0b84871b76771acee68c1a1b6eeb455316fe5194864e515675642ebe8d98b67f"
+      },
+      {
+        "case": "v14_encoding_reject_short_coinbase",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1281,
+        "result": "TrivialProp(False)",
+        "context_sha256": "b8088ed0b98a0c99ba2242710bdb82803a86c04e01de3571f8827ec34f60cef1"
+      },
+      {
+        "case": "v14_encoding_reject_64_byte_coinbase",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1282,
+        "result": "TrivialProp(False)",
+        "context_sha256": "2faa9a3673dbe81cbddc241220651931c642286713bb4899705ca9b20b7ca893"
+      },
+      {
+        "case": "v14_encoding_reject_coinbase_input_count",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1298,
+        "result": "TrivialProp(False)",
+        "context_sha256": "6288d1e236db5740dcad88541111d1d79c53b5f6a0efc686e3e084fa0770d7ff"
+      },
+      {
+        "case": "v14_encoding_reject_coinbase_prevout_hash",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1303,
+        "result": "TrivialProp(False)",
+        "context_sha256": "03009b84a49617c76cc4ad73ae3fd5e728980b110a9f7fa8f40235dbafe6ec72"
+      },
+      {
+        "case": "v14_encoding_reject_coinbase_prevout_index",
+        "adversarial": true,
+        "passed": true,
+        "cost": 1350,
+        "result": "TrivialProp(False)",
+        "context_sha256": "0acbc9833ce10fc2313b9f85a7e8a820de52aeda491d1ed4d5bdbb12e98a6821"
       }
     ]
   },
@@ -280,5 +473,441 @@
     "cases_total": 34,
     "cases_passed": 34,
     "adversarial_rejections": 23
+  },
+  "staged": {
+    "fixture": "Synthetic eight-block incumbent suffix, recorded nine-header challenger",
+    "fork_height": 977752,
+    "incumbent_height": 977760,
+    "promoted_height": 977761,
+    "batch_sizes": [
+      6,
+      3
+    ],
+    "canonical_digest": "d8b666edc46c24572f78ef0f3533470365a67d6ce1ddcca8024f0b6090f87bf704",
+    "staged_digest": "672de3f622df253bf3aa8f571bf00a1eae7e94e1333090d62666c87079e5eb7d04",
+    "promoted_digest": "3a33350a4fa35f5734c8837d99a56e8ef5ab5dc05452dc02da91b1f6787f35d804",
+    "cases_total": 20,
+    "cases_passed": 20,
+    "adversarial_rejections": 15,
+    "cases": [
+      {
+        "case": "v14_relay_stage_six_of_eight_at_time_limit",
+        "adversarial": false,
+        "passed": true,
+        "cost": 4934,
+        "result": "TrivialProp(True)",
+        "context_sha256": "e5d6c31b8c4eeb655069e860d830e87b05db03e2f63621409812fecea5949049"
+      },
+      {
+        "case": "v14_relay_promote_nine_over_eight_retarget",
+        "adversarial": false,
+        "passed": true,
+        "cost": 3262,
+        "result": "TrivialProp(True)",
+        "context_sha256": "01df23d993d75eb4ac3d298ee8bbf5527c6fe374923ad293b63940d1170116ee"
+      },
+      {
+        "case": "v14_relay_reject_early_promotion",
+        "adversarial": true,
+        "passed": true,
+        "cost": 4889,
+        "result": "TrivialProp(False)",
+        "context_sha256": "34882e6a4c286c508e5308c1e5b20a8373ea1d8af565a0d1282403a77c78a994"
+      },
+      {
+        "case": "v14_relay_reject_time_plus_7201",
+        "adversarial": true,
+        "passed": true,
+        "cost": 4234,
+        "result": "TrivialProp(False)",
+        "context_sha256": "9a1a9ff429cb313ccfac8b48664827505bc1e26410177e04bcd4a4a802e831d7"
+      },
+      {
+        "case": "v14_relay_reject_staged_bad_pow",
+        "adversarial": true,
+        "passed": true,
+        "cost": 4322,
+        "result": "TrivialProp(False)",
+        "context_sha256": "69e86b675537827abbca34c55dd75dce285ed7da0f7ab0afd04a722c85db5dde"
+      },
+      {
+        "case": "v14_relay_reject_forged_ancestor",
+        "adversarial": true,
+        "passed": true,
+        "cost": 970,
+        "result": "TrivialProp(False)",
+        "context_sha256": "f9b59a1386a75aef19096de72687263cfc06b8615f8e4dbc0c492aee04695c89"
+      },
+      {
+        "case": "v14_relay_reject_ancestor_absent_from_r8",
+        "adversarial": true,
+        "passed": true,
+        "cost": 623,
+        "result": "TrivialProp(False)",
+        "context_sha256": "6301ca9cd17811e780e4b606729fd2f06c3d212b45a16df31215729f75b4adf7"
+      },
+      {
+        "case": "v14_relay_reject_unverified_stage_digest",
+        "adversarial": true,
+        "passed": true,
+        "cost": 4934,
+        "result": "TrivialProp(False)",
+        "context_sha256": "6e98d7691ec4d4faab789e5107ed749765efa1fa8b075f889c8f11fc596c327b"
+      },
+      {
+        "case": "v14_relay_reject_wrong_promoted_avl",
+        "adversarial": true,
+        "passed": true,
+        "cost": 3255,
+        "result": "TrivialProp(False)",
+        "context_sha256": "61eaeeb5de37eb40c986c1422b5bfbf91c282fd4dd59af3fd2aec4208b361555"
+      },
+      {
+        "case": "v14_relay_reject_uncleared_stage",
+        "adversarial": true,
+        "passed": true,
+        "cost": 3257,
+        "result": "TrivialProp(False)",
+        "context_sha256": "95a7c09bcbf7e6d108587c5010de1ff74fc170c7a3860c46d7fbaeae15aad8cf"
+      },
+      {
+        "case": "v14_relay_reject_truncated_staged_mtp",
+        "adversarial": true,
+        "passed": true,
+        "cost": 539,
+        "result": "TrivialProp(False)",
+        "context_sha256": "99e3e3f5cdedf6c126c6a3a1fdb03f1e600c97385cfa39b99ae9d2bb0bd09cd6"
+      },
+      {
+        "case": "v14_relay_reject_stage_mutates_r4",
+        "adversarial": true,
+        "passed": true,
+        "cost": 4889,
+        "result": "TrivialProp(False)",
+        "context_sha256": "6ed1b423d8d421bf2e5b1f583c413bcc659d33859eab8efffdd134dae6a372a4"
+      },
+      {
+        "case": "v14_relay_reject_stage_mutates_r5",
+        "adversarial": true,
+        "passed": true,
+        "cost": 4898,
+        "result": "TrivialProp(False)",
+        "context_sha256": "12f963cc940519f546e2310b2a96319cdcf6dafa8f5845232781c58a62047147"
+      },
+      {
+        "case": "v14_relay_reject_stage_mutates_r6",
+        "adversarial": true,
+        "passed": true,
+        "cost": 4908,
+        "result": "TrivialProp(False)",
+        "context_sha256": "79899a084d06149f51ef6e871275d41d251be65e20154364eec2a9924ad121f1"
+      },
+      {
+        "case": "v14_relay_reject_stage_mutates_r7",
+        "adversarial": true,
+        "passed": true,
+        "cost": 4916,
+        "result": "TrivialProp(False)",
+        "context_sha256": "172f9383ad7c9bcbb10a279e0cae4f0a42a0c5c9820f529d6aa7254c701c80bc"
+      },
+      {
+        "case": "v14_relay_reject_stage_mutates_r8",
+        "adversarial": true,
+        "passed": true,
+        "cost": 4924,
+        "result": "TrivialProp(False)",
+        "context_sha256": "fe370ef4790a7ec100902cde36478ed359065a4d42fde574ad7a438554c36cb7"
+      },
+      {
+        "case": "v14_relay_replace_occupied_stage",
+        "adversarial": false,
+        "passed": true,
+        "cost": 4243,
+        "result": "TrivialProp(True)",
+        "context_sha256": "18c843abf2ec66b95bb259ce59286187b45388f3bed9fb524c1f383d5127085b"
+      },
+      {
+        "case": "v14_relay_continue_to_equal_work",
+        "adversarial": false,
+        "passed": true,
+        "cost": 3187,
+        "result": "TrivialProp(True)",
+        "context_sha256": "6ccc149c9a294c84a121cc9b523f1de6b3d09ae1e1c30a157bf03f6f7dbb58b9"
+      },
+      {
+        "case": "v14_relay_reject_tied_promotion",
+        "adversarial": true,
+        "passed": true,
+        "cost": 3141,
+        "result": "TrivialProp(False)",
+        "context_sha256": "b15e90201de97e9140a855099ef1941063653ecfebfa5dba2458f7967ed96594"
+      },
+      {
+        "case": "v14_relay_promote_after_tie",
+        "adversarial": false,
+        "passed": true,
+        "cost": 1765,
+        "result": "TrivialProp(True)",
+        "context_sha256": "87450c3b8a34c55e3afc91f870b9eb08d8b28b34a0ed5fb3a86dc7bf170bb130"
+      }
+    ]
+  },
+  "all_cases": {
+    "cases_total": 72,
+    "cases_passed": 72,
+    "adversarial_rejections": 52
+  },
+  "v17_compatibility": {
+    "verifier": "contracts/verify_v17_batch_btc_vm.py (unmodified main)",
+    "verifier_sha256": "61ea782f4439af146dcbc0cf4281636fcdbbdd9dbadb65493f98f690ce0b5511",
+    "v14_ergo_tree_blake2b256": "9e4b6f782027a153354f4a7ac1c8d72745e73234691c1c58869f66c298f646bc",
+    "ergo_jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
+    "cases_total": 33,
+    "cases_passed": 33,
+    "adversarial_rejections": 21,
+    "results": [
+      {
+        "name": "v17_action0_batch2_auth_and_range24",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 2132,
+        "sigma_result": "CAND(2)"
+      },
+      {
+        "name": "adv1_action0_batch_offbook_omission_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 1429,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv2_action0_batch_vault_drain_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 1355,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv3_t1_03_action0_negative_wrap_erasure_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 938,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "v17_action1_public_zk_solvency_over_batch2",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 646,
+        "sigma_result": "CAND(2)"
+      },
+      {
+        "name": "adv4_action1_insolvent_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 488,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "v17_action2_owner_cold_sovereign_control",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 213,
+        "sigma_result": "ProveDlog(02942646c0b0...)"
+      },
+      {
+        "name": "v17_action3_batch2_authenticated_settle_bank",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 827,
+        "sigma_result": "CAND(2)"
+      },
+      {
+        "name": "v17_bill_path1_dedicated_payout_A_out1",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 434,
+        "sigma_result": "CAND(2)"
+      },
+      {
+        "name": "v17_bill_path1_dedicated_payout_B_out2",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 434,
+        "sigma_result": "CAND(2)"
+      },
+      {
+        "name": "adv5_t1_03_action3_unauth_dummy_bill_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 696,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv6_t1_03_bill_path1_bank_vault_out0_spoof_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 179,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv7_t1_03_bill_path1_cross_bill_payout_reuse_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 301,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv8_action3_batch_forged_liability_erasure",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 827,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv9_action3_batch_vault_drain_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 751,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "v17_action4_hardened_l1_treasury_sweep",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 765,
+        "sigma_result": "CAND(2)"
+      },
+      {
+        "name": "adv10_action4_attacker_redirect_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 585,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv11_action4_rogue_third_output_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 528,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv12_t1_04_action4_83pct_miner_fee_siphon_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 539,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv13_t1_04_action4_cooldown_violation_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 609,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv14_action4_insolvent_sweep_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 601,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "v17_action5_hardened_v14_btc_spv_bridge_bank",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 744,
+        "sigma_result": "ProveDlog(02ca7e5a7334...)"
+      },
+      {
+        "name": "v14_path1_hardened_opreturn_btc_spv_bridge_in0",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 1681,
+        "sigma_result": "TrivialProp(True)"
+      },
+      {
+        "name": "adv15_t1_05_action5_fake_relay_nft_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 660,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv16_t1_05_action5_zero_inflow_dos_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 703,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv17_t1_05_action5_expired_v14_path2_spoof_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 615,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv18_action5_collateral_diverted_from_owner_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 688,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "v17_action5_external_debtor_btc_spv_bridge_t4_06",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 744,
+        "sigma_result": "ProveDlog(02ca7e5a7334...)"
+      },
+      {
+        "name": "v17_action6_cosigned_bill_split_bank_input0",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 2229,
+        "sigma_result": "CAND(2)"
+      },
+      {
+        "name": "v17_bill_path0_cosigned_split_range24_input1",
+        "expect_ok": true,
+        "passed": true,
+        "cost": 3311,
+        "sigma_result": "CAND(2)"
+      },
+      {
+        "name": "adv19_t1_06_bill_path0_standalone_split_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 266,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv20_t1_03_action6_negative_wrap_bypass_bank_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 1110,
+        "sigma_result": "TrivialProp(False)"
+      },
+      {
+        "name": "adv21_t1_03_bill_path1_cross_action_pidx3_with_action6_rejected",
+        "expect_ok": false,
+        "passed": true,
+        "cost": 289,
+        "sigma_result": "TrivialProp(False)"
+      }
+    ],
+    "recovery": {
+      "schema": "valun-unilateral-recovery-vm-proofs/1",
+      "version": 17,
+      "engine": "ergo-6.0.8 /script/executeWithContext treeVersion=1 (Sigma reductions)",
+      "ergo_jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
+      "cases_total": 54,
+      "cases_passed": 54,
+      "positive_cases": 13,
+      "adversarial_rejections": 41,
+      "bilateral_required": 0
+    }
   }
 }
