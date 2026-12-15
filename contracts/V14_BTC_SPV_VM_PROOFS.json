@@ -7,8 +7,8 @@
   "sample_serialized_box_bytes": {
     "bill_two_collateral_tokens": 3567,
     "bill_67_byte_destination": 3609,
-    "relay_canonical": 2817,
-    "relay_staged": 2858
+    "relay_canonical": 3033,
+    "relay_staged": 3106
   },
   "settlement_fixture": "Synthetic tagged payments and relay states using historical block fields",
   "min_work_per_required_successor": "302231454903657293676544",
@@ -30,9 +30,9 @@
   },
   "v14_relay_contract": {
     "file": "v14_bitcoin_header_relay.es",
-    "ergo_tree_bytes": 2583,
-    "ergo_tree_blake2b256": "29dc7ece34e24f9c742230b304eb52838bfc6b1b8a77ea6faee8940a0ccc16e7",
-    "p2s_address": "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"
+    "ergo_tree_bytes": 2799,
+    "ergo_tree_blake2b256": "5b58cf6674a37053a968e6875a1b08fdd41f85c44d64fdb22601c14639b00993",
+    "p2s_address": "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"
   },
   "cases_total": 20,
   "cases_passed": 20,
@@ -44,7 +44,7 @@
       "passed": true,
       "cost": 1681,
       "result": "TrivialProp(True)",
-      "context_sha256": "883f3345d478f2642416fa49b9ad855378e0ffb12b2be9bc63b2b0a452ab3fbd"
+      "context_sha256": "0751783ccbb1d7f04142cc45e80d643e7ecfd80b0ccdcc290c9437a0d88e0c11"
     },
     {
       "case": "v14_path1_zero_erg_self_funded_btc_spv_settle_0B",
@@ -52,7 +52,7 @@
       "passed": true,
       "cost": 1722,
       "result": "TrivialProp(True)",
-      "context_sha256": "69b58cda7b93ef8240cf6d00967a700a9018294376e587d1f4167c8a511d8dd8"
+      "context_sha256": "36c4d9551341b4f5f989bd48e513297044072ddbe8b5fe3a1f01258cdd3f2da9"
     },
     {
       "case": "v14_path2_zero_erg_agent_default_claim_0B",
@@ -116,7 +116,7 @@
       "passed": true,
       "cost": 1681,
       "result": "TrivialProp(False)",
-      "context_sha256": "33d01cd0f94c54d42b8bb741ebd463fe4c34dd670b0528c36fb65d11e9c450ac"
+      "context_sha256": "d45e65ffef2caeb444c9439611f3bca75885a12bb998a29da7bc50c1d8015ded"
     },
     {
       "case": "v14_t2_01_reject_btc_tx_missing_op_return_tag",
@@ -124,7 +124,7 @@
       "passed": true,
       "cost": 1366,
       "result": "TrivialProp(False)",
-      "context_sha256": "93002bc5ad9c71113cf34208fcad2caf2dbfcc27c104dde804e27b1d1262936d"
+      "context_sha256": "67ebf973f6bac454cad24f13fa9a3b436db021ba3161d2d3d369fc6f4c8c57ef"
     },
     {
       "case": "v14_t2_01_reject_multi_op_return_15x_replay",
@@ -132,7 +132,7 @@
       "passed": true,
       "cost": 1959,
       "result": "TrivialProp(False)",
-      "context_sha256": "bb8af4a9fdce218d2cf2f0f525f8041de8dfdbb4cfdf0e7fc1d9d6afa45b2209"
+      "context_sha256": "cffe4aefed66da64c8c74a9e347b17e8ef7448b2e1f79befd8c354ae56bad6cc"
     },
     {
       "case": "v14_reject_btc_underpaid_by_1_satoshi",
@@ -140,7 +140,7 @@
       "passed": true,
       "cost": 1680,
       "result": "TrivialProp(False)",
-      "context_sha256": "c7aa4ba774a1fe00d6179abbf050b4d81616fba24d8be8216e3117e672889c30"
+      "context_sha256": "09fe23084233911de233f4f1773e2e90e0e5dbaf907cf89fb6d4387856987752"
     },
     {
       "case": "v14_reject_insufficient_btc_confirmations",
@@ -148,7 +148,7 @@
       "passed": true,
       "cost": 1125,
       "result": "TrivialProp(False)",
-      "context_sha256": "5ef46fd19844ed698e049177ea57a61ebf273badef46f6cfd250f5088fdcbd87"
+      "context_sha256": "c6a48d6cab66d1f5e99509892c3b437d2538f68a9fd5128989cd5dae6fb51529"
     },
     {
       "case": "v14_reject_fake_relay_nft_spoof",
@@ -156,7 +156,7 @@
       "passed": true,
       "cost": 1020,
       "result": "TrivialProp(False)",
-      "context_sha256": "a88726217cc8eea55440ddc251d8171a765b701a7e9e371618cedebb8dd6b1c3"
+      "context_sha256": "78a4a5668400063c483cf69fa423fba4955ff576a23405138306e21ea4081c28"
     },
     {
       "case": "v14_reject_early_zero_erg_default_claim",
@@ -178,17 +178,17 @@
       "case": "v14_relay_t2_02_cross_epoch_retarget_977760_reorg_0B",
       "adversarial": false,
       "passed": true,
-      "cost": 2577,
+      "cost": 2614,
       "result": "TrivialProp(True)",
-      "context_sha256": "33fe306103d8c6a8fc87f62eee153441389fcc59af841a4dac71274396a0ac1e"
+      "context_sha256": "1770aebb94e54a20f0b72356a973fa8e922c18caeb279aa2d264da13fd98285e"
     },
     {
       "case": "v14_relay_t2_03_reject_truncated_forkwin_mtp_drop",
       "adversarial": true,
       "passed": true,
-      "cost": 539,
+      "cost": 560,
       "result": "TrivialProp(False)",
-      "context_sha256": "957ad74cebf0f94011cf43be5d9034b6a91e15fbc9adcc98e028fd8c41ccd7e8"
+      "context_sha256": "f169ba261908eead505df4d764e0c702d345526553a2c0e6681e475eacc99c91"
     },
     {
       "case": "v14_relay_t2_03_reject_tampered_reorg_avl_proof",
@@ -196,7 +196,7 @@
       "passed": true,
       "cost": null,
       "result": "HTTP_400:{'error': 400, 'reason': 'bad.request', 'detail': 'Cannot invoke \"String.isEmpty()\" because \"detail\" is null'}",
-      "context_sha256": "a1b0beff85143c68209569fa60d5c9de2e40c6210004bb184a171472f160a04f"
+      "context_sha256": "81d94c908c4f138ea4d8715cdee8326e3f891e739cbd406cd09d652192e1e0be"
     }
   ],
   "finality": {
@@ -210,7 +210,7 @@
         "passed": true,
         "cost": 1694,
         "result": "TrivialProp(True)",
-        "context_sha256": "656c342aaf0de6869cdd3529931a68fc4ce7464b9d0c879f71eb9248b9326a47"
+        "context_sha256": "5410865c8c237dcd787d1917f71a777c50632bf923c528cc9199bf2a25931ca1"
       },
       {
         "case": "v14_finality_legacy96_exact_floor",
@@ -218,7 +218,7 @@
         "passed": true,
         "cost": 1681,
         "result": "TrivialProp(True)",
-        "context_sha256": "5107195f9b37cc111506eb1ca27ca69434329a4cfe0d962e354fcb7893cd0535"
+        "context_sha256": "8297b3b473936799ca350f6299153ca06da5a21b5515321f0e537e00f9f89c3e"
       },
       {
         "case": "v14_finality_payment_at_tip",
@@ -226,7 +226,7 @@
         "passed": true,
         "cost": 1680,
         "result": "TrivialProp(True)",
-        "context_sha256": "48fc8e8508d6080bf55e0635e6c5ba12fb7cba9c69c8fa11c0ea4f93bf7cb639"
+        "context_sha256": "2effe40bd5aa555fb55968fc95d646284c42305264cc4860c4b00e2200e1df9d"
       },
       {
         "case": "v14_finality_extra_depth_reaches_floor",
@@ -234,7 +234,7 @@
         "passed": true,
         "cost": 1682,
         "result": "TrivialProp(True)",
-        "context_sha256": "2a5881067a33d8b5363b59fb6cbde10f6d5f45ef6285534c0c6d67925ebf4273"
+        "context_sha256": "18822d2f261ca57dd48296863ac1e327ff92debdc8f4db375c241d7603c460be"
       },
       {
         "case": "v14_finality_reject_one_unit_short",
@@ -242,7 +242,7 @@
         "passed": true,
         "cost": 1243,
         "result": "TrivialProp(False)",
-        "context_sha256": "1d2849b159ed43428ae3fbb7dce5b51df01725ee1e171aa7d4c0794447635d27"
+        "context_sha256": "9af57fbf09ecd9a8305cabd0ed817c653a2ef0cce3ecc20dd509e61ef0507308"
       },
       {
         "case": "v14_finality_reject_legacy96_one_unit_short",
@@ -250,7 +250,7 @@
         "passed": true,
         "cost": 1239,
         "result": "TrivialProp(False)",
-        "context_sha256": "a421cc7b5a1dbd711cd90bb2c57fe099f3c9c8cc8d3d786508398ac982dd807e"
+        "context_sha256": "890f8ab97559ead76bd70ce5f85dd80ff4cc4c356ed28ad609fa64c228a3b70a"
       },
       {
         "case": "v14_finality_reject_low_difficulty",
@@ -258,7 +258,7 @@
         "passed": true,
         "cost": 1240,
         "result": "TrivialProp(False)",
-        "context_sha256": "56b402ff6024c8567bb037dd21e739a5da8b5f7bf6ac73fb93a227b6fb5bccd9"
+        "context_sha256": "f6c6da0074d16736b6e2604401cdeaa1b874022d2ee1ef68982650b71e152c5b"
       },
       {
         "case": "v14_finality_reject_frozen",
@@ -266,7 +266,7 @@
         "passed": true,
         "cost": 1224,
         "result": "TrivialProp(False)",
-        "context_sha256": "9b4c96f34949150dcfd1eda87aaa234828fc47f2e3c9812283ae41ae0138305d"
+        "context_sha256": "1a140b4a611e349b8d05f1bb0d1ce4d05a66d257e606a91b57268c3abdde02dd"
       },
       {
         "case": "v14_finality_reject_regression",
@@ -274,7 +274,7 @@
         "passed": true,
         "cost": 1224,
         "result": "TrivialProp(False)",
-        "context_sha256": "87685cb1ca52713b763f89365867dc4e11a857201dbc57a012aaf461815eb0f1"
+        "context_sha256": "aa5600f5f29050249bd2b4c9ee7fbcc66a846441ce71a476cf2a74d75d5f52f0"
       },
       {
         "case": "v14_finality_reject_zero_block_work",
@@ -282,7 +282,7 @@
         "passed": true,
         "cost": 1216,
         "result": "TrivialProp(False)",
-        "context_sha256": "062a57d9ca75b941f6b5d54f3e6312123fd57469b6cc3fe2d5efe7fbae33e0fa"
+        "context_sha256": "135f48b958e17746aed29480ba9740a4c349979beb06769a3fa1e679ea80444a"
       },
       {
         "case": "v14_finality_reject_signed_block_work",
@@ -290,7 +290,7 @@
         "passed": true,
         "cost": 1216,
         "result": "TrivialProp(False)",
-        "context_sha256": "089c16cbb010281050094d18b0ff4ca796bf7dcc66261aa542711e94902e08d9"
+        "context_sha256": "b56c1a14e46df7f429f8e89687b1db5283a823c952b45b8f7a9109ddfa18db66"
       },
       {
         "case": "v14_finality_reject_inconsistent_tip",
@@ -298,7 +298,7 @@
         "passed": true,
         "cost": 1222,
         "result": "TrivialProp(False)",
-        "context_sha256": "1da1ae8984e7d0ddc36e68b1409d73951ff13dafde5168d89f42d0e43c3316d1"
+        "context_sha256": "249608bf3346bccd201977d7c0bbb8cf7204509de17fd9e9e46874a8c7311c92"
       },
       {
         "case": "v14_finality_reject_p2tr_short",
@@ -306,7 +306,7 @@
         "passed": true,
         "cost": 1250,
         "result": "TrivialProp(False)",
-        "context_sha256": "45941cecfb727b258c2f515cb77412c487d23cae16e4102e8000f7f3afde4b46"
+        "context_sha256": "10a0daf87aa53fc550e6fe67c98fcc1bdfb6deca2b4f4b0f2c59b65ef911627d"
       },
       {
         "case": "v14_finality_reject_p2tr_bad_push",
@@ -314,7 +314,7 @@
         "passed": true,
         "cost": 1257,
         "result": "TrivialProp(False)",
-        "context_sha256": "b84a139c49cc8e348c809d471ee776fc229ece2dbe0cf730a5a460cbfb62d5ad"
+        "context_sha256": "1c56bda089600fad1616ac08df39384511c717f9a44ee6c35093fe7bf479d6b3"
       }
     ]
   },
@@ -329,7 +329,7 @@
         "passed": true,
         "cost": 1685,
         "result": "TrivialProp(True)",
-        "context_sha256": "33d985a2d878077117d4dfed0a73a88402182594a42eff2c304ea75088b6a93c"
+        "context_sha256": "7ed8553810bc139f76c7ccf4e74ba0f4cbeb5dd0989715f3af13bd86f931a265"
       },
       {
         "case": "v14_encoding_input_script_253",
@@ -337,7 +337,7 @@
         "passed": true,
         "cost": 1685,
         "result": "TrivialProp(True)",
-        "context_sha256": "a9b0560aaef0cdb139ecede61146f67b421906a74eea3db1a12e5fa6c190465a"
+        "context_sha256": "ed493c43c69faa7dcc6f5d66b4c8686fee76024b21ce101b73e76b37b11d8390"
       },
       {
         "case": "v14_encoding_output_script_253",
@@ -345,7 +345,7 @@
         "passed": true,
         "cost": 1965,
         "result": "TrivialProp(True)",
-        "context_sha256": "c0b0a3776999e8bbb4eb84934c0301dea143e40d748ef5ca0c6de685dfae9948"
+        "context_sha256": "d2e2d77e5161656cd5cc991d0cbc80f2cc54da06af629370b6f2d937fe1d543d"
       },
       {
         "case": "v14_encoding_sixteen_inputs_and_outputs",
@@ -353,7 +353,7 @@
         "passed": true,
         "cost": 7128,
         "result": "TrivialProp(True)",
-        "context_sha256": "9d9ef38a9041f9ece043aa7758eef0ed6b3d15db9550d7eedb83ee797d8c2f1b"
+        "context_sha256": "a95d4a67b49c349d1ca51491bef787dd81104ddabc44f47a25d9aa127f81c381"
       },
       {
         "case": "v14_encoding_reject_nonminimal_input",
@@ -361,7 +361,7 @@
         "passed": true,
         "cost": 1085,
         "result": "TrivialProp(False)",
-        "context_sha256": "d1c6d7c4c8785784bea4bf1f4e15626ca5d12bb07e9394a531f1101cafe7c1d4"
+        "context_sha256": "e432a99026d3c3cf316c91d915a6404ef11aecdf6f35009ab9a78835229045f5"
       },
       {
         "case": "v14_encoding_reject_u32_input_length",
@@ -369,7 +369,7 @@
         "passed": true,
         "cost": 1085,
         "result": "TrivialProp(False)",
-        "context_sha256": "03c38b315ca9dc45a075034aa2cc86a110c34403ec93c4acdeb6e8e08d4a4577"
+        "context_sha256": "7af019cf40b1bcdc93a8f8e276368b8d24961f0853c2a3a3f9e924d330b1004c"
       },
       {
         "case": "v14_encoding_reject_nonminimal_output",
@@ -377,7 +377,7 @@
         "passed": true,
         "cost": 1676,
         "result": "TrivialProp(False)",
-        "context_sha256": "13a2448fc2c71d58f452321290462170f5d666fb37fa11395db33de9ddca137d"
+        "context_sha256": "307c7209c2f17eeb79bcac0669683867874f2efd2ab70f255739284bd7d840e5"
       },
       {
         "case": "v14_encoding_reject_u32_output_length",
@@ -385,7 +385,7 @@
         "passed": true,
         "cost": 1676,
         "result": "TrivialProp(False)",
-        "context_sha256": "cad51fec871a34d095c6fcfb87115c1fad3e12713a1d2db34de267dd46f362c4"
+        "context_sha256": "272646f5aa492cdb3e8b51397441ef75a6285d8ab96e0c479baba8846e99d945"
       },
       {
         "case": "v14_encoding_reject_unstripped_segwit",
@@ -393,7 +393,7 @@
         "passed": true,
         "cost": 1257,
         "result": "TrivialProp(False)",
-        "context_sha256": "db62f937cbc2fa9880d4d9457378fc7823ad2d04465536dc2cb7f12ae6936c26"
+        "context_sha256": "2a7a95276bea25ac5ce4ed29ae31fd3c730fe952a2ed18d1c628de899ca0896a"
       },
       {
         "case": "v14_encoding_reject_signed_satoshis",
@@ -401,7 +401,7 @@
         "passed": true,
         "cost": 1676,
         "result": "TrivialProp(False)",
-        "context_sha256": "e018d9eb6cc919c376114821ed89071fb4120b9c048badea035da986e971159f"
+        "context_sha256": "0a9f95d125ec6a698a5a336d542b81fd5221416015267b15b049597985e94340"
       },
       {
         "case": "v14_encoding_reject_above_supply",
@@ -409,7 +409,7 @@
         "passed": true,
         "cost": 1676,
         "result": "TrivialProp(False)",
-        "context_sha256": "93d47871161a4773746bb26b357e56306b7fc59561e1a161779d92a5a183a094"
+        "context_sha256": "2ddc5f757f6422206a739d979e8e0a857f6804706d715f5f871e0f3fcf2b9f80"
       },
       {
         "case": "v14_encoding_reject_truncated_locktime",
@@ -417,7 +417,7 @@
         "passed": true,
         "cost": 1676,
         "result": "TrivialProp(False)",
-        "context_sha256": "e890d993dd68cf83874a85c6ccdeeee3f29fec27fd1612878cb669ab45412be2"
+        "context_sha256": "70ebb28b8b058738a5e3d3cdc5bf62dbbc60249dd71e4a580f7e3445232542b9"
       },
       {
         "case": "v14_encoding_reject_64_byte_payment",
@@ -425,7 +425,7 @@
         "passed": true,
         "cost": 1070,
         "result": "TrivialProp(False)",
-        "context_sha256": "0b84871b76771acee68c1a1b6eeb455316fe5194864e515675642ebe8d98b67f"
+        "context_sha256": "f83f8163f1ee7ebb5929247f16a273770152bed0c3e4125d3b0841671f51c1fd"
       },
       {
         "case": "v14_encoding_reject_short_coinbase",
@@ -433,7 +433,7 @@
         "passed": true,
         "cost": 1281,
         "result": "TrivialProp(False)",
-        "context_sha256": "b8088ed0b98a0c99ba2242710bdb82803a86c04e01de3571f8827ec34f60cef1"
+        "context_sha256": "cf2d75057b1d0c7071e63e6cb997a5dce5756274365f45bbf4f10537605d96b6"
       },
       {
         "case": "v14_encoding_reject_64_byte_coinbase",
@@ -441,7 +441,7 @@
         "passed": true,
         "cost": 1282,
         "result": "TrivialProp(False)",
-        "context_sha256": "2faa9a3673dbe81cbddc241220651931c642286713bb4899705ca9b20b7ca893"
+        "context_sha256": "d7cc333f1ea06500eca8fe0917fb615dd09cba00f489bcf6e83c887ea6bef07b"
       },
       {
         "case": "v14_encoding_reject_coinbase_input_count",
@@ -449,7 +449,7 @@
         "passed": true,
         "cost": 1298,
         "result": "TrivialProp(False)",
-        "context_sha256": "6288d1e236db5740dcad88541111d1d79c53b5f6a0efc686e3e084fa0770d7ff"
+        "context_sha256": "19e152b52fc8a7617dba9722f2fb5e26260ae35f5c071ad87372f4019abc0bdb"
       },
       {
         "case": "v14_encoding_reject_coinbase_prevout_hash",
@@ -457,7 +457,7 @@
         "passed": true,
         "cost": 1303,
         "result": "TrivialProp(False)",
-        "context_sha256": "03009b84a49617c76cc4ad73ae3fd5e728980b110a9f7fa8f40235dbafe6ec72"
+        "context_sha256": "427a2f8c952f3240dfd9230338d70040cfbb6ee5dedccc10a3d74d541234deb5"
       },
       {
         "case": "v14_encoding_reject_coinbase_prevout_index",
@@ -465,7 +465,7 @@
         "passed": true,
         "cost": 1350,
         "result": "TrivialProp(False)",
-        "context_sha256": "0acbc9833ce10fc2313b9f85a7e8a820de52aeda491d1ed4d5bdbb12e98a6821"
+        "context_sha256": "c22558b5270c75455b423daf68b61e6c93a31033df64b03e49def4776fbf10d3"
       }
     ]
   },
@@ -486,176 +486,216 @@
     "canonical_digest": "d8b666edc46c24572f78ef0f3533470365a67d6ce1ddcca8024f0b6090f87bf704",
     "staged_digest": "672de3f622df253bf3aa8f571bf00a1eae7e94e1333090d62666c87079e5eb7d04",
     "promoted_digest": "3a33350a4fa35f5734c8837d99a56e8ef5ab5dc05452dc02da91b1f6787f35d804",
-    "cases_total": 20,
-    "cases_passed": 20,
-    "adversarial_rejections": 15,
+    "cases_total": 25,
+    "cases_passed": 25,
+    "adversarial_rejections": 20,
     "cases": [
       {
         "case": "v14_relay_stage_six_of_eight_at_time_limit",
         "adversarial": false,
         "passed": true,
-        "cost": 4934,
+        "cost": 5041,
         "result": "TrivialProp(True)",
-        "context_sha256": "e5d6c31b8c4eeb655069e860d830e87b05db03e2f63621409812fecea5949049"
+        "context_sha256": "c1ac3a4f04a5714168bdb874b31826ab103bc99f7d55ad4fdaf2f32b10b5e970"
       },
       {
         "case": "v14_relay_promote_nine_over_eight_retarget",
         "adversarial": false,
         "passed": true,
-        "cost": 3262,
+        "cost": 3325,
         "result": "TrivialProp(True)",
-        "context_sha256": "01df23d993d75eb4ac3d298ee8bbf5527c6fe374923ad293b63940d1170116ee"
+        "context_sha256": "0e4b7ce2697c0a3e88fe7e4e5c0bd912be654dc66215cad5fad138aa7a74ab2c"
       },
       {
         "case": "v14_relay_reject_early_promotion",
         "adversarial": true,
         "passed": true,
-        "cost": 4889,
+        "cost": 4986,
         "result": "TrivialProp(False)",
-        "context_sha256": "34882e6a4c286c508e5308c1e5b20a8373ea1d8af565a0d1282403a77c78a994"
+        "context_sha256": "769c8ce8c8692e3ae17612faa0d2e8cdd2f3c8ddba10c7a00679a8e272fa94d7"
       },
       {
         "case": "v14_relay_reject_time_plus_7201",
         "adversarial": true,
         "passed": true,
-        "cost": 4234,
+        "cost": 4326,
         "result": "TrivialProp(False)",
-        "context_sha256": "9a1a9ff429cb313ccfac8b48664827505bc1e26410177e04bcd4a4a802e831d7"
+        "context_sha256": "500b4f377ac6b78fb12d3e304e11e026e00ffb8ee40d97c3a0c1e88f6eea20e6"
       },
       {
         "case": "v14_relay_reject_staged_bad_pow",
         "adversarial": true,
         "passed": true,
-        "cost": 4322,
+        "cost": 4413,
         "result": "TrivialProp(False)",
-        "context_sha256": "69e86b675537827abbca34c55dd75dce285ed7da0f7ab0afd04a722c85db5dde"
+        "context_sha256": "836dd999f736d43c38317c8ec0f9fd393f557e7e9baedc183cadfa8bbbc6b95d"
       },
       {
         "case": "v14_relay_reject_forged_ancestor",
         "adversarial": true,
         "passed": true,
-        "cost": 970,
+        "cost": 1061,
         "result": "TrivialProp(False)",
-        "context_sha256": "f9b59a1386a75aef19096de72687263cfc06b8615f8e4dbc0c492aee04695c89"
+        "context_sha256": "d2af1ac95996a330b458f146b16d21d7f8407c4582f8c3bdf3a60b9ab95ba09f"
       },
       {
         "case": "v14_relay_reject_ancestor_absent_from_r8",
         "adversarial": true,
         "passed": true,
-        "cost": 623,
+        "cost": 665,
         "result": "TrivialProp(False)",
-        "context_sha256": "6301ca9cd17811e780e4b606729fd2f06c3d212b45a16df31215729f75b4adf7"
+        "context_sha256": "f8641089a55fdc0bf375f920f7177ae5ff45f93bd5670beb654ef1e964aab9c5"
       },
       {
         "case": "v14_relay_reject_unverified_stage_digest",
         "adversarial": true,
         "passed": true,
-        "cost": 4934,
+        "cost": 5041,
         "result": "TrivialProp(False)",
-        "context_sha256": "6e98d7691ec4d4faab789e5107ed749765efa1fa8b075f889c8f11fc596c327b"
+        "context_sha256": "34631dbd64df6c8944bf748c3458210d6e4b083b7e1b4fa7fb8536dc92e76e94"
       },
       {
         "case": "v14_relay_reject_wrong_promoted_avl",
         "adversarial": true,
         "passed": true,
-        "cost": 3255,
+        "cost": 3316,
         "result": "TrivialProp(False)",
-        "context_sha256": "61eaeeb5de37eb40c986c1422b5bfbf91c282fd4dd59af3fd2aec4208b361555"
+        "context_sha256": "4ff6fe32776d8ff711f8dc04d992f64592afe05caaa3b17f67b343756cc78271"
       },
       {
         "case": "v14_relay_reject_uncleared_stage",
         "adversarial": true,
         "passed": true,
-        "cost": 3257,
+        "cost": 3319,
         "result": "TrivialProp(False)",
-        "context_sha256": "95a7c09bcbf7e6d108587c5010de1ff74fc170c7a3860c46d7fbaeae15aad8cf"
+        "context_sha256": "478fd12c04ca653db16fcf82cc1dd8b3d2675c8608dd5c1fe9dd6560f27f5bd0"
       },
       {
         "case": "v14_relay_reject_truncated_staged_mtp",
         "adversarial": true,
         "passed": true,
-        "cost": 539,
+        "cost": 581,
         "result": "TrivialProp(False)",
-        "context_sha256": "99e3e3f5cdedf6c126c6a3a1fdb03f1e600c97385cfa39b99ae9d2bb0bd09cd6"
+        "context_sha256": "e4b6b8682c55acedc326283112449be8b88a7b4b9c33568e7a78efc429ae03ac"
       },
       {
         "case": "v14_relay_reject_stage_mutates_r4",
         "adversarial": true,
         "passed": true,
-        "cost": 4889,
+        "cost": 4986,
         "result": "TrivialProp(False)",
-        "context_sha256": "6ed1b423d8d421bf2e5b1f583c413bcc659d33859eab8efffdd134dae6a372a4"
+        "context_sha256": "82c129c37baf92b71ba1abb114707e55e73a7fca871024eb16afaabdfc704bba"
       },
       {
         "case": "v14_relay_reject_stage_mutates_r5",
         "adversarial": true,
         "passed": true,
-        "cost": 4898,
+        "cost": 4996,
         "result": "TrivialProp(False)",
-        "context_sha256": "12f963cc940519f546e2310b2a96319cdcf6dafa8f5845232781c58a62047147"
+        "context_sha256": "76e5fd1cb1e8618a0564c012097f4d264b75122867661ee4797891cecefb13c1"
       },
       {
         "case": "v14_relay_reject_stage_mutates_r6",
         "adversarial": true,
         "passed": true,
-        "cost": 4908,
+        "cost": 5005,
         "result": "TrivialProp(False)",
-        "context_sha256": "79899a084d06149f51ef6e871275d41d251be65e20154364eec2a9924ad121f1"
+        "context_sha256": "4a1633b2354b88356b0ea0886e036665cb26f2de866e5ecc96c2f76852d75635"
       },
       {
         "case": "v14_relay_reject_stage_mutates_r7",
         "adversarial": true,
         "passed": true,
-        "cost": 4916,
+        "cost": 5013,
         "result": "TrivialProp(False)",
-        "context_sha256": "172f9383ad7c9bcbb10a279e0cae4f0a42a0c5c9820f529d6aa7254c701c80bc"
+        "context_sha256": "b47b5295a1bbd700ed78c0890b7f55023d69b8c5566de59f8859a71043b90ee9"
       },
       {
         "case": "v14_relay_reject_stage_mutates_r8",
         "adversarial": true,
         "passed": true,
-        "cost": 4924,
+        "cost": 5021,
         "result": "TrivialProp(False)",
-        "context_sha256": "fe370ef4790a7ec100902cde36478ed359065a4d42fde574ad7a438554c36cb7"
+        "context_sha256": "1789d163948675c90dec11f2ee8b2f4f01c6173b55a012462e9a3294f8360ccf"
       },
       {
-        "case": "v14_relay_replace_occupied_stage",
+        "case": "v14_relay_reject_canonical_replay_empty_stage",
+        "adversarial": true,
+        "passed": true,
+        "cost": 883,
+        "result": "TrivialProp(False)",
+        "context_sha256": "f3fa7b6db209741f0855f5fb6d49a30ba03db15febc3659f280a8a2abd11c89f"
+      },
+      {
+        "case": "v14_relay_reject_canonical_replay_occupied_stage",
+        "adversarial": true,
+        "passed": true,
+        "cost": 899,
+        "result": "TrivialProp(False)",
+        "context_sha256": "9092d055223e0d8207a2fe0462d0d4dc7cae1c11e517ca974a2b060c3b7b8307"
+      },
+      {
+        "case": "v14_relay_reject_forged_staged_work",
+        "adversarial": true,
+        "passed": true,
+        "cost": 5041,
+        "result": "TrivialProp(False)",
+        "context_sha256": "115c304c8caf70a3f1ad78752a12c0920bc13d178589d0b01f4e296a00a2ecd8"
+      },
+      {
+        "case": "v14_relay_reject_lower_work_stage_overwrite",
+        "adversarial": true,
+        "passed": true,
+        "cost": 4165,
+        "result": "TrivialProp(False)",
+        "context_sha256": "585e016074371e92705f98c6e3f42dcb461435bb6c03598a304b933bb69c1855"
+      },
+      {
+        "case": "v14_relay_reject_equal_work_stage_overwrite",
+        "adversarial": true,
+        "passed": true,
+        "cost": 4852,
+        "result": "TrivialProp(False)",
+        "context_sha256": "b2de5412a4a13e12734e31e3ab57a6ce2068b6fbfa3dc65b410eb457db86a97a"
+      },
+      {
+        "case": "v14_relay_replace_occupied_stage_higher_work",
         "adversarial": false,
         "passed": true,
-        "cost": 4243,
+        "cost": 5061,
         "result": "TrivialProp(True)",
-        "context_sha256": "18c843abf2ec66b95bb259ce59286187b45388f3bed9fb524c1f383d5127085b"
+        "context_sha256": "a367c9440100c86e53173b3c65ee2e31f096ffca630adc3c23ba137c9251ac3d"
       },
       {
         "case": "v14_relay_continue_to_equal_work",
         "adversarial": false,
         "passed": true,
-        "cost": 3187,
+        "cost": 3259,
         "result": "TrivialProp(True)",
-        "context_sha256": "6ccc149c9a294c84a121cc9b523f1de6b3d09ae1e1c30a157bf03f6f7dbb58b9"
+        "context_sha256": "86358cc5d0c44a964ebaa6793d7ff29ad6d63eff635b578c4d9f33fcb122f67a"
       },
       {
         "case": "v14_relay_reject_tied_promotion",
         "adversarial": true,
         "passed": true,
-        "cost": 3141,
+        "cost": 3202,
         "result": "TrivialProp(False)",
-        "context_sha256": "b15e90201de97e9140a855099ef1941063653ecfebfa5dba2458f7967ed96594"
+        "context_sha256": "214b194fc728cd80bf2b22a657f00db0611d99b7cb6cc78779b7b32df56c2f1a"
       },
       {
         "case": "v14_relay_promote_after_tie",
         "adversarial": false,
         "passed": true,
-        "cost": 1765,
+        "cost": 1828,
         "result": "TrivialProp(True)",
-        "context_sha256": "87450c3b8a34c55e3afc91f870b9eb08d8b28b34a0ed5fb3a86dc7bf170bb130"
+        "context_sha256": "786befe7089424b72c31c97d1989bfcb14370a94c50868ce914f7aebe0484c4c"
       }
     ]
   },
   "all_cases": {
-    "cases_total": 72,
-    "cases_passed": 72,
-    "adversarial_rejections": 52
+    "cases_total": 77,
+    "cases_passed": 77,
+    "adversarial_rejections": 57
   },
   "v17_compatibility": {
     "verifier": "contracts/verify_v17_batch_btc_vm.py (unmodified main)",

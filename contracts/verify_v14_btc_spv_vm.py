@@ -668,13 +668,16 @@ def run_suite() -> dict:
     def key(h: int) -> bytes:
         return struct.pack(">Q", h + 1)
 
-    def incumbent(*, forged_parent: bool = False, absent_parent: bool = False) -> ScorexBatchAVLProver:
+    def incumbent(*, forged_parent: bool = False, absent_parent: bool = False,
+                  canonical_real_tip: bool = False) -> ScorexBatchAVLProver:
         tree = ScorexBatchAVLProver(key_length=8, value_length_opt=108)
         for h in range(first, old_tip + 1):
             if absent_parent and h == fork:
                 continue
             rec = records[h]
-            if h > fork or (forged_parent and h == fork):
+            if canonical_real_tip:
+                pass
+            elif h > fork or (forged_parent and h == fork):
                 rec = dsha256(b"orphan" + key(h)) + rec[32:]
             tree.insert(key(h), rec)
         tree.generate_proof()
@@ -699,7 +702,8 @@ def run_suite() -> dict:
         )
 
     def batch(tree: ScorexBatchAVLProver, parent: int, last: int, *, bad_nonce: bool = False,
-              window: int = 11, allow_absent: bool = False) -> dict:
+              window: int = 11, allow_absent: bool = False, force_start: bool = False) -> dict:
+        is_start = force_start or (parent == fork)
         oldest = max(first, parent - window + 1)
         length = parent - oldest + 1
         for h in range(oldest, parent + 1):
@@ -707,6 +711,8 @@ def run_suite() -> dict:
             assert value is not None or allow_absent
         if length < 11:
             tree.lookup(key(oldest - 1))
+        if is_start:
+            tree.lookup(key(parent + 1))
         lookup = tree.generate_proof()
         raw = bytearray(b"".join(hdrs_raw[h] for h in range(parent + 1, last + 1)))
         if bad_nonce:
@@ -724,7 +730,7 @@ def run_suite() -> dict:
         insert = tree.generate_proof() if last > old_tip else b""
         packed = struct.pack(">H", len(lookup)) + lookup + struct.pack(">H", len(update)) + update + insert
         return {"0": sigma_coll_byte(bytes(raw)), "1": sigma_coll_byte(packed),
-                "2": sigma_coll_long([2, fork, length] if parent == fork else [2, length])}
+                "2": sigma_coll_long([2, parent, length] if is_start else [2, length])}
 
     def staged(name: str, accept: bool, before: dict, after: dict, extension: dict,
                now: int = info_61["n_time"]) -> None:
@@ -736,8 +742,9 @@ def run_suite() -> dict:
         run_case("v14_relay_" + name, relay_src, not accept, ctx,
                  lambda v: assert_sigma_prop_exact(v, expect_trivial=accept), results=staged_cases)
 
-    def pending_at(h: int, tree: ScorexBatchAVLProver) -> bytes:
-        return struct.pack(">Q", h) + tree.digest()
+    def pending_at(h: int, tree: ScorexBatchAVLProver, *, work_override: bytes | None = None) -> bytes:
+        work32 = records[h][64:96] if work_override is None else work_override
+        return struct.pack(">Q", h) + tree.digest() + work32
 
     challenge = incumbent()
     original = challenge.digest()
@@ -769,10 +776,11 @@ def run_suite() -> dict:
     absent_tx = batch(absent, fork, split, allow_absent=True)
     staged("reject_ancestor_absent_from_r8", False, stage_box(absent_digest),
            stage_box(absent_digest, pending_at(split, absent)), absent_tx)
-    staged("reject_unverified_stage_digest", False, before, stage_box(original, struct.pack(">Q", split) + original), tx1)
+    staged("reject_unverified_stage_digest", False, before,
+           stage_box(original, struct.pack(">Q", split) + original + records[split][64:96]), tx1)
     staged("reject_wrong_promoted_avl", False, staged_box, stage_box(original, height=winner, canonical=False), tx2)
     staged("reject_uncleared_stage", False, staged_box,
-           stage_box(digest_at_61, struct.pack(">Q", split) + staged_digest, height=winner, canonical=False), tx2)
+           stage_box(digest_at_61, pending_at(split, challenge), height=winner, canonical=False), tx2)
     truncated = incumbent()
     batch(truncated, fork, split)
     truncated_tx = batch(truncated, split, winner, window=3)
@@ -784,16 +792,43 @@ def run_suite() -> dict:
         altered["additionalRegisters"][reg] = promoted["additionalRegisters"][reg]
         staged("reject_stage_mutates_" + reg.lower(), False, before, altered, tx1)
 
-    # Restart over an occupied slot, then take an alternate route through a tie.
+    # V095-HIGH-01: Reject canonical-header replay (even into empty R9) and lower/equal-work R9 overwrites.
+    real_inc = incumbent(canonical_real_tip=True)
+    real_orig = real_inc.digest()
+    replay_tx = batch(real_inc, old_tip - 1, old_tip, force_start=True)
+    replay_empty_before = stage_box(real_orig, canonical=False)
+    replay_after = stage_box(real_orig, pending_at(old_tip, real_inc), canonical=False)
+    staged("reject_canonical_replay_empty_stage", False, replay_empty_before, replay_after, replay_tx)
+    replay_occ_before = stage_box(real_orig, pending_at(split, challenge), canonical=False)
+    staged("reject_canonical_replay_occupied_stage", False, replay_occ_before, replay_after, replay_tx)
+
+    # Reject forged / inflated stagedWork written to out.R9
+    inflated_work = (int.from_bytes(records[split][64:96], "big") + 1).to_bytes(32, "big")
+    staged("reject_forged_staged_work", False, before,
+           stage_box(original, pending_at(split, challenge, work_override=inflated_work)), tx1)
+
+    # Reject lower-work and equal-work overwrites of an occupied stage; allow strictly higher-work replacement.
+    lower_tree = incumbent()
+    shorter = batch(lower_tree, fork, split - 1)
+    lower_staged = stage_box(original, pending_at(split - 1, lower_tree))
+    staged("reject_lower_work_stage_overwrite", False, staged_box, lower_staged, shorter)
+    equal_tree = incumbent()
+    equal_tx = batch(equal_tree, fork, split)
+    staged("reject_equal_work_stage_overwrite", False, staged_box,
+           stage_box(original, pending_at(split, equal_tree)), equal_tx)
+    heavier_tree = incumbent()
+    heavier_tx = batch(heavier_tree, fork, split)
+    replaced_heavier = stage_box(original, pending_at(split, heavier_tree))
+    staged("replace_occupied_stage_higher_work", True, lower_staged, replaced_heavier, heavier_tx)
+
+    # Continue from the lower stage through an exact work tie, then promote past old_tip.
     alt = incumbent()
-    shorter = batch(alt, fork, split - 1)
-    replaced = stage_box(original, pending_at(split - 1, alt))
-    staged("replace_occupied_stage", True, staged_box, replaced, shorter)
+    batch(alt, fork, split - 1)
     tie_tx = batch(alt, split - 1, old_tip)
     tied = stage_box(original, pending_at(old_tip, alt))
     assert alt.digest() == digest_at_60
-    staged("continue_to_equal_work", True, replaced, tied, tie_tx)
-    staged("reject_tied_promotion", False, replaced, stage_box(digest_at_60, canonical=False), tie_tx)
+    staged("continue_to_equal_work", True, lower_staged, tied, tie_tx)
+    staged("reject_tied_promotion", False, lower_staged, stage_box(digest_at_60, canonical=False), tie_tx)
     beyond = batch(alt, old_tip, winner)
     staged("promote_after_tie", True, tied, promoted, beyond)
 
