@@ -1825,7 +1825,7 @@ class AutonomousBankEngine:
         }
 
     def privacy_zk_cycle_net(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Run V18 Zero-Knowledge Multilateral Cycle Netting (CLS/DTCC-killer) with real adversarial transcripts."""
+        """Run V18 cycle netting; disclose aggregate amounts only for explicit demos."""
         from .zk_cycle_netting import (
             V18_MAX_CYCLE_K,
             V18_MIN_CYCLE_K,
@@ -1840,6 +1840,8 @@ class AutonomousBankEngine:
             res = run_v18_cycle_net_demo(include_adversarial=True)
             return {
                 **res,
+                "disclosure_mode": "public_showcase_demo",
+                "plaintext_disclosure_warning": "Public showcase demo: aggregate obligation amounts are disclosed.",
                 "v18_covenant": self._contract_meta("v18_zk_cycle_netting.es"),
             }
         if not isinstance(raw_edges, list) or not (V18_MIN_CYCLE_K <= len(raw_edges) <= V18_MAX_CYCLE_K):
@@ -1873,7 +1875,7 @@ class AutonomousBankEngine:
         used_delta = int(delta) if delta is not None else min(_edge_amount(e) for e in raw_edges)
         cancelled = used_delta * len(raw_edges)
         residual = gross - cancelled
-        return {
+        response = {
             "ok": bool(ver.get("valid")) and bool(adv_summary["all_rejected"]),
             "schema": "valun-v18-zk-cycle-net-response/1",
             "metrics": {
@@ -1896,6 +1898,15 @@ class AutonomousBankEngine:
             "adversarial_summary": adv_summary,
             **adv,
         }
+        if payload.get("disclose_demo_plaintext") is True:
+            response["disclosure_mode"] = "public_showcase_demo"
+            response["plaintext_disclosure_warning"] = "Explicit demo disclosure: aggregate obligation amounts are disclosed."
+        else:
+            response["disclosure_mode"] = "blind_commitments_only"
+            for key in list(response["metrics"]):
+                if key.startswith(("gross_obligations", "uniform_delta", "cancelled_obligations", "net_residual")):
+                    del response["metrics"][key]
+        return response
 
     def privacy_attempt_exploit(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Run real cryptographic & covenant invariant rejection checks against 4 tampered witnesses."""

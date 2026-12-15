@@ -33,16 +33,33 @@ object V18Signed extends App {
     val data = io.circe.parser.parse(line).right.get.hcursor
     val ctx = data.get[ErgoLikeContext]("context")(ErgoTransaction.ergoLikeContextDecoder).right.get
     val keys = data.get[Vector[Vector[String]]]("keys").right.get
+    val creditors = data.get[Vector[String]]("creditors").right.get
     val tx = ctx.spendingTransaction.asInstanceOf[ErgoLikeTransaction]
+    require(creditors.isEmpty || creditors.length == tx.inputs.length - 1)
     val msg = tx.messageToSign
     def context(i: Int, signed: ErgoLikeTransaction) =
       new ErgoLikeContext(ctx.lastBlockUtxoRoot, ctx.headers, ctx.preHeader, ctx.dataBoxes,
         ctx.boxesToSpend, signed, i, signed.inputs(i).spendingProof.extension,
         ctx.validationSettings, params.maxBlockCost, 0L, 3)
-    def prove(i: Int, c: ErgoLikeContext) = {
-      val secrets = keys(i).map(x => DLogProverInput(new java.math.BigInteger(x, 16)))
+    def prove(i: Int, c: ErgoLikeContext, consent: Option[String]) = {
+      val secrets = (keys(i) ++ consent).map(x => DLogProverInput(new java.math.BigInteger(x, 16)))
       val prover = new AppkitProvingInterpreter(Vector.empty, secrets, Vector.empty, params)
       prover.prove(c.self.ergoTree, c, msg)
+    }
+    // Keep every blinding and range witness. Change only this input's signer.
+    val rejectConsent = data.get[Option[Int]]("reject_consent").right.get
+    if (rejectConsent.isDefined) {
+      val i = rejectConsent.get
+      val c = context(i, tx)
+      val control = prove(i, c, creditors.lift(i)).get
+      require(verifier.verify(c.self.ergoTree, c, control, msg).get._1)
+      require(prove(i, c, None).isFailure)
+      require(prove(i, c, Some(creditors((i + 1) % creditors.length))).isFailure)
+      val empty = new sigma.interpreter.ProverResult(Array.empty[Byte], c.extension)
+      require(!verifier.verify(c.self.ergoTree, c, empty, msg).getOrElse((false, 0L))._1)
+      println("V18 " + Map("input" -> i.asJson, "unsigned_rejected" -> true.asJson,
+        "wrong_creditor_rejected" -> true.asJson, "control_verified" -> true.asJson).asJson.noSpaces)
+      return
     }
     val reject = data.get[Option[Int]]("reject").right.get
     if (reject.isDefined) {
@@ -56,18 +73,18 @@ object V18Signed extends App {
       // the prover's inability to find the missing branch witness.
       val control = data.get[ErgoLikeContext]("control")(ErgoTransaction.ergoLikeContextDecoder).right.get
       val original = context(i, control.spendingTransaction.asInstanceOf[ErgoLikeTransaction])
-      val proof = prove(i, original).get
+      val proof = prove(i, original, creditors.lift(i)).get
       require(verifier.verify(original.self.ergoTree, original, proof, msg).get._1)
       val altered = new sigma.interpreter.ProverResult(proof.proof, c.extension)
       require(!verifier.verify(c.self.ergoTree, c, altered, msg).get._1)
-      val attempt = prove(i, c)
+      val attempt = prove(i, c, creditors.lift(i))
       require(attempt.isFailure, "invalid witness produced a proof")
       println("V18 " + Map("prover_rejected_input" -> i.asJson,
         "control_proof_rejected" -> true.asJson).asJson.noSpaces)
       return
     }
     val inputs = tx.inputs.indices.map { i =>
-      new Input(ctx.boxesToSpend(i).id, prove(i, context(i, tx)).get)
+      new Input(ctx.boxesToSpend(i).id, prove(i, context(i, tx), creditors.lift(i)).get)
     }
     val signed = ErgoTransaction(inputs, tx.dataInputs, tx.outputCandidates)
     val bytes = ErgoTransactionSerializer.toBytes(signed)

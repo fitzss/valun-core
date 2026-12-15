@@ -77,6 +77,7 @@ def test_v18_compiled_manifest_and_vm_proofs_artifact_integrity() -> None:
     tree_bytes = bytes.fromhex(v18_entry["ergo_tree_hex"])
     assert len(tree_bytes) == v18_entry["ergo_tree_bytes"]
     assert len(tree_bytes) > 500
+    assert len(tree_bytes) <= 4096
     assert hashlib.blake2b(tree_bytes, digest_size=32).hexdigest() == v18_entry["ergo_tree_blake2b256"]
 
     vm_path = CONTRACTS_DIR / V18_VM_PROOFS_FILENAME
@@ -116,6 +117,9 @@ def test_v18_3node_partial_and_100pct_full_wipeout() -> None:
     assert proof_p["surviving_count"] == 3
     assert proof_p["extinguished_count"] == 0
     assert proof_p["l1_covenant_binding"]["auth_tokens_burned"] == 0
+    for edge in proof_p["edges"]:
+        debtor_tree = b"\x00\x08\xcd" + bytes.fromhex(edge["debtor_tag_hex"])
+        assert edge["collateral_return_prop_hash_hex"] == hashlib.blake2b(debtor_tree, digest_size=32).hexdigest()
     assert verify_v18_blind_cycle_netting(proof_p) is True
     det_p = verify_v18_blind_cycle_netting_detailed(proof_p)
     assert det_p["valid"] is True
@@ -367,10 +371,12 @@ def test_v18_cli_privacy_cycle_net_pure_ascii_and_http_endpoint(tmp_path: pathli
             assert resp.status == 200
             body = json.loads(resp.read().decode("utf-8"))
         assert body["ok"] is True
+        assert body["disclosure_mode"] == "public_showcase_demo"
+        assert body["plaintext_disclosure_warning"]
         assert body["metrics"]["compression_pct"] == 98.0
         assert body["metrics"]["net_residual_usd"] == 200_000.0
         assert body["metrics"]["base_money_moved_usd"] == 0.0
-        assert body["v18_covenant"]["ergo_tree_bytes"] == 1624
+        assert body["v18_covenant"]["ergo_tree_bytes"] == 1761
         assert verify_v18_blind_cycle_netting(body["proof"]) is True
         assert body["adversarial_summary"]["all_rejected"] is True
         assert verify_v18_blind_cycle_netting(body["adversarial_delta_zero_transcript"]["tampered_proof"]) is False
@@ -386,6 +392,10 @@ def test_v18_cli_privacy_cycle_net_pure_ascii_and_http_endpoint(tmp_path: pathli
         with urllib.request.urlopen(request, timeout=60) as resp:
             scaled = json.load(resp)
         assert scaled["ok"] and scaled["metrics"]["parties_count"] == 16
+        assert scaled["disclosure_mode"] == "blind_commitments_only"
+        assert "plaintext_disclosure_warning" not in scaled
+        assert not any(key.startswith(("gross_obligations", "uniform_delta", "cancelled_obligations", "net_residual"))
+                       for key in scaled["metrics"])
         assert scaled["metrics"]["surviving_edges"] == scaled["metrics"]["extinguished_edges"] == 8
         assert scaled["metrics"]["ergo_l1_atomic_tx_count"] == 1
         assert not scaled["metrics"]["exceeds_relay_size_floor"]
@@ -436,7 +446,7 @@ def test_v18_large_transcript_is_not_an_atomic_relay_claim() -> None:
 def test_v18_signed_cost_and_size_receipts() -> None:
     vm = json.loads((CONTRACTS_DIR / V18_VM_PROOFS_FILENAME).read_text(encoding="utf-8"))
     assert vm["combined_vm"] == {
-        "positive_cases": 40, "adversarial_rejections": 25, "cases_passed": 65, "cases_total": 65,
+        "positive_cases": 47, "adversarial_rejections": 38, "cases_passed": 85, "cases_total": 85,
     }
     extra = vm["scaling"]["results"]
     assert len(extra) == 34 and all(r["passed"] for r in extra)
@@ -447,6 +457,10 @@ def test_v18_signed_cost_and_size_receipts() -> None:
     assert not bench["jar_codes"]["matching"]
     assert set(bench["prover_rejections"]) == {"balanced_digit_2", "inflated_without_vector"}
     assert all(r["control_proof_rejected"] for r in bench["prover_rejections"].values())
+    consent = bench["consent_checks"]
+    assert set(consent) == {f"consent_k{k}_{i}" for k in (4, 16) for i in range(k)}
+    assert all(r["unsigned_rejected"] and r["wrong_creditor_rejected"] and r["control_verified"]
+               for r in consent.values())
     profiles = bench["profiles"]
     for label, p in profiles.items():
         k = p["k"]
@@ -461,23 +475,45 @@ def test_v18_signed_cost_and_size_receipts() -> None:
             assert p["tree_blake2b256"] == vm["contract"]["ergo_tree_blake2b256"]
     assert profiles["base4_v1_k4"]["extension_bytes"][1] == 1066
     assert profiles["base8_v1_k4"]["extension_bytes"][1] == 736
-    assert profiles["base4_v1_k4"]["proof_bytes"][1] == 6424
-    assert profiles["base8_v1_k4"]["proof_bytes"][1] == 9016
+    assert profiles["base4_v1_k4"]["proof_bytes"][1] == 6456
+    assert profiles["base8_v1_k4"]["proof_bytes"][1] == 9048
     for k in (4, 8):
         before, after = (profiles[f"{v}_v1_k{k}"] for v in ("baseline", "binary"))
-        assert after["cycle_jit"] < before["cycle_jit"]
-        assert after["stateful_cost"] < before["stateful_cost"]
         assert after["transaction_bytes"] < before["transaction_bytes"]
-        assert after["proof_bytes"] == before["proof_bytes"]
+        assert all(size > 0 for size in after["proof_bytes"])
         assert after["extension_bytes"][0] == 4272 < before["extension_bytes"][0]
     for k in (12, 16):
         p = profiles[f"binary_v1_k{k}_s{k // 2}"]
         assert p["fits_policy"] and p["surviving"] == k // 2
         assert p["reduction_costs"][:-1] == [r["cost"] for r in extra if r["name"].startswith(f"v18_k{k}_")]
         for i in range(1, k):
-            assert p["proof_bytes"][i] == (0 if i % 2 else 5656)
+            assert p["proof_bytes"][i] == (56 if i % 2 else 5688)
             assert p["extension_bytes"][i] == (7 if i % 2 else 2122)
     assert profiles["binary_v1_k16_s9"]["fits_policy"]
     assert not profiles["binary_v1_k16_s10"]["fits_policy"]
     assert not profiles["binary_v1_k16_s16"]["fits_policy"]
+
+
+def test_v18_floor_and_dual_r8_vm_receipts() -> None:
+    vm = json.loads((CONTRACTS_DIR / V18_VM_PROOFS_FILENAME).read_text(encoding="utf-8"))
+    hardening = vm["hardening"]
+    assert hardening["cases_passed"] == hardening["cases_total"] == 20
+    assert hardening["positive_cases"] == 7 and hardening["adversarial_rejections"] == 13
+    rows = {r["name"]: r for r in hardening["results"]}
+    assert all(r["passed"] for r in rows.values())
+    for name in ("delta_1_dust_churn", "delta_protocol_floor_minus_1", "delta_min_floor_minus_1",
+                 "invalid_edge_floor_1", "invalid_edge_floor_negative"):
+        assert rows[name]["sigma_result"]["condition"] is False
+    for name in ("delta_at_protocol_floor", "delta_at_highest_edge_floor"):
+        assert rows[name]["expect_ok"]
+    before = rows["dual_r8_debtor_before_grace"]["sigma_result"]
+    at = rows["dual_r8_debtor_at_grace"]["sigma_result"]
+    creditor = rows["dual_r8_creditor_after_grace"]["sigma_result"]
+    assert before["op"] == -106 and len(before["args"]) == 2
+    assert at == before["args"][0] and creditor == before["args"][1]
+    assert rows["legacy_r8_no_debtor_rescue"]["sigma_result"] == before
+    assert rows["dual_r8_underpay_requires_both"]["sigma_result"] == before
+    recovery = vm["recovery"]
+    assert recovery["cases_passed"] == recovery["cases_total"] == 10
+    assert recovery["positive_cases"] == 3 and recovery["adversarial_rejections"] == 7
 

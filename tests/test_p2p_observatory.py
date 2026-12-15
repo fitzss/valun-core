@@ -791,6 +791,17 @@ def test_privacy_attack_playground_and_tdx_verifier_endpoints(tmp_path: pathlib.
         assert "GCP_INTEL_TDX" in html_text
         assert "https://enclave.valun.tech" in html_text
 
+        # Panel A intentionally discloses the public showcase totals.
+        request = urllib.request.Request(
+            f"{base}/bank/privacy/zk-cycle-net", data=b"{}",
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=30) as resp:
+            showcase = json.load(resp)
+        assert showcase["disclosure_mode"] == "public_showcase_demo"
+        assert showcase["plaintext_disclosure_warning"]
+        assert showcase["metrics"]["net_residual_usd"] == 200_000.0
+
         st_js, hdr_js, body_js = _get(f"{base}/bank/attestation/verifier.js", accept="*/*")
         assert st_js == 200 and "javascript" in hdr_js["content-type"]
         js_text = body_js.decode("utf-8")
