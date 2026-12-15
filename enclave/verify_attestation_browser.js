@@ -5,10 +5,12 @@ export const GOOGLE_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/metadata/jwk/signer@confidentialspace-sign.iam.gserviceaccount.com";
 export const DEFAULT_AUDIENCE = "https://enclave.valun.tech";
 export const DEFAULT_HWMODEL = "GCP_INTEL_TDX";
+export const STATE_RECEIPT_SCHEMA = "valun-tee-state-receipt/1";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const domain = encoder.encode("valun-tee-bind/1:");
 const domainV2 = encoder.encode("valun-tee-bind/2:");
+const stateReceiptDomain = encoder.encode("valun-tee-state-receipt/1:");
 
 export class AttestationVerificationError extends Error {
   constructor(code, message) {
@@ -114,7 +116,7 @@ function keysOf(jwks) {
   return jwks.keys;
 }
 
-export async function fetchGcpJwks({ jwksUrl, timeoutMs = 10000 } = {}) {
+export async function fetchGcpJwks({ jwksUrl, useDiscovery = false, timeoutMs = 10000 } = {}) {
   let url = GOOGLE_JWKS_URL;
   if (jwksUrl !== undefined) {
     // Explicitly configured trusted mirror. Never take this URL from the peer.
@@ -124,7 +126,7 @@ export async function fetchGcpJwks({ jwksUrl, timeoutMs = 10000 } = {}) {
       fail("E_URL", "Invalid key URL");
     }
     if (url.protocol !== "https:" || url.username || url.password) fail("E_URL", "HTTPS required");
-  } else {
+  } else if (useDiscovery) {
     let discovery;
     try {
       discovery = await getObject(OIDC_DISCOVERY_URL, timeoutMs);
@@ -182,6 +184,32 @@ async function authenticate(token, options) {
   return { claims, kid: kid ?? null };
 }
 
+export function buildStateReceiptMessage(receipt) {
+  if (!object(receipt) || receipt.schema !== STATE_RECEIPT_SCHEMA) {
+    fail("E_STATE_RECEIPT", "Unexpected state receipt schema");
+  }
+  const [nonce, peer] = bindingInputs(receipt.caller_nonce_hex, receipt.peer_pubkey_hex);
+  const [, eph] = bindingInputs(receipt.caller_nonce_hex, receipt.ephemeral_pubkey_hex);
+  const root = inputBytes(receipt.state_root_hex, 32, 33);
+  if (typeof receipt.audience !== "string" || !receipt.audience) {
+    fail("E_STATE_RECEIPT", "Invalid state receipt audience");
+  }
+  if (!Number.isSafeInteger(receipt.issued_at) || receipt.issued_at < 0) {
+    fail("E_STATE_RECEIPT", "Invalid state receipt issued_at");
+  }
+  const canonical = JSON.stringify({
+    audience: receipt.audience,
+    caller_nonce_hex: hex(nonce),
+    ephemeral_pubkey_hex: hex(eph),
+    issued_at: receipt.issued_at,
+    peer_pubkey_hex: hex(peer),
+    schema: STATE_RECEIPT_SCHEMA,
+    state_root_hex: hex(root),
+  });
+  const body = encoder.encode(canonical);
+  return new Uint8Array([...stateReceiptDomain, ...body]);
+}
+
 export async function verifyAttestationToken(token, options = {}) {
   const { expectedDigest, callerNonce, peerPubkey, expectedAudience = DEFAULT_AUDIENCE,
     expectedHwmodel = DEFAULT_HWMODEL, clockSkewSec = 60, nowTs } = options;
@@ -190,8 +218,9 @@ export async function verifyAttestationToken(token, options = {}) {
   }
   const [nonce, key] = bindingInputs(callerNonce, peerPubkey);
   const ephKey = options.ephemeralPubkey;
-  const binding = ephKey
-    ? await computeEphemeralBindingHash(nonce, key, ephKey)
+  const ephBytes = ephKey ? bindingInputs(callerNonce, ephKey)[1] : null;
+  const binding = ephBytes
+    ? await computeEphemeralBindingHash(nonce, key, ephBytes)
     : await computeBindingHash(nonce, key);
   const { claims: c, kid } = await authenticate(token, options);
   const now = nowTs ?? Math.floor(Date.now() / 1000);
@@ -218,12 +247,15 @@ export async function verifyAttestationToken(token, options = {}) {
   return {
     ok: true, issuer: c.iss, audience: expectedAudience, kid, iat: c.iat, exp: c.exp,
     verified_at: now, hwmodel: c.hwmodel, swname: c.swname, secboot: true, dbgstat: c.dbgstat,
-    image_digest: expectedDigest, caller_nonce_hex: hex(nonce), peer_pubkey_hex: hex(key), binding_hash: binding,
+    image_digest: expectedDigest, caller_nonce_hex: hex(nonce), peer_pubkey_hex: hex(key),
+    ephemeral_pubkey_hex: ephBytes ? hex(ephBytes) : null,
+    binding_formula: ephBytes ? "valun-tee-bind/2" : "valun-tee-bind/1",
+    binding_hash: binding,
   };
 }
 
 export async function verifyRemoteEnclave(baseUrl, options = {}) {
-  const { expectedPubkey, crossCheckCard = true, timeoutMs = 15000 } = options;
+  const { expectedPubkey, crossCheckCard = true, verifySchnorr, timeoutMs = 15000 } = options;
   if (!globalThis.crypto?.subtle) fail("E_CRYPTO", "WebCrypto unavailable");
   let url;
   try {
@@ -248,5 +280,38 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     const card = await getObject(base + "/valun/p2p/card.json", timeoutMs);
     if (card.bank_pubkey !== key) fail("E_CARD", "PeerCard bank_pubkey mismatch");
   }
-  return verifyAttestationToken(evidence.token, { ...options, callerNonce: nonce, peerPubkey: key, ephemeralPubkey: evidence.ephemeral_pubkey_hex });
+  const verified = await verifyAttestationToken(evidence.token, {
+    ...options,
+    callerNonce: nonce,
+    peerPubkey: key,
+    ephemeralPubkey: evidence.ephemeral_pubkey_hex,
+  });
+  let stateReceiptVerified = false;
+  let stateRootHex = null;
+  if (evidence.state_receipt != null) {
+    const sr = evidence.state_receipt;
+    const msg = buildStateReceiptMessage(sr);
+    const sig = inputBytes(sr.signature_hex, 65, 65);
+    const eph = inputBytes(sr.ephemeral_pubkey_hex, 33, 33);
+    if (sr.caller_nonce_hex.toLowerCase() !== nonce ||
+        sr.peer_pubkey_hex.toLowerCase() !== key.toLowerCase() ||
+        (verified.ephemeral_pubkey_hex && sr.ephemeral_pubkey_hex.toLowerCase() !== verified.ephemeral_pubkey_hex) ||
+        sr.audience !== verified.audience) {
+      fail("E_STATE_RECEIPT", "State receipt binding mismatch");
+    }
+    stateRootHex = sr.state_root_hex.toLowerCase();
+    if (typeof verifySchnorr === "function") {
+      if (verifySchnorr(sig, msg, eph) !== true) {
+        fail("E_STATE_RECEIPT", "Invalid state receipt Schnorr signature");
+      }
+      stateReceiptVerified = true;
+    }
+  }
+  return {
+    ...verified,
+    pki_available: evidence.pki_available === true,
+    state_root_hex: stateRootHex,
+    state_receipt_verified: stateReceiptVerified,
+    state_receipt: evidence.state_receipt ?? null,
+  };
 }

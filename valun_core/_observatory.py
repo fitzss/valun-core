@@ -1746,7 +1746,7 @@ Your browser checks the secp256k1 equations. Ergo L1 VM costs and Mainnet data a
   <li>Challenge: fresh browser-generated 32-byte (64-hex) nonce → <code>GET /bank/attestation?nonce=&lt;64-hex&gt;</code></li>
   <li>Signature: WebCrypto <code>RSASSA-PKCS1-v1_5</code> SHA-256 against pinned Google Confidential Space JWKS</li>
   <li>Claims: <code>hwmodel == GCP_INTEL_TDX</code> · <code>swname == CONFIDENTIAL_SPACE</code> · <code>secboot == true</code> · <code>dbgstat == disabled-since-boot</code></li>
-  <li>Binding: <code>eat_nonce</code> includes <code>SHA-256("valun-tee-bind/1:" || nonce || peer_pubkey33)</code> + <code>/valun/p2p/card.json</code> match</li>
+  <li>Binding: <code>eat_nonce</code> includes <code>SHA-256("valun-tee-bind/2:" || nonce || peer_pubkey33 || sha256(ephemeral_pubkey33))</code> + <code>/valun/p2p/card.json</code> + Schnorr <code>state_receipt</code></li>
 </ul>
 <details hidden><summary>Intel TDX verification details (JSON)</summary><pre id="out-tdx"></pre></details>
 </section>
@@ -2310,12 +2310,16 @@ by('btn-tdx-verify').onclick=async()=>{
     const res=await mod.verifyRemoteEnclave(baseUrl,{
       expectedDigest:digest,
       expectedHwmodel:mod.DEFAULT_HWMODEL||'GCP_INTEL_TDX',
-      expectedAudience:baseUrl
+      expectedAudience:baseUrl,
+      verifySchnorr:schnorrVerify
     });
     out.textContent=JSON.stringify(res,null,2);
     out.parentElement.hidden=false;
-    meta.textContent='hwmodel='+res.hwmodel+' · swname='+res.swname+' · secboot='+res.secboot+' · dbgstat='+res.dbgstat+' · pubkey='+res.peer_pubkey_hex.slice(0,18)+'…';
-    verdict(pill,'VERIFIED IN BROWSER (WebCrypto RS256) · '+res.hwmodel+' · digest & ephemeral pubkey bound','pass');
+    const eph=res.ephemeral_pubkey_hex?res.ephemeral_pubkey_hex.slice(0,18)+'…':'none';
+    const root=res.state_root_hex?res.state_root_hex.slice(0,16)+'…':'none';
+    const srNote=res.state_receipt_verified?'Schnorr state_receipt VERIFIED (root '+root+')':'no state_receipt';
+    meta.textContent='hwmodel='+res.hwmodel+' · '+(res.binding_formula||'valun-tee-bind/2')+' · ephemeral='+eph+' · peer='+res.peer_pubkey_hex.slice(0,18)+'… · '+srNote+(res.pki_available?' · x5c PKI available':'');
+    verdict(pill,'VERIFIED IN BROWSER (WebCrypto RS256'+(res.state_receipt_verified?' + Schnorr state_receipt':'')+') · '+res.hwmodel+' · '+(res.binding_formula||'valun-tee-bind/2')+' bound','pass');
   }catch(e){
     const code=e?.code||'E_FETCH';
     const fallback={

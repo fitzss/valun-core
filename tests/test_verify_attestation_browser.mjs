@@ -6,7 +6,9 @@ import {
   DEFAULT_AUDIENCE,
   DEFAULT_HWMODEL,
   EXPECTED_ISSUER,
+  STATE_RECEIPT_SCHEMA,
   AttestationVerificationError,
+  buildStateReceiptMessage,
   computeBindingHash,
   computeEphemeralBindingHash,
   verifyAttestationToken,
@@ -95,6 +97,23 @@ test("1. accepts valid Intel TDX JWT with v2 RAM-only ephemeral key binding", as
   assert.equal(res.ok, true);
   assert.equal(res.hwmodel, "GCP_INTEL_TDX");
   assert.equal(res.binding_hash, binding);
+  assert.equal(res.binding_formula, "valun-tee-bind/2");
+  assert.equal(res.ephemeral_pubkey_hex, EPHEMERAL_PUBKEY);
+});
+
+test("1b. buildStateReceiptMessage accepts 33-byte Scorex AVL+ state_root_hex canonically", () => {
+  const receipt = {
+    audience: DEFAULT_AUDIENCE,
+    caller_nonce_hex: CALLER_NONCE,
+    ephemeral_pubkey_hex: EPHEMERAL_PUBKEY,
+    issued_at: NOW_TS,
+    peer_pubkey_hex: PEER_PUBKEY,
+    schema: STATE_RECEIPT_SCHEMA,
+    state_root_hex: "4ec61f485b98eb87153f7c57db4f5ecd75556fddbc403b41acf8441fde8e160900",
+  };
+  const msg = new TextDecoder().decode(buildStateReceiptMessage(receipt));
+  assert(msg.startsWith("valun-tee-state-receipt/1:{"));
+  assert(msg.includes('"state_root_hex":"4ec61f485b98eb87153f7c57db4f5ecd75556fddbc403b41acf8441fde8e160900"'));
 });
 
 test("2. accepts valid Intel TDX JWT with v1 peer binding", async () => {
