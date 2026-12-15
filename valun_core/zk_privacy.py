@@ -744,11 +744,28 @@ def verify_dark_pool_solvency(proof: dict[str, Any]) -> bool:
         sig65 = bytes.fromhex(proof["solvency_proof_sig_hex"])
         if not commits:
             return False
-        # T3-03: Require verified non-negative 64-bit Pedersen range proof for EVERY individual bill commitment!
-        # Blocks appending fake negative-wrap (-L mod N)*H bills to forge solvency!
         range_proofs = proof.get("individual_bill_range_proofs")
         if not isinstance(range_proofs, list) or len(range_proofs) != len(commits):
             return False
+        # 1. Fast (<1ms) homomorphic Pedersen sum + Schnorr PoK(r_total) checks BEFORE the 64-bit range loop (NEW-04)
+        acc = decode_point(commits[0])
+        for c in commits[1:]:
+            acc = _point_add(acc, decode_point(c))
+        if acc is None or encode_point(acc) != agg_c:
+            return False
+        lhs = _point_add(_point_mul(total_liab, H_POINT) if total_liab > 0 else None, decode_point(r_pt))
+        if lhs is None or encode_point(lhs) != agg_c:
+            return False
+        msg = blake2b256(
+            b"valun/v15/dark-pool-solvency/1"
+            + struct.pack(">QQQ", reserve, floor, total_liab)
+            + agg_c
+            + r_pt
+        )
+        if not schnorr_verify(sig65, msg, r_pt):
+            return False
+        # 2. T3-03: Require verified non-negative 64-bit Pedersen range proof for EVERY individual bill commitment!
+        # Blocks appending fake negative-wrap (-L mod N)*H bills to forge solvency!
         for c_hex, rp in zip(commits_hex, range_proofs):
             if not isinstance(rp, dict):
                 return False
@@ -760,22 +777,6 @@ def verify_dark_pool_solvency(proof: dict[str, Any]) -> bool:
                 return False
             if not verify_pedersen_range64(rp):
                 return False
-        # 1. Verify homomorphic product of all individual hidden commitments == agg_c
-        acc = decode_point(commits[0])
-        for c in commits[1:]:
-            acc = _point_add(acc, decode_point(c))
-        if acc is None or encode_point(acc) != agg_c:
-            return False
-        # 2. Verify agg_c == total_liab*H + R_total AND Schnorr PoK(r_total)
-        lhs = _point_add(_point_mul(total_liab, H_POINT) if total_liab > 0 else None, decode_point(r_pt))
-        if lhs is None or encode_point(lhs) != agg_c:
-            return False
-        msg = blake2b256(
-            b"valun/v15/dark-pool-solvency/1"
-            + struct.pack(">QQQ", reserve, floor, total_liab)
-            + agg_c
-            + r_pt
-        )
-        return schnorr_verify(sig65, msg, r_pt)
+        return True
     except Exception:
         return False

@@ -8,6 +8,10 @@ primary_region = "iad"
   VALUN_KEEPER_CUSHION_NANOERG = "2000000"
   VALUN_DB_PATH = "/var/lib/valun/valun_public_peer.db"
 
+[mounts]
+  source = "valun_data"
+  destination = "/var/lib/valun"
+
 [http_service]
   internal_port = 8080
   force_https = true

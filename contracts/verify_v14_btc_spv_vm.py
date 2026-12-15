@@ -334,6 +334,29 @@ def run_suite() -> dict:
         height=1_937_800, boxes_to_spend=[v14_in, sponsor_in], data_boxes=[make_relay_box(digest33=dig_nt)], outputs=[debtor_full, fee_box], extension=ext_nt,
     ), lambda v: assert_sigma_prop_exact(v, expect_trivial=False))
 
+    # 11b. T2-01 (v0.9.4 CRITICAL): Multi-OP_RETURN 15x replay BTC TX (1 payment + Bill A tag + Bill B tag) -> REJECTED (`opRetCount == 2 != 1`)!
+    tag_bill_b = blake2b256(bytes.fromhex(v14_bill_b["boxId"]) + work_pred_hash)
+    spv_multi_opret = build_op_return_btc_tx_and_merkle(
+        expected_spk=expected_spk,
+        paid_sats=paid_sats,
+        bill_box_id32=v14_in_id32,
+        work_pred_hash32=work_pred_hash,
+        include_op_return=True,
+        extra_op_returns=[tag_bill_b],
+    )
+    val108_mo = block_hash_internal + spv_multi_opret["merkle_root_internal"] + cum_work32 + struct.pack(">III", 1797200000, 0x1702D0A3, 1796000000)
+    dig_mo, prf_mo = build_single_entry_scorex_avl(key8, val108_mo)
+    ext_mo = {
+        "0": sigma_coll_byte(spv_multi_opret["stripped_tx"]),
+        "1": sigma_coll_byte(spv_multi_opret["tx_sibs"]),
+        "2": sigma_coll_byte(spv_multi_opret["cb_packed"]),
+        "3": sigma_coll_byte(struct.pack(">QQQ", btc_height, 1, 0) + prf_mo),
+        "4": sigma_byte(1),
+    }
+    run_case("v14_t2_01_reject_multi_op_return_15x_replay", v14_src, True, make_ergo_like_context(
+        height=1_937_800, boxes_to_spend=[v14_in, sponsor_in], data_boxes=[make_relay_box(digest33=dig_mo)], outputs=[debtor_full, fee_box], extension=ext_mo,
+    ), lambda v: assert_sigma_prop_exact(v, expect_trivial=False))
+
     # 12..16: Original V14 SPV & default adversarial rejections
     v14_1sat = make_v14_box(min_sats=paid_sats + 1)
     spv_1sat = build_op_return_btc_tx_and_merkle(expected_spk=expected_spk, paid_sats=paid_sats, bill_box_id32=bytes.fromhex(v14_1sat["boxId"]), work_pred_hash32=work_pred_hash)

@@ -25,6 +25,27 @@ API_PORT = 19053
 P2P_PORT = 19030
 API_KEY = "valun-offline-compile"
 SMAX_V03R_BYTES = 3072
+REQUIRED_CONTRACTS = (
+    "v03c_prepaid_channel.es",
+    "v03r_anti_omission_reserve.es",
+    "v09_acceptance_vault.es",
+    "v12_autonomous_bank_vault.es",
+    "v12_discount_claim.es",
+    "v13_clearing_syndicate_pool.es",
+    "v13_work_escrow_bill.es",
+    "v14_bitcoin_header_relay.es",
+    "v14_btc_settled_real_bill.es",
+    "v14b_relay_tip_bounty.es",
+    "v15_zk_dark_pool_bill.es",
+    "v15_zk_solvency_vault.es",
+    "v16_dark_pool_clearing_bank.es",
+    "v17_batchable_dark_pool_bill.es",
+    "v17_btc_spv_batch_dark_bank.es",
+    "v18_zk_cycle_netting.es",
+    "v19_demo1_backed_redemption.es",
+    "v19_demo3_customer_order.es",
+    "v19_demo3_house_guarantee.es",
+)
 
 
 def http_json(method: str, path: str, payload: dict | None = None) -> tuple[int, dict | str]:
@@ -94,9 +115,8 @@ scorex {{
                 "-c",
                 str(conf_path),
             ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
         try:
             # Wait up to 45s for REST API to accept /info
@@ -104,8 +124,7 @@ scorex {{
             deadline = time.monotonic() + 45.0
             while time.monotonic() < deadline:
                 if proc.poll() is not None:
-                    out = proc.stdout.read() if proc.stdout else ""
-                    print(f"ERGO_NODE_EXITED_EARLY code={proc.returncode}:\n{out[-1500:]}", file=sys.stderr)
+                    print(f"ERGO_NODE_EXITED_EARLY code={proc.returncode}", file=sys.stderr)
                     return 1
                 try:
                     code, info = http_json("GET", "/info")
@@ -163,6 +182,10 @@ scorex {{
 
             if failed:
                 print(f"FAILED {len(failed)} contracts", file=sys.stderr)
+                return 1
+            missing_req = [name for name in REQUIRED_CONTRACTS if name not in compiled]
+            if missing_req:
+                print(f"MISSING_REQUIRED_CONTRACTS: {missing_req}", file=sys.stderr)
                 return 1
 
             manifest = {

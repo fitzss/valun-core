@@ -105,12 +105,12 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 def test_t1_ironclad_138_vm_proofs_and_all_covenant_fixes_bundled() -> None:
     res = verify_bundled_contracts()
     assert res["ok"] is True
-    assert res["total_ergo6_vm_proofs_passed"] == "138/138"
-    assert res["total_adversarial_rejections"] == 74
-    assert res["v14_btc_spv_vm_proofs_passed"] == "19/19"
-    assert res["v15_zk_privacy_vm_proofs_passed"] == "15/15"
-    assert res["v16_dark_bank_vm_proofs_passed"] == "19/19"
-    assert res["v17_batch_btc_vm_proofs_passed"] == "30/30"
+    assert res["total_ergo6_vm_proofs_passed"] == "181/181"
+    assert res["total_adversarial_rejections"] == 103
+    assert res["v14_btc_spv_vm_proofs_passed"] == "20/20"
+    assert res["v15_zk_privacy_vm_proofs_passed"] == "17/17"
+    assert res["v16_dark_bank_vm_proofs_passed"] == "22/22"
+    assert res["v17_batch_btc_vm_proofs_passed"] == "33/33"
 
     # Verify T1-01..T1-06 & T2-01..T2-03 cases explicitly recorded in bundled VM proof JSONs
     pkg = REPO_ROOT / "valun_core" / "package_data"
@@ -530,9 +530,9 @@ def test_t4_01_t4_02_t4_03_t4_04_t3_04_openapi_and_lockdowns(tmp_path: pathlib.P
         # Cold-Audit Gate 2: GET /bank/reserves.json has integer ergo6_vm_proofs_passed == 138
         with urllib.request.urlopen(f"{base}/bank/reserves.json", timeout=5) as resp:
             por = json.loads(resp.read().decode("utf-8"))
-        assert por["attestation"]["ergo6_vm_proofs_passed"] == 138
-        assert por["attestation"]["ergo6_vm_proofs_total"] == 138
-        assert por["attestation"]["adversarial_rejections"] == 74
+        assert por["attestation"]["ergo6_vm_proofs_passed"] == 181
+        assert por["attestation"]["ergo6_vm_proofs_total"] == 181
+        assert por["attestation"]["adversarial_rejections"] == 103
 
         # Lane 5: GET /openapi.json returns valid OpenAPI 3.1.0 JSON
         with urllib.request.urlopen(f"{base}/openapi.json", timeout=5) as resp:
@@ -583,12 +583,12 @@ def test_lane5_mcp_db_cli_flag_and_ecosystem_configs(tmp_path: pathlib.Path) -> 
     assert db_file.exists()
 
     # Verify glama.json, smithery.yaml, server.json & version parity
-    assert __version__ == "0.9.3"
+    assert __version__ == "0.9.4"
     glama = json.loads((REPO_ROOT / "glama.json").read_text(encoding="utf-8"))
     assert "fitzss" in glama["maintainers"]
     assert (REPO_ROOT / "smithery.yaml").exists()
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
     assert srv["name"] == "io.github.fitzss/valun-core"
-    assert srv["version"] == "0.9.3"
-    assert srv["packages"][0]["version"] == "0.9.3"
+    assert srv["version"] == "0.9.4"
+    assert srv["packages"][0]["version"] == "0.9.4"
     assert len(srv["description"]) <= 100

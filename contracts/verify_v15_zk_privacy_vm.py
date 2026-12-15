@@ -353,6 +353,64 @@ def run_suite() -> dict:
         "T1-06 negative-wrap split (1.5 ERG + (-0.5 ERG mod N)) rejected by native L1 24-bit Pedersen range proof!",
     )
 
+    # T1-03 CRITICAL Adversarial: Tokenized V15 bill carrying `(billAuthId, 1L)` trying standalone Path 0 split to leak `billAuthId` into unranged OUTPUTS(2) -> REJECTED!
+    auth_tid = blake2b256(b"v16-bill-auth-token").hex()
+    tok_bill_box = dict(self_bill_box, assets=[{"tokenId": auth_tid, "amount": 1}])
+    fake_unranged_out2 = make_ergo_box(
+        value=1_000_000,
+        ergo_tree_hex=p2pk_ergo_tree_hex(recipient.spend_kp.pubkey),
+        creation_height=height,
+        assets=[{"tokenId": auth_tid, "amount": 1}],
+        tx_id_hex="bc" * 32,
+        index=2,
+    )
+    ctx_tok_leak = make_ergo_like_context(
+        height=height,
+        boxes_to_spend=[tok_bill_box],
+        outputs=[out_split0, out_split1, fake_unranged_out2],
+        extension={
+            "0": sigma_byte(0),
+            "1": sigma_group_element(delta_kp_split.pubkey),
+            "4": sigma_coll_group_element(bits_split0 + bits_split1),
+        },
+    )
+    st_tl, r_tl = exec_v1(bill_src, ctx_tok_leak)
+    vtl_val, _, _ = fmt_res(st_tl, r_tl)
+    record(
+        "v15_bill_adv_t1_03_tokenized_path0_token_leak_rejected",
+        "REJECTED (TrivialProp(False))",
+        st_tl,
+        r_tl,
+        st_tl == 200 and vtl_val.get("condition") is False,
+        "T1-03 tokenized V15 bill Path 0 standalone split leaking billAuthId into OUTPUTS(2) rejected in L1 consensus!",
+    )
+
+    # T1-03 Adversarial: Tokenized V15 bill attempting Path 1 settlement without V16 vault reclaiming billAuthId -> REJECTED!
+    r_blind_kp_adv = KeyPair.from_secret(r_in.to_bytes(32, "big"))
+    payout_adv = make_ergo_box(
+        value=v_in,
+        ergo_tree_hex=p2pk_ergo_tree_hex(recipient.spend_kp.pubkey),
+        creation_height=height,
+        index=0,
+        tx_id_hex="bd" * 32,
+    )
+    ctx_tok_p1 = make_ergo_like_context(
+        height=height,
+        boxes_to_spend=[tok_bill_box],
+        outputs=[payout_adv],
+        extension={"0": sigma_byte(1), "1": sigma_group_element(r_blind_kp_adv.pubkey), "2": sigma_long(v_in)},
+    )
+    st_tp1, r_tp1 = exec_v1(bill_src, ctx_tok_p1)
+    vtp1_val, _, _ = fmt_res(st_tp1, r_tp1)
+    record(
+        "v15_bill_adv_t1_03_tokenized_path1_no_reclaim_rejected",
+        "REJECTED (TrivialProp(False))",
+        st_tp1,
+        r_tp1,
+        st_tp1 == 200 and vtp1_val.get("condition") is False,
+        "T1-03 tokenized V15 bill Path 1 without V16 vault reclaiming billAuthId rejected in L1 consensus!",
+    )
+
     # ------------------------------------------------------------------
     # TEST 2: Adversarial — Pedersen Inflation Attack (1.0 -> 0.7 + 0.4 = 1.1 ERG)
     # ------------------------------------------------------------------

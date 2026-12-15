@@ -334,13 +334,13 @@ def test_v16_dark_bank_full_lifecycle_and_l1_treasury_hijack_rejections(tmp_path
         # Check 138/138 Ergo 6.0.8 VM proofs in live status!
         with urllib.request.urlopen(f"{base}/bank/status", timeout=10) as resp:
             st = json.loads(resp.read().decode("utf-8"))
-        assert st["smart_contracts"]["v14b_vm_proofs_passed"] == "14/14"
-        assert st["smart_contracts"]["v14b_adversarial_rejections"] == 9
-        assert st["smart_contracts"]["v16_vm_proofs_passed"] == "19/19"
-        assert st["smart_contracts"]["v16_adversarial_rejections"] == 14
-        assert st["smart_contracts"]["v17_vm_proofs_passed"] == "30/30"
-        assert st["smart_contracts"]["v17_adversarial_rejections"] == 19
-        assert st["smart_contracts"]["total_ergo6_vm_proofs"] == "138/138"
+        assert st["smart_contracts"]["v14b_vm_proofs_passed"] == "17/17"
+        assert st["smart_contracts"]["v14b_adversarial_rejections"] == 12
+        assert st["smart_contracts"]["v16_vm_proofs_passed"] == "22/22"
+        assert st["smart_contracts"]["v16_adversarial_rejections"] == 16
+        assert st["smart_contracts"]["v17_vm_proofs_passed"] == "33/33"
+        assert st["smart_contracts"]["v17_adversarial_rejections"] == 21
+        assert st["smart_contracts"]["total_ergo6_vm_proofs"] == "181/181"
 
         nft_hex = "c1" * 32
         gen_c = post("/bank/mainnet/hot-sign/v16-genesis-commitment", {"vault_nft_id": nft_hex})

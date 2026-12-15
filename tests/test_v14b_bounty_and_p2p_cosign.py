@@ -108,15 +108,15 @@ def _make_relay_and_bounty_at_978290(cached: dict[int, bytes]) -> tuple[dict, di
 
 def test_v14b_vm_proofs_and_total_117_manifest() -> None:
     vm = json.loads((ROOT / "contracts" / "V14B_BOUNTY_VM_PROOFS.json").read_text("utf-8"))
-    assert vm["cases_passed"] == vm["cases_total"] == 14
-    assert vm["adversarial_rejections"] == 9
+    assert vm["cases_passed"] == vm["cases_total"] == 17
+    assert vm["adversarial_rejections"] == 12
     assert all(c["passed"] is True for c in vm["cases"])
 
     bundled = verify_bundled_contracts()
-    assert bundled["total_ergo6_vm_proofs_passed"] == "138/138"
-    assert bundled["total_adversarial_rejections"] == 74
-    assert bundled["v14b_bounty_vm_proofs_passed"] == "14/14"
-    assert bundled["v14b_relay_tip_bounty_ergotree_bytes"] == 934
+    assert bundled["total_ergo6_vm_proofs_passed"] == "181/181"
+    assert bundled["total_adversarial_rejections"] == 103
+    assert bundled["v14b_bounty_vm_proofs_passed"] == "17/17"
+    assert bundled["v14b_relay_tip_bounty_ergotree_bytes"] == 1087
 
 
 def test_v14b_zero_sig_bounty_claim_and_chained_2hop_catchup_with_real_btc_headers() -> None:
@@ -199,7 +199,7 @@ def test_http_bounty_endpoints_and_offline_claim(tmp_path: pathlib.Path) -> None
             bstat = json.loads(resp.read().decode("utf-8"))
         assert bstat["ok"] is True
         assert bstat["zero_signature_gasless_claim"] is True
-        assert bstat["v14b_vm_proofs"] == "14/14"
+        assert bstat["v14b_vm_proofs"] == "17/17"
 
         claim_req = {
             "relayer_address": OWNER_TREASURY_ADDRESS,
@@ -254,5 +254,5 @@ def test_cli_p2p_batch_cosign_and_contracts_exit_zero(capsys: pytest.CaptureFixt
 
     assert cli_main(["contracts", "--json"]) == 0
     out_c = json.loads(capsys.readouterr().out)
-    assert out_c["total_ergo6_vm_proofs_passed"] == "138/138"
-    assert out_c["total_adversarial_rejections"] == 74
+    assert out_c["total_ergo6_vm_proofs_passed"] == "181/181"
+    assert out_c["total_adversarial_rejections"] == 103

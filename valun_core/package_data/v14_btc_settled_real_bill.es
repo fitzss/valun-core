@@ -290,11 +290,14 @@
                         val outCntOk   = outCntRaw >= 2 && outCntRaw <= 16 && targetVout >= 0L && targetVout < outCntRaw.toLong
 
                         if (outCntOk) {
-                          val afterOutputs = slots16.fold(((true, outCntOff + 1), (false, false)), { (st: ((Boolean, Int), (Boolean, Boolean)), idx: Int) =>
+                          // T2-01 (v0.9.4): Count EVERY OP_RETURN (0x6a) output in the BTC TX and enforce
+                          // `opRetCount == 1` alongside `matchedTag == true` so ONE BTC TX can NEVER commit
+                          // to 2..15 V14 bills via multiple OP_RETURN outputs!
+                          val afterOutputs = slots16.fold(((true, outCntOff + 1), ((false, false), 0)), { (st: ((Boolean, Int), ((Boolean, Boolean), Int)), idx: Int) =>
                             if (!st._1._1 || idx >= outCntRaw) st
                             else {
                               val off = st._1._2
-                              if (off + 9 > strippedTx.size) ((false, off), (false, false))
+                              if (off + 9 > strippedTx.size) ((false, off), ((false, false), 0))
                               else {
                                 val b7 = strippedTx.getOrElse(off + 7, 0.toByte)
                                 val b6 = strippedTx.getOrElse(off + 6, 0.toByte)
@@ -337,15 +340,17 @@
                                 val matchedPay =
                                   if (boundsOk && idx.toLong == targetVout) {
                                     sats >= minSats && outSpk == expectedSpk
-                                  } else st._2._1
+                                  } else st._2._1._1
                                 val matchedTag =
                                   if (boundsOk && sats == 0L && outSpk == expectedOpRet) true
-                                  else st._2._2
-                                ((boundsOk, nextOff), (matchedPay, matchedTag))
+                                  else st._2._1._2
+                                val isOpRet = boundsOk && outSpk.size >= 1 && outSpk.getOrElse(0, 0.toByte) == 106.toByte
+                                val nextOpRetCnt = if (isOpRet) st._2._2 + 1 else st._2._2
+                                ((boundsOk, nextOff), ((matchedPay, matchedTag), nextOpRetCnt))
                               }
                             }
                           })
-                          afterOutputs._1._1 && afterOutputs._2._1 && afterOutputs._2._2 && (afterOutputs._1._2 + 4 == strippedTx.size)
+                          afterOutputs._1._1 && afterOutputs._2._1._1 && afterOutputs._2._1._2 && afterOutputs._2._2 == 1 && (afterOutputs._1._2 + 4 == strippedTx.size)
                         } else false
                       } else false
                     } else false

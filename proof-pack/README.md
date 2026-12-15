@@ -38,8 +38,9 @@ python integrations/celaut/export_golden_vectors.py --verify-only
 ### Exact Artifacts
 - `contracts/v03r_anti_omission_reserve.es` (`869 B` ErgoTree)
 - `contracts/v03c_prepaid_channel.es` (`310 B` ErgoTree)
-- `contracts/COMPILED_MANIFEST.json`
-- `contracts/VM_EXECUTION_BENCHMARKS.json` (`14/14` live VM proofs)
+- `contracts/COMPILED_MANIFEST.json` (`19` compiled Ergo `6.0.8` covenants)
+- `contracts/VM_EXECUTION_BENCHMARKS.json` (`14/14` base VM proofs, including `5` base adversarial rejections)
+- `contracts/V12_BANK_VM_PROOFS.json` .. `contracts/V18_CYCLE_NETTING_VM_PROOFS.json` (`181/181` total unmodified Ergo `6.0.8` Sigma VM proofs across all 9 suites; `103` recorded V12–V18 hostile rejections break down transparently as **`101` explicit `TrivialProp(False)` script rejections + `1` additional signature gate (`V13` creditor sig) + `1` HTTP 400 parse/decode rejection (`V14` malformed pubkey)**, excluding the `5` base `VM_EXECUTION_BENCHMARKS.json` rejections)
 - `contracts/ERGO_TESTNET_LIVE_PROOFS.json` (**16 mined public Ergo Testnet transactions** confirmed at heights `695,084–695,087` + `5` adversarial rejections, independently cross-verified `16/16` on public Ergo `6.1.3` peer `http://176.9.15.237:9052`)
 - `contracts/ERGO6_CHAIN_PROOFS.json` (`16` mined Ergo `6.0.8` devnet transactions + `5` adversarial rejections with real `56 B / 88 B` Sigma proofs)
 - `contracts/BASIS_VS_V03R_VM_PROOF.json`

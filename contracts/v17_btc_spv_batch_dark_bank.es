@@ -269,7 +269,11 @@
         v14RelayId == canonicalRelay &&
         CONTEXT.dataInputs(0).tokens(0)._1 == canonicalRelay &&
         CONTEXT.dataInputs(0).tokens(0)._2 == 1L
-      val out0ToOwner = OUTPUTS(0).propositionBytes == proveDlog(ownerTreasuryPk).propBytes && OUTPUTS(0).value >= v14Box.value
+      val v14Hashes   = if (hasV14) v14Box.R7[Coll[Byte]].getOrElse(Coll[Byte]()) else Coll[Byte]()
+      val out0ToDebtor =
+        v14Hashes.size == 64 &&
+        blake2b256(OUTPUTS(0).propositionBytes) == v14Hashes.slice(0, 32) &&
+        OUTPUTS(0).value >= v14Box.value
 
       val btcBridgeOk =
         selfPreserved &&
@@ -277,7 +281,7 @@
         hasV14 &&
         v14UnexpOk &&
         relayMatch &&
-        out0ToOwner &&
+        out0ToDebtor &&
         selfOut.value >= SELF.value + 1000000L &&
         outMeta(3) == activeBills &&
         outMeta(4) == totalSettled + 1L &&
@@ -288,11 +292,18 @@
 
       sigmaProp(btcBridgeOk) && proveDlog(bankHotPk)
     } else if (action == 6.toByte) {
-      // Action 6: Co-Signed V17 Bill Split (`1 -> 2` authenticated bills, keeping activeBills & C_liab synced! T1-06!)
-      val hasSplitIo = INPUTS.size >= 2 && OUTPUTS.size >= 3
+      // Action 6: Hardened Co-Signed V17 Bill Split (T1-03 & T1-06 v0.9.4!):
+      //   - Enforces OUTPUTS.size <= 4 (vault + child0 + child1 + optional fee; blocks extra Path 1 payout boxes!)
+      //   - Enforces global billAuthId conservation across ALL OUTPUTS (`totalAuthOut == authSupplyIn + 1L`)
+      //   - Enforces 48x native L1 24-bit COR Pedersen range proofs (`var #4`) DIRECTLY inside V17 Bank Action 6
+      //     so child0 & child1 can NEVER carry negative-wrap commitments even if INPUTS(1) attempts cross-action desync!
+      val hasSplitIo = INPUTS.size >= 2 && INPUTS(0).id == SELF.id && OUTPUTS.size >= 3 && OUTPUTS.size <= 4
       val inBill     = if (hasSplitIo) INPUTS(1) else SELF
       val child0     = if (hasSplitIo) OUTPUTS(1) else selfOut
       val child1     = if (hasSplitIo) OUTPUTS(2) else selfOut
+      val totalAuthOut = OUTPUTS.flatMap({ (o: Box) => o.tokens }).fold(0L, { (acc: Long, t: (Coll[Byte], Long)) =>
+        if (t._1 == billAuthId) acc + t._2 else acc
+      })
       val splitAuthOk =
         hasSplitIo &&
         blake2b256(inBill.propositionBytes) == v17BillHash &&
@@ -303,15 +314,29 @@
         blake2b256(child1.propositionBytes) == v17BillHash &&
         child0.tokens == inBill.tokens &&
         child1.tokens == inBill.tokens &&
-        selfOut.tokens(1)._2 == authSupplyIn - 1L
+        selfOut.tokens(1)._2 == authSupplyIn - 1L &&
+        totalAuthOut == authSupplyIn + 1L
 
       val inC    = inBill.R6[GroupElement].getOrElse(groupGenerator)
       val c0     = child0.R6[GroupElement].getOrElse(groupGenerator)
       val c1     = child1.R6[GroupElement].getOrElse(groupGenerator)
+      val rangeBitsOpt = getVar[Coll[GroupElement]](4)
+      val rangeBits    = rangeBitsOpt.getOrElse(Coll[GroupElement]())
+      val bitsOk       = rangeBitsOpt.isDefined && rangeBits.size == 48
+      val rangeReconOk = if (bitsOk) {
+        val b0     = rangeBits.slice(0, 24)
+        val b1     = rangeBits.slice(24, 48)
+        val recon0 = b0.slice(1, 24).fold(b0(0), { (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci) })
+        val recon1 = b1.slice(1, 24).fold(b1(0), { (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci) })
+        recon0 == c0 && recon1 == c1
+      } else false
+
       val homOk  =
         inBill.R6[GroupElement].isDefined &&
         child0.R6[GroupElement].isDefined &&
         child1.R6[GroupElement].isDefined &&
+        bitsOk &&
+        rangeReconOk &&
         inC == c0.multiply(c1).multiply(var1Pt) &&
         cLiab == outLiab.multiply(var1Pt)
 
@@ -327,7 +352,14 @@
         outMeta(5) == btcSpvSettled &&
         outMeta(6) == lastSweepHeight
 
-      sigmaProp(coSplitOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
+      if (coSplitOk) {
+        val bitRangeZk = rangeBits.fold(sigmaProp(true), { (acc: SigmaProp, ci: GroupElement) =>
+          acc && (proveDlog(ci) || proveDlog(ci.multiply(negHu)))
+        })
+        bitRangeZk && proveDlog(var1Pt) && proveDlog(bankHotPk)
+      } else {
+        sigmaProp(false)
+      }
     } else {
       sigmaProp(false)
     }

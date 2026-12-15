@@ -1,0 +1,38 @@
+FROM caddy:2.9.1-alpine@sha256:cf1bd22f2415bc99b785ece1df2c49d32985ac4ac42d84df335be17350593693 AS caddy
+FROM python:3.12-slim@sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217
+
+ARG SOURCE_DATE_EPOCH=0
+ENV SOURCE_DATE_EPOCH=0 TZ=UTC LC_ALL=C.UTF-8 PYTHONHASHSEED=0 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONPATH=/app
+
+LABEL "tee.launch_policy.allow_cmd_override"="false"
+LABEL "tee.launch_policy.allow_env_override"="VALUN_NODE_NAME,VALUN_PUBLIC_URL,VALUN_ATTESTATION_AUDIENCE,VALUN_ERGO_NODE_URL,VALUN_ERGO_MAINNET_PRIMARY,VALUN_ERGO_MAINNET_SECONDARY,VALUN_ERGO_MAINNET_EXPLORER,VALUN_KMS_KEY_RESOURCE,VALUN_WIF_AUDIENCE,VALUN_SEALED_STATE_GCS_BUCKET,VALUN_SEALED_STATE_OBJECT,VALUN_TLS_DOMAIN,VALUN_TLS_MODE,VALUN_PUBLIC_PREVIEW_ONLY,VALUN_KEEPER_INTERVAL_SEC,VALUN_KEEPER_CUSHION_NANOERG"
+LABEL "tee.launch_policy.log_redirect"="never"
+LABEL "tee.launch_policy.allow_cgroups"="false"
+
+# Caddy binds directly to privileged port 443 in the single-tenant SEV-SNP
+# VM. Keep root to avoid installing capability tools from a mutable repository.
+# The Confidential Space launcher socket itself is accessible without root.
+USER root
+WORKDIR /app
+COPY --from=caddy --chown=0:0 --chmod=0755 /usr/bin/caddy /usr/bin/caddy
+COPY --chown=0:0 --chmod=0644 enclave/requirements-enclave.lock /app/enclave/requirements-enclave.lock
+RUN pip install --no-cache-dir --no-compile --require-hashes --only-binary=:all: --no-deps -r /app/enclave/requirements-enclave.lock \
+    && printf '/app\n' > /usr/local/lib/python3.12/site-packages/valun.pth \
+    && find /usr/local/lib/python3.12/site-packages -type d -name __pycache__ -prune -exec rm -rf {} + \
+    && find /usr/local/lib/python3.12/site-packages -type f \( -name '*.pyc' -o -name RECORD \) -delete \
+    && chown -hR 0:0 /usr/local/lib/python3.12/site-packages \
+    && find /usr/local/lib/python3.12/site-packages -type d -exec chmod 0755 {} + \
+    && find /usr/local/lib/python3.12/site-packages -type f -exec chmod 0644 {} + \
+    && find /usr/local/lib/python3.12/site-packages -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
+
+COPY --chown=0:0 --chmod=0644 pyproject.toml README.md LICENSE /app/
+COPY --chown=0:0 valun_core/ /app/valun_core/
+COPY --chown=0:0 enclave/ /app/enclave/
+COPY --chown=0:0 --chmod=0644 infra/gcp-enclave/Caddyfile /etc/caddy/Caddyfile
+RUN find /app /etc/caddy -type d -exec chmod 0755 {} + \
+    && find /app /etc/caddy -type f -exec chmod 0644 {} + \
+    && find /app -type f -name '*.sh' -exec chmod 0755 {} + \
+    && find /app /etc/caddy /usr/bin/caddy -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
+
+EXPOSE 443
+ENTRYPOINT ["/usr/local/bin/python", "-I", "/app/enclave/enclave_entrypoint.py"]
