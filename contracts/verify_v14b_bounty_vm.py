@@ -103,7 +103,7 @@ scorex {{
         )
         proc = subprocess.Popen(
             ["java", "-Xmx1G", "-jar", str(ERGO_JAR), "--mainnet", "-c", str(conf_path)],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         try:
             ready = False
@@ -263,13 +263,13 @@ scorex {{
                 0, {"0": sigma_byte(2)}, "PROVE_DLOG_COLD",
             ))
 
-            # 5. Action 3: Post-target permissionless surplus sweep STRICTLY to immutable ownerTreasuryPk (0B proof!)
+            # 5. Action 3: Post-target permissionless surplus sweep STRICTLY to immutable ownerTreasuryPk (NEW-01 hardened!)
             cases.append(_eval(
                 "pos_action3_post_target_immutable_treasury_sweep_0B",
-                [_bounty_box(5_000_000, hw_h=max_target, paid=2204)],
+                [_bounty_box(52_000_000, hw_h=max_target, paid=2204)],
                 [
                     _bounty_box(1_000_000, hw_h=max_target, paid=2204, tx_id_hex="61" * 32),
-                    _box(3_000_000, OWNER_TREASURY_ERGO_TREE_HEX, 1_938_270, "62" * 32),
+                    _box(50_000_000, OWNER_TREASURY_ERGO_TREE_HEX, 1_938_270, "62" * 32),
                     _box(1_000_000, ERGO_MINER_FEE_TREE_HEX, 1_938_270, "63" * 32),
                 ],
                 0, {"0": sigma_byte(3)}, "TRUE",
@@ -367,11 +367,47 @@ scorex {{
             # 14. Post-target treasury sweep redirecting payout to attacker address rejected!
             cases.append(_eval(
                 "adv9_treasury_sweep_redirect_to_attacker_rejected",
-                [_bounty_box(5_000_000, hw_h=max_target, paid=2204)],
+                [_bounty_box(52_000_000, hw_h=max_target, paid=2204)],
                 [
                     _bounty_box(1_000_000, hw_h=max_target, paid=2204, tx_id_hex="81" * 32),
-                    _box(3_000_000, p2pk_ergo_tree_hex(attacker_kp.pubkey), 1_938_270, "82" * 32),
+                    _box(50_000_000, p2pk_ergo_tree_hex(attacker_kp.pubkey), 1_938_270, "82" * 32),
                     _box(1_000_000, ERGO_MINER_FEE_TREE_HEX, 1_938_270, "83" * 32),
+                ],
+                0, {"0": sigma_byte(3)}, "FALSE",
+            ))
+
+            # 15. NEW-01 CRITICAL Exploit: Diverting Action 3 out2 to attacker P2PK instead of canonical minerFeeHash -> REJECTED!
+            cases.append(_eval(
+                "adv10_new01_action3_divert_out2_to_attacker_rejected",
+                [_bounty_box(52_000_000, hw_h=max_target, paid=2204)],
+                [
+                    _bounty_box(1_000_000, hw_h=max_target, paid=2204, tx_id_hex="84" * 32),
+                    _box(50_000_000, OWNER_TREASURY_ERGO_TREE_HEX, 1_938_270, "85" * 32),
+                    _box(1_000_000, p2pk_ergo_tree_hex(attacker_kp.pubkey), 1_938_270, "86" * 32),
+                ],
+                0, {"0": sigma_byte(3)}, "FALSE",
+            ))
+
+            # 16. NEW-01 CRITICAL Exploit: Action 3 83.33% / excessive fee ratio siphon (`out1 < out2 * 50`) -> REJECTED!
+            cases.append(_eval(
+                "adv11_new01_action3_excessive_fee_ratio_siphon_rejected",
+                [_bounty_box(7_000_000, hw_h=max_target, paid=2204)],
+                [
+                    _bounty_box(1_000_000, hw_h=max_target, paid=2204, tx_id_hex="87" * 32),
+                    _box(1_000_000, OWNER_TREASURY_ERGO_TREE_HEX, 1_938_270, "88" * 32),
+                    _box(5_000_000, ERGO_MINER_FEE_TREE_HEX, 1_938_270, "89" * 32),
+                ],
+                0, {"0": sigma_byte(3)}, "FALSE",
+            ))
+
+            # 17. NEW-01 Exploit: Action 3 partial chained sweep (`out0 > minReserveFloor`) -> REJECTED!
+            cases.append(_eval(
+                "adv12_new01_action3_partial_chained_sweep_rejected",
+                [_bounty_box(55_000_000, hw_h=max_target, paid=2204)],
+                [
+                    _bounty_box(4_000_000, hw_h=max_target, paid=2204, tx_id_hex="8a" * 32),
+                    _box(50_000_000, OWNER_TREASURY_ERGO_TREE_HEX, 1_938_270, "8b" * 32),
+                    _box(1_000_000, ERGO_MINER_FEE_TREE_HEX, 1_938_270, "8c" * 32),
                 ],
                 0, {"0": sigma_byte(3)}, "FALSE",
             ))
@@ -401,7 +437,7 @@ scorex {{
                 "ergo_tree_bytes": ergo_tree_bytes,
                 "ergo_tree_blake2b256": ergo_tree_hash,
                 "p2s_address": p2s_addr,
-                "notes": "V14B Permissionless Self-Subsidizing Bitcoin PoW Relay Tip-Bounty Covenant (0B claim/top-up/sweep; 14/14 Ergo 6.0.8 VM proofs, 9 exploits rejected)",
+                "notes": "V14B Permissionless Self-Subsidizing Bitcoin PoW Relay Tip-Bounty Covenant (NEW-01 hardened Action 3; 17/17 Ergo 6.0.8 VM proofs, 12 exploits rejected)",
             }
             man_txt = json.dumps(manifest, indent=2) + "\n"
             MANIFEST_PATH.write_text(man_txt, encoding="utf-8")

@@ -1180,17 +1180,20 @@ class DirectPeerTransport:
             get_attestation = self._get_attestation
             handle_bank_post = self._on_bank_post
             concurrency_sem = threading.BoundedSemaphore(12)
+            get_concurrency_sem = threading.BoundedSemaphore(24)
             rate_lock = threading.Lock()
             rate_hits: dict[str, list[float]] = {}
 
-            def _check_heavy_rate_limit(client_ip: str, path: str) -> bool:
+            def _check_heavy_rate_limit(client_ip: str, path: str, *, is_direct_localhost: bool = False) -> bool:
                 if not (
                     path.startswith("/bank/mainnet/")
+                    or path.startswith("/bank/privacy/zk-solvency")
+                    or path.startswith("/bank/privacy/zk-range-proof")
                     or path.startswith("/bank/privacy/zk-dark-clear")
                     or path.startswith("/bank/privacy/zk-cycle-net")
                 ):
                     return True
-                if client_ip in ("127.0.0.1", "::1"):
+                if is_direct_localhost:
                     return True
                 now_m = time.monotonic()
                 with rate_lock:
@@ -1260,6 +1263,15 @@ class DirectPeerTransport:
                     self.do_GET()
 
                 def do_GET(self) -> None:
+                    if not get_concurrency_sem.acquire(blocking=False):
+                        self._send_json(503, {"ok": False, "error": "E_SERVER_BUSY"})
+                        return
+                    try:
+                        self._do_get_inner()
+                    finally:
+                        get_concurrency_sem.release()
+
+                def _do_get_inner(self) -> None:
                     path = urllib.parse.urlsplit(self.path).path
                     if path == "/valun/p2p/card":
                         try:
@@ -1319,9 +1331,9 @@ class DirectPeerTransport:
                                 "title": "Valun Core Autonomous Clearing Bank & P2P API",
                                 "version": _pkg_ver,
                                 "description": (
-                                    "REST + CBOR API for Valun Core v0.9.3: live Ergo Mainnet V12-V17 vaults, "
-                                    "zero-knowledge dark-pool range/solvency proofs, Bitcoin-SPV header relay, "
-                                    "V14B gasless tip-bounty, and signed Proof-of-Reserves."
+                                    f"REST + CBOR API for Valun Core v{_pkg_ver}: live Ergo Mainnet V12-V18 vaults, "
+                                    "zero-knowledge dark-pool range/solvency/cycle-netting proofs, Bitcoin-SPV header relay, "
+                                    "V14B gasless tip-bounty, AMD SEV-SNP TEE attestation, and signed Proof-of-Reserves."
                                 ),
                                 "license": {"name": "MIT", "url": "https://github.com/fitzss/valun-core/blob/main/LICENSE"},
                             },
@@ -1473,8 +1485,11 @@ class DirectPeerTransport:
                         self._send_json(400, {"ok": False, "error": "E_DUPLICATE_CONTENT_LENGTH"})
                         return
                     path = urllib.parse.urlsplit(self.path).path
-                    client_ip = str((self.client_address or ("", 0))[0])
-                    if not _check_heavy_rate_limit(client_ip, path):
+                    raw_peer_ip = str((self.client_address or ("", 0))[0])
+                    fly_client_ip = str(self.headers.get("Fly-Client-IP") or "").strip()
+                    client_ip = fly_client_ip or raw_peer_ip
+                    is_direct_localhost = raw_peer_ip in ("127.0.0.1", "::1") and not fly_client_ip
+                    if not _check_heavy_rate_limit(client_ip, path, is_direct_localhost=is_direct_localhost):
                         self._send_json(429, {"ok": False, "error": "E_RATE_LIMITED"})
                         return
                     if (

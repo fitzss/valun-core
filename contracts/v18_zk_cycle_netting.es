@@ -68,7 +68,13 @@
   val selfR7       = SELF.R7[Coll[Long]].getOrElse(Coll[Long]())
   val selfR8       = SELF.R8[Coll[Byte]].getOrElse(Coll[Byte]())
 
-  val selfR4Ok     = if (selfR4.size == 66) (selfR4.slice(0, 33) != selfR4.slice(33, 66)) else false
+  val selfR4Ok     = if (selfR4.size == 66) {
+    val d0 = selfR4(0)
+    val c0 = selfR4(33)
+    (d0 == 2.toByte || d0 == 3.toByte) &&
+    (c0 == 2.toByte || c0 == 3.toByte) &&
+    (selfR4.slice(0, 33) != selfR4.slice(33, 66))
+  } else false
   val selfR7Ok     = if (selfR7.size == 4) (selfR7(1) >= 1000000L && selfR7(2) >= 0L) else false
 
   val selfShapeOk  =
@@ -130,7 +136,13 @@
         val r7 = inB.R7[Coll[Long]].getOrElse(Coll[Long]())
         val r8 = inB.R8[Coll[Byte]].getOrElse(Coll[Byte]())
         val tokOk = if (inB.tokens.size == 1) (inB.tokens(0) == SELF.tokens(0)) else false
-        val r4Ok  = if (r4.size == 66) (r4.slice(0, 33) != r4.slice(33, 66)) else false
+        val r4Ok  = if (r4.size == 66) {
+          val d0 = r4(0)
+          val c0 = r4(33)
+          (d0 == 2.toByte || d0 == 3.toByte) &&
+          (c0 == 2.toByte || c0 == 3.toByte) &&
+          (r4.slice(0, 33) != r4.slice(33, 66))
+        } else false
         val r7Ok  = if (r7.size == 4) (r7(0) > HEIGHT.toLong && r7(1) >= 1000000L && r7(2) >= 0L) else false
         inB.propositionBytes == SELF.propositionBytes &&
         tokOk &&
@@ -325,8 +337,10 @@
     if (!singleBoxOk) {
       sigmaProp(false)
     } else {
-      val debPk      = decodePoint(selfR4.slice(0, 33))
-      val credPk     = decodePoint(selfR4.slice(33, 66))
+      val safeDeb    = if (singleBoxOk && selfR4Ok) selfR4.slice(0, 33) else groupGenerator.getEncoded
+      val safeCred   = if (singleBoxOk && selfR4Ok) selfR4.slice(33, 66) else groupGenerator.getEncoded
+      val debPk      = decodePoint(safeDeb)
+      val credPk     = decodePoint(safeCred)
       val out0       = OUTPUTS(0)
       val maturityOk =
         HEIGHT.toLong >= selfR7(0) &&

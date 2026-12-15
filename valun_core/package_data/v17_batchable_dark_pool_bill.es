@@ -43,14 +43,25 @@
   val var2Long = var2Opt.getOrElse(0L)
 
   if (action == 1.toByte) {
-    // Path 1: Batchable Selective Pedersen Opening & Dedicated Per-Bill Payout Verification (T1-03 #3!)
-    // Zero `out0.R4..R9` reads on OUTPUTS(0); verifies dedicated payout box at `OUTPUTS(payoutOutIdx)`!
+    // Path 1: Batchable Selective Pedersen Opening & Dedicated Per-Bill Payout Verification (T1-03 v0.9.4!)
+    //   - Verifies dedicated payout box at `OUTPUTS(payoutOutIdx)` (`pIdx >= 1`, `R4 == SELF.id`, `0` tokens).
+    //   - When carrying `billAuthId` (`SELF.tokens.size == 1`), strictly requires `OUTPUTS(0).tokens(1)._2 > INPUTS(0).tokens(1)._2`
+    //     (reclaiming `billAuthId` back into the V17 Bank Vault -> 100% mutually exclusive with Action 6 which decrements it!).
     val pIdxOpt  = getVar[Int](3)
     val pIdx     = pIdxOpt.getOrElse(-1)
     val pIdxOk   = pIdxOpt.isDefined && pIdx >= 1 && pIdx < OUTPUTS.size
     val pOut     = if (pIdxOk) OUTPUTS(pIdx) else OUTPUTS(0)
     val pOutTag  = if (pIdxOk) pOut.R4[Coll[Byte]].getOrElse(Coll[Byte]()) else Coll[Byte]()
     val safeOpen = if (var2Long > 0L) var2Long else 1L
+    val authReclaimedOk = if (SELF.tokens.size >= 1) (
+      SELF.tokens.size == 1 &&
+      INPUTS(0).tokens.size == 2 &&
+      OUTPUTS(0).tokens.size == 2 &&
+      OUTPUTS(0).propositionBytes == INPUTS(0).propositionBytes &&
+      INPUTS(0).tokens(1)._1 == SELF.tokens(0)._1 &&
+      OUTPUTS(0).tokens(1)._1 == SELF.tokens(0)._1 &&
+      OUTPUTS(0).tokens(1)._2 > INPUTS(0).tokens(1)._2
+    ) else true
 
     val openedOk =
       shapeValid &&
@@ -58,6 +69,7 @@
       var2Opt.isDefined &&
       var2Long > 0L &&
       pIdxOk &&
+      authReclaimedOk &&
       pOut.propositionBytes != SELF.propositionBytes &&
       pOut.tokens.size == 0 &&
       pOut.value >= var2Long &&

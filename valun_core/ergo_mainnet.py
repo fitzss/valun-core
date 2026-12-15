@@ -88,6 +88,10 @@ LEGACY_V092_V15_BILL_TREE_HASH = "6703ddd706d26186ef345788b94c13d38cff04992ee546
 LEGACY_V092_V16_BANK_TREE_HASH = "44ae513b37bdd2f14e79b92a396c7ea2f48eec28a650be7a42fa4c6101dcd2e7"
 LEGACY_V092_V17_BANK_TREE_HASH = "ad71a0a4f655977ff42cc8b06dca79828b019fc531185b1c79c5167b68d332da"
 LEGACY_V092_V17_BILL_TREE_HASH = "0f696fe3afdc0b1926c5fae16110d52fd3e5d3189efc9a2bf82da1b952938e84"
+LEGACY_V092_V14B_BOUNTY_TREE_HASH = "0abc81f28181daf4451f05479f480025f3d85c0d5c782c52e4d808398c6ce354"
+LEGACY_V092_V14B_BOUNTY_P2S = (
+    "3wrpGQPFPK4vwYGeAJFXeMHsURTQdLgkEUFfhNsnmpJyKq3quhCkdW5iYQpYGXhWW8wTo5TExnggBtnqFsZuggwWYEqbHtk74ztE5Gn88QEyjzf9q5CMrWZfSqYwCmTj4JVbwyXn8CiLXr55QZ7VzuCE9f15V4izYpMbELJruZvCoNE7jA2aFje1Jgy3PKJAx4TTL69juLeTiBeNkVcN48rWmaPh24W1g3XU7N7BXS1pyNL6mWqtU8JnSdcRhfJiGZhkvGRELD3vr3HbscXJuUFQL3MGutU4X5sSxpcBoA7tcibYL5wdr78fQGu6apoLYoHdzwaNWUeKKzYrrjCzkSzf8NEMswrg6HZt35s9Hc7xU3NqFP6DC2dRmrqAxpMdkoas9mfAUvLabHE8dsa1Y51T6ByDmdJoqiKbFTDenixHeiV5gXpz8Q9pcyBdaMhmKMPnQKRExWGqyaaj1D1Bmq34KrZU5gnJMghvzY4DSgSmCTobAe5e3cUX9qXA41m5MykeSVi8oumhwbyFcqMHNTZpPAm5AMNotxGuwwWmv4tE5QtGWVa5qiajgBnd8yvbd9XSEpCLi3XTqVWyagYxASs5t45zsn61XDiJwGisyY2TYeTYyH8rUozUk5SzBDrBvtFdX2HjRQ2cHtzqd63mD2TPWt9d4mRVTAFd5zvBZPk1xFRKC4equSDHGLvxXTYLV97us2zQzLsszZ83Yw5vb2sWaEop8q51GbaZbVjw4wA5dvHmx6GVwZuKGrA55tDF49q5vbbbPaEqaGWiCu7gXL9fCT8MFHy8WdHXViVQa2aB2TqXvWPDwbENFQy4Nf7ZCvZmGVybfFYTSdehVYBybEz15Avm4bRJy1eTeaZUNUhDk4yX6tuzT2DcTaLriUTANCPuReEh4mtPiyGRy59CzqWKqtnJZTFwvuzf67wpoUqYfToUV9MtcRzEaTjnK7UWUs75itbQRUmHiWt1SAi35cVKMFkdiEkjRcrRxAPkVY111Cr4ujRznyTnWq7v2ZNxX9QH8v9tL1uHLStEgTkDZTYbvRMRMDkMEZvcacjoEBZrxKLqpKiKhVWpjgHDucBpw77SvLZt5cuPgwee4dK5mRBAZXbHv1aW3iRTfKbzJ21L4LU5BjAUuhCxVrvwYnn6eWGtR9wYLqBmrqDaQtGCnKNtzaBF9WzRXL7Xwkk4L7EE5nWScmKYmkVVJTmWPT1xZJof7rpBJiweXiGHVZ1e3QrbLbVedG1a8RjPz9gfB2M1qK4MLc8cRzSkZEvHru9Pqu"
+)
 LEGACY_V092_V15_BILL_P2S = (
     "AzdVEqgACcHFByMg4mXcEVhxcPH93qNdoSwmDC9yx9Feu1E1KsbvFce6ju669cXkvNjLWR8u1TLN6zEhZXzye6YD5B7JLS7DbZPZ1tphwhUtgDm9dnefD9QCXs9jtK9NBBdLSZRDZoNQC89e596XJp7TiFCQp82A7q3wUm11GemaydQcxkfrQARcekk1YuXN6T6jVv7ExTfTaC8jX7LpcY1buFwYmwDi7xAgcJz3gFMG3h91WbxhBRVT4ymKQwaBEBDN6RTMP398nnbfnuAdPF2RjevHS3xY8y5CHDApVrc9X2enimePkb8wsFqNwvgtjbdgPTGHeTSoxW2sJy5HrbZcwhM1wfWjKNyTcSnKhVSsE4Zc4GcwjtsLSbcNgj9ak1DaNCs2bMFSWGjCrjb14BGF5ZVPT6Sn4khy5DX5rzqJyaSSRQC5rGFMe8WYCB6ZxFC5aGHUG8f9WjJryyNLL6tqkUD8fHaR5wPfjmJsoDwBjhZCNttspzVrfht5njyJdcfiL5erk1vrkshcUf6GJdTdDKsQd9kgNPVmwUnSMSP7LiB9mrRUVbE1H5h2ZQzsTKB3vnuMJVTrBrkdL5j7rPuhiG2PVFtzX1Ut9MW4PcjEXw1h2iq6CDmoZi71pc2Q1d5aBoSmcQaWtHrF94a5ViKKBKX68Liccf3Ep1TtSwDudPW6R6F2mytcg8HDf53Cdb7ymiLWjnpKkCPua4N3ArdxP8JoFC5U8uiCst3Ewz8kqiuYtboUkYD8o2HMnHeJsr4Z771VjvLqVjziKbpmFZcwinQkocSjUpeXV6QSVoD75WJrT9tG6QRNvSdqUDb7e8QfNPFbk5e9L7ApA2U5XaS3pMmcN8EcP4RDG9jYDeNSuNYFGcvWyyBC2xSSXmEcEcJCNeXtC26GrKAhT9TAT8DucmrDAoHXRejUS2fTjbKGuC2MN9JgQBmsQn3da2xMCT4nEY9qt5czNRVSNM8tnJWBLzUypzzSPTnWF6HiTFmHV8XvWB1Z8nT1QTFFgLM87FqTo6H6vXZCd63itwKU85xnWCvN9Fj"
 )
@@ -1136,15 +1140,29 @@ class ErgoMainnetClient:
             except Exception:
                 pass
             if fallback_addr:
-                # Only keep boxes carrying a singleton NFT (amount == 1) when scanning P2S fallback
+                # T4-02: Only keep boxes carrying the EXACT canonical singleton token_id (amount == 1)
+                # so attacker junk NFTs (amount == 1, arbitrary tokenId) can NEVER spoof canonical vaults!
+                tid_norm = str(token_id).strip().lower()
                 raw = _safe_boxes(fallback_addr)
                 filtered = [
                     b
                     for b in raw
-                    if any(int(a.get("amount", 0)) == 1 for a in (b.get("assets") or []))
+                    if any(
+                        str(a.get("tokenId", "")).strip().lower() == tid_norm and int(a.get("amount", 0)) == 1
+                        for a in (b.get("assets") or [])
+                    )
                 ]
                 return filtered
             return []
+
+        def _safe_v14b_bounty_boxes() -> list[dict[str, Any]]:
+            seen: dict[str, dict[str, Any]] = {}
+            for addr in (self.v14b_bounty_meta["p2s_address"], LEGACY_V092_V14B_BOUNTY_P2S):
+                for b in _safe_boxes(addr):
+                    bid = str(b.get("boxId", ""))
+                    if bid:
+                        seen[bid] = b
+            return list(seen.values())
 
         def _safe_relay_boxes() -> list[dict[str, Any]]:
             return _safe_token_boxes(
@@ -1178,7 +1196,7 @@ class ErgoMainnetClient:
             f_v13b = pool.submit(_safe_boxes, self.v13_bill_meta["p2s_address"])
             f_v13p = pool.submit(_safe_boxes, self.v13_pool_meta["p2s_address"])
             f_v14r = pool.submit(_safe_relay_boxes)
-            f_v14b = pool.submit(_safe_boxes, self.v14b_bounty_meta["p2s_address"])
+            f_v14b = pool.submit(_safe_v14b_bounty_boxes)
             f_v14 = pool.submit(_safe_boxes, self.v14_btc_bill_meta["p2s_address"])
             f_v15b = pool.submit(_safe_v15_bill_boxes)
             f_v15v = pool.submit(
@@ -1254,7 +1272,13 @@ class ErgoMainnetClient:
         decoded_v14_relays = [decode_btc_header_relay_box(b) for b in v14_relay_raw]
         valid_v14_relays = [r for r in decoded_v14_relays if r.get("valid_btc_header_relay")]
         decoded_v14b_bounties = [decode_v14b_bounty_box(b) for b in v14b_bounty_raw]
-        valid_v14b_bounties = [b for b in decoded_v14b_bounties if b.get("valid_v14b_bounty")]
+        valid_v14b_bounties = [
+            b
+            for b in decoded_v14b_bounties
+            if b.get("valid_v14b_bounty")
+            and str(b.get("relay_nft_id", "")).lower() == CANONICAL_MAINNET_RELAY_NFT_ID
+            and bool(b.get("owner_treasury_pinned"))
+        ]
         decoded_v14_bills = [decode_v14_btc_bill_box(b) for b in v14_raw]
         valid_v14_bills = [b for b in decoded_v14_bills if b.get("valid_v14_btc_bill")]
         decoded_v15_vaults = [
@@ -1283,12 +1307,12 @@ class ErgoMainnetClient:
         ignored_dust_boxes = 0
 
         def _is_canonical_singleton_vault(decoded_box: dict[str, Any], valid_flag: str) -> bool:
-            """Filter out unsolicited P2S dust spam boxes so 0.001 ERG junk can NEVER trip invariants_clean (T4-02)."""
-            if decoded_box.get(valid_flag):
-                return True
+            """Filter out unsolicited P2S dust & junk-NFT spoof boxes so attackers NEVER trip invariants_clean (T4-02)."""
+            _ = valid_flag
             assets = decoded_box.get("assets") or []
             return any(
-                str(a.get("tokenId", "")).lower() in CANONICAL_SINGLETON_VAULT_NFTS and int(a.get("amount", 0)) == 1
+                str(a.get("tokenId", "")).strip().lower() in CANONICAL_SINGLETON_VAULT_NFTS
+                and int(a.get("amount", 0)) == 1
                 for a in assets
             )
 
@@ -1398,7 +1422,7 @@ class ErgoMainnetClient:
             "live_v13_bills": decoded_v13_bills,
             "live_v13_pools": decoded_v13_pools,
             "live_btc_header_relays": decoded_v14_relays,
-            "live_v14b_bounty_vaults": decoded_v14b_bounties,
+            "live_v14b_bounty_vaults": valid_v14b_bounties,
             "live_v14_btc_bills": decoded_v14_bills,
             "live_v15_solvency_vaults": decoded_v15_vaults,
             "live_v15_dark_bills": decoded_v15_bills,

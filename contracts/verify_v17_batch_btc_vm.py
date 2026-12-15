@@ -1,7 +1,7 @@
 """Formal & Adversarial Ergo 6.0.8 Sigma VM Verification for Hardened V17 Multi-Bill Batch Dark-Pool Clearing Bank,
 V17 Batchable Dark-Pool Bill, and Hardened V14 <-> V17 Bitcoin-SPV Clearing Bridge (Operation Ironclad)!
 
-Verifies 30 real Sigma VM scenarios (11 strictly balanced cross-contract happy paths + 19 adversarial exploit
+Verifies 33 real Sigma VM scenarios (12 strictly balanced cross-contract happy paths + 21 adversarial exploit
 rejections) inside unmodified `ergo-6.0.8.jar` `/script/executeWithContext`:
   - T1-03: Vault-originated `billAuthTokenId` + native L1 24-bit `COR` range proofs (48 CORs on 2-bill batch!) +
            dedicated per-bill `R4 == SELF.id` payout outputs in V17 Bill Path 1!
@@ -206,6 +206,17 @@ def main() -> int:
     bill_neg = dict(bill_a, additionalRegisters=dict(bill_a["additionalRegisters"], R6=sigma_group_element(c_neg)))
     fake_neg_bits = build_l1_range24_bit_commitments(2_500_000, r_neg)
 
+    # T1-03 (v0.9.4 Lane 4 exploit): Negative-wrap Action 6 split children (-2.0M mod N + 3.0M == 1.0M bill_a)
+    c_sp0_neg, r_sp0_neg = fast_pedersen_commit((N - 2_000_000) % N, 441100)
+    c_sp1_big, r_sp1_big = pedersen_commit(3_000_000, 442200)
+    dr_split_neg_int = (r_a - r_sp0_neg - r_sp1_big) % N
+    dr_split_neg_kp = KeyPair.from_secret(dr_split_neg_int.to_bytes(32, "big"))
+    c_after_split_neg, _ = pedersen_commit(2_500_000, (r_batch - dr_split_neg_int) % N)
+    sp0_neg = dict(sp0, additionalRegisters=dict(sp0["additionalRegisters"], R6=sigma_group_element(c_sp0_neg)))
+    sp1_big = dict(sp1, additionalRegisters=dict(sp1["additionalRegisters"], R6=sigma_group_element(c_sp1_big)))
+    fake_sp0_neg_bits = build_l1_range24_bit_commitments(2_000_000, r_sp0_neg)
+    bits_sp1_big = build_l1_range24_bit_commitments(3_000_000, r_sp1_big)
+
     def make_v17_box(
         val: int,
         active: int,
@@ -327,6 +338,25 @@ def main() -> int:
     )
     v14_attacker_release_out = make_ergo_box(
         value=5_000_000, ergo_tree_hex=p2pk_ergo_tree_hex(attacker_kp.pubkey), creation_height=h_cur, assets=v14_tokens, tx_id_hex="d5" * 32, index=0
+    )
+    # T4-06 + T1-05 coexistence: V14 bill with external debtor (not ownerTreasuryPk) in R7[0..32]
+    ext_debtor_kp = KeyPair.from_seed(b"v17-external-v14-debtor")
+    ext_debtor_tree = p2pk_ergo_tree_hex(ext_debtor_kp.pubkey)
+    ext_debtor_prop_hash = blake2b256(bytes.fromhex(ext_debtor_tree))
+    v14_bill_ext_debtor = make_ergo_box(
+        value=5_000_000, ergo_tree_hex=v14_bill_tree, creation_height=h_cur - 20, assets=v14_tokens,
+        registers={
+            "R4": sigma_coll_byte(expected_spk),
+            "R5": sigma_coll_long([paid_sats, 6, btc_height - 1, h_cur + 500, 0]),
+            "R6": sigma_coll_byte(ext_debtor_kp.pubkey + agent_kp.pubkey),
+            "R7": sigma_coll_byte(ext_debtor_prop_hash + agent_prop_hash),
+            "R8": sigma_coll_byte(bytes.fromhex(relay_nft)),
+            "R9": sigma_coll_byte(work_pred_bridge),
+        },
+        tx_id_hex="da" * 32, index=0,
+    )
+    v14_ext_debtor_release_out = make_ergo_box(
+        value=5_000_000, ergo_tree_hex=ext_debtor_tree, creation_height=h_cur, assets=v14_tokens, tx_id_hex="db" * 32, index=0
     )
     # T1-05: Strict +1M ERG reserve growth on Action 5 (`7.5M -> 8.5M`), BALANCED with 2.0M sponsor (14.5M == 14.5M!)
     v17_after_btc = make_v17_box(8_500_000, 0, 1, 1, c0, avl0, auth_supply=101, tx_hex="d6" * 32, idx=1)
@@ -480,12 +510,16 @@ def main() -> int:
             self_box=v17_gen, inputs=btc_bridge_inputs, outputs=[v14_attacker_release_out, v17_after_btc, fee_box], data_inputs=[relay_box],
             extension={"0": sigma_byte(5)},
         ), lambda v: assert_sigma_prop_exact(v, expect_trivial=False)),
+        ("v17_action5_external_debtor_btc_spv_bridge_t4_06", v17_bank_src, 1, True, _ctx(
+            self_box=v17_gen, inputs=[v14_bill_ext_debtor, v17_gen, sponsor_2m], outputs=[v14_ext_debtor_release_out, v17_after_btc, fee_box], data_inputs=[relay_box],
+            extension={"0": sigma_byte(5)},
+        ), lambda v: assert_sigma_prop_exact(v, exact_single_dlog=hot_kp.pubkey.hex())),
 
-        # 28..30: Action 6 + V17 Bill Path 0 Vault-Co-Signed ZK Split + T1-06 exploit!
+        # 29..33: Action 6 + V17 Bill Path 0 Vault-Co-Signed ZK Split + T1-03 & T1-06 exploits!
         ("v17_action6_cosigned_bill_split_bank_input0", v17_bank_src, 1, True, _ctx(
             self_box=v17_active2, inputs=cosplit_inputs, outputs=cosplit_outputs,
-            extension={"0": sigma_byte(6), "1": sigma_group_element(dr_split_kp.pubkey)},
-        ), lambda v: assert_sigma_prop_exact(v, required_dlogs={dr_split_kp.pubkey.hex(), hot_kp.pubkey.hex()})),
+            extension={"0": sigma_byte(6), "1": sigma_group_element(dr_split_kp.pubkey), "4": sigma_coll_group_element(bits_sp0 + bits_sp1)},
+        ), lambda v: assert_sigma_prop_exact(v, required_dlogs={dr_split_kp.pubkey.hex(), hot_kp.pubkey.hex()}, min_cor_count=48)),
         ("v17_bill_path0_cosigned_split_range24_input1", v17_bill_src, 1, True, _ctx(
             self_box=bill_a, inputs=cosplit_inputs, outputs=cosplit_outputs,
             extension={"0": sigma_byte(0), "1": sigma_group_element(dr_split_kp.pubkey), "4": sigma_coll_group_element(bits_sp0 + bits_sp1)},
@@ -493,6 +527,16 @@ def main() -> int:
         ("adv19_t1_06_bill_path0_standalone_split_rejected", v17_bill_src, 1, False, _ctx(
             self_box=bill_a, inputs=[bill_a, sponsor_15m], outputs=[sp0, sp1, fee_box],
             extension={"0": sigma_byte(0), "1": sigma_group_element(dr_split_kp.pubkey), "4": sigma_coll_group_element(bits_sp0 + bits_sp1)},
+        ), lambda v: assert_sigma_prop_exact(v, expect_trivial=False)),
+        ("adv20_t1_03_action6_negative_wrap_bypass_bank_rejected", v17_bank_src, 1, False, _ctx(
+            self_box=v17_active2, inputs=cosplit_inputs,
+            outputs=[make_v17_box(7_500_000, 3, 0, 0, c_after_split_neg, avl1, auth_supply=98, tx_hex="f9" * 32), sp0_neg, sp1_big, fee_box],
+            extension={"0": sigma_byte(6), "1": sigma_group_element(dr_split_neg_kp.pubkey), "4": sigma_coll_group_element(fake_sp0_neg_bits + bits_sp1_big)},
+        ), lambda v: assert_sigma_prop_exact(v, expect_trivial=False)),
+        ("adv21_t1_03_bill_path1_cross_action_pidx3_with_action6_rejected", v17_bill_src, 1, False, _ctx(
+            self_box=bill_a, inputs=cosplit_inputs,
+            outputs=[v17_after_split, sp0_neg, sp1_big, make_ergo_box(value=1_000_000, ergo_tree_hex=OWNER_TREASURY_ERGO_TREE_HEX, creation_height=h_cur, registers={"R4": sigma_coll_byte(bytes.fromhex(bill_a["boxId"]))}, tx_id_hex="fa" * 32, index=3)],
+            extension={"0": sigma_byte(1), "1": sigma_group_element(r_a_pt), "2": sigma_long(1_000_000), "3": sigma_int(3)},
         ), lambda v: assert_sigma_prop_exact(v, expect_trivial=False)),
     ]
 

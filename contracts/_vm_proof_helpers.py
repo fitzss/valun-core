@@ -172,12 +172,13 @@ def build_op_return_btc_tx_and_merkle(
     work_pred_hash32: bytes,
     include_op_return: bool = True,
     override_op_return_tag32: bytes | None = None,
+    extra_op_returns: list[bytes] | None = None,
 ) -> dict[str, Any]:
     """Construct a consensus-valid stripped Bitcoin TX + paired coinbase + Merkle tree (depth 2) with V14 OP_RETURN tag."""
     tag32 = override_op_return_tag32 if override_op_return_tag32 is not None else blake2b256(bill_box_id32 + work_pred_hash32)
     op_ret_spk = b"\x6a\x20" + tag32  # OP_RETURN PUSH32 <32B tag>
 
-    # Valid stripped payment TX (version 2, 1 input, 2 outputs: pay + OP_RETURN, locktime 0)
+    # Valid stripped payment TX (version 2, 1 input, 1+ outputs, locktime 0)
     prev_out = blake2b256(b"btc-prev-funding-outpoint")
     tx_buf = bytearray()
     tx_buf.extend(struct.pack("<I", 2))  # version
@@ -186,16 +187,18 @@ def build_op_return_btc_tx_and_merkle(
     tx_buf.extend(struct.pack("<I", 0))  # vout 0
     tx_buf.append(0)  # empty scriptSig (SegWit stripped)
     tx_buf.extend(struct.pack("<I", 0xFFFFFFFD))  # sequence
+    extra_list = list(extra_op_returns or [])
+    out_cnt = 1 + (1 if include_op_return else 0) + len(extra_list)
+    tx_buf.append(out_cnt)
+    tx_buf.extend(struct.pack("<Q", paid_sats))
+    tx_buf.extend(_encode_cs(len(expected_spk)) + expected_spk)
     if include_op_return:
-        tx_buf.append(2)  # 2 outputs
-        tx_buf.extend(struct.pack("<Q", paid_sats))
-        tx_buf.extend(_encode_cs(len(expected_spk)) + expected_spk)
         tx_buf.extend(struct.pack("<Q", 0))
         tx_buf.extend(_encode_cs(len(op_ret_spk)) + op_ret_spk)
-    else:
-        tx_buf.append(1)
-        tx_buf.extend(struct.pack("<Q", paid_sats))
-        tx_buf.extend(_encode_cs(len(expected_spk)) + expected_spk)
+    for extra_tag32 in extra_list:
+        extra_spk = b"\x6a\x20" + extra_tag32
+        tx_buf.extend(struct.pack("<Q", 0))
+        tx_buf.extend(_encode_cs(len(extra_spk)) + extra_spk)
     tx_buf.extend(struct.pack("<I", 0))  # locktime
     stripped_tx = bytes(tx_buf)
     assert len(stripped_tx) != 64

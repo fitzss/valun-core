@@ -51,6 +51,7 @@ from .ergo_mainnet import (
     CANONICAL_MAINNET_DARK_BANK_NFT_ID,
     CANONICAL_MAINNET_RELAY_NFT_ID,
     CANONICAL_MAINNET_V12_VAULT_NFT_ID,
+    LEGACY_V092_V14B_BOUNTY_P2S,
     ErgoMainnetClient,
     ErgoMainnetError,
     decode_mainnet_p2pk_address,
@@ -72,6 +73,7 @@ from .ergo_tx import (
     sigma_coll_int,
     sigma_coll_long,
     sigma_group_element,
+    sigma_int,
     sigma_long,
 )
 from .schnorr import G, KeyPair, N, _point_add, _point_mul, decode_point, encode_point, validate_pubkey
@@ -122,6 +124,9 @@ DEFAULT_CLEARING_TOLL_BPS = 10  # 0.10% toll on gross circular debt extinguished
 DEFAULT_LIQUIDITY_SPREAD_BPS = 150  # 1.50% instant-liquidity convenience spread on covered bills
 DEFAULT_MIN_FEE_BPS = 50  # 0.50% L1 consensus floor (R6(3))
 MAX_RELAY_NETWORK_FETCH_HEADERS = 64  # T4-03: strict DoS cap on uncached upstream Bitcoin header fetches per request
+MAX_RELAY_SPAN_HEADERS = 4096  # NEW-02: strict O(1) span bound blocking arbitrary cur_tip CPU deadlock
+MAX_ZK_SOLVENCY_BILLS = 8  # NEW-04: bound Range64 CPU cost per /bank/privacy/zk-solvency call
+MAX_ZK_SOLVENCY_BILLS_PREVIEW = 5  # NEW-04: tighter cap on public preview Fly.io instances
 MAX_QUEUED_BATCH_INTENTS = 32  # T4-04: cap active multi-peer queued intents
 BATCH_INTENT_TTL_SEC = 3600  # T4-04: auto-expire stale queued intents after 1h
 
@@ -1677,12 +1682,17 @@ class AutonomousBankEngine:
         reserve = int(payload.get("reserve_nanoerg", 10_000_000_000))
         floor = int(payload.get("min_reserve_floor_nanoerg", 2_000_000_000))
         raw_bills = payload.get("hidden_bill_amounts_nanoerg")
+        preview_only = os.environ.get("VALUN_PUBLIC_PREVIEW_ONLY", "").strip().lower() in ("1", "true", "yes")
+        max_bills = MAX_ZK_SOLVENCY_BILLS_PREVIEW if preview_only else MAX_ZK_SOLVENCY_BILLS
         if raw_bills is None:
             bills_v = [1_250_000_000, 850_000_000, 2_100_000_000, 450_000_000, 1_350_000_000]
-        elif isinstance(raw_bills, list) and 1 <= len(raw_bills) <= 32:
+        elif isinstance(raw_bills, list) and 1 <= len(raw_bills) <= max_bills:
             bills_v = [int(x) for x in raw_bills]
         else:
-            raise BankEngineError("hidden_bill_amounts_nanoerg must be a list of 1..32 positive ints", error_code="E_ZK_BILLS")
+            raise BankEngineError(
+                f"hidden_bill_amounts_nanoerg must be a list of 1..{max_bills} positive ints",
+                error_code="E_ZK_BILLS",
+            )
         if any(v <= 0 for v in bills_v):
             raise BankEngineError("all hidden bill amounts must be positive", error_code="E_ZK_BILLS")
         shielded_pairs = [(v, pedersen_commit(v)[1]) for v in bills_v]
@@ -3774,6 +3784,17 @@ class AutonomousBankEngine:
             "proof_bytes_len": len(bytes.fromhex(sig_res["proof_bytes_hex"])),
         }
 
+    def _reject_untrusted_box_override_on_preview(self, payload: dict[str, Any], field_names: tuple[str, ...]) -> None:
+        """NEW-02 / NEW-03: Public preview peers reject caller-injected on-chain boxes (must use live RPC state)."""
+        if os.environ.get("VALUN_PUBLIC_PREVIEW_ONLY", "").strip().lower() not in ("1", "true", "yes"):
+            return
+        for fname in field_names:
+            if payload.get(fname) is not None:
+                raise BankEngineError(
+                    f"caller-supplied {fname} override is disabled on public read-only preview peers",
+                    error_code="E_PUBLIC_PREVIEW_ONLY",
+                )
+
     def _validate_relay_anchor_bounds(
         self,
         *,
@@ -3784,7 +3805,7 @@ class AutonomousBankEngine:
         cached: dict[int, bytes],
         allow_net: bool,
     ) -> None:
-        """T4-03: Prevent unauthenticated relay anchor override & unbounded upstream Mempool fetch OOM DoS."""
+        """T4-03 / NEW-02: Prevent unauthenticated relay anchor override, O(1) cur_tip CPU deadlock, & upstream OOM DoS."""
         from .btc_spv import CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT, CANONICAL_MAINNET_RELAY_INIT_CUM_WORK
 
         preview_only = os.environ.get("VALUN_PUBLIC_PREVIEW_ONLY", "").strip().lower() in ("1", "true", "yes")
@@ -3800,18 +3821,40 @@ class AutonomousBankEngine:
             )
         if anchor_height < 0 or cur_tip < anchor_height:
             raise BankEngineError("invalid relay anchor_height relative to relay tip", error_code="E_RELAY_ANCHOR_LOCKED")
+        # NEW-02: Strict O(1) span bound BEFORE any range iteration (blocks cur_tip=10**10 CPU lockup!)
+        span = int(cur_tip) - int(anchor_height) + 1
+        if span > MAX_RELAY_SPAN_HEADERS:
+            raise BankEngineError(
+                f"relay header span ({span}) exceeds DoS cap ({MAX_RELAY_SPAN_HEADERS})",
+                error_code="E_RELAY_SPAN_TOO_LARGE",
+            )
         if allow_net:
-            uncached_count = sum(1 for h in range(anchor_height, cur_tip + 1) if h not in cached)
+            cached_in_range = sum(1 for h in cached if anchor_height <= h <= cur_tip)
+            uncached_count = span - cached_in_range
             if uncached_count > MAX_RELAY_NETWORK_FETCH_HEADERS:
                 raise BankEngineError(
                     f"uncached Bitcoin header fetch window ({uncached_count}) exceeds DoS cap ({MAX_RELAY_NETWORK_FETCH_HEADERS}); supply cached_headers_hex",
                     error_code="E_RELAY_FETCH_WINDOW_TOO_LARGE",
                 )
 
-    def _persist_btc_relay_headers_cache(self, cached: dict[int, bytes], relay_nft_id: str = CANONICAL_MAINNET_RELAY_NFT_ID) -> None:
+    def _persist_btc_relay_headers_cache(
+        self,
+        cached: dict[int, bytes],
+        relay_nft_id: str = CANONICAL_MAINNET_RELAY_NFT_ID,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+    ) -> None:
+        """NEW-03: Persist ONLY verified height-bounded headers scoped to their exact relay_nft_id."""
         if not cached:
             return
-        rows = [(str(relay_nft_id).lower(), int(h), bytes(raw).hex()) for h, raw in cached.items() if len(raw) == 80]
+        rows = [
+            (str(relay_nft_id).lower(), int(h), bytes(raw).hex())
+            for h, raw in cached.items()
+            if len(raw) == 80
+            and (min_height is None or int(h) >= min_height)
+            and (max_height is None or int(h) <= max_height)
+        ]
         if not rows:
             return
         with self._lock:
@@ -3843,9 +3886,10 @@ class AutonomousBankEngine:
         )
         from .ergo_mainnet import decode_btc_header_relay_box
 
-        # T4-01 / T4-03: Reject unauthenticated secret injection or live broadcast on public nodes immediately!
+        # T4-01 / T4-03 / NEW-02: Reject unauthenticated secret injection, broadcast, or box overrides on public preview!
         if payload.get("auto_sponsor_secret_hex") or bool(payload.get("auto_broadcast", False)):
             self._require_operator_token_on_live(payload, "Relay Advance Auto-Sponsor / Broadcast")
+        self._reject_untrusted_box_override_on_preview(payload, ("relay_box",))
 
         batch_size = int(payload.get("batch_size", 6))
         if not (1 <= batch_size <= 6):
@@ -3865,7 +3909,8 @@ class AutonomousBankEngine:
                 error_code="E_RELAY_ANCHOR_LOCKED",
             )
 
-        relay_box = payload.get("relay_box") if isinstance(payload.get("relay_box"), dict) else None
+        caller_supplied_relay = isinstance(payload.get("relay_box"), dict)
+        relay_box = payload.get("relay_box") if caller_supplied_relay else None
         if relay_box is None:
             relays: list[dict[str, Any]] = []
             try:
@@ -3890,7 +3935,7 @@ class AutonomousBankEngine:
         cur_tip = int(dec["btc_tip_height"])
         expected_digest33 = bytes.fromhex(str(dec["avl_digest_hex"]))
 
-        cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"))
+        cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"), relay_nft_id=relay_nft_id)
         caller_next_hex = payload.get("next_headers_hex") if isinstance(payload.get("next_headers_hex"), list) else None
         allow_net = caller_next_hex is None
         self._validate_relay_anchor_bounds(
@@ -3911,7 +3956,11 @@ class AutonomousBankEngine:
                 cached_headers=cached,
                 allow_network=allow_net,
             )
-            self._persist_btc_relay_headers_cache(cached)
+            # NEW-03: Persist ONLY headers verified against live on-chain R8 in [anchor_height, cur_tip]!
+            if not caller_supplied_relay:
+                self._persist_btc_relay_headers_cache(
+                    cached, relay_nft_id=relay_nft_id, min_height=anchor_height, max_height=cur_tip
+                )
             if caller_next_hex is not None:
                 raw_next = [bytes.fromhex(str(h)) for h in caller_next_hex]
             else:
@@ -3928,7 +3977,10 @@ class AutonomousBankEngine:
                     }
                 take = min(batch_size, avail)
                 fetched = fetch_btc_headers_range(cur_tip + 1, cur_tip + take, cached_headers=cached)
-                self._persist_btc_relay_headers_cache(fetched)
+                if not caller_supplied_relay:
+                    self._persist_btc_relay_headers_cache(
+                        fetched, relay_nft_id=relay_nft_id, min_height=cur_tip + 1, max_height=cur_tip + take
+                    )
                 raw_next = [fetched[h] for h in range(cur_tip + 1, cur_tip + take + 1)]
         except BtcSpvError as exc:
             raise BankEngineError(str(exc), error_code=exc.error_code) from exc
@@ -3999,9 +4051,11 @@ class AutonomousBankEngine:
         except BtcSpvError as exc:
             raise BankEngineError(str(exc), error_code=exc.error_code) from exc
 
+        self._reject_untrusted_box_override_on_preview(payload, ("v14_bill_box", "v17_vault_box", "relay_box"))
+        caller_supplied_relay = isinstance(payload.get("relay_box"), dict)
         v14_box = payload.get("v14_bill_box") if isinstance(payload.get("v14_bill_box"), dict) else None
         v17_box = payload.get("v17_vault_box") if isinstance(payload.get("v17_vault_box"), dict) else None
-        relay_box = payload.get("relay_box") if isinstance(payload.get("relay_box"), dict) else None
+        relay_box = payload.get("relay_box") if caller_supplied_relay else None
         auto_discovered: dict[str, bool] = {"v14_bill": False, "v17_vault": False, "relay": False}
 
         # Permissionless live auto-discovery for external operators
@@ -4134,7 +4188,8 @@ class AutonomousBankEngine:
                 if payload.get("init_cum_work_hex")
                 else CANONICAL_MAINNET_RELAY_INIT_CUM_WORK
             )
-            cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"))
+            relay_nft_for_cache = str(relay_dec.get("relay_nft_id") or CANONICAL_MAINNET_RELAY_NFT_ID).lower()
+            cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"), relay_nft_id=relay_nft_for_cache)
             allow_net = bool(payload.get("allow_network", True))
             self._validate_relay_anchor_bounds(
                 payload=payload,
@@ -4153,7 +4208,10 @@ class AutonomousBankEngine:
                     cached_headers=cached,
                     allow_network=allow_net,
                 )
-                self._persist_btc_relay_headers_cache(cached)
+                if not caller_supplied_relay:
+                    self._persist_btc_relay_headers_cache(
+                        cached, relay_nft_id=relay_nft_for_cache, min_height=anchor_h, max_height=relay_tip_h
+                    )
             except BtcSpvError as exc:
                 raise BankEngineError(str(exc), error_code=exc.error_code) from exc
             lookup_key = _struct.pack(">Q", int(spv["btc_height"]) + 1)
@@ -4180,9 +4238,12 @@ class AutonomousBankEngine:
         meta_v17 = decode_sigma_coll_long(v17_regs["R5"])
         if len(meta_v17) not in (6, 7):
             raise BankEngineError("invalid V17 dark bank R5 register length", error_code="E_BAD_V17_VAULT")
+        is_hardened_v17 = len(meta_v17) == 7
+        v17_action5_inflow = 1_000_000 if is_hardened_v17 else 0
+        min_sponsor_needed = DEFAULT_TX_FEE_NANOERG + v17_action5_inflow
         min_floor, sweep_buf, max_bills, active_bills, total_settled, btc_settled = meta_v17[:6]
         next_v17_meta = [min_floor, sweep_buf, max_bills, active_bills, total_settled + 1, btc_settled + 1]
-        if len(meta_v17) == 7:
+        if is_hardened_v17:
             next_v17_meta.append(meta_v17[6])
         height = int(payload["creation_height"]) if payload.get("creation_height") is not None else self.mainnet_client._resolve_live_height()
 
@@ -4193,10 +4254,10 @@ class AutonomousBankEngine:
             sponsor_utxos = self.mainnet_client.fetch_unspent_boxes(sponsor_addr, limit=25)
         sel_s = [b for b in sponsor_utxos if not (b.get("assets") or [])]
         tot_s = sum(int(b["value"]) for b in sel_s)
-        # T4-06: Atomic V14+V17 Action 5 places V17 vault at OUTPUTS(1), so a sponsor fee input is mandatory!
-        if not sel_s or tot_s < DEFAULT_TX_FEE_NANOERG:
+        # T4-06 / NEW-04: Atomic V14+V17 Action 5 requires sponsor covering miner fee (+ 1M bank fee inflow on hardened V17!)
+        if not sel_s or tot_s < min_sponsor_needed:
             raise BankEngineError(
-                "V14+V17 Action 5 atomic bridge requires sponsor_utxos/sponsor_address covering >= 1,000,000 nanoERG fee",
+                f"V14+V17 Action 5 atomic bridge requires sponsor_utxos/sponsor_address covering >= {min_sponsor_needed:,} nanoERG",
                 error_code="E_SPONSOR_FEE_REQUIRED",
             )
 
@@ -4208,7 +4269,7 @@ class AutonomousBankEngine:
             "additionalRegisters": {},
         }
         out1_v17 = {
-            "value": int(v17_box["value"]),
+            "value": int(v17_box["value"]) + v17_action5_inflow,
             "ergoTree": str(v17_box["ergoTree"]),
             "assets": [{"tokenId": str(a["tokenId"]), "amount": int(a["amount"])} for a in (v17_box.get("assets") or [])],
             "creationHeight": height,
@@ -4221,7 +4282,7 @@ class AutonomousBankEngine:
             },
         }
         outputs: list[dict[str, Any]] = [out0_owner, out1_v17]
-        s_change = tot_s - DEFAULT_TX_FEE_NANOERG
+        s_change = tot_s - min_sponsor_needed
         if s_change >= 1_000_000:
             outputs.append({"value": s_change, "ergoTree": str(sel_s[0]["ergoTree"]), "assets": [], "creationHeight": height, "additionalRegisters": {}})
         elif s_change > 0:
@@ -4273,11 +4334,13 @@ class AutonomousBankEngine:
             "ok": True,
             "schema": "valun-v14-v17-spv-clear/1",
             "tx_id": tx_id,
-            "permissionless": True,
+            "permissionless": not is_hardened_v17,
+            "v17_requires_bank_hot_sig": is_hardened_v17,
+            "v17_fee_inflow_nanoerg": v17_action5_inflow,
             "auto_discovered": auto_discovered,
             "live_relay_avl_root_verified": live_avl_root_verified,
             "v14_proof_bytes": 0,
-            "v17_proof_bytes": 0,
+            "v17_proof_bytes": 56 if is_hardened_v17 else 0,
             "btc_txid": spv["txid"],
             "btc_height": spv["btc_height"],
             "btc_confs": spv["confs"],
@@ -4494,8 +4557,11 @@ class AutonomousBankEngine:
                 raise BankEngineError("no live canonical V17 Dark-Pool Clearing Bank box found", error_code="E_NO_LIVE_V17_VAULT")
 
         v17_regs = self._normalize_box_regs(v17_box.get("additionalRegisters"))
-        meta6 = decode_sigma_coll_long(v17_regs["R5"])
-        min_floor, sweep_buf, max_bills, active_bills, total_settled, btc_settled = meta6
+        meta_v17 = decode_sigma_coll_long(v17_regs["R5"])
+        if len(meta_v17) not in (6, 7):
+            raise BankEngineError("invalid V17 dark bank R5 register length", error_code="E_BAD_V17_VAULT")
+        is_hardened_v17 = len(meta_v17) == 7
+        min_floor, sweep_buf, max_bills, active_bills, total_settled, btc_settled = meta_v17[:6]
         k = len(rows)
         if active_bills < k and not bool(payload.get("allow_preview_when_inactive", False)):
             raise BankEngineError(
@@ -4508,9 +4574,11 @@ class AutonomousBankEngine:
         total_hidden_val = 0
         total_bill_collateral = 0
         bill_inputs: list[dict[str, Any]] = []
+        dedicated_payout_outputs: list[dict[str, Any]] = []
         peer_summary: list[dict[str, Any]] = []
+        height = int(payload["creation_height"]) if payload.get("creation_height") is not None else self.mainnet_client._resolve_live_height()
 
-        for r in rows:
+        for row_idx, r in enumerate(rows):
             bobj = json.loads(str(r["bill_box_json"]))
             bval = int(bobj.get("value", 1_500_000))
             hidden_v = int(r["hidden_value_nanoerg"])
@@ -4520,16 +4588,28 @@ class AutonomousBankEngine:
             total_hidden_val += hidden_v
             c_pt = decode_point(bytes.fromhex(str(r["pedersen_c_hex"])))
             c_sum_pt = c_pt if c_sum_pt is None else _point_add(c_sum_pt, c_pt)
-            bill_inputs.append(
-                {
-                    "boxId": str(r["bill_box_id"]),
-                    "extension": {
-                        "0": sigma_byte(1),
-                        "1": sigma_group_element(r_b_pt33),
-                        "2": sigma_long(hidden_v),
-                    },
-                }
-            )
+            ext_bill: dict[str, str] = {
+                "0": sigma_byte(1),
+                "1": sigma_group_element(r_b_pt33),
+                "2": sigma_long(hidden_v),
+            }
+            if is_hardened_v17:
+                # NEW-04 / T1-03: Hardened V17 Bill Path 1 requires dedicated payout output at index 1+row_idx with R4 == SELF.id!
+                payout_idx = 1 + row_idx
+                ext_bill["3"] = sigma_int(payout_idx)
+                payout_val = max(1_000_000, hidden_v)
+                dedicated_payout_outputs.append(
+                    {
+                        "value": payout_val,
+                        "ergoTree": str(r["payout_ergo_tree_hex"]),
+                        "assets": [],
+                        "creationHeight": height,
+                        "additionalRegisters": {
+                            "R4": sigma_coll_byte(bytes.fromhex(str(r["bill_box_id"]))),
+                        },
+                    }
+                )
+            bill_inputs.append({"boxId": str(r["bill_box_id"]), "extension": ext_bill})
             peer_summary.append(
                 {
                     "intent_id": str(r["intent_id"]),
@@ -4541,9 +4621,13 @@ class AutonomousBankEngine:
                 }
             )
 
-        if total_bill_collateral < DEFAULT_TX_FEE_NANOERG:
+        sponsor_utxos = payload.get("sponsor_utxos") if isinstance(payload.get("sponsor_utxos"), list) else []
+        sel_s = [b for b in sponsor_utxos if not (b.get("assets") or [])]
+        total_sponsor = sum(int(b["value"]) for b in sel_s)
+        total_payout_erg = sum(int(o["value"]) for o in dedicated_payout_outputs)
+        if total_bill_collateral + total_sponsor < total_payout_erg + DEFAULT_TX_FEE_NANOERG:
             raise BankEngineError(
-                f"batch bill collateral ({total_bill_collateral}) < required miner fee ({DEFAULT_TX_FEE_NANOERG})",
+                f"batch bill collateral + sponsor ({total_bill_collateral + total_sponsor}) < required payouts + fee ({total_payout_erg + DEFAULT_TX_FEE_NANOERG})",
                 error_code="E_INSUFFICIENT_BATCH_COLLATERAL",
             )
 
@@ -4563,18 +4647,25 @@ class AutonomousBankEngine:
             raise BankEngineError("homomorphic C_liab subtraction hit infinity", error_code="E_HOMOMORPHIC_INF")
         c_liab_next = encode_point(c_liab_next_pt)
 
-        height = int(payload["creation_height"]) if payload.get("creation_height") is not None else self.mainnet_client._resolve_live_height()
-        compounded_gain = total_bill_collateral - DEFAULT_TX_FEE_NANOERG
+        compounded_gain = (total_bill_collateral + total_sponsor) - total_payout_erg - DEFAULT_TX_FEE_NANOERG
         new_vault_val = int(v17_box["value"]) + compounded_gain
+
+        out0_assets = [{"tokenId": str(a["tokenId"]), "amount": int(a["amount"])} for a in (v17_box.get("assets") or [])]
+        if is_hardened_v17 and len(out0_assets) >= 2:
+            # Reclaim all K billAuthTokenId tokens into V17 vault continuation!
+            out0_assets[1]["amount"] += k
+        next_r5 = [min_floor, sweep_buf, max_bills, max(0, active_bills - k), total_settled + k, btc_settled]
+        if is_hardened_v17:
+            next_r5.append(meta_v17[6])
 
         out0_v17 = {
             "value": new_vault_val,
             "ergoTree": str(v17_box["ergoTree"]),
-            "assets": [{"tokenId": str(a["tokenId"]), "amount": int(a["amount"])} for a in (v17_box.get("assets") or [])],
+            "assets": out0_assets,
             "creationHeight": height,
             "additionalRegisters": {
                 "R4": v17_regs["R4"],
-                "R5": sigma_coll_long([min_floor, sweep_buf, max_bills, max(0, active_bills - k), total_settled + k, btc_settled]),
+                "R5": sigma_coll_long(next_r5),
                 "R6": sigma_group_element(c_liab_next),
                 "R7": v17_regs["R7"],
                 "R8": v17_regs["R8"],
@@ -4590,9 +4681,11 @@ class AutonomousBankEngine:
         unsigned_tx = {
             "inputs": [
                 {"boxId": str(v17_box["boxId"]), "extension": {"0": sigma_byte(3), "1": sigma_group_element(delta_r_pt33)}}
-            ] + bill_inputs,
+            ]
+            + bill_inputs
+            + [{"boxId": str(b["boxId"]), "extension": {}} for b in sel_s],
             "dataInputs": [],
-            "outputs": [out0_v17, fee_out],
+            "outputs": [out0_v17] + dedicated_payout_outputs + [fee_out],
         }
         tx_id = compute_tx_id(unsigned_tx)
 
@@ -4635,7 +4728,12 @@ class AutonomousBankEngine:
     # V14B Self-Subsidizing Bitcoin PoW Relay Tip-Bounty & Chained Catchup
     # ------------------------------------------------------------------
 
-    def _seed_btc_relay_header_cache(self, extra_headers_hex: dict[Any, Any] | None = None) -> dict[int, bytes]:
+    def _seed_btc_relay_header_cache(
+        self,
+        extra_headers_hex: dict[Any, Any] | None = None,
+        *,
+        relay_nft_id: str = CANONICAL_MAINNET_RELAY_NFT_ID,
+    ) -> dict[int, bytes]:
         cached: dict[int, bytes] = {}
         try:
             fix = _load_bundled_json("btc_mainnet_978288_fitz_taproot_spv.json")
@@ -4652,11 +4750,12 @@ class AutonomousBankEngine:
                         cached[int(h)] = bytes.fromhex(str(rh))
         except Exception:
             pass
-        # T4-03: Also hydrate persistent SQLite header cache so repeated relay calls make 0 upstream HTTP requests!
+        # T4-03 / NEW-03: Hydrate persistent SQLite header cache STRICTLY scoped to relay_nft_id!
         try:
             with self._lock:
                 rows = self._conn.execute(
-                    "SELECT btc_height, header_hex FROM btc_relay_headers_cache ORDER BY btc_height ASC"
+                    "SELECT btc_height, header_hex FROM btc_relay_headers_cache WHERE relay_nft_id = ? ORDER BY btc_height ASC",
+                    (str(relay_nft_id).lower(),),
                 ).fetchall()
             for r in rows:
                 raw_b = bytes.fromhex(str(r["header_hex"]))
@@ -4664,9 +4763,12 @@ class AutonomousBankEngine:
                     cached[int(r["btc_height"])] = raw_b
         except Exception:
             pass
-        if isinstance(extra_headers_hex, dict):
+        preview_only = os.environ.get("VALUN_PUBLIC_PREVIEW_ONLY", "").strip().lower() in ("1", "true", "yes")
+        if isinstance(extra_headers_hex, dict) and not preview_only:
             for k, v in extra_headers_hex.items():
-                cached[int(k)] = bytes.fromhex(str(v))
+                raw_b = bytes.fromhex(str(v))
+                if len(raw_b) == 80:
+                    cached[int(k)] = raw_b
         return cached
 
     def bounty_status(self, *, force: bool = False) -> dict[str, Any]:
@@ -4684,9 +4786,9 @@ class AutonomousBankEngine:
             "v14b_vm_proofs": (
                 f"{self._v14b_vm_proofs.get('cases_passed', 0)}/{self._v14b_vm_proofs.get('cases_total', 0)}"
                 if self._v14b_vm_proofs
-                else "14/14"
+                else "17/17"
             ),
-            "v14b_adversarial_rejections": int(self._v14b_vm_proofs.get("adversarial_rejections", 9)),
+            "v14b_adversarial_rejections": int(self._v14b_vm_proofs.get("adversarial_rejections", 12)),
             "zero_signature_gasless_claim": True,
             "relayer_wallet_erg_required": 0,
             "owner_treasury_address": OWNER_TREASURY_ADDRESS,
@@ -4721,6 +4823,11 @@ class AutonomousBankEngine:
         )
         from .ergo_mainnet import decode_btc_header_relay_box, decode_v14b_bounty_box
 
+        # T4-01 / NEW-02: Fail CLOSED on unauthorized auto_broadcast or preview box overrides BEFORE any RPC calls!
+        if bool(payload.get("auto_broadcast", False)):
+            self._require_operator_token_on_live(payload, "V14B Bounty Claim Auto-Broadcast")
+        self._reject_untrusted_box_override_on_preview(payload, ("relay_box", "bounty_box"))
+
         relayer_addr = str(payload.get("relayer_address") or OWNER_TREASURY_ADDRESS).strip()
         try:
             relayer_pk33 = decode_mainnet_p2pk_address(relayer_addr)
@@ -4736,7 +4843,8 @@ class AutonomousBankEngine:
         anchor_height = int(payload.get("anchor_height", CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT))
         init_cum_work = int(payload.get("init_cum_work", CANONICAL_MAINNET_RELAY_INIT_CUM_WORK))
 
-        relay_box = payload.get("relay_box") if isinstance(payload.get("relay_box"), dict) else None
+        caller_supplied_relay = isinstance(payload.get("relay_box"), dict)
+        relay_box = payload.get("relay_box") if caller_supplied_relay else None
         if relay_box is None:
             relays: list[dict[str, Any]] = []
             try:
@@ -4746,7 +4854,7 @@ class AutonomousBankEngine:
             if not relays:
                 relays = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v14_btc_relay_meta["p2s_address"], limit=20)
             relay_box = next(
-                (b for b in relays if any(str(a.get("tokenId", "")).lower() == relay_nft_id for a in (b.get("assets") or []))),
+                (b for b in relays if any(str(a.get("tokenId", "")).lower() == relay_nft_id and int(a.get("amount", 0)) == 1 for a in (b.get("assets") or []))),
                 None,
             )
             if relay_box is None:
@@ -4754,13 +4862,22 @@ class AutonomousBankEngine:
 
         bounty_box = payload.get("bounty_box") if isinstance(payload.get("bounty_box"), dict) else None
         if bounty_box is None:
-            raw_bounties = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v14b_bounty_meta["p2s_address"], limit=20)
+            raw_bounties: list[dict[str, Any]] = []
+            for b_addr in (self.mainnet_client.v14b_bounty_meta["p2s_address"], LEGACY_V092_V14B_BOUNTY_P2S):
+                try:
+                    raw_bounties.extend(self.mainnet_client.fetch_unspent_boxes(b_addr, limit=20))
+                except Exception:
+                    pass
             want_id = str(payload.get("bounty_box_id") or "").strip()
             for cand in raw_bounties:
                 if want_id and str(cand.get("boxId")) != want_id:
                     continue
                 dec_b = decode_v14b_bounty_box(cand)
-                if dec_b.get("valid_v14b_bounty") and str(dec_b.get("relay_nft_id", "")).lower() == relay_nft_id:
+                if (
+                    dec_b.get("valid_v14b_bounty")
+                    and str(dec_b.get("relay_nft_id", "")).lower() == relay_nft_id
+                    and bool(dec_b.get("owner_treasury_pinned"))
+                ):
                     bounty_box = cand
                     break
             if bounty_box is None:
@@ -4772,7 +4889,7 @@ class AutonomousBankEngine:
         cur_tip = int(dec_r["btc_tip_height"])
         expected_digest33 = bytes.fromhex(str(dec_r["avl_digest_hex"]))
 
-        cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"))
+        cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"), relay_nft_id=relay_nft_id)
         caller_next_hex = payload.get("next_headers_hex") if isinstance(payload.get("next_headers_hex"), list) else None
         allow_net = caller_next_hex is None
         self._validate_relay_anchor_bounds(
@@ -4793,7 +4910,10 @@ class AutonomousBankEngine:
                 cached_headers=cached,
                 allow_network=allow_net,
             )
-            self._persist_btc_relay_headers_cache(cached)
+            if not caller_supplied_relay:
+                self._persist_btc_relay_headers_cache(
+                    cached, relay_nft_id=relay_nft_id, min_height=anchor_height, max_height=cur_tip
+                )
             if caller_next_hex is not None:
                 raw_next = [bytes.fromhex(str(h)) for h in caller_next_hex]
             else:
@@ -4809,7 +4929,10 @@ class AutonomousBankEngine:
                     }
                 take = min(batch_size, avail)
                 fetched = fetch_btc_headers_range(cur_tip + 1, cur_tip + take, cached_headers=cached)
-                self._persist_btc_relay_headers_cache(fetched)
+                if not caller_supplied_relay:
+                    self._persist_btc_relay_headers_cache(
+                        fetched, relay_nft_id=relay_nft_id, min_height=cur_tip + 1, max_height=cur_tip + take
+                    )
                 raw_next = [fetched[h] for h in range(cur_tip + 1, cur_tip + take + 1)]
         except BtcSpvError as exc:
             raise BankEngineError(str(exc), error_code=exc.error_code) from exc
@@ -4856,12 +4979,14 @@ class AutonomousBankEngine:
         )
         from .ergo_mainnet import decode_btc_header_relay_box, decode_v14b_bounty_box
 
+        self._reject_untrusted_box_override_on_preview(payload, ("relay_box", "bounty_box"))
         relay_nft_id = str(payload.get("relay_nft_id") or CANONICAL_MAINNET_RELAY_NFT_ID).strip().lower()
         anchor_height = int(payload.get("anchor_height", CANONICAL_MAINNET_RELAY_ANCHOR_HEIGHT))
         init_cum_work = int(payload.get("init_cum_work", CANONICAL_MAINNET_RELAY_INIT_CUM_WORK))
         max_hops = max(1, min(6, int(payload.get("max_hops", 3))))
 
-        relay_box = payload.get("relay_box") if isinstance(payload.get("relay_box"), dict) else None
+        caller_supplied_relay = isinstance(payload.get("relay_box"), dict)
+        relay_box = payload.get("relay_box") if caller_supplied_relay else None
         if relay_box is None:
             relays: list[dict[str, Any]] = []
             try:
@@ -4871,7 +4996,7 @@ class AutonomousBankEngine:
             if not relays:
                 relays = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v14_btc_relay_meta["p2s_address"], limit=20)
             relay_box = next(
-                (b for b in relays if any(str(a.get("tokenId", "")).lower() == relay_nft_id for a in (b.get("assets") or []))),
+                (b for b in relays if any(str(a.get("tokenId", "")).lower() == relay_nft_id and int(a.get("amount", 0)) == 1 for a in (b.get("assets") or []))),
                 None,
             )
             if relay_box is None:
@@ -4880,10 +5005,19 @@ class AutonomousBankEngine:
         bounty_box = payload.get("bounty_box") if isinstance(payload.get("bounty_box"), dict) else None
         if bounty_box is None and not bool(payload.get("disable_bounty", False)):
             try:
-                raw_bounties = self.mainnet_client.fetch_unspent_boxes(self.mainnet_client.v14b_bounty_meta["p2s_address"], limit=10)
+                raw_bounties: list[dict[str, Any]] = []
+                for b_addr in (self.mainnet_client.v14b_bounty_meta["p2s_address"], LEGACY_V092_V14B_BOUNTY_P2S):
+                    try:
+                        raw_bounties.extend(self.mainnet_client.fetch_unspent_boxes(b_addr, limit=10))
+                    except Exception:
+                        pass
                 for cand in raw_bounties:
                     dec_b = decode_v14b_bounty_box(cand)
-                    if dec_b.get("valid_v14b_bounty") and str(dec_b.get("relay_nft_id", "")).lower() == relay_nft_id:
+                    if (
+                        dec_b.get("valid_v14b_bounty")
+                        and str(dec_b.get("relay_nft_id", "")).lower() == relay_nft_id
+                        and bool(dec_b.get("owner_treasury_pinned"))
+                    ):
                         bounty_box = cand
                         break
             except Exception:
@@ -4901,7 +5035,7 @@ class AutonomousBankEngine:
         cur_tip = int(dec_r["btc_tip_height"])
         expected_digest33 = bytes.fromhex(str(dec_r["avl_digest_hex"]))
 
-        cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"))
+        cached = self._seed_btc_relay_header_cache(payload.get("cached_headers_hex"), relay_nft_id=relay_nft_id)
         offline_mode = isinstance(payload.get("cached_headers_hex"), dict) and payload.get("target_btc_height") is not None
         self._validate_relay_anchor_bounds(
             payload=payload,
@@ -4926,11 +5060,17 @@ class AutonomousBankEngine:
                 cached_headers=cached,
                 allow_network=not offline_mode,
             )
-            self._persist_btc_relay_headers_cache(cached)
+            if not caller_supplied_relay:
+                self._persist_btc_relay_headers_cache(
+                    cached, relay_nft_id=relay_nft_id, min_height=anchor_height, max_height=cur_tip
+                )
             need_end = min(target_h, cur_tip + max_hops * 6)
             if need_end > cur_tip and not offline_mode:
                 cached = fetch_btc_headers_range(cur_tip + 1, need_end, cached_headers=cached)
-                self._persist_btc_relay_headers_cache(cached)
+                if not caller_supplied_relay:
+                    self._persist_btc_relay_headers_cache(
+                        cached, relay_nft_id=relay_nft_id, min_height=cur_tip + 1, max_height=need_end
+                    )
             height = (
                 int(payload["creation_height"])
                 if payload.get("creation_height") is not None

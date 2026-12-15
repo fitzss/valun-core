@@ -2,144 +2,165 @@
   "schema": "valun-v16-dark-bank-vm-proofs/2",
   "compiler": "ergo-6.0.8 (/script/executeWithContext)",
   "contract": "v16_dark_pool_clearing_bank.es",
-  "ergo_tree_bytes": 1706,
-  "ergo_tree_blake2b256": "206c33c406b233a1252d73fcee2b88b72d0e24a590db230fb71ea70463a06dcc",
-  "p2s_address": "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",
-  "cases_total": 19,
-  "cases_passed": 19,
-  "adversarial_rejections": 14,
+  "ergo_tree_bytes": 2334,
+  "ergo_tree_blake2b256": "423d93f3afeea694fd578fc5500e7fa81681fa35ab524a3638618a21d4372b18",
+  "p2s_address": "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",
+  "cases_total": 22,
+  "cases_passed": 22,
+  "adversarial_rejections": 16,
   "results": [
     {
       "name": "action0_blinded_underwrite_auth_and_range24",
       "expect_ok": true,
       "passed": true,
-      "cost": 1968,
+      "cost": 1292,
       "sigma_result": "CAND(2)"
     },
     {
       "name": "adv1_action0_off_book_omission",
       "expect_ok": false,
       "passed": true,
-      "cost": 902,
+      "cost": 937,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "adv2_t1_03_action0_negative_wrap_erasure_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 813,
+      "cost": 845,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "adv3_action0_vault_drain_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 860,
+      "cost": 895,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "action1_public_zk_solvency_and_avl",
       "expect_ok": true,
       "passed": true,
-      "cost": 638,
+      "cost": 669,
       "sigma_result": "CAND(2)"
     },
     {
       "name": "adv4_action1_insolvent_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 483,
+      "cost": 515,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "action2_owner_cold_sovereign_control",
       "expect_ok": true,
       "passed": true,
-      "cost": 181,
+      "cost": 211,
       "sigma_result": "ProveDlog(0214bbda9a97...)"
     },
     {
       "name": "action3_authenticated_blinded_settlement_recycle",
       "expect_ok": true,
       "passed": true,
-      "cost": 599,
+      "cost": 634,
       "sigma_result": "CAND(2)"
     },
     {
       "name": "adv5_t1_03_action3_unauth_dummy_bill_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 496,
+      "cost": 527,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "adv6_action3_fake_bill_input_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 533,
+      "cost": 564,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "adv7_action3_forged_liability_erasure_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 599,
+      "cost": 634,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "adv8_action3_vault_drain_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 553,
+      "cost": 588,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "action4_hardened_l1_treasury_sweep",
       "expect_ok": true,
       "passed": true,
-      "cost": 723,
+      "cost": 755,
       "sigma_result": "CAND(2)"
     },
     {
       "name": "adv9_action4_attacker_redirect_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 548,
+      "cost": 580,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "adv10_action4_rogue_third_output_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 491,
+      "cost": 522,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "adv11_t1_04_action4_83pct_miner_fee_siphon_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 502,
+      "cost": 533,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "adv12_t1_04_action4_ratio_breach_10x_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 508,
+      "cost": 539,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "adv13_t1_04_action4_cooldown_bypass_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 571,
+      "cost": 603,
       "sigma_result": "TrivialProp(False)"
     },
     {
       "name": "adv14_action4_insolvent_sweep_rejected",
       "expect_ok": false,
       "passed": true,
-      "cost": 563,
+      "cost": 595,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "action6_cosigned_v15_bill_split_range48",
+      "expect_ok": true,
+      "passed": true,
+      "cost": 2230,
+      "sigma_result": "CAND(2)"
+    },
+    {
+      "name": "adv15_t1_03_action6_negative_wrap_split_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 1122,
+      "sigma_result": "TrivialProp(False)"
+    },
+    {
+      "name": "adv16_t1_03_action6_extra_output_rejected",
+      "expect_ok": false,
+      "passed": true,
+      "cost": 595,
       "sigma_result": "TrivialProp(False)"
     }
   ]

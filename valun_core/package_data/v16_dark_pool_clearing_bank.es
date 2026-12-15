@@ -228,6 +228,72 @@
         cLiab == pedersenH.exp(safeLiab.toBigInt).multiply(var1Pt)
 
       sigmaProp(sweepOk) && proveDlog(var1Pt) && proveDlog(bankHotPk)
+    } else if (action == 6.toByte) {
+      // Action 6: Hardened Co-Signed V15 Bill Split (T1-03 & T1-06 v0.9.4!):
+      //   - Dispenses +1 billAuthId into split children OUTPUTS(1) & OUTPUTS(2) while keeping activeBills & C_liab synced
+      //   - Enforces OUTPUTS.size <= 4, global billAuthId conservation, AND 48x native L1 24-bit COR range proofs (`var #4`)!
+      val hasSplitIo = INPUTS.size >= 2 && INPUTS(0).id == SELF.id && OUTPUTS.size >= 3 && OUTPUTS.size <= 4
+      val inBill     = if (hasSplitIo) INPUTS(1) else SELF
+      val child0     = if (hasSplitIo) OUTPUTS(1) else selfOut
+      val child1     = if (hasSplitIo) OUTPUTS(2) else selfOut
+      val totalAuthOut = OUTPUTS.flatMap({ (o: Box) => o.tokens }).fold(0L, { (acc: Long, t: (Coll[Byte], Long)) =>
+        if (t._1 == billAuthId) acc + t._2 else acc
+      })
+      val splitAuthOk =
+        hasSplitIo &&
+        blake2b256(inBill.propositionBytes) == v15BillHash &&
+        inBill.tokens.size == 1 &&
+        inBill.tokens(0)._1 == billAuthId &&
+        inBill.tokens(0)._2 == 1L &&
+        blake2b256(child0.propositionBytes) == v15BillHash &&
+        blake2b256(child1.propositionBytes) == v15BillHash &&
+        child0.tokens == inBill.tokens &&
+        child1.tokens == inBill.tokens &&
+        selfOut.tokens(1)._2 == authSupplyIn - 1L &&
+        totalAuthOut == authSupplyIn + 1L
+
+      val inC    = inBill.R6[GroupElement].getOrElse(groupGenerator)
+      val c0     = child0.R6[GroupElement].getOrElse(groupGenerator)
+      val c1     = child1.R6[GroupElement].getOrElse(groupGenerator)
+      val rangeBitsOpt = getVar[Coll[GroupElement]](4)
+      val rangeBits    = rangeBitsOpt.getOrElse(Coll[GroupElement]())
+      val bitsOk       = rangeBitsOpt.isDefined && rangeBits.size == 48
+      val rangeReconOk = if (bitsOk) {
+        val b0     = rangeBits.slice(0, 24)
+        val b1     = rangeBits.slice(24, 48)
+        val recon0 = b0.slice(1, 24).fold(b0(0), { (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci) })
+        val recon1 = b1.slice(1, 24).fold(b1(0), { (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci) })
+        recon0 == c0 && recon1 == c1
+      } else false
+
+      val homOk  =
+        inBill.R6[GroupElement].isDefined &&
+        child0.R6[GroupElement].isDefined &&
+        child1.R6[GroupElement].isDefined &&
+        bitsOk &&
+        rangeReconOk &&
+        inC == c0.multiply(c1).multiply(var1Pt) &&
+        cLiab == outLiab.multiply(var1Pt)
+
+      val coSplitOk =
+        selfPreserved &&
+        var1Opt.isDefined &&
+        splitAuthOk &&
+        homOk &&
+        activeBills + 1L <= maxBills &&
+        selfOut.value >= SELF.value &&
+        outMeta(3) == activeBills + 1L &&
+        outMeta(4) == totalSettled &&
+        outMeta(5) == lastSweepHeight
+
+      if (coSplitOk) {
+        val bitRangeZk = rangeBits.fold(sigmaProp(true), { (acc: SigmaProp, ci: GroupElement) =>
+          acc && (proveDlog(ci) || proveDlog(ci.multiply(negHu)))
+        })
+        bitRangeZk && proveDlog(var1Pt) && proveDlog(bankHotPk)
+      } else {
+        sigmaProp(false)
+      }
     } else {
       sigmaProp(false)
     }

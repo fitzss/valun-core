@@ -91,16 +91,16 @@ def test_v18_compiled_manifest_and_vm_proofs_artifact_integrity() -> None:
     assert vm["neg_h_hex"] == NEG_H_HEX
     assert vm["range_bit_width"] == 64
     assert vm["range_unit_scale"] == 1
-    assert vm["cases_passed"] == vm["cases_total"] == 30
+    assert vm["cases_passed"] == vm["cases_total"] == 31
     assert vm["positive_cases"] == 12
-    assert vm["adversarial_rejections"] == 18
+    assert vm["adversarial_rejections"] == 19
     assert vm["contract"]["ergo_tree_blake2b256"] == v18_entry["ergo_tree_blake2b256"]
     assert all(r["passed"] is True for r in vm["results"])
 
     meta = load_v18_covenant_metadata()
     assert meta["covenant"]["ergo_tree_bytes"] == v18_entry["ergo_tree_bytes"]
-    assert meta["vm_proofs"]["cases_passed"] == 30
-    assert meta["vm_proofs"]["adversarial_rejections"] == 18
+    assert meta["vm_proofs"]["cases_passed"] == 31
+    assert meta["vm_proofs"]["adversarial_rejections"] == 19
 
 
 def test_v18_3node_partial_and_100pct_full_wipeout() -> None:
@@ -370,7 +370,7 @@ def test_v18_cli_privacy_cycle_net_pure_ascii_and_http_endpoint(tmp_path: pathli
         assert body["metrics"]["compression_pct"] == 98.0
         assert body["metrics"]["net_residual_usd"] == 200_000.0
         assert body["metrics"]["base_money_moved_usd"] == 0.0
-        assert body["v18_covenant"]["ergo_tree_bytes"] == 2249
+        assert body["v18_covenant"]["ergo_tree_bytes"] == 2405
         assert verify_v18_blind_cycle_netting(body["proof"]) is True
         assert body["adversarial_summary"]["all_rejected"] is True
         assert verify_v18_blind_cycle_netting(body["adversarial_delta_zero_transcript"]["tampered_proof"]) is False

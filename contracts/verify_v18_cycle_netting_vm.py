@@ -1,8 +1,8 @@
 """Formal & Adversarial Ergo 6.0.8 Sigma VM Verification for V18 Zero-Knowledge Multilateral Cycle Netting.
 
 Boots real unmodified `C:\\Users\\fitzd\\ergo-mainnet\\ergo-6.0.8.jar` offline (127.0.0.1, zero peers)
-and executes 30 real Sigma VM scenarios (12 strictly balanced positive Leader/Follower/Action-1 paths
-+ 18 adversarial exploit rejections) directly inside `/script/executeWithContext` (treeVersion=1):
+and executes 31 real Sigma VM scenarios (12 strictly balanced positive Leader/Follower/Action-1 paths
++ 19 adversarial exploit rejections) directly inside `/script/executeWithContext` (treeVersion=1):
 
   - True 64-bit native Ergo L1 `Range64` proofs (`unit = 1`, 64x `COR(ProveDlog(C_b), ProveDlog(C_b * -H))`):
       * Leader (`INPUTS(0)`) proves `C_delta * (-H)` in `[0, 2^64 - 1]` (`Delta >= 1`) + surviving
@@ -655,6 +655,18 @@ def main() -> int:
     # Adv 13: Cross-action leader hijack (INPUTS(0) tries Action 1 while Followers are in INPUTS!)
     adv13_ext = {"0": sigma_byte(1)}
 
+    # Adv 15 (v0.9.4 proactive V18 audit): Malformed R4 with 0x00*33 identity point trying Action 1 zero-sig bypass!
+    identity_r4_box = mk_obligation_box(
+        debtor_pk=b"\x00" * 33,
+        creditor_pk=party_b.pubkey,
+        commit_c=pedersen_commit(500_000, fx3_partial["r_ins"][0])[0],
+        bill_id32=fx3_partial["bill_ids"][0],
+        spec_hash32=fx3_partial["spec_hashes"][0],
+        ret_hash32=ret_hashes[0],
+        tx_hex="1e" * 32,
+        index=0,
+    )
+
     # ------------------------------------------------------------------
     # All 27 Scenarios: (name, expect_ok, ctx, check_fn)
     # ------------------------------------------------------------------
@@ -1025,6 +1037,17 @@ def main() -> int:
                 inputs=fx9_over["inputs"],
                 outputs=fx9_over["outputs"],
                 extension=fx9_over["leader_ext"],
+            ),
+            lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
+        ),
+        (
+            "adv15_identity_point_r4_blocked",
+            False,
+            _ctx(
+                self_box=identity_r4_box,
+                inputs=[identity_r4_box, single_sponsor],
+                outputs=[single_ret_out, single_fee_out],
+                extension={"0": sigma_byte(1)},
             ),
             lambda v: assert_sigma_prop_exact(v, expect_trivial=False),
         ),

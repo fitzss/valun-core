@@ -377,17 +377,21 @@ class ValunNode:
             me = os.environ.get("VALUN_ERGO_MAINNET_EXPLORER", "").strip() or None
             resolved_mainnet = ErgoMainnetClient(primary_url=mp, secondary_url=ms, explorer_api_url=me)
 
-        hot_signer = ProtocolBoundedBankSigner(
-            bank_hot_secret32=bank_keypair.secret_bytes,
-            bank_hot_pubkey33=bank_keypair.pubkey,
-            v15_vault_ergo_tree_hex=resolved_mainnet.v15_solvency_vault_meta["ergo_tree_hex"],
-            v15_bill_ergo_tree_hex=resolved_mainnet.v15_dark_bill_meta["ergo_tree_hex"],
-            v12_vault_ergo_tree_hex=resolved_mainnet.v12_vault_meta["ergo_tree_hex"],
-            v16_vault_ergo_tree_hex=resolved_mainnet.v16_dark_bank_meta["ergo_tree_hex"],
-            v17_vault_ergo_tree_hex=resolved_mainnet.v17_dark_bank_meta["ergo_tree_hex"],
-            v17_bill_ergo_tree_hex=resolved_mainnet.v17_batch_bill_meta["ergo_tree_hex"],
-            v14_bill_ergo_tree_hex=resolved_mainnet.v14_btc_bill_meta["ergo_tree_hex"],
-        )
+        preview_only = os.environ.get("VALUN_PUBLIC_PREVIEW_ONLY", "").strip().lower() in ("1", "true", "yes")
+        has_op_token = bool(os.environ.get("VALUN_OPERATOR_TOKEN", "").strip())
+        hot_signer: ProtocolBoundedBankSigner | None = None
+        if not (preview_only and not has_op_token):
+            hot_signer = ProtocolBoundedBankSigner(
+                bank_hot_secret32=bank_keypair.secret_bytes,
+                bank_hot_pubkey33=bank_keypair.pubkey,
+                v15_vault_ergo_tree_hex=resolved_mainnet.v15_solvency_vault_meta["ergo_tree_hex"],
+                v15_bill_ergo_tree_hex=resolved_mainnet.v15_dark_bill_meta["ergo_tree_hex"],
+                v12_vault_ergo_tree_hex=resolved_mainnet.v12_vault_meta["ergo_tree_hex"],
+                v16_vault_ergo_tree_hex=resolved_mainnet.v16_dark_bank_meta["ergo_tree_hex"],
+                v17_vault_ergo_tree_hex=resolved_mainnet.v17_dark_bank_meta["ergo_tree_hex"],
+                v17_bill_ergo_tree_hex=resolved_mainnet.v17_batch_bill_meta["ergo_tree_hex"],
+                v14_bill_ergo_tree_hex=resolved_mainnet.v14_btc_bill_meta["ergo_tree_hex"],
+            )
 
         self.bank_engine = AutonomousBankEngine(
             self.ledger._conn,
@@ -3228,10 +3232,18 @@ class ValunNode:
                     )
             if spec["mode"] == "dlog":
                 proof_bytes = prove_dlog_sigma(spec["secrets"][0], msg_bytes)
-                assert verify_dlog_sigma(spec["pubkeys"][0], msg_bytes, proof_bytes)
+                if not verify_dlog_sigma(spec["pubkeys"][0], msg_bytes, proof_bytes):
+                    raise P2PError(
+                        f"produced V17 dlog Sigma proof failed self-verification for {bid[:12]}...",
+                        error_code="E_BAD_SIGMA_PROOF",
+                    )
             else:
                 proof_bytes = prove_cand_dlog_sigma(spec["secrets"], msg_bytes)
-                assert verify_cand_dlog_sigma(spec["pubkeys"], msg_bytes, proof_bytes)
+                if not verify_cand_dlog_sigma(spec["pubkeys"], msg_bytes, proof_bytes):
+                    raise P2PError(
+                        f"produced V17 CAND Sigma proof failed self-verification for {bid[:12]}...",
+                        error_code="E_BAD_SIGMA_PROOF",
+                    )
             signed_parts.append(
                 {
                     "input_index": idx,

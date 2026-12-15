@@ -17,6 +17,7 @@
   //   2 = Sovereign Owner Cold-Key Governance   (proveDlog(ownerColdPk))
   //   3 = Post-Target Surplus Sweep to Immutable Owner Treasury (0 B proof once highWater >= maxTarget)
 
+  val minerFeeHash = fromBase16("e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375")
   val action = getVar[Byte](0).getOrElse(0.toByte)
   val r4     = SELF.R4[Coll[Byte]].getOrElse(Coll[Byte]())
   val r5     = SELF.R5[Coll[Long]].getOrElse(Coll[Long]())
@@ -26,6 +27,7 @@
   val relayNftId      = if (shapeOk) r4.slice(0, 32)  else Coll[Byte]()
   val ownerColdPk     = if (shapeOk) r4.slice(32, 65) else Coll[Byte]()
   val ownerTreasuryPk = if (shapeOk) r4.slice(65, 98) else Coll[Byte]()
+  val coldSec1Ok      = if (shapeOk) (ownerColdPk(0) == 2.toByte || ownerColdPk(0) == 3.toByte) else false
 
   val bountyPerHeader    = if (shapeOk) r5(0) else 0L
   val maxBountyPerTx     = if (shapeOk) r5(1) else 0L
@@ -121,14 +123,17 @@
     false
   }
 
-  // Action 2: Sovereign Cold-Key Governance / Reclaim
-  val isColdReclaim = if (action == 2.toByte && shapeOk) {
-    proveDlog(decodePoint(ownerColdPk))
+  // Action 2: Sovereign Cold-Key Governance / Reclaim (lazy SEC1-guarded decodePoint!)
+  val isColdReclaim = if (action == 2.toByte && shapeOk && coldSec1Ok) {
+    proveDlog(decodePoint(if (action == 2.toByte && shapeOk && coldSec1Ok) ownerColdPk else groupGenerator.getEncoded))
   } else {
     sigmaProp(false)
   }
 
-  // Action 3: Permissionless Post-Target Surplus Sweep STRICTLY to Immutable Owner Treasury (0 B proof!)
+  // Action 3: Permissionless Post-Target Surplus Sweep STRICTLY to Immutable Owner Treasury (NEW-01 hardened!)
+  //   - Enforces out2 == canonical Ergo miner fee script (`minerFeeHash`), <= 1,500,000 nanoERG, 0 tokens
+  //   - Enforces proportional ratio `out1.value >= out2.value * 50L` (max 1.96% fee ratio; blocks 83.33% siphon!)
+  //   - Enforces single atomic full-surplus sweep (`out0.value == minReserveFloor`) & 0 tokens on out1
   val isTreasurySweepOk = if (
     action == 3.toByte &&
     paramsOk &&
@@ -145,11 +150,16 @@
     out0.tokens == SELF.tokens &&
     out0.R4[Coll[Byte]].getOrElse(Coll[Byte]()) == r4 &&
     out0.R5[Coll[Long]].getOrElse(Coll[Long]()) == r5 &&
-    out0.value >= minReserveFloor &&
+    out0.value == minReserveFloor &&
     out1.propositionBytes == expectedTreasuryProp &&
+    out1.tokens.size == 0 &&
     out1.value >= swept &&
     out1.value >= 1000000L &&
-    out2.value <= 5000000L
+    blake2b256(out2.propositionBytes) == minerFeeHash &&
+    out2.tokens.size == 0 &&
+    out2.value > 0L &&
+    out2.value <= 1500000L &&
+    out1.value >= out2.value * 50L
   } else {
     false
   }

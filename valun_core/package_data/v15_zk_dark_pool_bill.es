@@ -31,8 +31,7 @@
   val saltedSpec     = SELF.R8[Coll[Byte]].get
   val encNote        = SELF.R9[Coll[Byte]].get
 
-  val baseValid =
-    INPUTS(0).id == SELF.id &&
+  val shapeValid =
     ephemR.size == 33 &&
     houseRing.size == 4 &&
     saltedSpec.size == 32 &&
@@ -45,31 +44,50 @@
   val var3Opt   = getVar[GroupElement](3)
   val var3Pt    = var3Opt.getOrElse(groupGenerator)
 
+  val hasAuthTok = SELF.tokens.size >= 1
+  val isTokBill  = SELF.tokens.size == 1 && SELF.tokens(0)._2 == 1L
+
   val out0      = OUTPUTS(0)
   val hasOut1   = OUTPUTS.size >= 2
   val out1      = if (hasOut1) OUTPUTS(1) else out0
+  val hasOut2   = OUTPUTS.size >= 3
+  val out2      = if (hasOut2) OUTPUTS(2) else out0
 
-  val out0R4    = out0.R4[Coll[Byte]].getOrElse(Coll[Byte]())
-  val out0R5Opt = out0.R5[GroupElement]
+  // For tokenized V16-authenticated bills on Path 0, children live at OUTPUTS(1) & OUTPUTS(2) alongside V16 Vault OUTPUTS(0);
+  // for standalone untokenized bills (`SELF.tokens.size == 0`), children live at OUTPUTS(0) & OUTPUTS(1).
+  val childA    = if (hasAuthTok) out1 else out0
+  val childB    = if (hasAuthTok) out2 else out1
+
+  val out0R4    = childA.R4[Coll[Byte]].getOrElse(Coll[Byte]())
+  val out0R5Opt = childA.R5[GroupElement]
   val out0R5    = out0R5Opt.getOrElse(groupGenerator)
-  val out0R6Opt = out0.R6[GroupElement]
+  val out0R6Opt = childA.R6[GroupElement]
   val out0R6    = out0R6Opt.getOrElse(groupGenerator)
-  val out0R7    = out0.R7[Coll[GroupElement]].getOrElse(Coll[GroupElement]())
-  val out0R8    = out0.R8[Coll[Byte]].getOrElse(Coll[Byte]())
-  val out0R9    = out0.R9[Coll[Byte]].getOrElse(Coll[Byte]())
+  val out0R7    = childA.R7[Coll[GroupElement]].getOrElse(Coll[GroupElement]())
+  val out0R8    = childA.R8[Coll[Byte]].getOrElse(Coll[Byte]())
+  val out0R9    = childA.R9[Coll[Byte]].getOrElse(Coll[Byte]())
 
-  val out1R4    = out1.R4[Coll[Byte]].getOrElse(Coll[Byte]())
-  val out1R5Opt = out1.R5[GroupElement]
-  val out1R6Opt = out1.R6[GroupElement]
+  val out1R4    = childB.R4[Coll[Byte]].getOrElse(Coll[Byte]())
+  val out1R5Opt = childB.R5[GroupElement]
+  val out1R6Opt = childB.R6[GroupElement]
   val out1R6    = out1R6Opt.getOrElse(groupGenerator)
-  val out1R7    = out1.R7[Coll[GroupElement]].getOrElse(Coll[GroupElement]())
-  val out1R8    = out1.R8[Coll[Byte]].getOrElse(Coll[Byte]())
-  val out1R9    = out1.R9[Coll[Byte]].getOrElse(Coll[Byte]())
+  val out1R7    = childB.R7[Coll[GroupElement]].getOrElse(Coll[GroupElement]())
+  val out1R8    = childB.R8[Coll[Byte]].getOrElse(Coll[Byte]())
+  val out1R9    = childB.R9[Coll[Byte]].getOrElse(Coll[Byte]())
 
-  if (!baseValid) {
+  val p0R4    = out0.R4[Coll[Byte]].getOrElse(Coll[Byte]())
+  val p0R5Opt = out0.R5[GroupElement]
+  val p0R5    = p0R5Opt.getOrElse(groupGenerator)
+  val p0R6Opt = out0.R6[GroupElement]
+  val p0R6    = p0R6Opt.getOrElse(groupGenerator)
+  val p0R7    = out0.R7[Coll[GroupElement]].getOrElse(Coll[GroupElement]())
+  val p0R8    = out0.R8[Coll[Byte]].getOrElse(Coll[Byte]())
+  val p0R9    = out0.R9[Coll[Byte]].getOrElse(Coll[Byte]())
+
+  if (!shapeValid) {
     sigmaProp(false)
   } else if (action == 0.toByte) {
-    // Path 0: Zero-Knowledge Confidential Split with Native Ergo L1 24-Bit Range Proofs (T1-06!)
+    // Path 0: Zero-Knowledge Confidential Split with Strict Token Conservation + V16 Co-Spend + 24-Bit Range Proofs (T1-03 & T1-06 v0.9.4!)
     val rangeBitsOpt = getVar[Coll[GroupElement]](4)
     val rangeBits    = rangeBitsOpt.getOrElse(Coll[GroupElement]())
     val bitsOk       = rangeBitsOpt.isDefined && rangeBits.size == 48
@@ -81,13 +99,35 @@
       recon0 == out0R6 && recon1 == out1R6
     } else false
 
+    val authSplitOk = if (hasAuthTok) {
+      val hasCoIo = INPUTS.size >= 2 && INPUTS(1).id == SELF.id && OUTPUTS.size >= 3 && OUTPUTS.size <= 4
+      val bankIn  = INPUTS(0)
+      val bankOut = OUTPUTS(0)
+      isTokBill &&
+      hasCoIo &&
+      bankIn.tokens.size == 2 &&
+      bankIn.tokens(1)._1 == SELF.tokens(0)._1 &&
+      bankOut.propositionBytes == bankIn.propositionBytes &&
+      bankOut.tokens.size == 2 &&
+      bankOut.tokens(0) == bankIn.tokens(0) &&
+      bankOut.tokens(1)._1 == bankIn.tokens(1)._1 &&
+      bankOut.tokens(1)._2 == bankIn.tokens(1)._2 - 1L &&
+      childA.tokens == SELF.tokens &&
+      childB.tokens == SELF.tokens
+    } else {
+      INPUTS(0).id == SELF.id &&
+      hasOut1 &&
+      childA.tokens.size == 0 &&
+      childB.tokens.size == 0
+    }
+
     val splitPreserved =
       var1Opt.isDefined &&
-      hasOut1 &&
+      authSplitOk &&
       bitsOk &&
       rangeReconOk &&
-      out0.propositionBytes == SELF.propositionBytes &&
-      out1.propositionBytes == SELF.propositionBytes &&
+      childA.propositionBytes == SELF.propositionBytes &&
+      childB.propositionBytes == SELF.propositionBytes &&
       out0R4.size == 33 &&
       out1R4.size == 33 &&
       out0R5Opt.isDefined &&
@@ -111,13 +151,28 @@
       sigmaProp(false)
     }
   } else if (action == 1.toByte) {
-    // Path 1: Selective Pedersen Opening & Verified L1 Collateral Settlement!
+    // Path 1: Selective Pedersen Opening & Verified L1 Collateral Settlement (reclaims billAuthId into V16 Vault when tokenized!)
     val safeOpenVal = if (var2Long > 0L) var2Long else 1L
+    val authReclaimOk = if (hasAuthTok) {
+      isTokBill &&
+      INPUTS.size >= 2 &&
+      OUTPUTS.size >= 2 &&
+      INPUTS(1).tokens.size == 2 &&
+      OUTPUTS(1).tokens.size == 2 &&
+      OUTPUTS(1).propositionBytes == INPUTS(1).propositionBytes &&
+      INPUTS(1).tokens(1)._1 == SELF.tokens(0)._1 &&
+      OUTPUTS(1).tokens(1)._1 == SELF.tokens(0)._1 &&
+      OUTPUTS(1).tokens(1)._2 > INPUTS(1).tokens(1)._2
+    } else true
+
     val openedOk =
+      INPUTS(0).id == SELF.id &&
       var1Opt.isDefined &&
       var2Opt.isDefined &&
       var2Long > 0L &&
+      authReclaimOk &&
       out0.propositionBytes != SELF.propositionBytes &&
+      out0.tokens.size == 0 &&
       pedersenC == pedersenH.exp(safeOpenVal.toBigInt).multiply(var1Pt) &&
       out0.value >= var2Long
 
@@ -125,17 +180,18 @@
   } else if (action == 2.toByte) {
     // Path 2: Anonymous 1-of-4 Acceptance House Ring Factoring (`anyOf` CDS Sigma Ring Proof!)
     val ringFactorPreserved =
+      INPUTS(0).id == SELF.id &&
       out0.propositionBytes == SELF.propositionBytes &&
       out0.value >= SELF.value &&
       out0.tokens == SELF.tokens &&
-      out0R4.size == 33 &&
-      out0R5Opt.isDefined &&
-      out0R5 != stealthBenefPk &&
-      out0R6Opt.isDefined &&
-      out0R6 == pedersenC &&
-      out0R7 == houseRing &&
-      out0R8 == saltedSpec &&
-      out0R9.size >= 72
+      p0R4.size == 33 &&
+      p0R5Opt.isDefined &&
+      p0R5 != stealthBenefPk &&
+      p0R6Opt.isDefined &&
+      p0R6 == pedersenC &&
+      p0R7 == houseRing &&
+      p0R8 == saltedSpec &&
+      p0R9.size >= 72
 
     val anonymousHouseRing =
       proveDlog(houseRing(0)) ||
@@ -147,19 +203,20 @@
   } else if (action == 3.toByte) {
     // Path 3: Native Ergo Chaum-Pedersen Viewing-Key Selective-Disclosure Proof (`proveDHTuple`)!
     val unchanged =
+      INPUTS(0).id == SELF.id &&
       var1Opt.isDefined &&
       var3Opt.isDefined &&
       out0.propositionBytes == SELF.propositionBytes &&
       out0.value >= SELF.value &&
       out0.tokens == SELF.tokens &&
-      out0R4 == ephemR &&
-      out0R5Opt.isDefined &&
-      out0R5 == stealthBenefPk &&
-      out0R6Opt.isDefined &&
-      out0R6 == pedersenC &&
-      out0R7 == houseRing &&
-      out0R8 == saltedSpec &&
-      out0R9 == encNote
+      p0R4 == ephemR &&
+      p0R5Opt.isDefined &&
+      p0R5 == stealthBenefPk &&
+      p0R6Opt.isDefined &&
+      p0R6 == pedersenC &&
+      p0R7 == houseRing &&
+      p0R8 == saltedSpec &&
+      p0R9 == encNote
 
     sigmaProp(unchanged) && proveDHTuple(groupGenerator, decodePoint(ephemR), var1Pt, var3Pt)
   } else {
