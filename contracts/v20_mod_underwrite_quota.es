@@ -57,7 +57,7 @@
         })
       } else false
       val ok = base && now < m(1) && m(3) >= 0L && now >= m(3) && m(4) >= 0L && m(4) <= m(5) &&
-        m(5) > 0L && m(5) <= 32L && gross <= m(5) && m(2) + k <= 32L &&
+        m(5) > 0L && m(5) <= 32L && gross <= m(5) && m(2) + k <= 31L &&
         out.R5[Coll[Long]].get == Coll(m(0),m(1),m(2)+k,now,gross,m(5)) &&
         out.value == a.value && fund.value == 2000000L*k + fee.value &&
         out.tokens(1)._2 == auth._2 - k && ranged &&

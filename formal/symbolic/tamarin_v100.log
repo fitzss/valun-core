@@ -1523,7 +1523,7 @@ summary of summaries:
 
 analyzed: v100_protocols.spthy
 
-  processing time: 24.95s
+  processing time: 14.27s
   
   isolation (all-traces): verified (5 steps)
   identity_key_isolation (all-traces): verified (6 steps)
@@ -2815,7 +2815,7 @@ summary of summaries:
 
 analyzed: v100_protocols.spthy
 
-  processing time: 11.35s
+  processing time: 6.73s
   
   no_leak_before_completion (all-traces): verified (50 steps)
   principal_and_vault_bound (all-traces): verified (17 steps)
@@ -5499,7 +5499,7 @@ summary of summaries:
 
 analyzed: v100_protocols.spthy
 
-  processing time: 41.78s
+  processing time: 22.89s
   
   issue_reachable (exists-trace): verified (12 steps)
   cold_isolation (all-traces): verified (2 steps)
@@ -5921,7 +5921,7 @@ summary of summaries:
 
 analyzed: v100_protocols.spthy
 
-  processing time: 1.51s
+  processing time: 0.93s
   
   V182_Key_Isolation (all-traces): verified (4 steps)
   V182_Dual_Consent_And_NonIdentity_R4 (all-traces): verified (9 steps)

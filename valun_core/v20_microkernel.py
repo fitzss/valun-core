@@ -10,6 +10,25 @@ from importlib.resources import files
 
 from .ergo_mainnet import decode_sigma_coll_group_element, decode_sigma_coll_long, decode_sigma_group_element
 from .ergo_tx import sigma_coll_byte, sigma_coll_group_element, sigma_coll_long, sigma_group_element, vlq_encode
+from .monetary_equilibrium import (
+    DEFAULT_BORROWER_COLLATERAL_RATIO,
+    DEFAULT_CPFP_FEE_RESERVE_NANOERG,
+    DEFAULT_CRASH_BRAKE_DRAWDOWN,
+    DEFAULT_DARK_COVER_SAFETY_BUFFER,
+    DEFAULT_EQUILIBRIUM_POLICY,
+    DEFAULT_GROSS_QUOTA_RATIO,
+    DEFAULT_ISSUANCE_FEE_BASE_BPS,
+    DEFAULT_ISSUANCE_FEE_CONVEX_BPS,
+    DEFAULT_MIN_BILL_FACE_NANOERG,
+    DEFAULT_MIN_BILL_FACE_RATIO,
+    DEFAULT_OPTION_CLAUSE_BPS,
+    DEFAULT_OPTION_FUNDING_COST_BPS,
+    DEFAULT_RESERVE_RATIO,
+    MonetaryEquilibriumPolicy,
+    compute_min_bill_face_nanoerg,
+    convex_issuance_fee_bps,
+    validate_bill_underwriting_policy,
+)
 from .schnorr import N, _point_add, _point_mul, decode_point, encode_point, hedged_nonce_scalar
 from .zk_privacy import H_POINT
 
@@ -23,6 +42,7 @@ V20_GRACE_BLOCKS = 2_160
 V20_MAX_MATURITY = (1 << 31) - 1 - 2 * V20_GRACE_BLOCKS - V20_OPTION_DEFER_BLOCKS
 V20_VAULT_LIMIT = 99_000_000_000_000_000
 V20_PAD = 1_000_000
+V20_MAX_LIVE_BILLS = 31
 V20_CONTRACTS = (
     "v20_microkernel_vault.es",
     "v20_mod_underwrite_quota.es",
@@ -30,6 +50,16 @@ V20_CONTRACTS = (
     "v20_prorata_liquidation_pool.es",
     "v20_dark_bill.es",
 )
+V20_SURETY_SLOT3_CONTRACT = "v20_mod_predicate_claim.es"
+V20_SURETY_PREDICATE_CONTRACTS = (
+    "pred_agent_mandate_breach.es",
+    "pred_btc_non_delivery.es",
+    "pred_unpaid_bill.es",
+    "pred_l2_equivocation.es",
+    "pred_zktls_attested_breach.es",
+    "pred_btc_l2_equivocation.es",
+)
+V20_SURETY_CONTRACTS = (V20_SURETY_SLOT3_CONTRACT, *V20_SURETY_PREDICATE_CONTRACTS)
 _HIGH_WEIGHT = (1 << 23) - 1
 
 
@@ -131,7 +161,7 @@ def required_v20_sponsor_nanoerg(action: str, *, count: int = 1, live: int = 0) 
     _bounded(live, 0, 32, "live")
     _bounded(count, 1, 8 if action == "issue" else 1, "count")
     if action == "issue":
-        _bounded(live + count, 1, 32, "next live")
+        _bounded(live + count, 1, V20_MAX_LIVE_BILLS, "next live")
         return (2 * count + 1) * V20_PAD
     if action == "freeze_option":
         return _bounded(live, 1, 32, "live") * V20_OPTION_BOND_PER_BILL + V20_PAD
@@ -169,13 +199,14 @@ def validate_v20_genesis(
     expected_bill_hash: bytes | None = None,
     expected_pool_hash: bytes | None = None,
     genesis_blinding: int | None = None,
+    allow_zero_quota: bool = False,
 ) -> dict[str, object]:
-    """Fail-closed series-genesis validator closing V100-P2-LOW-02.
+    """Fail-closed 4-slot V20 series-genesis validator (R7 = 128B, m(2) <= 31).
 
     Enforces every genesis invariant relied upon by `v20_microkernel_vault.es`:
-    distinct 32-byte module digests in R7, valid floor/maturity/quota/live=0/gross=0,
-    cold != hot with valid non-identity R4 points, 2 distinct tokens (1 NFT + 33 billAuth),
-    and valid non-identity R6 = r0 * G.
+    4 distinct 32-byte module digests in 128B R7 (Slots 0..3), valid floor/maturity/quota/live=0/gross=0,
+    cold != hot with valid non-identity R4 points, 2 distinct tokens (1 NFT + 33 billAuth in vault;
+    34th billAuth sits in Sidecar Slot 3 for surety series), and valid non-identity R6 = r0 * G.
     """
     value = _bounded(vault_box.get("value"), 2 * V20_PAD, V20_VAULT_LIMIT, "vault value")
     assets = vault_box.get("assets")
@@ -209,7 +240,7 @@ def validate_v20_genesis(
     _bounded(live, 0, 0, "genesis live")
     _bounded(win_start, 0, 2**31 - 1, "genesis win_start")
     _bounded(gross, 0, 0, "genesis gross")
-    _bounded(quota, 1, 32, "quota")
+    _bounded(quota, 0 if allow_zero_quota else 1, V20_MAX_LIVE_BILLS, "quota")
 
     r6_pt = decode_sigma_group_element(regs["R6"])
     decode_point(r6_pt)
@@ -221,15 +252,15 @@ def validate_v20_genesis(
     r7 = _decode_sigma_coll_byte(regs["R7"])
     r8 = _decode_sigma_coll_byte(regs["R8"])
     r9 = _decode_sigma_coll_byte(regs["R9"])
-    if len(r7) != 96 or len(r8) != 32 or len(r9) != 32:
-        raise ValueError("V20 genesis R7/R8/R9 must be 96/32/32 bytes")
-    slots = (r7[:32], r7[32:64], r7[64:96])
-    if len(set(slots)) != 3 or any(slot == bytes(32) for slot in slots):
-        raise ValueError("V20 genesis R7 must pin 3 distinct non-zero 32-byte module hashes")
+    if len(r7) != 128 or len(r8) != 32 or len(r9) != 32:
+        raise ValueError("V20 genesis R7/R8/R9 must be 128/32/32 bytes")
+    slots = (r7[:32], r7[32:64], r7[64:96], r7[96:128])
+    if len(set(slots)) != 4 or any(slot == bytes(32) for slot in slots):
+        raise ValueError("V20 genesis R7 must pin 4 distinct non-zero 32-byte module hashes")
     if r8 == bytes(32) or r9 == bytes(32) or r8 == r9 or r8 in slots or r9 in slots:
         raise ValueError("V20 genesis R8/R9 digests must be distinct non-zero script hashes")
     if expected_module_hashes is not None:
-        if len(expected_module_hashes) != 3 or tuple(expected_module_hashes) != slots:
+        if len(expected_module_hashes) != 4 or tuple(expected_module_hashes) != slots:
             raise ValueError("V20 genesis R7 module hashes mismatch expected manifest pins")
     if expected_bill_hash is not None and r8 != expected_bill_hash:
         raise ValueError("V20 genesis R8 bill hash mismatch")
@@ -242,9 +273,77 @@ def validate_v20_genesis(
         "floor_nanoerg": floor,
         "maturity_height": maturity,
         "quota": quota,
+        "max_live_bills": V20_MAX_LIVE_BILLS,
         "vault_nft_hex": nft_id.hex(),
         "bill_auth_hex": auth_id.hex(),
         "module_hashes_hex": [s.hex() for s in slots],
+    }
+
+
+def validate_surety_series_genesis(
+    vault_box: dict,
+    slot3_box: dict,
+    *,
+    minted_token_supplies: dict[str, int],
+    expected_quorum_pk: bytes,
+    expected_module_hashes: Sequence[bytes] | None = None,
+    expected_bill_hash: bytes | None = None,
+    expected_pool_hash: bytes | None = None,
+    genesis_blinding: int | None = None,
+    pure_surety: bool = False,
+) -> dict[str, object]:
+    """Fail-closed series-genesis verifier for 4-slot V20 + Sidecar Slot 3 surety vaults.
+
+    Seals EIP-4 `BILL_AUTH` over-minting (must be strictly 34 total: 33 in vault, 1 in Slot 3),
+    shadow Slot 3 injection, insert-only `AvlTree` flags (`0x01`), immutable `quorumPk` pinning,
+    and optional `pure_surety` (`quota == 0`) mode preventing dark-bill co-issuance.
+    """
+    vault_info = validate_v20_genesis(
+        vault_box,
+        expected_module_hashes=expected_module_hashes,
+        expected_bill_hash=expected_bill_hash,
+        expected_pool_hash=expected_pool_hash,
+        genesis_blinding=genesis_blinding,
+        allow_zero_quota=True,
+    )
+    if pure_surety and vault_info["quota"] != 0:
+        raise ValueError("pure surety vault requires genesis quota m(5) == 0")
+    if not pure_surety and int(vault_info["quota"]) < 1:
+        raise ValueError("hybrid surety vault requires genesis quota m(5) in [1, 31]")
+
+    nft_hex = str(vault_info["vault_nft_hex"])
+    auth_hex = str(vault_info["bill_auth_hex"])
+    s_assets = slot3_box.get("assets")
+    if not isinstance(s_assets, Sequence) or len(s_assets) != 1:
+        raise ValueError("Sidecar Slot 3 genesis requires exactly 1 BILL_AUTH singleton token")
+    if s_assets[0].get("tokenId") != auth_hex or s_assets[0].get("amount") != 1:
+        raise ValueError("Sidecar Slot 3 token distribution must be (BILL_AUTH, 1)")
+    if minted_token_supplies.get(nft_hex) != 1 or minted_token_supplies.get(auth_hex) != 34:
+        raise ValueError("EIP-4 total minted supply must be strictly (1 VAULT_NFT, 34 BILL_AUTH)")
+    if slot3_box.get("value") != 2 * V20_PAD:
+        raise ValueError("Sidecar Slot 3 genesis value must be exactly 2,000,000 nanoERG")
+
+    s_regs = slot3_box.get("additionalRegisters")
+    if not isinstance(s_regs, dict) or set(s_regs) != {"R4", "R5", "R6", "R7"}:
+        raise ValueError("Sidecar Slot 3 genesis requires exact registers R4..R7")
+    if s_regs.get("R4") != sigma_coll_byte(bytes.fromhex(nft_hex)):
+        raise ValueError("Sidecar Slot 3 R4 does not pin vault_nft_id")
+    decode_point(expected_quorum_pk)
+    if s_regs.get("R7") != sigma_group_element(expected_quorum_pk):
+        raise ValueError("Sidecar Slot 3 R7 does not pin attested 2-of-3 FROST quorum_pk")
+    avl_raw = bytes.fromhex(str(s_regs.get("R5", "")))
+    if len(avl_raw) < 36 or avl_raw[0] != 0x64 or avl_raw[34] != 0x01:
+        raise ValueError("Sidecar Slot 3 R5 must be insert-only AvlTree (treeFlags == 0x01)")
+    st = decode_sigma_coll_long(s_regs["R6"])
+    if len(st) != 3 or st[0] < 0 or st[1] != 0 or st[2] < V20_UNIT_NANOERG:
+        raise ValueError("Sidecar Slot 3 R6 must be [lastDisputeH >= 0, epochPaid == 0, maxEpochCap >= 100000]")
+
+    return {
+        **vault_info,
+        "pure_surety": pure_surety,
+        "total_bill_auth_supply": 34,
+        "quorum_pk_hex": expected_quorum_pk.hex(),
+        "max_epoch_dispute_cap": st[2],
     }
 
 
@@ -258,10 +357,11 @@ def quota_transition(
     _bounded(gross, 0, quota, "gross")
     _bounded(live, 0, 32, "live")
     _bounded(delta, -1, 8, "delta")
-    _bounded(live + delta, 0, 32, "next live")
     if delta == -1:
+        _bounded(live - 1, 0, 31, "next live")
         return win_start, gross, live - 1
     _bounded(delta, 1, 8, "batch size")
+    _bounded(live + delta, 1, V20_MAX_LIVE_BILLS, "next live")
     reset = gross == 0 or height >= win_start + V20_QUOTA_EPOCH_BLOCKS
     issued = (0 if reset else gross) + delta
     return height, _bounded(issued, 1, quota, "gross"), live + delta
@@ -310,11 +410,10 @@ def compute_selgin_prorata_payouts(
     return tuple(V20_PAD + option * (v // 50) + principal * v // liability for v in faces)
 
 
-def load_v20_covenant_metadata() -> dict[str, dict]:
-    """Read the five V20 manifest entries and cross-check source and tree digests."""
+def _load_verified_manifest_subset(contract_names: Sequence[str], label: str) -> dict[str, dict]:
     data = files("valun_core").joinpath("package_data")
     manifest = json.loads(data.joinpath("COMPILED_MANIFEST.json").read_bytes())
-    entries = {name: manifest["contracts"][name] for name in V20_CONTRACTS}
+    entries = {name: manifest["contracts"][name] for name in contract_names}
     for name, entry in entries.items():
         tree = bytes.fromhex(entry["ergo_tree_hex"])
         source = data.joinpath(name).read_bytes()
@@ -324,5 +423,23 @@ def load_v20_covenant_metadata() -> dict[str, dict]:
             or hashlib.blake2b(tree, digest_size=32).hexdigest() != entry["ergo_tree_blake2b256"]
             or hashlib.sha256(source).hexdigest() != entry["source_sha256"]
         ):
-            raise ValueError(f"inconsistent V20 metadata for {name}")
+            raise ValueError(f"inconsistent {label} metadata for {name}")
     return entries
+
+
+def load_v20_covenant_metadata() -> dict[str, dict]:
+    """Read the five V20 manifest entries and cross-check source and tree digests."""
+    return _load_verified_manifest_subset(V20_CONTRACTS, "V20")
+
+
+def load_v20_surety_metadata() -> dict[str, dict]:
+    """Read Sidecar Slot 3 + all 6 pluggable predicate manifest entries and verify digests."""
+    return _load_verified_manifest_subset(V20_SURETY_CONTRACTS, "V20 surety")
+
+
+def load_v20_all_covenant_metadata() -> dict[str, dict]:
+    """Read core V20 + Sidecar Slot 2 + Sidecar Slot 3 + all 6 predicates and verify digests."""
+    return _load_verified_manifest_subset(
+        (*V20_CONTRACTS, "v20_pair_clear.es", *V20_SURETY_CONTRACTS),
+        "V20 full",
+    )

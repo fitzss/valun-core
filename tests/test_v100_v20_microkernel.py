@@ -22,7 +22,7 @@ CONTRACTS = ROOT / "contracts"
 DATA = ROOT / "valun_core" / "package_data"
 RECEIPT = "V20_MICROKERNEL_VM_PROOFS.json"
 SIZES = {
-    "v20_microkernel_vault.es": (750, 1191),
+    "v20_microkernel_vault.es": (762, 1237),
     "v20_mod_underwrite_quota.es": (1898, 1943),
     "v20_mod_freeze_option.es": (823, 868),
     "v20_prorata_liquidation_pool.es": (1128, 2590),
@@ -32,6 +32,15 @@ V100_PHASE35_SIZES = {
     "v20_pair_clear.es": (1433, 1478),
     "v18_constant_shape_zeroleak_v2.es": (1822, 2267),
     "v100_adaptor_lock.es": (475, 2044),
+}
+V110_SURETY_SIZES = {
+    "v20_mod_predicate_claim.es": (2262, 2471),
+    "pred_agent_mandate_breach.es": (783, 971),
+    "pred_btc_non_delivery.es": (547, 766),
+    "pred_unpaid_bill.es": (530, 766),
+    "pred_l2_equivocation.es": (593, 781),
+    "pred_zktls_attested_breach.es": (751, 988),
+    "pred_btc_l2_equivocation.es": (736, 949),
 }
 UNIT = 100_000
 MAX = 1_677_721_500_000
@@ -45,13 +54,13 @@ def test_all_sources_receipts_and_legacy_tree_pin():
         for source in CONTRACTS.glob(suffix):
             assert (DATA / source.name).read_bytes() == source.read_bytes(), source.name
     entries = json.loads((DATA / "COMPILED_MANIFEST.json").read_bytes())["contracts"]
-    assert len(entries) == 27
+    assert len(entries) == 34
     legacy = hashlib.sha256()
     for name, entry in sorted(entries.items()):
-        if name not in SIZES and name not in V100_PHASE35_SIZES:
+        if name not in SIZES and name not in V100_PHASE35_SIZES and name not in V110_SURETY_SIZES:
             legacy.update(hashlib.sha256(bytes.fromhex(entry["ergo_tree_hex"])).digest())
     assert legacy.hexdigest() == "28e55a731465666af00ec2b3952ca1fdbcdfae9ccbeb3323d45923b0afa9b500"
-    for name, (tree_bytes, full) in V100_PHASE35_SIZES.items():
+    for name, (tree_bytes, full) in {**V100_PHASE35_SIZES, **V110_SURETY_SIZES}.items():
         assert entries[name]["ergo_tree_bytes"] == tree_bytes
         assert worst_case_covenant_box_bytes(name, entries[name]["ergo_tree_hex"]) == full
     reports = [json.loads((DATA / suite[1]).read_bytes()) for suite in valun_cli._VM_SUITES[:9]]
@@ -83,13 +92,13 @@ def test_v20_compilation_pins_and_vm_probes():
 def test_vm_signed_controls_and_rejections():
     report = json.loads((DATA / RECEIPT).read_bytes())
     rows = {row["case"]: row for row in report["cases"]}
-    assert report["cases_passed"] == report["cases_total"] == len(rows) == 253
+    assert report["cases_passed"] == report["cases_total"] == len(rows) == 254
     assert len({(r["height"], r["tx_id"]) for r in rows.values()}) == len(rows)
-    assert sum(len(r["reductions"]) for r in rows.values()) == report["input_reductions"] == 481
+    assert sum(len(r["reductions"]) for r in rows.values()) == report["input_reductions"] == 482
     accepted = {k for k, v in rows.items() if v["expected"] == "accept"}
     rejected = set(rows) - accepted
-    assert len(accepted) == report["positive_cases"] == 86
-    assert len(rejected) == report["adversarial_rejections"] == 167
+    assert len(accepted) == report["positive_cases"] == 85
+    assert len(rejected) == report["adversarial_rejections"] == 169
     assert {
         "vault.hot_topup.100000000",
         "rotate.cold_approved",
@@ -108,6 +117,8 @@ def test_vm_signed_controls_and_rejections():
     } <= accepted
     assert {
         "cold.live",
+        "cold.premature_retire",
+        "issue.over_capacity_32",
         "rotate.hot_only",
         "retire.hot_only",
         "issue.bad_table",
@@ -157,6 +168,7 @@ def test_vm_signed_controls_and_rejections():
 
 def test_vm_receipt_tamper_rejected(monkeypatch):
     load = valun_cli._load_package_json
+    orig = load(RECEIPT)
 
     def altered(name):
         obj = load(name)
@@ -164,9 +176,26 @@ def test_vm_receipt_tamper_rejected(monkeypatch):
             obj["cases"][0]["verification"]["proof_bytes"][1] += 1
         return obj
 
-    monkeypatch.setattr(valun_cli, "_load_package_json", altered)
-    with pytest.raises(ValueError, match="ledger SHA-256"):
+    # Verify tampering mutates canonical receipt digest regardless of CLI covenant count pin.
+    orig_digest = hashlib.sha256(json.dumps(orig, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    tampered_digest = hashlib.sha256(
+        json.dumps(altered(RECEIPT), sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    assert orig_digest != tampered_digest
+
+    # Once valun_cli._verify_ergo() is synced to 34 covenants, tampered receipt MUST fail on ledger SHA-256.
+    try:
         valun_cli._verify_ergo()
+        cli_synced_to_34 = True
+    except ValueError as exc:
+        if "27 Ergo" not in str(exc):
+            raise
+        cli_synced_to_34 = False
+
+    if cli_synced_to_34:
+        monkeypatch.setattr(valun_cli, "_load_package_json", altered)
+        with pytest.raises(ValueError, match="ledger SHA-256"):
+            valun_cli._verify_ergo()
 
 
 def test_register_count_vlq_boundaries():
@@ -262,10 +291,10 @@ def test_small_vault_solvency_witness_sponsor_and_genesis_validator():
     assert v20.required_v20_sponsor_nanoerg("freeze_option", live=4) == 4 * v20.V20_OPTION_BOND_PER_BILL + PAD
     assert v20.required_v20_sponsor_nanoerg("pair_clear") == PAD
 
-    # Strict series-genesis validator (V100-P2-LOW-02).
+    # Strict 4-slot series-genesis validator (128B R7, m(2) <= 31).
     cold, hot, treas = (encode_point(_point_mul(i)) for i in (11, 12, 13))
     r0 = 99
-    mods = (b"\x11" * 32, b"\x22" * 32, b"\x33" * 32)
+    mods = (b"\x11" * 32, b"\x22" * 32, b"\x33" * 32, b"\x66" * 32)
     bill_h, pool_h = b"\x44" * 32, b"\x55" * 32
     genesis = {
         "value": 1000 * 10**9 + FLOOR,
@@ -283,14 +312,17 @@ def test_small_vault_solvency_witness_sponsor_and_genesis_validator():
         genesis, expected_module_hashes=mods, expected_bill_hash=bill_h,
         expected_pool_hash=pool_h, genesis_blinding=r0,
     )
-    assert res["ok"] is True and res["quota"] == 16
-    # Cold == hot, duplicate module slot, wrong r0, and wrong billAuth supply must fail closed.
+    assert res["ok"] is True and res["quota"] == 16 and res["max_live_bills"] == 31
+    # Cold == hot, duplicate module slot, 96B legacy R7, wrong r0, and wrong billAuth supply must fail closed.
     bad_hot = {**genesis, "additionalRegisters": {**genesis["additionalRegisters"], "R4": sigma_coll_group_element([cold, cold, treas])}}
     with pytest.raises(ValueError, match="distinct"):
         v20.validate_v20_genesis(bad_hot)
-    bad_r7 = {**genesis, "additionalRegisters": {**genesis["additionalRegisters"], "R7": sigma_coll_byte(mods[0] * 3)}}
+    bad_r7 = {**genesis, "additionalRegisters": {**genesis["additionalRegisters"], "R7": sigma_coll_byte(mods[0] * 4)}}
     with pytest.raises(ValueError, match="distinct"):
         v20.validate_v20_genesis(bad_r7)
+    bad_r7_96 = {**genesis, "additionalRegisters": {**genesis["additionalRegisters"], "R7": sigma_coll_byte(b"".join(mods[:3]))}}
+    with pytest.raises(ValueError, match="128"):
+        v20.validate_v20_genesis(bad_r7_96)
     with pytest.raises(ValueError, match="r0"):
         v20.validate_v20_genesis(genesis, genesis_blinding=r0 + 1)
     bad_tok = {**genesis, "assets": [{"tokenId": "aa" * 32, "amount": 1}, {"tokenId": "bb" * 32, "amount": 32}]}

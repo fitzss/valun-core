@@ -73,6 +73,7 @@ M, W = 1_944_000, 2160
 D, S, WIN = M + W, M + W + 5040, M - 1
 EP = WIN
 PAIR = "v20_pair_clear.es"
+SLOT3 = "v20_mod_predicate_claim.es"
 E, PAD, FLOOR, MAX, STEP, BOND = 10**9, 10**6, 2 * 10**6, 1677721500000, 10**8, 33554430000
 LIMIT = 99000000000000000
 YES, NO = {"op": -45, "condition": True}, {"op": -46, "condition": False}
@@ -195,7 +196,7 @@ def pin(n):
 
 
 def table():
-    return pin(U) + pin(FZ) + pin(PAIR)
+    return pin(U) + pin(FZ) + pin(PAIR) + pin(SLOT3)
 
 
 def size(b):
@@ -463,7 +464,7 @@ def redeem(extra=(), cap=600 * E, x=A):
 def custody(close=False):
     a = vault([] if close else [A])
     dest = box(pk(COLD), a["value"]) if close else vault([A], hot=HOT2)
-    return Tx(M, [a, fund()], [dest, fee()], [act(9 if close else 8)], [[COLD]], close)
+    return Tx(D if close else M, [a, fund()], [dest, fee()], [act(9 if close else 8)], [[COLD]], close)
 
 
 def freeze(opt=0, xs=(A, Z), cap=500 * E):
@@ -678,34 +679,36 @@ def probe(label, b):
 
 
 def stress():
-    # Alternate history. All 32 notes originate in accepted eight-note batches.
+    # Alternate history. All 31 live vault notes originate in accepted batches (8+8+8+7 = 31),
+    # reserving slot 32 in v20_prorata_liquidation_pool.es for Sidecar Slot 3 surge claimants.
     xs = [Note(MAX, 1110 + i, point(300 + i)) for i in range(32)]
+    xs31 = xs[:31]
     notes = []
     bank = module = None
-    for j in range(0, 32, 8):
-        t = issue(xs[j : j + 8], xs[:j], cap=LIMIT - FLOOR)
+    for j in range(0, 31, 8):
+        t = issue(xs31[j : j + 8], xs31[:j], cap=LIMIT - FLOOR)
         if bank:
             t.ins[0:2] = [bank, module]
         out = check("full.issue" + str(j // 8 + 1), t)
         bank, module = out[:2]
         notes.extend(out[2:-1])
-    t = freeze(1, xs, LIMIT - FLOOR)
+    t = freeze(1, xs31, LIMIT - FLOOR)
     t.ins[0] = bank
     p = check("full.option", t)[0]
-    for i, x in enumerate(xs):
-        r = reg(xs[:i], x, 1, LIMIT - FLOOR, 32)
+    for i, x in enumerate(xs31):
+        r = reg(xs31[:i], x, 1, LIMIT - FLOOR, 31)
         r.ins = [p, notes[i]]
         p = check("full.append" + str(i + 1), r)[0]
         assert size(p) <= 1350 + (i + 1) * 45
-    c = close(xs, LIMIT - FLOOR, 32, 1)
+    c = close(xs31, LIMIT - FLOOR, 31, 1)
     c.ins[0] = p
     check("full.settle", c)
-    assert probe("32_slot_chain", p) <= 4096
+    assert probe("31_slot_chain", p) <= 4096
     # Longest allowed fields, including a 5-byte height and 3-byte input reference index.
     # These synthetic standalone boxes stress the encoding, independent of reachability.
     high = 2147474287
-    v = vault(xs, LIMIT - FLOOR)
-    v[R]["R5"] = cl([LIMIT, high, 32, high // 720, 32, 32])
+    v = vault(xs31, LIMIT - FLOOR)
+    v[R]["R5"] = cl([LIMIT, high, 31, high - 1, 31, 31])
     note = bill(xs[0])
     note[R]["R4"] = sl(high)
     for name, b in [(K, v), (U, mod(U)), (FZ, mod(FZ)), (B, note)]:
@@ -714,7 +717,7 @@ def stress():
     b[R]["R5"] = cl([high + 7200, 32, 32 * MAX, LIMIT, 1])
     b = stamp(b, i=32767, h=high + 7200)
     assert probe(POO, b) <= 1350 + 32 * 45
-    # Spend the actual maximum-width input with the entire reserve at floor.
+    # Spend the actual maximum-width 32-claim pool input with the entire reserve at floor.
     settlement = close(xs, 0, 32, 1)
     settlement.h = high + 7200
     settlement.ins[0] = b
@@ -722,9 +725,7 @@ def stress():
     check("full.stress_settle", settlement)
     for name in V20_CONTRACTS:
         assert measures[name]["full_box_bytes"] == worst_case_covenant_box_bytes(name, tree(name)) <= 4096
-    # The shared serializer profile uses the legacy epoch width. Measure the
-    # additional byte of a five-byte cooldown height independently.
-    v[R]["R5"] = cl([LIMIT, high, 32, high - 1, 32, 32])
+    v[R]["R5"] = cl([LIMIT, high, 31, high - 1, 31, 31])
     assert probe("vault_max_height", stamp(v, i=32767, h=high)) <= 4096
 
 
@@ -778,7 +779,7 @@ def negatives():
         bad(name + ".module_value", t, *shift(t, 1, 0, 1))
         bad(name + ".module_code", t, script(1, pk(COLD)))
         bad(name + ".module_register", t, regfield(1, 4, sl(0)))
-        bad(name + ".bad_table", t, sf(0, 7, cb(bytes(96))))
+        bad(name + ".bad_table", t, sf(0, 7, cb(bytes(128))))
         bad(name + ".fee_script", t, script(-1, pk(COLD)))
         bad(name + ".sponsor_script", t, script(-1, FEE, "ins"))
     t = issue()
@@ -816,6 +817,7 @@ def negatives():
     bad("rotate.after_due", t, time(D))
     bad("rotate.quota", t, regfield(0, 5, cl([FLOOR, M, 1, WIN, 0, 32])))
     bad("cold.live", custody(True), (("ins", 0), vault([A])))
+    bad("cold.premature_retire", custody(True), time(D - 1))
     bad("cold.divert", custody(True), script(0, pk(HOT)))
     t = freeze()
     bad("freeze.before_grace", t, time(D - 1))
@@ -897,6 +899,7 @@ def negatives():
     bad("issue.short_table", t, sf(0, 7, cb(table()[:-1])))
     bad("issue.future_window", issue(win_start=WIN + 1))
     bad("issue.over_capacity", issue(prior=[Z] * 31, gross=0), tokenfield(0, 1, 1))
+    bad("issue.over_capacity_32", issue([A], prior=[Z] * 31, gross=0))
     bad("issue.nine", issue([Note(MAX, 700 + i, point(50 + i)) for i in range(9)]))
     for i in range(24):
         ds = digits(A).copy()
@@ -913,7 +916,7 @@ def main():
     assert sha(ERGO_JAR.read_bytes()) == JAR_SHA256
     manifest = json.loads((HERE / "COMPILED_MANIFEST.json").read_bytes())["contracts"]
     with patch.object(driver, "ROOT", Path(tempfile.gettempdir())), offline_node() as (version, tmp):
-        for name in (*V20_CONTRACTS, PAIR):
+        for name in (*V20_CONTRACTS, PAIR, SLOT3):
             src[name] = (HERE / name).read_text("ascii")
             compiled[name] = compile_script(src[name])
             assert (ROOT / "valun_core" / "package_data" / name).read_bytes() == src[name].encode()

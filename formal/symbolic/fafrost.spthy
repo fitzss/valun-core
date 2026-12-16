@@ -1,0 +1,378 @@
+theory FaFROST_2of3_Adaptive_IA
+begin
+
+/* ==========================================================================
+   Valun FaFROST 2-of-3 Symbolic Security Model (Tamarin Prover 1.12.0)
+   Zero non-subterm equations -> zero wellformedness warnings, exact unbounded
+   multiset-rewriting verification across all 8 lemmas.
+   ========================================================================== */
+
+functions:
+  pk/1, sig/2,
+  pk_group/3, vk_share/1, master_secret/3,
+  pub_blind/1, ecdh_key/2,
+  pair_mask/5,
+  dleq_left/3, dleq_right/3,
+  nonce_row/2, raw_part/5, mask_pos/2, mask_neg/2,
+  combine12/2, combine13/2, combine23/2,
+  cert_bad_share/7, cert_replay/6
+
+restriction Inequality:
+  "All x #i. Neq(x, x)@i ==> F"
+
+restriction AtMostOneCorrupt:
+  "All d1 d2 #i #j. Corrupted(d1)@i & Corrupted(d2)@j ==> d1 = d2 & #i = #j"
+
+restriction SingleCluster:
+  "All #i #j. ClusterGenesis()@i & ClusterGenesis()@j ==> #i = #j"
+
+rule DKG_Ceremony_Genesis:
+  let g = pk_group(~s1, ~s2, ~s3)
+      m_sec = master_secret(~s1, ~s2, ~s3)
+      U1 = pub_blind(~u1)
+      U2 = pub_blind(~u2)
+      U3 = pub_blind(~u3)
+      k12 = ecdh_key(~u1, ~u2)
+      k13 = ecdh_key(~u1, ~u3)
+      k23 = ecdh_key(~u2, ~u3)
+  in
+  [ Fr(~s1), Fr(~s2), Fr(~s3),
+    Fr(~ik1), Fr(~ik2), Fr(~ik3),
+    Fr(~u1), Fr(~u2), Fr(~u3) ]
+  --[ ClusterGenesis(),
+      DomainSecrets(g, m_sec, 'D1', ~s1, ~u1, ~ik1),
+      DomainSecrets(g, m_sec, 'D2', ~s2, ~u2, ~ik2),
+      DomainSecrets(g, m_sec, 'D3', ~s3, ~u3, ~ik3),
+      PairBlindingKey(g, 'D1', 'D2', k12),
+      PairBlindingKey(g, 'D1', 'D3', k13),
+      PairBlindingKey(g, 'D2', 'D3', k23) ]->
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !DomainState(g, 'D1', ~s1, ~ik1, ~u1),
+    !DomainState(g, 'D2', ~s2, ~ik2, ~u2),
+    !DomainState(g, 'D3', ~s3, ~ik3, ~u3),
+    Out(<g, vk_share(~s1), vk_share(~s2), vk_share(~s3),
+         pk(~ik1), pk(~ik2), pk(~ik3), U1, U2, U3>) ]
+
+rule Lagrange_Reconstruct_12:
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3), In(<~s1, ~s2>) ]
+  --> [ Out(master_secret(~s1, ~s2, ~s3)) ]
+
+rule Lagrange_Reconstruct_13:
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3), In(<~s1, ~s3>) ]
+  --> [ Out(master_secret(~s1, ~s2, ~s3)) ]
+
+rule Lagrange_Reconstruct_23:
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3), In(<~s2, ~s3>) ]
+  --> [ Out(master_secret(~s1, ~s2, ~s3)) ]
+
+rule ECDH_Derive_From_U1:
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3), In(~u1) ]
+  --> [ Out(<ecdh_key(~u1, ~u2), ecdh_key(~u1, ~u3)>) ]
+
+rule ECDH_Derive_From_U2:
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3), In(~u2) ]
+  --> [ Out(<ecdh_key(~u1, ~u2), ecdh_key(~u2, ~u3)>) ]
+
+rule ECDH_Derive_From_U3:
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3), In(~u3) ]
+  --> [ Out(<ecdh_key(~u1, ~u3), ecdh_key(~u2, ~u3)>) ]
+
+rule New_Signing_Session:
+  [ Fr(~sid), Fr(~p), Fr(~m) ]
+  --[ SessionCreated(~sid, 'DLOG', ~p, ~m) ]->
+  [ !Session(~sid, 'DLOG', ~p, ~m),
+    Out(<~sid, 'DLOG', ~p, ~m>) ]
+
+rule Adaptive_Corrupt_Domain:
+  [ !DomainState(g, d, ~s_d, ~ik_d, ~u_d) ]
+  --[ Corrupted(d) ]->
+  [ Out(<~s_d, ~ik_d, ~u_d>) ]
+
+rule Corrupt_Sabotage_12_D1:
+  let bad_z = nonce_row('D1', ~delta) in
+  [ !DomainState(g, 'D1', ~s1, ~ik1, ~u1),
+    !Session(~sid, prof, ~p, ~m),
+    In(~ik1), Fr(~delta) ]
+  -->
+  [ Out(<bad_z, sig(~ik1, <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D1', bad_z>)>) ]
+
+rule Honest_Sign_12_D1:
+  let k12 = ecdh_key(~u1, ~u2)
+      mu = pair_mask(k12, ~sid, prof, ~p, ~m)
+      row = nonce_row('D1', ~n1)
+      z1 = mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m), mu)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m), Fr(~n1) ]
+  --[ HonestSign(g, 'D1', ~sid, prof, ~p, ~m) ]->
+  [ !IA_Guard_12_D1(g, ~sid, prof, ~p, ~m),
+    !IssuedShare(g, 'D1', ~sid, prof, ~p, ~m, z1),
+    Out(<row, sig(~ik1, <'ROW', g, ~sid, 'PAIR12', 'D1', row>),
+         z1, sig(~ik1, <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D1', z1>)>) ]
+
+rule Honest_Sign_12_D2:
+  let k12 = ecdh_key(~u1, ~u2)
+      mu = pair_mask(k12, ~sid, prof, ~p, ~m)
+      row = nonce_row('D2', ~n2)
+      z2 = mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m), mu)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m), Fr(~n2) ]
+  --[ HonestSign(g, 'D2', ~sid, prof, ~p, ~m) ]->
+  [ !IA_Guard_12_D2(g, ~sid, prof, ~p, ~m),
+    !IssuedShare(g, 'D2', ~sid, prof, ~p, ~m, z2),
+    Out(<row, sig(~ik2, <'ROW', g, ~sid, 'PAIR12', 'D2', row>),
+         z2, sig(~ik2, <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D2', z2>)>) ]
+
+rule Honest_Sign_13_D1:
+  let k13 = ecdh_key(~u1, ~u3)
+      mu = pair_mask(k13, ~sid, prof, ~p, ~m)
+      row = nonce_row('D1', ~n1)
+      z1 = mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m), mu)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m), Fr(~n1) ]
+  --[ HonestSign(g, 'D1', ~sid, prof, ~p, ~m) ]->
+  [ !IssuedShare(g, 'D1', ~sid, prof, ~p, ~m, z1),
+    Out(<row, sig(~ik1, <'ROW', g, ~sid, 'PAIR13', 'D1', row>),
+         z1, sig(~ik1, <'RESP', g, ~sid, 'PAIR13', prof, ~p, ~m, 'D1', z1>)>) ]
+
+rule Honest_Sign_13_D3:
+  let k13 = ecdh_key(~u1, ~u3)
+      mu = pair_mask(k13, ~sid, prof, ~p, ~m)
+      row = nonce_row('D3', ~n3)
+      z3 = mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m), mu)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m), Fr(~n3) ]
+  --[ HonestSign(g, 'D3', ~sid, prof, ~p, ~m) ]->
+  [ !IssuedShare(g, 'D3', ~sid, prof, ~p, ~m, z3),
+    Out(<row, sig(~ik3, <'ROW', g, ~sid, 'PAIR13', 'D3', row>),
+         z3, sig(~ik3, <'RESP', g, ~sid, 'PAIR13', prof, ~p, ~m, 'D3', z3>)>) ]
+
+rule Honest_Sign_23_D2:
+  let k23 = ecdh_key(~u2, ~u3)
+      mu = pair_mask(k23, ~sid, prof, ~p, ~m)
+      row = nonce_row('D2', ~n2)
+      z2 = mask_pos(raw_part(~s2, ~sid, prof, ~p, ~m), mu)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m), Fr(~n2) ]
+  --[ HonestSign(g, 'D2', ~sid, prof, ~p, ~m) ]->
+  [ !IA_Guard_23_D2(g, ~sid, prof, ~p, ~m),
+    !IssuedShare(g, 'D2', ~sid, prof, ~p, ~m, z2),
+    Out(<row, sig(~ik2, <'ROW', g, ~sid, 'PAIR23', 'D2', row>),
+         z2, sig(~ik2, <'RESP', g, ~sid, 'PAIR23', prof, ~p, ~m, 'D2', z2>)>) ]
+
+rule Honest_Sign_23_D3:
+  let k23 = ecdh_key(~u2, ~u3)
+      mu = pair_mask(k23, ~sid, prof, ~p, ~m)
+      row = nonce_row('D3', ~n3)
+      z3 = mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m), mu)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m), Fr(~n3) ]
+  --[ HonestSign(g, 'D3', ~sid, prof, ~p, ~m) ]->
+  [ !IssuedShare(g, 'D3', ~sid, prof, ~p, ~m, z3),
+    Out(<row, sig(~ik3, <'ROW', g, ~sid, 'PAIR23', 'D3', row>),
+         z3, sig(~ik3, <'RESP', g, ~sid, 'PAIR23', prof, ~p, ~m, 'D3', z3>)>) ]
+
+rule IA_Open_D2_Against_Faulty_D1:
+  let k12 = ecdh_key(~u1, ~u2)
+      expected_z1 = mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m), pair_mask(k12, ~sid, prof, ~p, ~m))
+      sig_z1 = sig(~ik1, <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D1', z_bad>)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !IA_Guard_12_D2(g, ~sid, prof, ~p, ~m),
+    In(<z_bad, sig_z1>) ]
+  --[ Neq(z_bad, expected_z1),
+      IAOpened(g, 'D2', 'D1', ~sid) ]->
+  [ Out(<k12, dleq_right(~u2, pub_blind(~u1), ~sid)>) ]
+
+rule IA_Open_D1_Against_Faulty_D2:
+  let k12 = ecdh_key(~u1, ~u2)
+      expected_z2 = mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m), pair_mask(k12, ~sid, prof, ~p, ~m))
+      sig_z2 = sig(~ik2, <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D2', z_bad>)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !IA_Guard_12_D1(g, ~sid, prof, ~p, ~m),
+    In(<z_bad, sig_z2>) ]
+  --[ Neq(z_bad, expected_z2),
+      IAOpened(g, 'D1', 'D2', ~sid) ]->
+  [ Out(<k12, dleq_left(~u1, pub_blind(~u2), ~sid)>) ]
+
+rule IA_Open_D2_Against_Faulty_D3:
+  let k23 = ecdh_key(~u2, ~u3)
+      expected_z3 = mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m), pair_mask(k23, ~sid, prof, ~p, ~m))
+      sig_z3 = sig(~ik3, <'RESP', g, ~sid, 'PAIR23', prof, ~p, ~m, 'D3', z_bad>)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !IA_Guard_23_D2(g, ~sid, prof, ~p, ~m),
+    In(<z_bad, sig_z3>) ]
+  --[ Neq(z_bad, expected_z3),
+      IAOpened(g, 'D2', 'D3', ~sid) ]->
+  [ Out(<k23, dleq_left(~u2, pub_blind(~u3), ~sid)>) ]
+
+rule Verify_Aggregate_12:
+  let mu = pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m)
+      agg = combine12(mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m), mu),
+                      mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m), mu))
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m), In(agg) ]
+  --[ AcceptedSig(g, agg, ~sid, prof, ~p, ~m) ]->
+  [ !VerifiedSig(g, agg, ~sid, prof, ~p, ~m) ]
+
+rule Verify_Aggregate_13:
+  let mu = pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m)
+      agg = combine13(mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m), mu),
+                      mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m), mu))
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m), In(agg) ]
+  --[ AcceptedSig(g, agg, ~sid, prof, ~p, ~m) ]->
+  [ !VerifiedSig(g, agg, ~sid, prof, ~p, ~m) ]
+
+rule Verify_Aggregate_23:
+  let mu = pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m)
+      agg = combine23(mask_pos(raw_part(~s2, ~sid, prof, ~p, ~m), mu),
+                      mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m), mu))
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m), In(agg) ]
+  --[ AcceptedSig(g, agg, ~sid, prof, ~p, ~m) ]->
+  [ !VerifiedSig(g, agg, ~sid, prof, ~p, ~m) ]
+
+rule Check_Cross_Session_Splice_12:
+  let mu = pair_mask(ecdh_key(~u1, ~u2), ~sid_b, prof_b, ~p_b, ~m_b)
+      z_from_b = mask_neg(raw_part(~s2, ~sid_b, prof_b, ~p_b, ~m_b), mu)
+      agg = combine12(mask_pos(raw_part(~s1, ~sid_b, prof_b, ~p_b, ~m_b), mu), z_from_b)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !IssuedShare(g, 'D2', ~sid_a, prof_a, ~p_a, ~m_a, z_from_b),
+    !Session(~sid_b, prof_b, ~p_b, ~m_b),
+    In(agg) ]
+  --[ Neq(~sid_a, ~sid_b),
+      SpliceAccepted(g, ~sid_a, ~sid_b) ]->
+  [ ]
+
+rule Verify_Traitor_Cert_D1_In_12:
+  let k_dh = ecdh_key(~u1, ~u2)
+      dleq_pf = dleq_right(~u2, pub_blind(~u1), ~sid)
+      sig_z = sig(~ik1, <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D1', z_sub>)
+      expected_z1 = mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m), pair_mask(k_dh, ~sid, prof, ~p, ~m))
+      cert = cert_bad_share('D1', ~sid, prof, ~p, ~m, z_sub, dleq_pf)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m),
+    In(<'D1', 'PAIR12', z_sub, sig_z, k_dh, dleq_pf>) ]
+  --[ Neq(z_sub, expected_z1),
+      TraitorBlamed(g, cert, 'D1', ~sid, 'BAD_MASKED_SHARE') ]->
+  [ !EjectedTraitor(g, 'D1') ]
+
+rule Verify_Traitor_Cert_D2_In_12:
+  let k_dh = ecdh_key(~u1, ~u2)
+      dleq_pf = dleq_left(~u1, pub_blind(~u2), ~sid)
+      sig_z = sig(~ik2, <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D2', z_sub>)
+      expected_z2 = mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m), pair_mask(k_dh, ~sid, prof, ~p, ~m))
+      cert = cert_bad_share('D2', ~sid, prof, ~p, ~m, z_sub, dleq_pf)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m),
+    In(<'D2', 'PAIR12', z_sub, sig_z, k_dh, dleq_pf>) ]
+  --[ Neq(z_sub, expected_z2),
+      TraitorBlamed(g, cert, 'D2', ~sid, 'BAD_MASKED_SHARE') ]->
+  [ !EjectedTraitor(g, 'D2') ]
+
+rule Verify_Traitor_Cert_D3_In_23:
+  let k_dh = ecdh_key(~u2, ~u3)
+      dleq_pf = dleq_left(~u2, pub_blind(~u3), ~sid)
+      sig_z = sig(~ik3, <'RESP', g, ~sid, 'PAIR23', prof, ~p, ~m, 'D3', z_sub>)
+      expected_z3 = mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m), pair_mask(k_dh, ~sid, prof, ~p, ~m))
+      cert = cert_bad_share('D3', ~sid, prof, ~p, ~m, z_sub, dleq_pf)
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !Session(~sid, prof, ~p, ~m),
+    In(<'D3', 'PAIR23', z_sub, sig_z, k_dh, dleq_pf>) ]
+  --[ Neq(z_sub, expected_z3),
+      TraitorBlamed(g, cert, 'D3', ~sid, 'BAD_MASKED_SHARE') ]->
+  [ !EjectedTraitor(g, 'D3') ]
+
+rule Verify_Traitor_Cert_Replay:
+  let sig1 = sig(~ik_d, <'ROW', g, ~sid1, ptag, d, row>)
+      sig2 = sig(~ik_d, <'ROW', g, ~sid2, ptag, d, row>)
+      cert = cert_replay(d, ~sid1, ~sid2, row, sig1, sig2)
+  in
+  [ !DomainState(g, d, ~s_d, ~ik_d, ~u_d),
+    !Session(~sid1, prof1, ~p1, ~m1),
+    !Session(~sid2, prof2, ~p2, ~m2),
+    In(<d, ptag, row, sig1, sig2>) ]
+  --[ Neq(~sid1, ~sid2),
+      TraitorBlamed(g, cert, d, ~sid2, 'NONCE_REPLAY_SPLICE') ]->
+  [ !EjectedTraitor(g, d) ]
+
+rule Cluster_Recovery_23_After_D1_Ejection:
+  let k23 = ecdh_key(~u2, ~u3)
+      mu = pair_mask(k23, ~sid, prof, ~p, ~m)
+      agg23 = combine23(mask_pos(raw_part(~s2, ~sid, prof, ~p, ~m), mu),
+                        mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m), mu))
+  in
+  [ !Cluster(g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3),
+    !EjectedTraitor(g, 'D1'),
+    !VerifiedSig(g, agg23, ~sid, prof, ~p, ~m) ]
+  --[ ClusterRecovered(g, ~sid, prof, ~p, ~m) ]->
+  [ ]
+
+lemma adaptive_f1_key_secrecy:
+  "All g m_sec d s_d u_d ik_d #i.
+     DomainSecrets(g, m_sec, d, s_d, u_d, ik_d)@i
+     ==> (not (Ex #k. K(m_sec)@k))
+       & ((Ex #c. Corrupted(d)@c) | (not (Ex #k1. K(s_d)@k1)))
+       & ((Ex #c. Corrupted(d)@c) | (not (Ex #k2. K(u_d)@k2)))
+       & ((Ex #c. Corrupted(d)@c) | (not (Ex #k3. K(ik_d)@k3)))"
+
+lemma honest_pair_blinding_key_secrecy:
+  "All g d1 d2 k_pair #i.
+     PairBlindingKey(g, d1, d2, k_pair)@i
+     ==> (Ex #c1. Corrupted(d1)@c1)
+       | (Ex #c2. Corrupted(d2)@c2)
+       | (not (Ex #k. K(k_pair)@k))"
+
+lemma unforgeability_under_adaptive_f1:
+  "All g agg sid prof p m #j.
+     AcceptedSig(g, agg, sid, prof, p, m)@j
+     ==> Ex h #i.
+           HonestSign(g, h, sid, prof, p, m)@i
+           & #i < #j
+           & (not (Ex #c. Corrupted(h)@c))"
+
+lemma unforgeable_honest_domain_accusation:
+  "All g cert d sid kind #j.
+     TraitorBlamed(g, cert, d, sid, kind)@j
+     ==> Ex #c. Corrupted(d)@c & #c < #j"
+
+lemma zero_cross_session_splice_acceptance:
+  "(not (Ex g sid_a sid_b #j. SpliceAccepted(g, sid_a, sid_b)@j))
+   & (All g agg sid prof p m #j.
+        AcceptedSig(g, agg, sid, prof, p, m)@j
+        ==> Ex h #i. HonestSign(g, h, sid, prof, p, m)@i & #i < #j)"
+
+lemma witness_honest_masked_sign:
+  exists-trace
+  "Ex g agg sid prof p m #j.
+     AcceptedSig(g, agg, sid, prof, p, m)@j
+     & not (Ex d #c. Corrupted(d)@c)"
+
+lemma witness_traitor_certificate:
+  exists-trace
+  "Ex g cert sid #j.
+     TraitorBlamed(g, cert, 'D1', sid, 'BAD_MASKED_SHARE')@j"
+
+lemma witness_cluster_recovery:
+  exists-trace
+  "Ex g cert sid_bad sid_ok prof p m #b #r.
+     TraitorBlamed(g, cert, 'D1', sid_bad, 'BAD_MASKED_SHARE')@b
+     & ClusterRecovered(g, sid_ok, prof, p, m)@r
+     & #b < #r"
+
+end

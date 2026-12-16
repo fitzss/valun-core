@@ -13,6 +13,8 @@ Executes Theorems 1-6 directly against exact Ergo 6.0.8 bit-vector models of:
                (`v14b_relay_tip_bounty.es` + `v14_bitcoin_header_relay.es`)
   - Theorem 5: V20 micro-kernel, gross quota, bilateral adverse clearing and pro-rata settlement
   - Theorem 6: V18.2 constant-shape K=8 base-16 ZK-shuffle, cover-lot padding & escrow subordination
+  - Theorem 7: Universal Cryptographic Surety Kernel (Sidecar Slot 3 + 4 Pluggable Failure Predicates)
+  - Theorem 9: zkTLS Proxy-Mode Web2/Wire Bridge & Bitcoin Ark/BitVM2 Equivocation Surety
 
 Optional `--vm` flag invokes the VM replay (`vm_counterexample_runner.py`), compiling every
 real-semantics Z3 SAT counterexample into concrete Ergo boxes/contexts and executing
@@ -49,6 +51,8 @@ from formal.z3 import (
     theorem4_v14b_tip_bounty,
     theorem5_v20_microkernel,
     theorem6_v182_zk_shuffle,
+    theorem7_predicate_warranty,
+    theorem9_zktls_and_ark,
 )
 
 # Classification of real-semantics SAT checks vs non-exploit behavioral boundaries
@@ -87,6 +91,8 @@ def run_all_theorems() -> tuple[list[TheoremReport], float]:
         theorem4_v14b_tip_bounty.run_theorem(),
         theorem5_v20_microkernel.run_theorem(),
         theorem6_v182_zk_shuffle.run_theorem(),
+        theorem7_predicate_warranty.run_theorem(),
+        theorem9_zktls_and_ark.run_theorem(),
     ]
     total_ms = (time.perf_counter() - t0) * 1000.0
     return reports, total_ms
@@ -109,7 +115,7 @@ def summarize_theorem(rep: TheoremReport) -> dict[str, Any]:
     unknowns = [c.check_id for c in rep.checks if c.status == "UNKNOWN"]
     if unknowns:
         verdict = "UNKNOWN"
-    elif zero_days or secondary or (rep.theorem_id in ("T5", "T6") and rep.sat_count):
+    elif zero_days or secondary or (rep.theorem_id in ("T5", "T6", "T7", "T9") and rep.sat_count):
         verdict = "SAT (CONCRETE EXPLOIT)"
     else:
         verdict = "UNSAT (PROVEN)"

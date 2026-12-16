@@ -1,35 +1,35 @@
 {
   "status": "PASS",
   "errors": [],
-  "completed_utc": "2026-12-16T07:21:04.918249+00:00",
-  "runner_sha256": "a527fbe3a654a61ddc5511a388abec34f101136f47f4e1c4647c75700fdddf6b",
+  "completed_utc": "2026-12-16T18:14:27.633906+00:00",
+  "runner_sha256": "14e7e4fe67dacd5903d5b6d96294590c684964d269d42cbe40b78aa85b7bf8be",
   "environment": "WSL Ubuntu",
   "timing_scope": "Windows wall time including WSL launch. Tamarin groups overlap.",
   "runner": {
-    "wall_ns": 97894637800,
-    "wall_ms": 97894.6378,
-    "wall_seconds": 97.8946378
+    "wall_ns": 104514087200,
+    "wall_ms": 104514.0872,
+    "wall_seconds": 104.5140872
   },
   "proofs": {
-    "wall_ns": 84676770800,
-    "wall_ms": 84676.7708,
-    "wall_seconds": 84.6767708
+    "wall_ns": 81295703400,
+    "wall_ms": 81295.7034,
+    "wall_seconds": 81.2957034
   },
   "timeouts": 0,
-  "total": 110,
+  "total": 128,
   "proverif": {
     "command": "/usr/local/bin/proverif v100_protocols.pv",
     "exit_code": 0,
     "timed_out": false,
-    "wall_ns": 42652534900,
-    "wall_ms": 42652.5349,
-    "wall_seconds": 42.6525349,
+    "wall_ns": 37466221400,
+    "wall_ms": 37466.2214,
+    "wall_seconds": 37.4662214,
     "warnings": 0,
     "open_chain_warnings": 0,
     "version": "2.05",
     "log": "proverif_v100.log",
     "model": "v100_protocols.pv",
-    "model_sha256": "f6507898b340d79a0a5086496209dc5852aaf70caab4db6af3f90a1ad7db75d6",
+    "model_sha256": "0afb6fcd37399c4e8709602a9134a97b1aae204df51dea0b9c7f410875db71ac",
     "log_sha256": "577a5d656b0bd61631319141f5a09e1fd8f6e4377167727e779a2d878b29a012",
     "total": 58,
     "counts": {
@@ -329,20 +329,92 @@
       }
     ]
   },
+  "proverif_fafrost": {
+    "command": "/usr/local/bin/proverif fafrost.pv",
+    "exit_code": 0,
+    "timed_out": false,
+    "wall_ns": 1161606300,
+    "wall_ms": 1161.6063,
+    "wall_seconds": 1.1616063,
+    "warnings": 0,
+    "open_chain_warnings": 0,
+    "version": "2.05",
+    "log": "proverif_fafrost.log",
+    "model": "fafrost.pv",
+    "model_sha256": "f9a8ca3df122987e45281e2a31484481ad5e737266ef1a44aecbe41fcaf6f0b8",
+    "log_sha256": "602019af28e1482e5f7a30ef043a8db61b68e78b65b1695302820105d090c374",
+    "total": 10,
+    "counts": {
+      "true": 7,
+      "false": 3
+    },
+    "results": [
+      {
+        "query": "not attacker_p1(group_master_secret[])",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not attacker_p1(honest_share_probe[])",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not attacker_p1(honest_pair_mask_key[])",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(AcceptedSig(g,dc,sid_q,prof,p,m)) ==> (event(HonestSign(g,D1,sid_q,prof,p,m)) && dc ≠ D1) || (event(HonestSign(g,D2,sid_q,prof,p,m)) && dc ≠ D2) || (event(HonestSign(g,D3,sid_q,prof,p,m)) && dc ≠ D3)",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(TraitorBlamed(g,d,sid_q,kind)) ==> event(Corrupted(g,d))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not event(FalseBlameOfHonest)",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not event(CrossSessionSpliceAccepted)",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not event(HonestMaskedSignReached)",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(TraitorCertificateVerified)",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(HonestClusterRecovered)",
+        "verdict": "false",
+        "expected": "false"
+      }
+    ]
+  },
   "tamarin": {
     "version": "1.12.0",
     "model": "v100_protocols.spthy",
     "log": "tamarin_v100.log",
-    "model_sha256": "2bb398d9e3e26533244695f017bb3a37c21e432c4b461dce73ca1ea5aa3228f1",
+    "model_sha256": "2edd0580b46a16a54c8d7e0c86ea482fafd12086b72b17b87165b890ffe6a646",
     "unbounded": true,
     "groups": {
       "FROST": {
         "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --prove +RTS -N4 -RTS v100_protocols.spthy -D=FROST",
         "exit_code": 0,
         "timed_out": false,
-        "wall_ns": 25195459600,
-        "wall_ms": 25195.4596,
-        "wall_seconds": 25.1954596,
+        "wall_ns": 14448767600,
+        "wall_ms": 14448.7676,
+        "wall_seconds": 14.4487676,
         "warnings": 0,
         "open_chain_warnings": 0,
         "total": 12
@@ -351,9 +423,9 @@
         "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --prove +RTS -N4 -RTS v100_protocols.spthy -D=SWAPS",
         "exit_code": 0,
         "timed_out": false,
-        "wall_ns": 11564055400,
-        "wall_ms": 11564.0554,
-        "wall_seconds": 11.5640554,
+        "wall_ns": 6863502300,
+        "wall_ms": 6863.5023,
+        "wall_seconds": 6.8635023,
         "warnings": 0,
         "open_chain_warnings": 0,
         "total": 17
@@ -362,9 +434,9 @@
         "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --prove +RTS -N4 -RTS v100_protocols.spthy -D=VAULT",
         "exit_code": 0,
         "timed_out": false,
-        "wall_ns": 42020562100,
-        "wall_ms": 42020.5621,
-        "wall_seconds": 42.0205621,
+        "wall_ns": 23053829800,
+        "wall_ms": 23053.8298,
+        "wall_seconds": 23.0538298,
         "warnings": 0,
         "open_chain_warnings": 0,
         "total": 18
@@ -373,9 +445,9 @@
         "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --prove +RTS -N4 -RTS v100_protocols.spthy -D=V182",
         "exit_code": 0,
         "timed_out": false,
-        "wall_ns": 1692353500,
-        "wall_ms": 1692.3535,
-        "wall_seconds": 1.6923535,
+        "wall_ns": 1044770700,
+        "wall_ms": 1044.7707,
+        "wall_seconds": 1.0447707,
         "warnings": 0,
         "open_chain_warnings": 0,
         "total": 5
@@ -748,17 +820,17 @@
       }
     ],
     "source_audit": {
-      "wall_ns": 12488533200,
-      "wall_ms": 12488.5332,
-      "wall_seconds": 12.4885332,
+      "wall_ns": 8363978700,
+      "wall_ms": 8363.9787,
+      "wall_seconds": 8.3639787,
       "groups": {
         "FROST": {
           "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --precompute-only +RTS -N4 -RTS v100_protocols.spthy -D=FROST",
           "exit_code": 0,
           "timed_out": false,
-          "wall_ns": 4757912200,
-          "wall_ms": 4757.9122,
-          "wall_seconds": 4.7579122,
+          "wall_ns": 3363521700,
+          "wall_ms": 3363.5217,
+          "wall_seconds": 3.3635217,
           "warnings": 0,
           "open_chain_warnings": 0,
           "complete_cases": {
@@ -771,9 +843,9 @@
           "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --precompute-only +RTS -N4 -RTS v100_protocols.spthy -D=SWAPS",
           "exit_code": 0,
           "timed_out": false,
-          "wall_ns": 3473355200,
-          "wall_ms": 3473.3552,
-          "wall_seconds": 3.4733552,
+          "wall_ns": 2490130000,
+          "wall_ms": 2490.13,
+          "wall_seconds": 2.49013,
           "warnings": 0,
           "open_chain_warnings": 0,
           "complete_cases": {
@@ -786,9 +858,9 @@
           "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --precompute-only +RTS -N4 -RTS v100_protocols.spthy -D=VAULT",
           "exit_code": 0,
           "timed_out": false,
-          "wall_ns": 12487486800,
-          "wall_ms": 12487.4868,
-          "wall_seconds": 12.4874868,
+          "wall_ns": 8363110500,
+          "wall_ms": 8363.1105,
+          "wall_seconds": 8.3631105,
           "warnings": 0,
           "open_chain_warnings": 0,
           "complete_cases": {
@@ -801,9 +873,9 @@
           "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --precompute-only +RTS -N4 -RTS v100_protocols.spthy -D=V182",
           "exit_code": 0,
           "timed_out": false,
-          "wall_ns": 1177215100,
-          "wall_ms": 1177.2151,
-          "wall_seconds": 1.1772151,
+          "wall_ns": 958998200,
+          "wall_ms": 958.9982,
+          "wall_seconds": 0.9589982,
           "warnings": 0,
           "open_chain_warnings": 0,
           "complete_cases": {
@@ -814,14 +886,124 @@
         }
       }
     },
-    "wall_ns": 42024235900,
-    "wall_ms": 42024.2359,
-    "wall_seconds": 42.0242359,
-    "log_sha256": "c440aeefe2b3425e8a5b9d5855d6339e95d192df7d7ecdb3cea883c9eb605e08",
+    "wall_ns": 23055750900,
+    "wall_ms": 23055.7509,
+    "wall_seconds": 23.0557509,
+    "log_sha256": "438e31b301da974d51279fab88c020924350f7a2e5ecfda1a515e6ccac47ec29",
     "total": 52,
     "counts": {
       "all-traces": 29,
       "exists-trace": 23
+    },
+    "open_chain_warnings": 0
+  },
+  "tamarin_fafrost": {
+    "version": "1.12.0",
+    "model": "fafrost.spthy",
+    "log": "tamarin_fafrost.log",
+    "model_sha256": "9291b0396e65c7d20d5550e8e3c4118abb3ad0dd510120421d986321cd734a98",
+    "unbounded": true,
+    "groups": {
+      "FAFROST": {
+        "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --prove +RTS -N4 -RTS fafrost.spthy",
+        "exit_code": 0,
+        "timed_out": false,
+        "wall_ns": 19612124800,
+        "wall_ms": 19612.1248,
+        "wall_seconds": 19.6121248,
+        "warnings": 0,
+        "open_chain_warnings": 0,
+        "total": 8
+      }
+    },
+    "results": [
+      {
+        "group": "FAFROST",
+        "lemma": "adaptive_f1_key_secrecy",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 51
+      },
+      {
+        "group": "FAFROST",
+        "lemma": "honest_pair_blinding_key_secrecy",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 37
+      },
+      {
+        "group": "FAFROST",
+        "lemma": "unforgeability_under_adaptive_f1",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 44
+      },
+      {
+        "group": "FAFROST",
+        "lemma": "unforgeable_honest_domain_accusation",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 62
+      },
+      {
+        "group": "FAFROST",
+        "lemma": "zero_cross_session_splice_acceptance",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 45
+      },
+      {
+        "group": "FAFROST",
+        "lemma": "witness_honest_masked_sign",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 8
+      },
+      {
+        "group": "FAFROST",
+        "lemma": "witness_traitor_certificate",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 13
+      },
+      {
+        "group": "FAFROST",
+        "lemma": "witness_cluster_recovery",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 23
+      }
+    ],
+    "source_audit": {
+      "wall_ns": 10438925700,
+      "wall_ms": 10438.9257,
+      "wall_seconds": 10.4389257,
+      "groups": {
+        "FAFROST": {
+          "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --precompute-only +RTS -N4 -RTS fafrost.spthy",
+          "exit_code": 0,
+          "timed_out": false,
+          "wall_ns": 10438925700,
+          "wall_ms": 10438.9257,
+          "wall_seconds": 10.4389257,
+          "warnings": 0,
+          "open_chain_warnings": 0,
+          "complete_cases": {
+            "raw": 31,
+            "refined": 31
+          },
+          "open_chains": 0
+        }
+      }
+    },
+    "wall_ns": 19612124800,
+    "wall_ms": 19612.1248,
+    "wall_seconds": 19.6121248,
+    "log_sha256": "fb0f313b9c70e95067a6e4343de731c03722f10ddb36dcdc20b801a0d04b992c",
+    "total": 8,
+    "counts": {
+      "all-traces": 5,
+      "exists-trace": 3
     },
     "open_chain_warnings": 0
   }

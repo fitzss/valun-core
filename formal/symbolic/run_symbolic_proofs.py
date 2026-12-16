@@ -24,6 +24,8 @@ PV = "/usr/local/bin/proverif"
 TAM = "/usr/local/bin/tamarin-prover"
 PV_MODEL = "v100_protocols.pv"
 TAM_MODEL = "v100_protocols.spthy"
+FAFROST_PV_MODEL = "fafrost.pv"
+FAFROST_TAM_MODEL = "fafrost.spthy"
 PV_PATTERN = re.compile(r"^RESULT (.+?) is (true|false)\.$", re.M)
 TAM_PATTERN = re.compile(
     r"^[ \t]*(\w+) \((all-traces|exists-trace)\): verified \((\d+) steps\)[ \t]*$", re.M)
@@ -88,6 +90,23 @@ not event(Stagger9360BridgeOk(n,STAGGER_9360,BANK_B_DEADLINE_M_PLUS_2160))
 not event(V182Shuffled(i,bx,pd,pc,d_out,c_out))
 not event(V182Closed(bx,h1))""".splitlines()
 
+FAFROST_SAFETY = """not attacker_p1(group_master_secret[])
+not attacker_p1(honest_share_probe[])
+not attacker_p1(honest_pair_mask_key[])
+event(AcceptedSig(g,dc,sid_q,prof,p,m)) ==> (event(HonestSign(g,D1,sid_q,prof,p,m)) && dc ≠ D1) || (event(HonestSign(g,D2,sid_q,prof,p,m)) && dc ≠ D2) || (event(HonestSign(g,D3,sid_q,prof,p,m)) && dc ≠ D3)
+event(TraitorBlamed(g,d,sid_q,kind)) ==> event(Corrupted(g,d))
+not event(FalseBlameOfHonest)
+not event(CrossSessionSpliceAccepted)""".splitlines()
+FAFROST_WITNESSES = """not event(HonestMaskedSignReached)
+not event(TraitorCertificateVerified)
+not event(HonestClusterRecovered)""".splitlines()
+FAFROST_TAM_LEMMAS = (
+    "adaptive_f1_key_secrecy honest_pair_blinding_key_secrecy "
+    "unforgeability_under_adaptive_f1 unforgeable_honest_domain_accusation "
+    "zero_cross_session_splice_acceptance",
+    "witness_honest_masked_sign witness_traitor_certificate witness_cluster_recovery",
+)
+
 # Each pair gives the universal lemmas followed by the existential lemmas.
 GROUPS = {
     "FROST": (
@@ -139,27 +158,30 @@ def invoke(spec, *, separate_stderr=False, timeout_s=120):
     return meta, result.stdout
 
 
+def _filter_tamarin_stderr(err: bytes) -> str:
+    err_text = err.decode("utf-8", errors="replace").replace("\r", "")
+    err_text = re.sub(r"(?s)>{20,} START INPUT.*?>{20,} END Tactic call\n?", "", err_text)
+    return "\n".join(
+        line for line in err_text.splitlines()
+        if line.strip()
+        and not line.startswith("maude tool:")
+        and not line.startswith(" checking ")
+        and not line.startswith("[Theory ")
+        and not line.startswith("[Saturating ")
+        and not line.startswith("Multiset rewriting")
+        and not line.startswith("Raw sources:")
+        and not line.startswith("Refined sources:")
+    ).strip()
+
+
 def batch(mode):
     def run(group):
         # A larger allocation area limits GC overhead. All searches are unbounded.
         command = f"env GHCRTS=-A64m {TAM} --derivcheck-timeout=30 {mode} +RTS -N4 -RTS {TAM_MODEL} -D={group}"
         meta, out, err = invoke(command, separate_stderr=True)
-        # Filter Tamarin 1.12 custom tactic trace blocks from stderr while keeping real errors/warnings.
-        err_text = err.decode("utf-8", errors="replace").replace("\r", "")
-        err_text = re.sub(r"(?s)>{20,} START INPUT.*?>{20,} END Tactic call\n?", "", err_text)
-        non_tactic = "\n".join(
-            line for line in err_text.splitlines()
-            if line.strip()
-            and not line.startswith("maude tool:")
-            and not line.startswith(" checking ")
-            and not line.startswith("[Theory ")
-            and not line.startswith("[Saturating ")
-            and not line.startswith("Multiset rewriting")
-            and not line.startswith("Raw sources:")
-            and not line.startswith("Refined sources:")
-        )
-        if non_tactic.strip():
-            meta["stderr_diagnostic"] = non_tactic.strip()
+        non_tactic = _filter_tamarin_stderr(err)
+        if non_tactic:
+            meta["stderr_diagnostic"] = non_tactic
         if mode == "--precompute-only":
             return meta, out + b"\n" + err
         return meta, out
@@ -196,31 +218,41 @@ def check(meta, raw, label, errors, limit_ns=120_000_000_000):
         errors.append(f"{label} diagnostic")
 
 
-def check_pv(errors):
-    name = "proverif_v100.log"
+def check_pv_model(model_name, log_name, safety, witnesses, label, errors):
     # ProVerif 2.05 writes its version in the help text and may exit nonzero for -help.
-    with (ROOT / name).open("wb") as log:
+    with (ROOT / log_name).open("wb") as log:
         _, banner = invoke(f"{PV} -help")
         if not re.search(rb"\bProVerif 2\.05\b", banner, re.I):
-            errors.append("ProVerif version")
+            errors.append(f"{label} version")
         log_section(log, "version", banner)
-        info, output = invoke(f"{PV} {PV_MODEL}")
+        info, output = invoke(f"{PV} {model_name}")
         raw = log_section(log, "proof", output)
-    check(info, raw, "ProVerif", errors, 120_000_000_000)
+    check(info, raw, label, errors, 120_000_000_000)
     actual = []
     for match in PV_PATTERN.finditer(raw):
         print(match[0])
         statement = re.sub(r"\b([a-z][a-zA-Z0-9_]*)_\d+\b", r"\1", match[1])
         actual.append((statement, match[2]))
-    print_ms("ProVerif", info)
-    wanted = [(q, "true") for q in SAFETY] + [(q, "false") for q in WITNESSES]
+    print_ms(label, info)
+    wanted = [(q, "true") for q in safety] + [(q, "false") for q in witnesses]
     if (Counter(actual) != Counter(wanted) or raw.count("\nRESULT ") != len(wanted)
             or "Verification summary" not in raw):
-        errors.append("ProVerif verdict manifest")
-    info.update(version="2.05", log=name, model=PV_MODEL, model_sha256=digest(PV_MODEL),
-                log_sha256=digest(name), total=len(actual), counts=dict(Counter(v for _, v in actual)),
+        errors.append(f"{label} verdict manifest")
+    info.update(version="2.05", log=log_name, model=model_name, model_sha256=digest(model_name),
+                log_sha256=digest(log_name), total=len(actual), counts=dict(Counter(v for _, v in actual)),
                 results=[dict(query=q, verdict=v, expected=dict(wanted).get(q)) for q, v in actual])
     return info
+
+
+def check_pv(errors):
+    return check_pv_model(PV_MODEL, "proverif_v100.log", SAFETY, WITNESSES, "ProVerif", errors)
+
+
+def check_pv_fafrost(errors):
+    return check_pv_model(
+        FAFROST_PV_MODEL, "proverif_fafrost.log", FAFROST_SAFETY, FAFROST_WITNESSES,
+        "ProVerif FaFROST", errors,
+    )
 
 
 def check_tam(errors, audit):
@@ -280,6 +312,65 @@ def check_tam(errors, audit):
     return info
 
 
+def check_tam_fafrost(errors, audit):
+    name = "tamarin_fafrost.log"
+    info = dict(version="1.12.0", model=FAFROST_TAM_MODEL, log=name,
+                model_sha256=digest(FAFROST_TAM_MODEL), unbounded=True, groups={}, results=[])
+    with (ROOT / name).open("wb") as log:
+        meta, banner, banner_err = invoke(f"{TAM} --version", separate_stderr=True)
+        if meta["exit_code"] or not re.search(rb"\btamarin-prover\s+1\.12\.0\b", banner, re.I):
+            errors.append("Tamarin FaFROST version")
+        log_section(log, "version", banner + b"\n" + banner_err)
+        if audit:
+            cmd = f"env GHCRTS=-A64m {TAM} --derivcheck-timeout=30 --precompute-only +RTS -N4 -RTS {FAFROST_TAM_MODEL}"
+            s_meta, s_out, s_err = invoke(cmd, separate_stderr=True)
+            diag = _filter_tamarin_stderr(s_err)
+            if diag:
+                s_meta["stderr_diagnostic"] = diag
+            s_raw = log_section(log, "sources FAFROST", s_out + b"\n" + s_err)
+            print_ms("Tamarin FaFROST source audit", s_meta)
+            check(s_meta, s_raw, "sources FAFROST", errors)
+            counts = re.findall(r"^(Raw|Refined) sources:\s+(\d+) cases?.*?"
+                                r"deconstructions?\W+complete", s_raw, re.M | re.I)
+            s_meta["complete_cases"] = {kind.lower(): int(n) for kind, n in counts}
+            complete = set(s_meta["complete_cases"]) == {"raw", "refined"}
+            s_meta["open_chains"] = 0 if complete else None
+            if not complete:
+                errors.append("FAFROST incomplete source analysis")
+            info["source_audit"] = dict(wall_ns=s_meta["wall_ns"], wall_ms=s_meta["wall_ms"],
+                                        wall_seconds=s_meta["wall_seconds"], groups={"FAFROST": s_meta})
+        cmd = f"env GHCRTS=-A64m {TAM} --derivcheck-timeout=30 --prove +RTS -N4 -RTS {FAFROST_TAM_MODEL}"
+        p_meta, p_out, p_err = invoke(cmd, separate_stderr=True)
+        diag = _filter_tamarin_stderr(p_err)
+        if diag:
+            p_meta["stderr_diagnostic"] = diag
+        raw = log_section(log, "proof FAFROST", p_out)
+        check(p_meta, raw, "Tamarin FAFROST", errors)
+        universal, existential = FAFROST_TAM_LEMMAS
+        wanted = [(n, "all-traces") for n in universal.split()]
+        wanted.extend((n, "exists-trace") for n in existential.split())
+        expected_names = {n for n, _ in wanted}
+        actual = []
+        for match in TAM_PATTERN.finditer(raw):
+            print(match[0].strip())
+            actual.append((match[1], match[2]))
+            info["results"].append(dict(group="FAFROST", lemma=match[1], kind=match[2],
+                                        verdict="verified", steps=int(match[3])))
+        print_ms("Tamarin FAFROST", p_meta)
+        if (Counter(actual) != Counter(wanted) or raw.count("summary of summaries") != 1
+                or not re.search(r"wellformedness checks.*success", raw, re.I)):
+            errors.append("FAFROST proof manifest or wellformedness")
+        info["groups"]["FAFROST"] = dict(**p_meta, total=len(actual))
+        info.update(wall_ns=p_meta["wall_ns"], wall_ms=p_meta["wall_ms"], wall_seconds=p_meta["wall_seconds"])
+    declared = re.findall(r"^lemma\s+(\w+)", (ROOT / FAFROST_TAM_MODEL).read_text(encoding="utf-8"), re.M)
+    if Counter(declared) != Counter(expected_names):
+        errors.append("Tamarin FaFROST lemma inventory")
+    info.update(log_sha256=digest(name), total=len(info["results"]),
+                counts=dict(Counter(item["kind"] for item in info["results"])),
+                open_chain_warnings=sum(g["open_chain_warnings"] for g in info["groups"].values()))
+    return info
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--audit-sources", action="store_true",
@@ -288,16 +379,28 @@ def main():
     errors = []
     start = perf_counter_ns()
     pv = check_pv(errors)
+    pv_fafrost = check_pv_fafrost(errors)
     tam = check_tam(errors, args.audit_sources)
+    tam_fafrost = check_tam_fafrost(errors, args.audit_sources)
     elapsed = perf_counter_ns() - start
-    processes = [pv, *tam["groups"].values(), *tam.get("source_audit", {}).get("groups", {}).values()]
+    processes = [
+        pv,
+        pv_fafrost,
+        *tam["groups"].values(),
+        *tam.get("source_audit", {}).get("groups", {}).values(),
+        *tam_fafrost["groups"].values(),
+        *tam_fafrost.get("source_audit", {}).get("groups", {}).values(),
+    ]
     results = dict(status="FAIL" if errors else "PASS", errors=errors,
                    completed_utc=datetime.now(timezone.utc).isoformat(),
                    runner_sha256=digest(Path(__file__).name), environment="WSL Ubuntu",
                    timing_scope="Windows wall time including WSL launch. Tamarin groups overlap.",
-                   runner=timing(elapsed), proofs=timing(pv["wall_ns"] + tam["wall_ns"]),
+                   runner=timing(elapsed),
+                   proofs=timing(pv["wall_ns"] + pv_fafrost["wall_ns"] + tam["wall_ns"] + tam_fafrost["wall_ns"]),
                    timeouts=sum(p["timed_out"] for p in processes),
-                   total=pv["total"] + tam["total"], proverif=pv, tamarin=tam)
+                   total=pv["total"] + pv_fafrost["total"] + tam["total"] + tam_fafrost["total"],
+                   proverif=pv, proverif_fafrost=pv_fafrost,
+                   tamarin=tam, tamarin_fafrost=tam_fafrost)
     (ROOT / "benchmarks.json").write_text(
         json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return int(bool(errors))

@@ -704,7 +704,7 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
     # V20 uses fixed deposits, one-byte auth quantities and bounded clocks.
     # Use independent maximum widths even when they cannot coexist in a series.
     value = max_long
-    if contract_name.startswith("v20_"):
+    if contract_name.startswith("v20_") or contract_name.startswith("pred_"):
         from .v20_microkernel import V20_MAX_FACE_NANOERG, V20_MAX_MATURITY, V20_VAULT_LIMIT
 
         high = V20_MAX_MATURITY
@@ -717,11 +717,18 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
             value = limit
             profiles[contract_name] = (two, {
                 "R4": sigma_coll_group_element([pk33] * 3),
-                "R5": sigma_coll_long([limit, high, 32, high // 720, 32, 32]),
-                "R6": point, "R7": sigma_coll_byte(bytes(96)), "R8": digest, "R9": digest,
+                "R5": sigma_coll_long([limit, high, 31, high - 1, 31, 31]),
+                "R6": point, "R7": sigma_coll_byte(bytes(128)), "R8": digest, "R9": digest,
             })
         elif contract_name in ("v20_mod_underwrite_quota.es", "v20_mod_freeze_option.es", "v20_pair_clear.es"):
             profiles[contract_name] = ([], {})
+        elif contract_name == "v20_mod_predicate_claim.es":
+            profiles[contract_name] = (tok1, {
+                "R4": digest,
+                "R5": sigma_avl_tree(bytes(33), tree_flags=0x01, key_length=32, value_length_opt=1),
+                "R6": sigma_coll_long([high, limit, limit]),
+                "R7": point,
+            })
         elif contract_name == "v20_prorata_liquidation_pool.es":
             value = 10**17 + 32_000_000
             faces = [V20_MAX_FACE_NANOERG] * 32
@@ -735,6 +742,23 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
                 "R4": sigma_long(high), "R5": point, "R6": point, "R7": point,
                 "R8": digest, "R9": sigma_coll_byte(bytes(72)),
             })
+        elif contract_name.startswith("pred_"):
+            pred_r6_lens = {
+                "pred_agent_mandate_breach.es": 57,
+                "pred_btc_non_delivery.es": 88,
+                "pred_unpaid_bill.es": 105,
+                "pred_l2_equivocation.es": 57,
+                "pred_zktls_attested_breach.es": 106,
+                "pred_btc_l2_equivocation.es": 82,
+            }
+            if contract_name in pred_r6_lens:
+                value = limit
+                profiles[contract_name] = ([], {
+                    "R4": digest,
+                    "R5": digest,
+                    "R6": sigma_coll_byte(bytes(pred_r6_lens[contract_name])),
+                    "R7": sigma_long(limit),
+                })
     if contract_name not in profiles:
         raise KeyError(f"missing worst-case ErgoBox ABI profile for covenant {contract_name!r}")
     assets, regs = profiles[contract_name]

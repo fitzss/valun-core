@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib.resources import files
 
 from . import frost_threshold as frost
@@ -33,6 +33,12 @@ from .ergo_tx import (
     sigma_group_element,
     sigma_long,
 )
+from .monetary_equilibrium import (
+    DEFAULT_EQUILIBRIUM_POLICY,
+    MAX_SINGLE_PEER_INTERBANK_RATIO,
+    MonetaryEquilibriumPolicy,
+    validate_interbank_peer_exposure,
+)
 from .schnorr import _point_add, _point_mul, decode_point, encode_point
 from .v20_microkernel import (
     V20_CONTRACTS,
@@ -41,9 +47,11 @@ from .v20_microkernel import (
     V20_MAX_MATURITY,
     V20_OPTION_DEFER_BLOCKS,
     V20_PAD,
+    V20_SURETY_SLOT3_CONTRACT,
     V20_VAULT_LIMIT,
     _bounded,
     decompose_shifted_24,
+    load_v20_all_covenant_metadata,
     load_v20_covenant_metadata,
     quota_transition,
 )
@@ -102,6 +110,32 @@ def _cover(value: int, floor: int, live: int) -> None:
         raise ValueError("insufficient reserve for remaining bills")
 
 
+def check_interbank_peer_exposure_cap(
+    *,
+    peer_exposure_nanoerg: int,
+    total_reserve_nanoerg: int,
+    maturity_a: int | None = None,
+    maturity_b: int | None = None,
+    max_peer_exposure_ratio: float | None = None,
+    policy: MonetaryEquilibriumPolicy = DEFAULT_EQUILIBRIUM_POLICY,
+) -> dict[str, object]:
+    """Enforce Swarm B's single-peer interbank exposure cap (default 20%) and 9,360-block stagger."""
+    if not isinstance(policy, MonetaryEquilibriumPolicy):
+        raise ValueError("policy must be a MonetaryEquilibriumPolicy")
+    effective_policy = (
+        policy
+        if max_peer_exposure_ratio is None
+        else replace(policy, max_single_peer_interbank_ratio=max_peer_exposure_ratio)
+    )
+    return validate_interbank_peer_exposure(
+        peer_exposure_nanoerg=peer_exposure_nanoerg,
+        total_reserve_nanoerg=total_reserve_nanoerg,
+        maturity_a=maturity_a,
+        maturity_b=maturity_b,
+        policy=effective_policy,
+    )
+
+
 def check_zero_contagion_reserve_bridge(
     *,
     maturity_b: int,
@@ -111,17 +145,37 @@ def check_zero_contagion_reserve_bridge(
     live_b: int,
     face_b: int,
     sponsor_value: int,
+    peer_exposure_nanoerg: int | None = None,
+    total_reserve_nanoerg: int | None = None,
+    max_peer_exposure_ratio: float | None = None,
 ) -> int:
     """Return B's post-redemption box value for a timely funded action 8.
 
     Supply the full P2PK input including its miner fee. Count only funds
     available at inclusion. A later redemption must also precede B's deadline.
+    Optionally enforces Swarm B's single-peer interbank exposure cap (default
+    20%) when peer_exposure_nanoerg and total_reserve_nanoerg are provided.
     """
     _bounded(maturity_b, 1, V20_MAX_MATURITY, "maturity B")
     _bounded(height, 0, maturity_b + V20_GRACE_BLOCKS - 1, "deposit height")
     _reserve(value_b, floor_b, live_b)
     decompose_shifted_24(face_b)
     _bounded(sponsor_value, V20_PAD, V20_VAULT_LIMIT - value_b + V20_PAD, "sponsor value")
+    if (
+        peer_exposure_nanoerg is not None
+        or total_reserve_nanoerg is not None
+        or max_peer_exposure_ratio is not None
+    ):
+        if peer_exposure_nanoerg is None or total_reserve_nanoerg is None:
+            raise ValueError(
+                "peer_exposure_nanoerg and total_reserve_nanoerg are both required "
+                "when enforcing single-peer interbank exposure"
+            )
+        check_interbank_peer_exposure_cap(
+            peer_exposure_nanoerg=peer_exposure_nanoerg,
+            total_reserve_nanoerg=total_reserve_nanoerg,
+            max_peer_exposure_ratio=max_peer_exposure_ratio,
+        )
     after = value_b + sponsor_value - V20_PAD - face_b
     _cover(after, floor_b, live_b)
     return after
@@ -200,7 +254,7 @@ def plan_bilateral_clearing(inputs: Sequence[dict], opening: PairOpening, height
     """
     _bounded(height, 0, (1 << 31) - 1, "height")
     a, module, b, x, y, sponsor = inputs
-    manifest = load_v20_covenant_metadata()
+    manifest = load_v20_all_covenant_metadata()
     kernel = manifest[KERNEL]["ergo_tree_hex"]
     if a["ergoTree"] != kernel or b["ergoTree"] != kernel:
         raise ValueError("expected two live V20 vaults")
@@ -234,7 +288,12 @@ def plan_bilateral_clearing(inputs: Sequence[dict], opening: PairOpening, height
     def pin(name):
         return bytes.fromhex(manifest[name]["ergo_tree_blake2b256"])
 
-    table = pin(UNDERWRITE) + pin(FREEZE) + bytes.fromhex(meta["ergo_tree_blake2b256"])
+    table = (
+        pin(UNDERWRITE)
+        + pin(FREEZE)
+        + bytes.fromhex(meta["ergo_tree_blake2b256"])
+        + pin(V20_SURETY_SLOT3_CONTRACT)
+    )
 
     def read_bank(bank):
         regs = bank["additionalRegisters"]

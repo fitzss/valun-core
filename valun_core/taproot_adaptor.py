@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 import secrets
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from importlib.resources import files
@@ -23,8 +23,17 @@ from . import frost_threshold as frost
 from . import taproot as btc
 from .cbor import blake2b256
 from .ergo_tx import sigma_coll_byte, sigma_group_element, vlq_encode
-from .frost_threshold import _mul
-from .schnorr import G, N, _point_add as add, decode_point, encode_point, hedged_nonce_scalar, schnorr_sign
+from .frost_threshold import _mul, schnorr_sign
+from .monetary_equilibrium import (
+    DEFAULT_BTC_ESCALATION_CUTOFF_OFFSET,
+    DEFAULT_BTC_SAFETY_MARGIN_BLOCKS,
+    DEFAULT_EQUILIBRIUM_POLICY,
+    MIN_TRUC_V3_FEE_UTXO_SATS,
+    MonetaryEquilibriumPolicy,
+    TRUC_V3_400_SAT_VB_CLIFF_SATS,
+    validate_truc_v3_fee_utxo_policy,
+)
+from .schnorr import G, N, _point_add as add, decode_point, encode_point, hedged_nonce_scalar
 
 V100_MAX_LOCKED_TOKENS = 31
 CSV_BLOCKS = 36
@@ -334,7 +343,7 @@ def cand_extract(keys, msg: bytes, point: bytes, pre: bytes, proof: bytes) -> in
     return t
 
 
-class FrostCandEndpoint(Protocol):
+class FaFrostCandEndpoint(Protocol):
     @property
     def group(self) -> frost.Group: ...
     @property
@@ -345,11 +354,17 @@ class FrostCandEndpoint(Protocol):
     def abort(self, request: frost.Request) -> None: ...
 
 
-class FrostCandSigner:
-    """One Phase 1 domain participating in shifted CAND pre-signing.
+FrostCandEndpoint = FaFrostCandEndpoint
+
+
+class FaFrostCandSigner:
+    """One Phase 1 domain participating in pairwise-masked FaFROST shifted CAND pre-signing.
 
     Mirrors `frost_threshold.Signer`: hedged nonces, identity-signed Round-1 rows,
-    mandatory 3rd-replica observation, bounded pending RAM, thread lock, and abort wipe.
+    mandatory 3rd-replica observation, bounded pending RAM, thread lock, abort wipe,
+    Round-2 pairwise share masking (+/- mu_{a,b}(sid)) when DKG blinding keys are present,
+    pair-and-statement-bound AuthenticatedShare signatures, and 2-round Chaum-Pedersen
+    DLEQ Identifiable Abort (`ia_commit` -> `ia_reveal`).
     """
 
     def __init__(self, share: frost.KeyShare, journal: frost.NonceJournal,
@@ -364,13 +379,46 @@ class FrostCandSigner:
                  "wrong identity secret")
         self._identity_secret = _be(identity)
         self._share = share
+        self._blinding_secret = share.blinding_secret
+        self._pairwise_keys = dict(share.pairwise_keys)
+        self._pairwise_points = dict(share.pairwise_points)
         self.journal = journal
         self._pending: dict[bytes, tuple[frost.Request, frost.Commitment, int, int]] = {}
         self._peers: dict[bytes, frost.Commitment] = {}
+        self._recent_sessions: dict[bytes, tuple[frost.Request, frost.Rows]] = {}
+        self._ia_openings: dict[bytes, frost.IAMaskOpening] = {}
         self._lock = RLock()
 
     def __repr__(self) -> str:
-        return f"FrostCandSigner(id={self.id})"
+        return f"FaFrostCandSigner(id={self.id})"
+
+    def sign_commitment_row(self, sid: bytes, row: frost.Commitment) -> frost.Commitment:
+        sig = schnorr_sign(frost._row_message(self.group.context.digest, sid, row), self._identity_secret)
+        return replace(row, signature=sig)
+
+    def sign_share_value(self, request: frost.Request, value: int) -> frost.AuthenticatedShare:
+        v = int(value) % N
+        sid = request.sid(self.group)
+        sig = schnorr_sign(
+            frost._resp_message(
+                self.group.context.digest, sid, request.pair, request.profile, request.aux, self.id, v
+            ),
+            self._identity_secret,
+        )
+        return frost.AuthenticatedShare(v, signer_id=self.id, sid=sid, signature=sig)
+
+    def sign_ia_seal_bytes(self, sid: bytes, seal32: bytes) -> bytes:
+        return schnorr_sign(
+            frost._ia_seal_message(self.group.context.digest, sid, self.id, seal32),
+            self._identity_secret,
+        )
+
+    def sign_ia_opening(self, opening: frost.IAMaskOpening) -> frost.IAMaskOpening:
+        sig = schnorr_sign(
+            frost._ia_opening_sig_message(self.group.context.digest, opening),
+            self._identity_secret,
+        )
+        return replace(opening, signature=sig)
 
     def commit(self, request: frost.Request) -> frost.Commitment:
         """Reserve/publish a hedged, identity-signed Round-1 commitment."""
@@ -386,10 +434,8 @@ class FrostCandSigner:
                                     domain=b"valun/v100/frost-cand/d/1", salt=request.salt)
             b = hedged_nonce_scalar(_be(self._share.secret), group.verification_keys[i - 1], sid,
                                     domain=b"valun/v100/frost-cand/b/1", salt=request.salt)
-            row = frost.Commitment(i, encode_point(_mul(d)), encode_point(_mul(b)))
+            row = self.sign_commitment_row(sid, frost.Commitment(i, encode_point(_mul(d)), encode_point(_mul(b))))
             digest = group.context.digest
-            sig = schnorr_sign(frost._row_message(digest, sid, row), self._identity_secret)
-            row = replace(row, signature=sig)
             _require(frost._authenticated(group, sid, row), "invalid local commitment signature")
             self.journal.reserve(sid, row)
             self.journal.publish(sid, row, context=digest)
@@ -419,7 +465,7 @@ class FrostCandSigner:
             self._pending.pop(sid, None)
             self._peers.pop(sid, None)
 
-    def respond(self, request: frost.Request, rows: frost.Rows) -> int:
+    def respond(self, request: frost.Request, rows: frost.Rows) -> frost.AuthenticatedShare:
         sid = request.sid(self.group)
         with self._lock:
             pending = self._pending.pop(sid, None)
@@ -433,8 +479,100 @@ class FrostCandSigner:
         _require(peer == rows[1 - pos], "missing or changed peer commitment")
         rho, _, challenge = _frost_round(self.group, original, rows)
         self.journal.consume(sid, row, request.proposal)
+        with self._lock:
+            if len(self._recent_sessions) >= frost.MAX_RECENT_IA_SESSIONS:
+                oldest = next(iter(self._recent_sessions))
+                self._recent_sessions.pop(oldest, None)
+                self._ia_openings.pop(oldest, None)
+            self._recent_sessions[sid] = (original, rows)
+        e_int = _num(challenge)
         weight = frost.lagrange(original.pair)[self.id]
-        return (d + rho[self.id] * b + _num(challenge) * weight * self._share.secret) % N
+        raw_z = (d + rho[self.id] * b + e_int * weight * self._share.secret) % N
+        peer_id = original.pair[1 - pos]
+        if peer_id in self._pairwise_keys:
+            mu = frost.pairwise_mask_scalar(self._pairwise_keys[peer_id], sid, e_int, rows)
+            masked_z = (raw_z + mu) % N if pos == 0 else (raw_z - mu) % N
+        else:
+            masked_z = raw_z
+        return self.sign_share_value(original, masked_z)
+
+    def _validate_ia_challenge(self, challenge: frost.IAChallenge) -> tuple[int, frost.Session]:
+        _require(self._blinding_secret is not None and bool(self.group.blinding_keys),
+                 "IA blinding keys unavailable")
+        sid = challenge.sid
+        with self._lock:
+            recorded = self._recent_sessions.get(sid)
+        _require(recorded is not None, "unknown or expired session for IA")
+        rec_req, rec_rows = recorded
+        _require(rec_req == challenge.request and rec_rows == challenge.rows, "IA transcript mismatch")
+        a_id, b_id = rec_req.pair
+        _require(self.id in (a_id, b_id), "signer not in IA pair")
+        _require(
+            frost.verify_share_signature(self.group, rec_req, a_id, challenge.share_a, challenge.sig_a)
+            and frost.verify_share_signature(self.group, rec_req, b_id, challenge.share_b, challenge.sig_b),
+            "IA requires pair-bound identity-authenticated Round-2 shares",
+        )
+        session = frost.Session(self.group, rec_req, rec_rows)
+        total = (challenge.share_a + challenge.share_b) % N
+        _require(not session.verify_aggregate_scalar(total), "refusing IA opening on valid aggregate signature")
+        peer_id = b_id if self.id == a_id else a_id
+        return peer_id, session
+
+    def ia_commit(self, challenge: frost.IAChallenge) -> frost.IASeal:
+        """IA Round 1: Verify failed shifted-CAND aggregate and commit Chaum-Pedersen DLEQ mask opening."""
+        peer_id, _ = self._validate_ia_challenge(challenge)
+        sid = challenge.sid
+        assert self._blinding_secret is not None
+        u_i = self._blinding_secret
+        u_i_pub = self.group.blinding_keys[self.id - 1]
+        u_p_pub = self.group.blinding_keys[peer_id - 1]
+        u_p_pt = decode_point(u_p_pub)
+        shared_pt33 = self._pairwise_points[peer_id]
+
+        w = hedged_nonce_scalar(
+            _be(u_i), u_i_pub, sid, domain=b"valun/fafrost/cand-ia-dleq/1",
+            salt=bytes([self.id, peer_id]),
+        )
+        t1_33 = encode_point(_mul(w))
+        t2_33 = encode_point(_mul(w, u_p_pt))
+        c = frost._ia_dleq_challenge(
+            self.group.context.digest, sid, self.id, peer_id,
+            u_i_pub, u_p_pub, shared_pt33, t1_33, t2_33,
+        )
+        _require(c != 0, "zero IA DLEQ challenge")
+        s_dleq = (w + c * u_i) % N
+        opening = self.sign_ia_opening(
+            frost.IAMaskOpening(
+                opener_id=self.id,
+                peer_id=peer_id,
+                sid=sid,
+                shared_point=shared_pt33,
+                dleq_t1=t1_33,
+                dleq_t2=t2_33,
+                dleq_s=s_dleq,
+            )
+        )
+        _require(frost.verify_ia_mask_opening(self.group, opening), "local IA DLEQ self-check failed")
+        seal32 = frost._ia_seal_hash(sid, opening.body())
+        with self._lock:
+            self._ia_openings[sid] = opening
+        return frost.IASeal(
+            opener_id=self.id,
+            sid=sid,
+            seal=seal32,
+            signature=self.sign_ia_seal_bytes(sid, seal32),
+        )
+
+    def ia_reveal(self, challenge: frost.IAChallenge, seals: Mapping[int, frost.IASeal]) -> frost.IAMaskOpening:
+        """IA Round 2: Reveal DLEQ-certified shared blinding point K_{a,b}."""
+        self._validate_ia_challenge(challenge)
+        with self._lock:
+            opening = self._ia_openings.get(challenge.sid)
+        _require(opening is not None, "missing IA Round-1 commitment")
+        return opening
+
+
+FrostCandSigner = FaFrostCandSigner
 
 
 _FROST_TAG = b"valun/v100/shifted-cand/"
@@ -463,15 +601,17 @@ def _frost_round(group, request, rows):
     return rho, nonces, _cand_challenge(keys, request.message, shifted, sibling)
 
 
-class FrostCandCoordinator:
-    """3-domain coordinator for shifted FROST CAND pre-signing with mandatory 3rd-replica observe."""
+class FaFrostCandCoordinator:
+    """3-domain FaFROST coordinator for shifted CAND pre-signing with 3rd-replica observe & 2-round IA."""
 
-    def __init__(self, endpoints: Sequence[FrostCandEndpoint]):
+    def __init__(self, endpoints: Sequence[FaFrostCandEndpoint]):
         self._members = {s.id: s for s in endpoints}
         _require(len(endpoints) == 3 and set(self._members) == set(frost.IDS), "incomplete signer roster")
         self.group = self._members[1].group
         _require(all(s.group == self.group for s in endpoints), "inconsistent DKG")
         self._excluded: set[int] = set()
+        self._certificates: list[frost.TraitorFraudCertificate] = []
+        self._ia_runs = 0
         self._lock = RLock()
 
     def quarantine(self, i: int) -> None:
@@ -484,15 +624,174 @@ class FrostCandCoordinator:
         with self._lock:
             return frozenset(self._excluded)
 
+    @property
+    def ia_runs(self) -> int:
+        with self._lock:
+            return self._ia_runs
+
+    @property
+    def fraud_certificates(self) -> tuple[frost.TraitorFraudCertificate, ...]:
+        with self._lock:
+            return tuple(self._certificates)
+
+    def _record_fault(self, cert: frost.TraitorFraudCertificate, reason: str) -> None:
+        with self._lock:
+            self._certificates.append(cert)
+            self._excluded.add(cert.traitor_id)
+        raise frost.DomainFault(cert.traitor_id, reason, cert)
+
     def _commit(self, i: int, req: frost.Request) -> frost.Commitment:
+        sid = req.sid(self.group)
         try:
             row = self._members[i].commit(req)
-        except (TimeoutError, frost.NonceReuse) as exc:
-            raise frost.DomainFault(i, "commitment unavailable or reused") from exc
+        except TimeoutError as exc:
+            self._record_fault(
+                frost.TraitorFraudCertificate(
+                    kind=frost.TraitorKind.SILENT_WITHHOLD,
+                    traitor_id=i,
+                    sid=sid,
+                    request=req,
+                    stage="round1_commit",
+                ),
+                "commitment timeout",
+            )
+            raise AssertionError("unreachable") from exc
+        except frost.NonceReuse as exc:
+            if exc.proof is not None and frost.verify_replay_fraud_proof(self.group, exc.proof):
+                self._record_fault(
+                    frost.TraitorFraudCertificate(
+                        kind=frost.TraitorKind.NONCE_REPLAY_SPLICE,
+                        traitor_id=i,
+                        sid=sid,
+                        request=req,
+                        replay_proof=exc.proof,
+                        stage="round1_commit",
+                    ),
+                    "local replay detected",
+                )
+            self._record_fault(
+                frost.TraitorFraudCertificate(
+                    kind=frost.TraitorKind.INVALID_COMMITMENT,
+                    traitor_id=i,
+                    sid=sid,
+                    request=req,
+                    stage="round1_commit",
+                ),
+                "commitment unavailable or reused",
+            )
         if (type(row) is not frost.Commitment or row.id != i
-                or not frost._authenticated(self.group, req.sid(self.group), row)):
-            raise frost.DomainFault(i, "invalid commitment")
+                or not frost._authenticated(self.group, sid, row)):
+            bad_row = row if type(row) is frost.Commitment else None
+            self._record_fault(
+                frost.TraitorFraudCertificate(
+                    kind=frost.TraitorKind.INVALID_COMMITMENT,
+                    traitor_id=i,
+                    sid=sid,
+                    request=req,
+                    accused_row=bad_row,
+                    stage="round1_commit",
+                ),
+                "invalid commitment",
+            )
         return row
+
+    def run_identifiable_abort(
+        self,
+        session: frost.Session,
+        z_a: frost.AuthenticatedShare,
+        z_b: frost.AuthenticatedShare,
+    ) -> frost.TraitorFraudCertificate:
+        """Execute 2-Round Post-Failure Identifiable Abort (IA) on a failed shifted-CAND pre-sign."""
+        with self._lock:
+            self._ia_runs += 1
+        req = session.request
+        sid = req.sid(self.group)
+        a_id, b_id = req.pair
+        challenge = frost.IAChallenge(
+            sid=sid,
+            request=req,
+            rows=session.rows,
+            share_a=int(z_a),
+            sig_a=z_a.signature,
+            share_b=int(z_b),
+            sig_b=z_b.signature,
+        )
+
+        seals: dict[int, frost.IASeal] = {}
+        forged_seals: dict[int, frost.IASeal] = {}
+        for i in (a_id, b_id):
+            member = self._members[i]
+            if not hasattr(member, "ia_commit"):
+                continue
+            try:
+                seal_i = member.ia_commit(challenge)  # type: ignore[attr-defined]
+                if frost.verify_ia_seal(self.group, seal_i) and seal_i.opener_id == i and seal_i.sid == sid:
+                    seals[i] = seal_i
+                elif type(seal_i) is frost.IASeal:
+                    forged_seals[i] = seal_i
+            except (TimeoutError, ValueError):
+                continue
+
+        valid_openings: dict[int, frost.IAMaskOpening] = {}
+        forged_openings: dict[int, frost.IAMaskOpening] = {}
+        for i in (a_id, b_id):
+            member = self._members[i]
+            if not hasattr(member, "ia_reveal"):
+                continue
+            try:
+                op_i = member.ia_reveal(challenge, seals)  # type: ignore[attr-defined]
+                expected_seal = seals[i].seal if i in seals else None
+                if (
+                    frost.verify_ia_mask_opening(self.group, op_i, expected_seal=expected_seal)
+                    and op_i.opener_id == i
+                    and op_i.sid == sid
+                    and {op_i.opener_id, op_i.peer_id} == {a_id, b_id}
+                ):
+                    valid_openings[i] = op_i
+                elif type(op_i) is frost.IAMaskOpening:
+                    forged_openings[i] = op_i
+            except (TimeoutError, ValueError):
+                continue
+
+        _require(bool(valid_openings), "IA failed: no honest DLEQ mask opening received (f >= 2 corrupted)")
+        certified_opening = next(iter(valid_openings.values()))
+        pw_key = frost.derive_pairwise_blinding_key(
+            self.group.context.digest, a_id, b_id, certified_opening.shared_point
+        )
+        mu = frost.pairwise_mask_scalar(pw_key, sid, session.challenge, session.rows)
+
+        shares_by_id = {a_id: (int(z_a), z_a.signature), b_id: (int(z_b), z_b.signature)}
+        for i in (a_id, b_id):
+            val_i, sig_i = shares_by_id[i]
+            if _mul(val_i) != session.expected_masked_point(i, mu):
+                peer_id = b_id if i == a_id else a_id
+                val_p, sig_p = shares_by_id[peer_id]
+                kind = (
+                    frost.TraitorKind.FORGED_PAIRWISE_MASK
+                    if (i in forged_openings or i in forged_seals)
+                    else frost.TraitorKind.BAD_MASKED_SHARE
+                )
+                cert = frost.TraitorFraudCertificate(
+                    kind=kind,
+                    traitor_id=i,
+                    sid=sid,
+                    request=req,
+                    rows=session.rows,
+                    offending_share=val_i,
+                    offending_share_sig=sig_i,
+                    peer_share=val_p,
+                    peer_share_sig=sig_p,
+                    mask_opening=certified_opening,
+                    forged_ia_opening=forged_openings.get(i),
+                    forged_ia_seal=forged_seals.get(i),
+                    stage="post_failure_ia",
+                )
+                _require(
+                    frost.verify_traitor_fraud_certificate(self.group, cert),
+                    "internal IA certificate verification failed",
+                )
+                return cert
+        raise ValueError("IA invariant violation: aggregate failed yet both masked shares matched")
 
     def pre_sign(self, proposal: frost.Proposal, msg: bytes, point: bytes,
                  sibling_secret: bytes, *, pair: frost.Pair = (1, 2)) -> bytes:
@@ -505,7 +804,7 @@ class FrostCandCoordinator:
             excluded = self.quarantined
             healthy = [i for i in frost.IDS if i not in excluded]
             _require(len(healthy) >= 2, "insufficient healthy domains")
-            active = pair if not excluded else (healthy[0], healthy[1])
+            active = pair if excluded.isdisjoint(pair) else (healthy[0], healthy[1])
             salt = blake2b256(
                 b"valun/v100/cand-attempt/" + secrets.token_bytes(32)
                 + time_ns().to_bytes(8, "big") + next(frost._ATTEMPTS).to_bytes(8, "big")
@@ -533,6 +832,7 @@ class FrostCandCoordinator:
     def _attempt(self, req: frost.Request, keys: tuple[bytes, bytes], point: bytes,
                  x: int, k: int) -> bytes | None:
         a, b = req.pair
+        sid = req.sid(self.group)
         rows = (self._commit(a, req), self._commit(b, req))
         # Broadcast to EVERY healthy replica including the 3rd non-signing observer.
         for row in rows:
@@ -544,44 +844,160 @@ class FrostCandCoordinator:
                 except frost.NonceReuse as exc:
                     if (exc.proof is not None and frost.verify_replay_fraud_proof(self.group, exc.proof)
                             and exc.proof.offender_id == row.id):
-                        raise frost.DomainFault(row.id, "peer detected replay") from exc
-                    raise frost.DomainFault(i, "unproven replay accusation") from exc
+                        self._record_fault(
+                            frost.TraitorFraudCertificate(
+                                kind=frost.TraitorKind.NONCE_REPLAY_SPLICE,
+                                traitor_id=row.id,
+                                sid=sid,
+                                request=req,
+                                replay_proof=exc.proof,
+                                stage="round1_observe",
+                            ),
+                            "peer detected replay",
+                        )
+                    self._record_fault(
+                        frost.TraitorFraudCertificate(
+                            kind=frost.TraitorKind.FALSE_ACCUSATION,
+                            traitor_id=i,
+                            sid=sid,
+                            request=req,
+                            replay_proof=exc.proof,
+                            accused_id=row.id,
+                            accused_row=row,
+                            stage="observer_replay_claim",
+                        ),
+                        "unproven replay accusation",
+                    )
+                except ValueError as exc:
+                    self._record_fault(
+                        frost.TraitorFraudCertificate(
+                            kind=frost.TraitorKind.FALSE_ACCUSATION,
+                            traitor_id=i,
+                            sid=sid,
+                            request=req,
+                            accused_id=row.id,
+                            accused_row=row,
+                            stage="observer_replay_claim",
+                        ),
+                        f"observer rejected valid commitment: {exc}",
+                    )
                 except TimeoutError as exc:
-                    raise frost.DomainFault(i, "observer timeout") from exc
+                    if i in req.pair:
+                        self._record_fault(
+                            frost.TraitorFraudCertificate(
+                                kind=frost.TraitorKind.SILENT_WITHHOLD,
+                                traitor_id=i,
+                                sid=sid,
+                                request=req,
+                                stage="round1_observe",
+                            ),
+                            "observer timeout",
+                        )
+                    self.quarantine(i)
+                    continue
         _require(self.quarantined.isdisjoint(req.pair), "signer quarantined during session")
         try:
-            _, nonces, challenge = _frost_round(self.group, req, rows)
+            session = frost.Session(self.group, req, rows)
         except frost.DegenerateNonceError:
             return None
-        e = _num(challenge)
-        weights = frost.lagrange(req.pair)
-        total = 0
-        for i, nonce in zip(req.pair, nonces):
+        e = session.challenge
+        if e == 0:
+            return None
+        challenge = e.to_bytes(24, "big")
+
+        raw_resps: list[object] = []
+        for i in req.pair:
             try:
                 partial = self._members[i].respond(req, rows)
             except TimeoutError as exc:
-                raise frost.DomainFault(i, "response timeout") from exc
-            if type(partial) is not int or not 1 <= partial < N:
-                raise frost.DomainFault(i, "invalid FROST partial")
-            vk = _point(self.group.verification_keys[i - 1])
-            if _mul(partial) != add(nonce, _mul(e * weights[i], vk)):
-                raise frost.DomainFault(i, "bad FROST partial")
-            total += partial
-        pre_z0 = total % N
-        pre_z1 = (k + e * x) % N
-        if pre_z0 == 0 or pre_z1 == 0:
-            return None
-        pre = challenge + _be(pre_z0) + _be(pre_z1)
-        _require(cand_pre_verify(keys, req.message, point, pre), "bad aggregate CAND pre-response")
-        return pre
+                self._record_fault(
+                    frost.TraitorFraudCertificate(
+                        kind=frost.TraitorKind.SILENT_WITHHOLD,
+                        traitor_id=i,
+                        sid=sid,
+                        request=req,
+                        rows=rows,
+                        stage="round2_respond",
+                    ),
+                    "response timeout",
+                )
+                raise AssertionError("unreachable") from exc
+            raw_resps.append(partial)
+
+        # Fast-path aggregate verification FIRST (zero IA cost on happy path; works for masked & legacy!)
+        if all(frost._is_int(r) and 0 <= int(r) < N for r in raw_resps):
+            pre_z0 = (int(raw_resps[0]) + int(raw_resps[1])) % N  # type: ignore[arg-type]
+            if pre_z0 == 0:
+                if _mul(0) == add(decode_point(session.aggregate), _mul(e, decode_point(self.group.key))):
+                    return None
+            elif session.verify_aggregate_scalar(pre_z0):
+                pre_z1 = (k + e * x) % N
+                if pre_z1 == 0:
+                    return None
+                pre = challenge + _be(pre_z0) + _be(pre_z1)
+                _require(cand_pre_verify(keys, req.message, point, pre), "bad aggregate CAND pre-response")
+                return pre
+
+        # Aggregate check failed!
+        if not self.group.blinding_keys:
+            for idx, i in enumerate(req.pair):
+                r = raw_resps[idx]
+                if not frost._is_int(r) or not session.verify_partial(i, int(r)):  # type: ignore[arg-type]
+                    val = int(r) if frost._is_int(r) else None
+                    sig = getattr(r, "signature", b"")
+                    self._record_fault(
+                        frost.TraitorFraudCertificate(
+                            kind=frost.TraitorKind.UNAUTHENTICATED_RESPONSE,
+                            traitor_id=i,
+                            sid=sid,
+                            request=req,
+                            rows=rows,
+                            offending_share=val,
+                            offending_share_sig=sig if type(sig) is bytes else b"",
+                            stage="round2_respond",
+                        ),
+                        "bad FROST partial",
+                    )
+            raise ValueError("CAND aggregate mismatch despite valid unmasked partials")
+
+        auth_shares: list[frost.AuthenticatedShare] = []
+        for idx, i in enumerate(req.pair):
+            r = raw_resps[idx]
+            sig = getattr(r, "signature", b"")
+            val = int(r) if frost._is_int(r) else None
+            if val is None or not frost.verify_share_signature(self.group, req, i, val, sig):
+                self._record_fault(
+                    frost.TraitorFraudCertificate(
+                        kind=frost.TraitorKind.UNAUTHENTICATED_RESPONSE,
+                        traitor_id=i,
+                        sid=sid,
+                        request=req,
+                        rows=rows,
+                        offending_share=val,
+                        offending_share_sig=sig if type(sig) is bytes else b"",
+                        stage="round2_respond",
+                    ),
+                    "missing or unauthenticated Round-2 CAND response",
+                )
+            auth_shares.append(frost.AuthenticatedShare(val, signer_id=i, sid=sid, signature=sig))
+
+        cert = self.run_identifiable_abort(session, auth_shares[0], auth_shares[1])
+        self._record_fault(cert, f"IA pinned CAND traitor ({cert.kind.value})")
+        raise AssertionError("unreachable")
 
 
-def frost_cand_pre_sign(signers: Sequence[FrostCandEndpoint] | FrostCandCoordinator,
-                        proposal: frost.Proposal, msg: bytes, point: bytes,
-                        sibling_secret: bytes, *, pair: frost.Pair = (1, 2)) -> bytes:
-    """Coordinate a full 3-domain FROST roster for P0 and local P1 without recovering P0's scalar."""
-    coord = signers if isinstance(signers, FrostCandCoordinator) else FrostCandCoordinator(signers)
+FrostCandCoordinator = FaFrostCandCoordinator
+
+
+def fafrost_cand_pre_sign(signers: Sequence[FaFrostCandEndpoint] | FaFrostCandCoordinator,
+                          proposal: frost.Proposal, msg: bytes, point: bytes,
+                          sibling_secret: bytes, *, pair: frost.Pair = (1, 2)) -> bytes:
+    """Coordinate a full 3-domain FaFROST roster for P0 and local P1 without recovering P0's scalar."""
+    coord = signers if isinstance(signers, FaFrostCandCoordinator) else FaFrostCandCoordinator(signers)
     return coord.pre_sign(proposal, msg, point, sibling_secret, pair=pair)
+
+
+frost_cand_pre_sign = fafrost_cand_pre_sign
 
 
 def csv_mempool_eligible_height(funding_height: int) -> int:

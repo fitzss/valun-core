@@ -1,0 +1,374 @@
+(* ==========================================================================
+   Valun FaFROST 2-of-3 Symbolic Security Model (ProVerif 2.05)
+   Models:
+     1. 2-Round DKG threshold shares (s1, s2, s3) + commutative ECDH pairwise
+        blinding keys dh_shared(u_i, pub_blind(u_j)) = dh_shared(u_j, pub_blind(u_i))
+        across {D1: GCP_INTEL_TDX, D2: GCP_AMD_SEV_SNP, D3: AWS_NITRO}.
+     2. Adaptive mid-round f = 1 enclave corruption (phase 0 -> phase 1):
+        In phase 0 all 3 domains execute arbitrary Round-1 commitments & Round-2
+        pairwise-masked partial signatures on the wire; in phase 1 the adversary
+        adaptively compromises f = 1 enclave across all 3 vendor-compromise worlds
+        (TDX=D1, SEV-SNP=D2, Nitro=D3) simultaneously.
+     3. Round-2 pairwise share masking (+mu / -mu) canceling algebraically into
+        a standard single-party Schnorr / Ergo Sigma proof (0 B L1 overhead),
+        with pair-bound & statement-bound enclave response authentication.
+     4. 2-Round Post-Failure Identifiable Abort (IA) with zero-knowledge
+        Chaum-Pedersen DLEQ mask openings (guarded on genuine failed aggregate!)
+        and self-verifying TraitorFraudCertificate.
+   Proves:
+     (a) Key secrecy & threshold unforgeability under adaptive f = 1 compromise
+     (b) Unforgeability of an honest-domain accusation (0% false blame)
+     (c) Zero cross-session splice acceptance
+   ========================================================================== *)
+
+free c: channel.
+
+const D1, D2, D3: bitstring.
+const PAIR12, PAIR13, PAIR23: bitstring.
+const TAG_ROW, TAG_RESP, TAG_IA: bitstring.
+const KIND_BAD_MASKED_SHARE, KIND_NONCE_REPLAY: bitstring.
+
+(* Private secrecy probes across all 3 adaptive f = 1 compromise worlds *)
+free group_master_secret: bitstring [private].
+free honest_share_probe: bitstring [private].
+free honest_pair_mask_key: bitstring [private].
+
+(* Enclave identity signatures *)
+fun pk(bitstring): bitstring.
+fun sig(bitstring, bitstring): bitstring.
+reduc forall sk: bitstring, m: bitstring;
+  verify_sig(sig(sk, m), m, pk(sk)) = true.
+
+(* Symmetric probe encryption *)
+fun senc(bitstring, bitstring): bitstring.
+reduc forall k: bitstring, m: bitstring;
+  sdec(senc(k, m), k) = m.
+
+(* Threshold group key & verification shares *)
+fun pk_group(bitstring, bitstring, bitstring): bitstring.
+fun vk_share(bitstring): bitstring.
+
+(* Commutative ECDH pairwise blinding keys *)
+fun pub_blind(bitstring): bitstring.
+fun dh_shared(bitstring, bitstring): bitstring.
+equation forall a: bitstring, b: bitstring;
+  dh_shared(a, pub_blind(b)) = dh_shared(b, pub_blind(a)).
+
+fun pair_mask(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring.
+
+(* Chaum-Pedersen DLEQ proof for 2-Round Post-Failure Identifiable Abort *)
+fun dleq_prove(bitstring, bitstring, bitstring): bitstring.
+reduc forall u_op: bitstring, u_pe: bitstring, sid_x: bitstring;
+  verify_and_extract_dleq(
+    dleq_prove(u_op, pub_blind(u_pe), sid_x),
+    pub_blind(u_op),
+    pub_blind(u_pe),
+    sid_x
+  ) = dh_shared(u_op, pub_blind(u_pe)).
+
+(* Round-1 nonce commitments & Round-2 pairwise-masked partial shares *)
+fun nonce_row(bitstring, bitstring): bitstring.
+fun raw_part(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring.
+fun mask_pos(bitstring, bitstring): bitstring.
+fun mask_neg(bitstring, bitstring): bitstring.
+
+fun combine12(bitstring, bitstring): bitstring.
+fun combine13(bitstring, bitstring): bitstring.
+fun combine23(bitstring, bitstring): bitstring.
+
+(* Algebraic cancellation of pairwise masks +mu and -mu into standard Schnorr *)
+reduc
+  forall s1: bitstring, s2: bitstring, s3: bitstring,
+         sid_x: bitstring, prof: bitstring, p: bitstring, m: bitstring, mu: bitstring;
+    verify_fafrost(
+      combine12(mask_pos(raw_part(s1, sid_x, prof, p, m), mu),
+                mask_neg(raw_part(s2, sid_x, prof, p, m), mu)),
+      sid_x, prof, p, m, pk_group(s1, s2, s3)
+    ) = true;
+  forall s1: bitstring, s2: bitstring, s3: bitstring,
+         sid_x: bitstring, prof: bitstring, p: bitstring, m: bitstring, mu: bitstring;
+    verify_fafrost(
+      combine13(mask_pos(raw_part(s1, sid_x, prof, p, m), mu),
+                mask_neg(raw_part(s3, sid_x, prof, p, m), mu)),
+      sid_x, prof, p, m, pk_group(s1, s2, s3)
+    ) = true;
+  forall s1: bitstring, s2: bitstring, s3: bitstring,
+         sid_x: bitstring, prof: bitstring, p: bitstring, m: bitstring, mu: bitstring;
+    verify_fafrost(
+      combine23(mask_pos(raw_part(s2, sid_x, prof, p, m), mu),
+                mask_neg(raw_part(s3, sid_x, prof, p, m), mu)),
+      sid_x, prof, p, m, pk_group(s1, s2, s3)
+    ) = true.
+
+(* Public IA equation check once Chaum-Pedersen DLEQ certifies k_dh *)
+reduc forall s_i: bitstring, k_dh: bitstring,
+             sid_x: bitstring, prof: bitstring, p: bitstring, m: bitstring;
+  check_masked_pos(
+    mask_pos(raw_part(s_i, sid_x, prof, p, m), pair_mask(k_dh, sid_x, prof, p, m)),
+    vk_share(s_i), k_dh, sid_x, prof, p, m
+  ) = true.
+
+reduc forall s_i: bitstring, k_dh: bitstring,
+             sid_x: bitstring, prof: bitstring, p: bitstring, m: bitstring;
+  check_masked_neg(
+    mask_neg(raw_part(s_i, sid_x, prof, p, m), pair_mask(k_dh, sid_x, prof, p, m)),
+    vk_share(s_i), k_dh, sid_x, prof, p, m
+  ) = true.
+
+table issued_share(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
+
+event Corrupted(bitstring, bitstring).
+event HonestSign(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
+event AcceptedSig(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
+event TraitorBlamed(bitstring, bitstring, bitstring, bitstring).
+event FalseBlameOfHonest().
+event CrossSessionSpliceAccepted().
+event HonestMaskedSignReached().
+event TraitorCertificateVerified().
+event HonestClusterRecovered().
+
+(* ---- Security Queries ---- *)
+query attacker(group_master_secret).
+query attacker(honest_share_probe).
+query attacker(honest_pair_mask_key).
+
+query g: bitstring, dc: bitstring, sid_q: bitstring, prof: bitstring, p: bitstring, m: bitstring;
+  event(AcceptedSig(g, dc, sid_q, prof, p, m)) ==>
+    (event(HonestSign(g, D1, sid_q, prof, p, m)) && dc <> D1) ||
+    (event(HonestSign(g, D2, sid_q, prof, p, m)) && dc <> D2) ||
+    (event(HonestSign(g, D3, sid_q, prof, p, m)) && dc <> D3).
+
+query g: bitstring, d: bitstring, sid_q: bitstring, kind: bitstring;
+  event(TraitorBlamed(g, d, sid_q, kind)) ==> event(Corrupted(g, d)).
+
+query event(FalseBlameOfHonest()).
+query event(CrossSessionSpliceAccepted()).
+
+(* ---- Non-Vacuity Reachability Witnesses (expected RESULT ... is false) ---- *)
+query event(HonestMaskedSignReached()).
+query event(TraitorCertificateVerified()).
+query event(HonestClusterRecovered()).
+
+let signer_pos(g: bitstring, pair_tag: bitstring, d_self: bitstring, d_peer: bitstring,
+               s_self: bitstring, ik_self: bitstring, u_self: bitstring,
+               u_peer_pub: bitstring, pk_peer: bitstring, vk_peer: bitstring) =
+  !in(c, (sid_in: bitstring, prof: bitstring, p: bitstring, m: bitstring));
+  new nonce_seed: bitstring;
+  let row = nonce_row(d_self, nonce_seed) in
+  let row_sig = sig(ik_self, (TAG_ROW, g, sid_in, pair_tag, d_self, row)) in
+  let k_dh = dh_shared(u_self, u_peer_pub) in
+  let mu = pair_mask(k_dh, sid_in, prof, p, m) in
+  let z_masked = mask_pos(raw_part(s_self, sid_in, prof, p, m), mu) in
+  let z_sig = sig(ik_self, (TAG_RESP, g, sid_in, pair_tag, prof, p, m, d_self, z_masked)) in
+  event HonestSign(g, d_self, sid_in, prof, p, m);
+  insert issued_share(g, d_self, sid_in, prof, p, m, z_masked);
+  out(c, (row, row_sig, z_masked, z_sig));
+  in(c, (=TAG_IA, =sid_in, =pair_tag, z_peer: bitstring, sig_peer: bitstring));
+  if verify_sig(sig_peer, (TAG_RESP, g, sid_in, pair_tag, prof, p, m, d_peer, z_peer), pk_peer) = true then (
+    let ok_peer = check_masked_neg(z_peer, vk_peer, k_dh, sid_in, prof, p, m) in
+      0
+    else
+      out(c, dleq_prove(u_self, u_peer_pub, sid_in))
+  ).
+
+let signer_neg(g: bitstring, pair_tag: bitstring, d_self: bitstring, d_peer: bitstring,
+               s_self: bitstring, ik_self: bitstring, u_self: bitstring,
+               u_peer_pub: bitstring, pk_peer: bitstring, vk_peer: bitstring) =
+  !in(c, (sid_in: bitstring, prof: bitstring, p: bitstring, m: bitstring));
+  new nonce_seed: bitstring;
+  let row = nonce_row(d_self, nonce_seed) in
+  let row_sig = sig(ik_self, (TAG_ROW, g, sid_in, pair_tag, d_self, row)) in
+  let k_dh = dh_shared(u_self, u_peer_pub) in
+  let mu = pair_mask(k_dh, sid_in, prof, p, m) in
+  let z_masked = mask_neg(raw_part(s_self, sid_in, prof, p, m), mu) in
+  let z_sig = sig(ik_self, (TAG_RESP, g, sid_in, pair_tag, prof, p, m, d_self, z_masked)) in
+  event HonestSign(g, d_self, sid_in, prof, p, m);
+  insert issued_share(g, d_self, sid_in, prof, p, m, z_masked);
+  out(c, (row, row_sig, z_masked, z_sig));
+  in(c, (=TAG_IA, =sid_in, =pair_tag, z_peer: bitstring, sig_peer: bitstring));
+  if verify_sig(sig_peer, (TAG_RESP, g, sid_in, pair_tag, prof, p, m, d_peer, z_peer), pk_peer) = true then (
+    let ok_peer = check_masked_pos(z_peer, vk_peer, k_dh, sid_in, prof, p, m) in
+      0
+    else
+      out(c, dleq_prove(u_self, u_peer_pub, sid_in))
+  ).
+
+let active_nodes_and_verifiers(
+  dc: bitstring, g: bitstring,
+  s1: bitstring, s2: bitstring, s3: bitstring,
+  ik1: bitstring, ik2: bitstring, ik3: bitstring,
+  u1: bitstring, u2: bitstring, u3: bitstring,
+  vk1: bitstring, vk2: bitstring, vk3: bitstring,
+  pk1: bitstring, pk2: bitstring, pk3: bitstring,
+  U1: bitstring, U2: bitstring, U3: bitstring
+) =
+  (
+    signer_pos(g, PAIR12, D1, D2, s1, ik1, u1, U2, pk2, vk2) |
+    signer_neg(g, PAIR12, D2, D1, s2, ik2, u2, U1, pk1, vk1) |
+    signer_pos(g, PAIR13, D1, D3, s1, ik1, u1, U3, pk3, vk3) |
+    signer_neg(g, PAIR13, D3, D1, s3, ik3, u3, U1, pk1, vk1) |
+    signer_pos(g, PAIR23, D2, D3, s2, ik2, u2, U3, pk3, vk3) |
+    signer_neg(g, PAIR23, D3, D2, s3, ik3, u3, U2, pk2, vk2)
+    |
+    (
+      !in(c, (agg_sig: bitstring, sid_v: bitstring, prof: bitstring, p: bitstring, m: bitstring));
+      if verify_fafrost(agg_sig, sid_v, prof, p, m, g) = true then (
+        event HonestMaskedSignReached();
+        event AcceptedSig(g, dc, sid_v, prof, p, m);
+        if dc = D1 then (
+          let mu23 = pair_mask(dh_shared(u2, U3), sid_v, prof, p, m) in
+          if agg_sig = combine23(mask_pos(raw_part(s2, sid_v, prof, p, m), mu23),
+                                 mask_neg(raw_part(s3, sid_v, prof, p, m), mu23)) then
+            event HonestClusterRecovered()
+        )
+      )
+    )
+    |
+    (
+      !in(c, (sid_a: bitstring, sid_b: bitstring, prof_a: bitstring, p_a: bitstring, m_a: bitstring,
+              prof_b: bitstring, p_b: bitstring, m_b: bitstring, z_other: bitstring));
+      if sid_a <> sid_b then (
+        get issued_share(=g, =D2, =sid_a, =prof_a, =p_a, =m_a, z_from_a) in (
+          if verify_fafrost(combine12(z_other, z_from_a), sid_b, prof_b, p_b, m_b, g) = true then
+            event CrossSessionSpliceAccepted()
+        )
+      )
+    )
+    |
+    (
+      !in(c, (d_acc: bitstring, pair_tag: bitstring, sid_c: bitstring, prof: bitstring, p: bitstring, m: bitstring,
+              z_sub: bitstring, sig_z: bitstring, dleq_pf: bitstring));
+      if d_acc = D1 && pair_tag = PAIR12 then (
+        if verify_sig(sig_z, (TAG_RESP, g, sid_c, PAIR12, prof, p, m, D1, z_sub), pk1) = true then (
+          let k_dh = verify_and_extract_dleq(dleq_pf, U2, U1, sid_c) in (
+            let ok = check_masked_pos(z_sub, vk1, k_dh, sid_c, prof, p, m) in 0
+            else (
+              event TraitorBlamed(g, D1, sid_c, KIND_BAD_MASKED_SHARE);
+              event TraitorCertificateVerified();
+              if dc <> D1 then event FalseBlameOfHonest()
+            )
+          )
+        )
+      ) else if d_acc = D2 && pair_tag = PAIR12 then (
+        if verify_sig(sig_z, (TAG_RESP, g, sid_c, PAIR12, prof, p, m, D2, z_sub), pk2) = true then (
+          let k_dh = verify_and_extract_dleq(dleq_pf, U1, U2, sid_c) in (
+            let ok = check_masked_neg(z_sub, vk2, k_dh, sid_c, prof, p, m) in 0
+            else (
+              event TraitorBlamed(g, D2, sid_c, KIND_BAD_MASKED_SHARE);
+              event TraitorCertificateVerified();
+              if dc <> D2 then event FalseBlameOfHonest()
+            )
+          )
+        )
+      ) else if d_acc = D1 && pair_tag = PAIR13 then (
+        if verify_sig(sig_z, (TAG_RESP, g, sid_c, PAIR13, prof, p, m, D1, z_sub), pk1) = true then (
+          let k_dh = verify_and_extract_dleq(dleq_pf, U3, U1, sid_c) in (
+            let ok = check_masked_pos(z_sub, vk1, k_dh, sid_c, prof, p, m) in 0
+            else (
+              event TraitorBlamed(g, D1, sid_c, KIND_BAD_MASKED_SHARE);
+              event TraitorCertificateVerified();
+              if dc <> D1 then event FalseBlameOfHonest()
+            )
+          )
+        )
+      ) else if d_acc = D3 && pair_tag = PAIR13 then (
+        if verify_sig(sig_z, (TAG_RESP, g, sid_c, PAIR13, prof, p, m, D3, z_sub), pk3) = true then (
+          let k_dh = verify_and_extract_dleq(dleq_pf, U1, U3, sid_c) in (
+            let ok = check_masked_neg(z_sub, vk3, k_dh, sid_c, prof, p, m) in 0
+            else (
+              event TraitorBlamed(g, D3, sid_c, KIND_BAD_MASKED_SHARE);
+              event TraitorCertificateVerified();
+              if dc <> D3 then event FalseBlameOfHonest()
+            )
+          )
+        )
+      ) else if d_acc = D2 && pair_tag = PAIR23 then (
+        if verify_sig(sig_z, (TAG_RESP, g, sid_c, PAIR23, prof, p, m, D2, z_sub), pk2) = true then (
+          let k_dh = verify_and_extract_dleq(dleq_pf, U3, U2, sid_c) in (
+            let ok = check_masked_pos(z_sub, vk2, k_dh, sid_c, prof, p, m) in 0
+            else (
+              event TraitorBlamed(g, D2, sid_c, KIND_BAD_MASKED_SHARE);
+              event TraitorCertificateVerified();
+              if dc <> D2 then event FalseBlameOfHonest()
+            )
+          )
+        )
+      ) else if d_acc = D3 && pair_tag = PAIR23 then (
+        if verify_sig(sig_z, (TAG_RESP, g, sid_c, PAIR23, prof, p, m, D3, z_sub), pk3) = true then (
+          let k_dh = verify_and_extract_dleq(dleq_pf, U2, U3, sid_c) in (
+            let ok = check_masked_neg(z_sub, vk3, k_dh, sid_c, prof, p, m) in 0
+            else (
+              event TraitorBlamed(g, D3, sid_c, KIND_BAD_MASKED_SHARE);
+              event TraitorCertificateVerified();
+              if dc <> D3 then event FalseBlameOfHonest()
+            )
+          )
+        )
+      )
+    )
+    |
+    (
+      !in(c, (d_acc: bitstring, ptag: bitstring, sid1: bitstring, sid2: bitstring,
+              row: bitstring, sig1: bitstring, sig2: bitstring));
+      if sid1 <> sid2 then (
+        if d_acc = D1 && verify_sig(sig1, (TAG_ROW, g, sid1, ptag, D1, row), pk1) = true
+                      && verify_sig(sig2, (TAG_ROW, g, sid2, ptag, D1, row), pk1) = true then (
+          event TraitorBlamed(g, D1, sid2, KIND_NONCE_REPLAY);
+          if dc <> D1 then event FalseBlameOfHonest()
+        ) else if d_acc = D2 && verify_sig(sig1, (TAG_ROW, g, sid1, ptag, D2, row), pk2) = true
+                             && verify_sig(sig2, (TAG_ROW, g, sid2, ptag, D2, row), pk2) = true then (
+          event TraitorBlamed(g, D2, sid2, KIND_NONCE_REPLAY);
+          if dc <> D2 then event FalseBlameOfHonest()
+        ) else if d_acc = D3 && verify_sig(sig1, (TAG_ROW, g, sid1, ptag, D3, row), pk3) = true
+                             && verify_sig(sig2, (TAG_ROW, g, sid2, ptag, D3, row), pk3) = true then (
+          event TraitorBlamed(g, D3, sid2, KIND_NONCE_REPLAY);
+          if dc <> D3 then event FalseBlameOfHonest()
+        )
+      )
+    )
+  ).
+
+let cluster_world(dc: bitstring) =
+  new s1: bitstring; new s2: bitstring; new s3: bitstring;
+  new ik1: bitstring; new ik2: bitstring; new ik3: bitstring;
+  new u1: bitstring; new u2: bitstring; new u3: bitstring;
+  let g = pk_group(s1, s2, s3) in
+  let vk1 = vk_share(s1) in let vk2 = vk_share(s2) in let vk3 = vk_share(s3) in
+  let pk1 = pk(ik1) in let pk2 = pk(ik2) in let pk3 = pk(ik3) in
+  let U1 = pub_blind(u1) in let U2 = pub_blind(u2) in let U3 = pub_blind(u3) in
+  out(c, (g, vk1, vk2, vk3, pk1, pk2, pk3, U1, U2, U3));
+  (
+    active_nodes_and_verifiers(dc, g, s1, s2, s3, ik1, ik2, ik3, u1, u2, u3, vk1, vk2, vk3, pk1, pk2, pk3, U1, U2, U3)
+    |
+    (
+      phase 1;
+      active_nodes_and_verifiers(dc, g, s1, s2, s3, ik1, ik2, ik3, u1, u2, u3, vk1, vk2, vk3, pk1, pk2, pk3, U1, U2, U3)
+    )
+    |
+    (
+      phase 1;
+      if dc = D1 then (
+        event Corrupted(g, D1);
+        out(c, (s1, ik1, u1, senc(dh_shared(u2, U3), honest_pair_mask_key)));
+        (in(c, x: bitstring); if x = s2 || x = s3 || x = u2 || x = u3 || x = ik2 || x = ik3 then out(c, honest_share_probe))
+      ) else if dc = D2 then (
+        event Corrupted(g, D2);
+        out(c, (s2, ik2, u2, senc(dh_shared(u1, U3), honest_pair_mask_key)));
+        (in(c, x: bitstring); if x = s1 || x = s3 || x = u1 || x = u3 || x = ik1 || x = ik3 then out(c, honest_share_probe))
+      ) else if dc = D3 then (
+        event Corrupted(g, D3);
+        out(c, (s3, ik3, u3, senc(dh_shared(u1, U2), honest_pair_mask_key)));
+        (in(c, x: bitstring); if x = s1 || x = s2 || x = u1 || x = u2 || x = ik1 || x = ik2 then out(c, honest_share_probe))
+      )
+    )
+    |
+    (
+      phase 1;
+      in(c, (qa: bitstring, qb: bitstring));
+      if (qa = s1 && qb = s2) || (qa = s1 && qb = s3) || (qa = s2 && qb = s3) then
+        out(c, group_master_secret)
+    )
+  ).
+
+process
+  cluster_world(D1) | cluster_world(D2) | cluster_world(D3)

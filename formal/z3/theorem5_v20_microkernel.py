@@ -38,10 +38,10 @@ def run_theorem() -> TheoremReport:
         [*V20_CONTRACTS, sidecar],
     )
     metadata = load_v20_covenant_metadata()
-    # Keep the dispatch proof universal over every distinct third pin.
+    # Keep the 4-slot dispatch proof universal over distinct Slot 2 (pairPin) and Slot 3 (slot3Pin).
     pins = [
         z.BitVecVal(int(metadata[name]["ergo_tree_blake2b256"], 16), 256) for name in (underwrite, freeze)
-    ] + [z.BitVec("pairPin", 256)]
+    ] + [z.BitVec("pairPin", 256), z.BitVec("slot3Pin", 256)]
     base_bytes = worst_case_covenant_box_bytes(pool, metadata[pool]["ergo_tree_hex"]) - 32 * 39
 
     def query(name, hyp, goal):
@@ -148,26 +148,26 @@ def run_theorem() -> TheoremReport:
         z.And(actual >= M + 2160, actual < ht + 2160, ht + 2160 <= 2147483647),
     )
 
-    # Pins are immutable after authenticated genesis. Use the actual 256-bit digests.
+    # Pins are immutable after authenticated genesis. Use the actual 256-bit digests across 4 slots (128B R7).
     d = z.BitVec("moduleDigest", 256)
-    idx = lambda i: z.If(i == 0, pins[0], z.If(i == 1, pins[1], pins[2]))
+    idx = lambda i: z.If(i == 0, pins[0], z.If(i == 1, pins[1], z.If(i == 2, pins[2], pins[3])))
     selected = [
-        pins[2] != pins[0],
-        pins[2] != pins[1],
-        between(action, 0, 2),
-        between(local, 0, 2),
+        z.Distinct(*pins),
+        between(action, 0, 3),
+        between(local, 0, 3),
         d == idx(action),
         d == idx(local),
     ]
     query(
         "dispatch.unique_digest",
         selected,
-        z.And(local == action, z.Distinct(*pins), action * 32 >= 0, action * 32 + 32 <= 96),
+        z.And(local == action, z.Distinct(*pins), action * 32 >= 0, action * 32 + 32 <= 128),
     )
     shapes = z.Or(
         z.And(local == 0, inp == 3, between(k, 1, 8), out == 3 + k),
         z.And(local == 1, inp == 3, out == 3),
         z.And(local == 2, inp == 6, out == 6),
+        z.And(local == 3, inp == 3, z.Or(out == 3, out == 4)),
     )
     query(
         "dispatch.cardinality",
@@ -176,11 +176,12 @@ def run_theorem() -> TheoremReport:
             z.Implies(action == 0, z.And(inp == 3, out - k == 3, between(out, 4, 11))),
             z.Implies(action == 1, z.And(inp == 3, out == 3)),
             z.Implies(action == 2, z.And(inp == 6, out == 6)),
+            z.Implies(action == 3, z.And(inp == 3, z.Or(out == 3, out == 4))),
         ),
     )
     query(
         "dispatch.other_bank",
-        selected + [action == 2, between(b, 0, 2), d == idx(b)],
+        selected + [action == 2, between(b, 0, 3), d == idx(b)],
         b == 2,
     )
     query(
@@ -193,9 +194,9 @@ def run_theorem() -> TheoremReport:
     # of commitments. Assume binding and knowledge soundness of the range proof.
     issue_reset = z.Or(g == 0, ht >= prev + 720)
     issue = [
-        between(live, 0, 32),
+        between(live, 0, 31),
         between(k, 1, 8),
-        live + k <= 32,
+        live + k <= 31,
         between(q, 1, 32),
         between(g, 0, q),
         between(prev, 0, ht),
@@ -507,10 +508,14 @@ def run_theorem() -> TheoremReport:
     hot, cold, same = z.Bools("hot cold sameKeys")
     custody = [
         z.Or(action == 8, action == 9),
+        between(M, 1, 2147474287),
+        between(ht, 0, 2147483647),
+        z.Implies(action == 8, ht < M + 2160),
+        z.Implies(action == 9, ht >= M + 2160),
         z.If(z.And(action == 8, same), z.Or(hot, cold), cold),
     ]
-    query("custody.cold_rotation", custody + [action == 8, z.Not(same)], cold)
-    query("custody.cold_retirement", custody + [action == 9], cold)
+    query("custody.cold_rotation", custody + [action == 8, z.Not(same)], z.And(cold, ht < M + 2160))
+    query("custody.cold_retirement", custody + [action == 9], z.And(cold, ht >= M + 2160))
     topup = custody + [
         action == 8,
         same,

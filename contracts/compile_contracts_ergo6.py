@@ -20,7 +20,20 @@ import time
 import urllib.error
 import urllib.request
 
-ERGO_JAR = pathlib.Path(r"C:\Users\fitzd\ergo-mainnet\ergo-6.0.8.jar")
+def _resolve_ergo_jar() -> pathlib.Path:
+    env_jar = os.getenv("ERGO_JAR")
+    if env_jar:
+        return pathlib.Path(env_jar)
+    for candidate in (
+        pathlib.Path(r"C:\Users\fitzd\ergo-mainnet\ergo-6.0.8.jar"),
+        pathlib.Path("/home/fitzd/ergo-mainnet/ergo-6.0.8.jar"),
+    ):
+        if candidate.exists():
+            return candidate
+    return pathlib.Path(r"C:\Users\fitzd\ergo-mainnet\ergo-6.0.8.jar")
+
+
+ERGO_JAR = _resolve_ergo_jar()
 CONTRACTS_DIR = pathlib.Path(__file__).resolve().parent
 MANIFEST_PATH = CONTRACTS_DIR / "COMPILED_MANIFEST.json"
 API_PORT = int(os.getenv("VALUN_ERGO_API_PORT", "19053"))
@@ -52,9 +65,16 @@ REQUIRED_CONTRACTS = (
     "v20_prorata_liquidation_pool.es",
     "v20_mod_underwrite_quota.es",
     "v20_mod_freeze_option.es",
+    "v20_mod_predicate_claim.es",
     "v20_dark_bill.es",
     "v20_pair_clear.es",
     "v100_adaptor_lock.es",
+    "pred_agent_mandate_breach.es",
+    "pred_btc_non_delivery.es",
+    "pred_unpaid_bill.es",
+    "pred_l2_equivocation.es",
+    "pred_zktls_attested_breach.es",
+    "pred_btc_l2_equivocation.es",
 )
 
 

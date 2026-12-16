@@ -62,7 +62,7 @@ PAIR = "v20_pair_clear.es"
 def pair(u=700 * E, v=400 * E, a=350 * E, b=350 * E, ids=BID, hot=HOT2, left=(), right=()):
     x, y = Note(u, 901, hot), Note(v, 902, HOT)
     rx, ry = point(x.r), point(y.r)
-    table = cb(pin(vm.U) + pin(vm.FZ) + pin(PAIR))
+    table = cb(pin(vm.U) + pin(vm.FZ) + pin(PAIR) + pin(vm.SLOT3))
 
     def bank(notes, reserve, tokens, key, gross=None):
         result = vault(notes, reserve, tokens, key, gross)
@@ -182,7 +182,7 @@ def vectors():
         t.ins[i][R][reg] = val
         reject(name, t)
     for reg, val in [
-        ("R7", cb(bytes(64) + pin(PAIR))),
+        ("R7", cb(bytes(64) + pin(PAIR) + bytes(32))),
         ("R8", cb(bytes(32))),
         ("R9", cb(bytes(32))),
     ]:
@@ -191,13 +191,13 @@ def vectors():
         reject("mismatch_" + reg, t)
     t = pair()
     for i in (0, 2):
-        t.ins[i][R]["R7"] = t.outs[i][R]["R7"] = cb(bytes(96))
+        t.ins[i][R]["R7"] = t.outs[i][R]["R7"] = cb(bytes(128))
     reject("unauthorized_digest", t)
     for name, i, reg, val in [
         ("gross", 0, "R5", cl([FLOOR, M, 0, EP, 0, 32])),
         ("live", 2, "R5", cl([FLOOR, M, 1, EP, 1, 32])),
         ("liability", 2, "R6", ge(HOT)),
-        ("changed_policy", 2, "R7", cb(bytes(96))),
+        ("changed_policy", 2, "R7", cb(bytes(128))),
         ("stuffed_continuation", 1, "R4", sl(0)),
     ]:
         t = pair()
@@ -243,7 +243,7 @@ def main():
         patch.object(driver, "ROOT", Path(tempfile.gettempdir())),
         driver.offline_node() as (version, tmp),
     ):
-        for name in (*manifest, PAIR):
+        for name in (*manifest, PAIR, vm.SLOT3):
             vm.src[name] = (HERE / name).read_text("ascii")
             vm.compiled[name] = driver.compile_script(vm.src[name])
             if name in manifest:

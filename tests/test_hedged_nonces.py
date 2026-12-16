@@ -349,3 +349,163 @@ def test_frost_cand_adaptor_repeated_presign_under_frozen_entropy(frozen_frost):
         assert len(journals[0].consumed_x_coords) == 8
         assert journals[0].consumed_x_coords == journals[1].consumed_x_coords == journals[2].consumed_x_coords
         assert not coord.quarantined
+
+
+@pytest.mark.parametrize("fill_byte", [0x00, 0x42])
+def test_fafrost_dealer_blinding_pok_hedged_under_frozen_rng(monkeypatch, fill_byte):
+    """FaFrostDealer 229 B openings hedge BOTH threshold PoK and ECDH blinding PoK under frozen RNG."""
+    monkeypatch.setattr(os, "urandom", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(secrets, "token_bytes", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(secrets, "randbelow", lambda n: 72)
+    monkeypatch.setattr(frost, "time_ns", lambda: 0)
+    roster = tuple(frost.Domain(i, _key(i).pubkey, ZERO, _key(i + 3).pubkey) for i in frost.IDS)
+    base_ctx = frost.DKGContext(ZERO, ZERO, ZERO, 1, frost.ROLE_HOT, ZERO, roster)
+
+    seen_rx = set()
+    for ctx in (base_ctx, replace(base_ctx, ceremony_nonce=b"x" * 32)):
+        ceremony = frost.Ceremony(ctx)
+        dealers = [frost.FaFrostDealer(ctx, i) for i in frost.IDS]
+        for dealer in dealers:
+            ceremony.commit(dealer.id, dealer.seal)
+        for dealer in dealers:
+            opening = dealer.reveal(ceremony)
+            assert len(opening) == 229
+            ceremony.open(dealer.id, opening)
+            assert opening[:66] == _key(73).pubkey * 2
+            assert opening[131:164] == _key(73).pubkey
+            c_pok = frost._pok(ctx.digest, dealer.id, opening[:99])
+            rx_pok = _rx(int.from_bytes(opening[99:131], "big"), c_pok, 73)
+            assert rx_pok == opening[67:99] and rx_pok not in seen_rx
+            seen_rx.add(rx_pok)
+            c_blind = frost._blind_pok(ctx.digest, dealer.id, opening[:99] + opening[131:197])
+            rx_blind = _rx(int.from_bytes(opening[197:229], "big"), c_blind, 73)
+            assert rx_blind == opening[165:197] and rx_blind not in seen_rx
+            seen_rx.add(rx_blind)
+    assert len(seen_rx) == 12
+
+
+@pytest.mark.parametrize("fill_byte", [0x00, 0x42])
+def test_fafrost_signer_ia_dleq_and_cand_hedged_under_frozen_rng(monkeypatch, fill_byte):
+    """FaFROST Signer, IAMaskOpening Chaum-Pedersen DLEQ, and FaFrostCandSigner hedge under frozen RNG."""
+    from valun_core import taproot_adaptor as ta
+
+    # Build a real 229 B FaFROST group with distinct shares & blinding keys first, then freeze RNG!
+    roster = tuple(frost.Domain(i, _key(i).pubkey, ZERO, _key(i + 3).pubkey) for i in frost.IDS)
+    ctx = frost.DKGContext(ZERO, ZERO, ZERO, 1, frost.ROLE_HOT, b"\x11" * 32, roster)
+    cer = frost.Ceremony(ctx)
+    dealers = {i: frost.FaFrostDealer(ctx, i) for i in frost.IDS}
+    for i, d in dealers.items():
+        cer.commit(i, d.seal)
+    for i, d in dealers.items():
+        cer.open(i, d.reveal(cer))
+    shares = [cer.receive(i, {j: dealers[j].evaluation(cer, i) for j in frost.IDS}) for i in frost.IDS]
+    group = shares[0].group
+
+    monkeypatch.setattr(os, "urandom", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(secrets, "token_bytes", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(frost.secrets, "token_bytes", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(ta.secrets, "token_bytes", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(secrets, "randbelow", lambda n: 72)
+    monkeypatch.setattr(frost, "time_ns", lambda: 0)
+    monkeypatch.setattr(ta, "time_ns", lambda: 0)
+
+    msg = b"fafrost-frozen-rng-payload"
+    p = frost.Proposal(ZERO, ZERO, 1, 0, ZERO, G33, H33, ZERO, ZERO, blake2b256(msg))
+
+    # 1. Repeated FaFROST Signer sessions + repeated IA DLEQ openings under frozen RNG
+    dleq_t1_points = set()
+    dleq_t2_points = set()
+    agg_nonces = set()
+    with ExitStack() as stack:
+        journals = [stack.enter_context(frost.NonceJournal(":memory:")) for _ in frost.IDS]
+        for j in journals:
+            j.initialize_parent(p)
+        signers = [frost.Signer(shares[i - 1], journals[i - 1], identity_secret=i) for i in frost.IDS]
+        coord = frost.Coordinator(signers)
+        for _ in range(2):
+            sp = coord.sign_dlog(p, msg, pair=(1, 2))
+            assert frost.verify_dlog(group.key, msg, sp.proof)
+            assert not sp.session.verify_partial(1, int(sp.partials[0]))
+            assert sp.session.aggregate[1:] not in agg_nonces
+            agg_nonces.add(sp.session.aggregate[1:])
+            # Trigger IA DLEQ mask opening on a forged peer share across 2 distinct recorded sessions
+            forged_share = signers[0].sign_share_value(sp.session.request, (int(sp.partials[0]) + 7) % N)
+            challenge = frost.IAChallenge(
+                sid=sp.session.request.sid(group),
+                request=sp.session.request,
+                rows=sp.session.rows,
+                share_a=int(forged_share),
+                sig_a=forged_share.signature,
+                share_b=int(sp.partials[1]),
+                sig_b=sp.partials[1].signature,
+            )
+            seal = signers[1].ia_commit(challenge)
+            assert frost.verify_ia_seal(group, seal)
+            opening = signers[1].ia_reveal(challenge, {2: seal})
+            assert frost.verify_ia_mask_opening(group, opening, expected_seal=seal.seal)
+            dleq_t1_points.add(opening.dleq_t1[1:])
+            dleq_t2_points.add(opening.dleq_t2[1:])
+        assert len(agg_nonces) == 2
+        assert len(dleq_t1_points) == 2
+        assert len(dleq_t2_points) == 2
+        assert not coord.quarantined
+
+    # 2. Repeated FaFrostCandSigner + fafrost_cand_pre_sign under frozen RNG (pairwise masked)
+    point = _key(6).pubkey
+    sibling_sk = (79).to_bytes(32, "big")
+    keys = (group.key, _key(79).pubkey)
+    with ExitStack() as stack:
+        journals = [stack.enter_context(frost.NonceJournal(":memory:")) for _ in frost.IDS]
+        for j in journals:
+            j.initialize_parent(p)
+        cand_signers = [ta.FaFrostCandSigner(shares[i - 1], journals[i - 1], identity_secret=i) for i in frost.IDS]
+        cand_coord = ta.FaFrostCandCoordinator(cand_signers)
+        pre1 = ta.fafrost_cand_pre_sign(cand_coord, p, msg, point, sibling_sk, pair=(1, 2))
+        pre2 = ta.fafrost_cand_pre_sign(cand_coord, p, msg, point, sibling_sk, pair=(1, 2))
+        assert pre1 != pre2
+        assert ta.cand_pre_verify(keys, msg, point, pre1)
+        assert ta.cand_pre_verify(keys, msg, point, pre2)
+        assert len(journals[0].consumed_x_coords) == 8
+        assert journals[0].consumed_x_coords == journals[1].consumed_x_coords == journals[2].consumed_x_coords
+        assert not cand_coord.quarantined
+
+
+@pytest.mark.parametrize("fill_byte", [0x00, 0x42])
+def test_blind_warrant_hedged_under_frozen_rng(monkeypatch, fill_byte):
+    """Blind threshold warrants (ROLE_WARRANT = 0x03) hedge enclave & blinding nonces under frozen RNG."""
+    from valun_core import blind_warrant as bw
+
+    group, signers = bw.run_threshold_dkg(seed=b"frozen-rng-warrant-dkg")
+    for s in signers.values():
+        s.configure_quota("merchant-frozen", "AP2", max_warrants=16, max_nanoerg=500_000_000)
+
+    monkeypatch.setattr(os, "urandom", lambda n: bytes([fill_byte]) * n)
+
+    claim = bw.WarrantClaim(
+        warrant_id=blake2b256(b"frozen-warrant-id"),
+        claimant_pk=_key(55).pubkey,
+        predicate_hash=blake2b256(b"frozen-predicate"),
+        amount_nanoerg=10_000_000,
+    )
+    seen_rx = set()
+    seen_agg = set()
+    for idx in range(4):
+        custom_rng = (lambda n: bytes([fill_byte]) * n) if idx >= 2 else None
+        res = bw.issue_blind_threshold_warrant(
+            [signers[1], signers[2]],
+            claim,
+            session_id=blake2b256(f"frozen-warrant-session-{fill_byte}-{idx}".encode()),
+            merchant_id="merchant-frozen",
+            rail="AP2",
+            blinding_rng=custom_rng,
+        )
+        assert len(res.signature64) == 64
+        assert bw.bip340_verify(group.pubkey_xonly32, res.message, res.signature64)
+        assert bip340_verify(group.pubkey_xonly32, res.message, res.signature64)
+        rx = res.signature64[:32]
+        agg_hex = res.enclave_transcript.aggregate_nonce_hex
+        assert rx not in seen_rx
+        assert agg_hex not in seen_agg
+        seen_rx.add(rx)
+        seen_agg.add(agg_hex)
+    assert len(seen_rx) == 4 and len(seen_agg) == 4

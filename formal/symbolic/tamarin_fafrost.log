@@ -1,0 +1,1779 @@
+
+=== version ===
+tamarin-prover 1.12.0, (C) David Basin, Cas Cremers, Jannik Dreier, Simon Meier, Ralf Sasse, Benedikt Schmidt, 2010-2023
+
+This program comes with ABSOLUTELY NO WARRANTY. It is free software, and you
+are welcome to redistribute it according to its LICENSE, see
+'https://github.com/tamarin-prover/tamarin-prover/blob/master/LICENSE'.
+
+Generated from:
+Tamarin version 1.12.0
+Maude version 3.5.1
+Git revision: 82780bbaf3328a45f624ddb41e51bf75425f851c (with uncommited changes), branch: master
+Compiled at: 2026-03-07 14:22:39.174278293 UTC
+
+maude tool: 'maude'
+ checking version: 3.5.1. OK.
+ checking installation: OK.
+
+=== sources FAFROST ===
+Multiset rewriting rules and restrictions: 30
+Raw sources: 31 cases, deconstructions complete
+Refined sources: 31 cases, deconstructions complete
+
+maude tool: 'maude'
+ checking version: 3.5.1. OK.
+ checking installation: OK.
+[Theory FaFROST_2of3_Adaptive_IA] Theory loaded
+[Theory FaFROST_2of3_Adaptive_IA] Theory translated
+[Theory FaFROST_2of3_Adaptive_IA] Derivation checks started
+[Theory FaFROST_2of3_Adaptive_IA] Derivation checks ended
+[Theory FaFROST_2of3_Adaptive_IA] Theory closed
+[Saturating Sources] Step 1 (Max 5)
+[Saturating Sources] Step 2 (Max 5)
+[Saturating Sources] Done
+
+=== proof FAFROST ===
+theory FaFROST_2of3_Adaptive_IA
+
+begin
+
+// Function signature and definition of the equational theory E
+
+functions: cert_bad_share/7, cert_replay/6, combine12/2, combine13/2,
+           combine23/2, dleq_left/3, dleq_right/3, ecdh_key/2, fst/1, mask_neg/2,
+           mask_pos/2, master_secret/3, nonce_row/2, pair/2, pair_mask/5, pk/1,
+           pk_group/3, pub_blind/1, raw_part/5, sig/2, snd/1, vk_share/1
+equations: fst(<x.1, x.2>) = x.1, snd(<x.1, x.2>) = x.2
+
+restriction Inequality:
+  "∀ x #i. (Neq( x, x ) @ #i) ⇒ (⊥)"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ x #i. (Neq( x, x ) @ #i) ⇒ (⊥)"
+  */
+
+restriction AtMostOneCorrupt:
+  "∀ d1 d2 #i #j.
+    ((Corrupted( d1 ) @ #i) ∧ (Corrupted( d2 ) @ #j)) ⇒
+    ((d1 = d2) ∧ (#i = #j))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ d1 d2 #i #j.
+    ((Corrupted( d1 ) @ #i) ∧ (Corrupted( d2 ) @ #j)) ⇒
+    ((d1 = d2) ∧ (#i = #j))"
+  */
+
+restriction SingleCluster:
+  "∀ #i #j.
+    ((ClusterGenesis( ) @ #i) ∧ (ClusterGenesis( ) @ #j)) ⇒ (#i = #j)"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ #i #j.
+    ((ClusterGenesis( ) @ #i) ∧ (ClusterGenesis( ) @ #j)) ⇒ (#i = #j)"
+  */
+
+rule (modulo E) DKG_Ceremony_Genesis:
+   [
+   Fr( ~s1 ), Fr( ~s2 ), Fr( ~s3 ), Fr( ~ik1 ), Fr( ~ik2 ), Fr( ~ik3 ),
+   Fr( ~u1 ), Fr( ~u2 ), Fr( ~u3 )
+   ]
+  --[
+  ClusterGenesis( ),
+  DomainSecrets( pk_group(~s1, ~s2, ~s3), master_secret(~s1, ~s2, ~s3),
+                 'D1', ~s1, ~u1, ~ik1
+  ),
+  DomainSecrets( pk_group(~s1, ~s2, ~s3), master_secret(~s1, ~s2, ~s3),
+                 'D2', ~s2, ~u2, ~ik2
+  ),
+  DomainSecrets( pk_group(~s1, ~s2, ~s3), master_secret(~s1, ~s2, ~s3),
+                 'D3', ~s3, ~u3, ~ik3
+  ),
+  PairBlindingKey( pk_group(~s1, ~s2, ~s3), 'D1', 'D2', ecdh_key(~u1, ~u2)
+  ),
+  PairBlindingKey( pk_group(~s1, ~s2, ~s3), 'D1', 'D3', ecdh_key(~u1, ~u3)
+  ),
+  PairBlindingKey( pk_group(~s1, ~s2, ~s3), 'D2', 'D3', ecdh_key(~u2, ~u3)
+  )
+  ]->
+   [
+   !Cluster( pk_group(~s1, ~s2, ~s3), ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1,
+             ~u2, ~u3
+   ),
+   !DomainState( pk_group(~s1, ~s2, ~s3), 'D1', ~s1, ~ik1, ~u1 ),
+   !DomainState( pk_group(~s1, ~s2, ~s3), 'D2', ~s2, ~ik2, ~u2 ),
+   !DomainState( pk_group(~s1, ~s2, ~s3), 'D3', ~s3, ~ik3, ~u3 ),
+   Out( <pk_group(~s1, ~s2, ~s3), vk_share(~s1), vk_share(~s2), 
+         vk_share(~s3), pk(~ik1), pk(~ik2), pk(~ik3), pub_blind(~u1), 
+         pub_blind(~u2), pub_blind(~u3)>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Lagrange_Reconstruct_12:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   In( <~s1, ~s2> )
+   ]
+  -->
+   [ Out( master_secret(~s1, ~s2, ~s3) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Lagrange_Reconstruct_13:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   In( <~s1, ~s3> )
+   ]
+  -->
+   [ Out( master_secret(~s1, ~s2, ~s3) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Lagrange_Reconstruct_23:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   In( <~s2, ~s3> )
+   ]
+  -->
+   [ Out( master_secret(~s1, ~s2, ~s3) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) ECDH_Derive_From_U1:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ), In( ~u1 )
+   ]
+  -->
+   [ Out( <ecdh_key(~u1, ~u2), ecdh_key(~u1, ~u3)> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) ECDH_Derive_From_U2:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ), In( ~u2 )
+   ]
+  -->
+   [ Out( <ecdh_key(~u1, ~u2), ecdh_key(~u2, ~u3)> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) ECDH_Derive_From_U3:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ), In( ~u3 )
+   ]
+  -->
+   [ Out( <ecdh_key(~u1, ~u3), ecdh_key(~u2, ~u3)> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) New_Signing_Session:
+   [ Fr( ~sid ), Fr( ~p ), Fr( ~m ) ]
+  --[ SessionCreated( ~sid, 'DLOG', ~p, ~m ) ]->
+   [ !Session( ~sid, 'DLOG', ~p, ~m ), Out( <~sid, 'DLOG', ~p, ~m> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Adaptive_Corrupt_Domain:
+   [ !DomainState( g, d, ~s_d, ~ik_d, ~u_d ) ]
+  --[ Corrupted( d ) ]->
+   [ Out( <~s_d, ~ik_d, ~u_d> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Corrupt_Sabotage_12_D1:
+   [
+   !DomainState( g, 'D1', ~s1, ~ik1, ~u1 ), !Session( ~sid, prof, ~p, ~m ),
+   In( ~ik1 ), Fr( ~delta )
+   ]
+  -->
+   [
+   Out( <nonce_row('D1', ~delta), 
+         sig(~ik1,
+             <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D1', nonce_row('D1', ~delta)>)
+        >
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Honest_Sign_12_D1:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ), Fr( ~n1 )
+   ]
+  --[ HonestSign( g, 'D1', ~sid, prof, ~p, ~m ) ]->
+   [
+   !IA_Guard_12_D1( g, ~sid, prof, ~p, ~m ),
+   !IssuedShare( g, 'D1', ~sid, prof, ~p, ~m,
+                 mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m))
+   ),
+   Out( <nonce_row('D1', ~n1), 
+         sig(~ik1, <'ROW', g, ~sid, 'PAIR12', 'D1', nonce_row('D1', ~n1)>), 
+         mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                  pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m)), 
+         sig(~ik1,
+             <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D1', 
+              mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                       pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m))
+             >)
+        >
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Honest_Sign_12_D2:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ), Fr( ~n2 )
+   ]
+  --[ HonestSign( g, 'D2', ~sid, prof, ~p, ~m ) ]->
+   [
+   !IA_Guard_12_D2( g, ~sid, prof, ~p, ~m ),
+   !IssuedShare( g, 'D2', ~sid, prof, ~p, ~m,
+                 mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m))
+   ),
+   Out( <nonce_row('D2', ~n2), 
+         sig(~ik2, <'ROW', g, ~sid, 'PAIR12', 'D2', nonce_row('D2', ~n2)>), 
+         mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m),
+                  pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m)), 
+         sig(~ik2,
+             <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D2', 
+              mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m),
+                       pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m))
+             >)
+        >
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Honest_Sign_13_D1:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ), Fr( ~n1 )
+   ]
+  --[ HonestSign( g, 'D1', ~sid, prof, ~p, ~m ) ]->
+   [
+   !IssuedShare( g, 'D1', ~sid, prof, ~p, ~m,
+                 mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m))
+   ),
+   Out( <nonce_row('D1', ~n1), 
+         sig(~ik1, <'ROW', g, ~sid, 'PAIR13', 'D1', nonce_row('D1', ~n1)>), 
+         mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                  pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m)), 
+         sig(~ik1,
+             <'RESP', g, ~sid, 'PAIR13', prof, ~p, ~m, 'D1', 
+              mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                       pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m))
+             >)
+        >
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Honest_Sign_13_D3:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ), Fr( ~n3 )
+   ]
+  --[ HonestSign( g, 'D3', ~sid, prof, ~p, ~m ) ]->
+   [
+   !IssuedShare( g, 'D3', ~sid, prof, ~p, ~m,
+                 mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m))
+   ),
+   Out( <nonce_row('D3', ~n3), 
+         sig(~ik3, <'ROW', g, ~sid, 'PAIR13', 'D3', nonce_row('D3', ~n3)>), 
+         mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                  pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m)), 
+         sig(~ik3,
+             <'RESP', g, ~sid, 'PAIR13', prof, ~p, ~m, 'D3', 
+              mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                       pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m))
+             >)
+        >
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Honest_Sign_23_D2:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ), Fr( ~n2 )
+   ]
+  --[ HonestSign( g, 'D2', ~sid, prof, ~p, ~m ) ]->
+   [
+   !IA_Guard_23_D2( g, ~sid, prof, ~p, ~m ),
+   !IssuedShare( g, 'D2', ~sid, prof, ~p, ~m,
+                 mask_pos(raw_part(~s2, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m))
+   ),
+   Out( <nonce_row('D2', ~n2), 
+         sig(~ik2, <'ROW', g, ~sid, 'PAIR23', 'D2', nonce_row('D2', ~n2)>), 
+         mask_pos(raw_part(~s2, ~sid, prof, ~p, ~m),
+                  pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m)), 
+         sig(~ik2,
+             <'RESP', g, ~sid, 'PAIR23', prof, ~p, ~m, 'D2', 
+              mask_pos(raw_part(~s2, ~sid, prof, ~p, ~m),
+                       pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m))
+             >)
+        >
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Honest_Sign_23_D3:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ), Fr( ~n3 )
+   ]
+  --[ HonestSign( g, 'D3', ~sid, prof, ~p, ~m ) ]->
+   [
+   !IssuedShare( g, 'D3', ~sid, prof, ~p, ~m,
+                 mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m))
+   ),
+   Out( <nonce_row('D3', ~n3), 
+         sig(~ik3, <'ROW', g, ~sid, 'PAIR23', 'D3', nonce_row('D3', ~n3)>), 
+         mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                  pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m)), 
+         sig(~ik3,
+             <'RESP', g, ~sid, 'PAIR23', prof, ~p, ~m, 'D3', 
+              mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                       pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m))
+             >)
+        >
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) IA_Open_D2_Against_Faulty_D1:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !IA_Guard_12_D2( g, ~sid, prof, ~p, ~m ),
+   In( <z_bad, 
+        sig(~ik1, <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D1', z_bad>)>
+   )
+   ]
+  --[
+  Neq( z_bad,
+       mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m))
+  ),
+  IAOpened( g, 'D2', 'D1', ~sid )
+  ]->
+   [ Out( <ecdh_key(~u1, ~u2), dleq_right(~u2, pub_blind(~u1), ~sid)> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) IA_Open_D1_Against_Faulty_D2:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !IA_Guard_12_D1( g, ~sid, prof, ~p, ~m ),
+   In( <z_bad, 
+        sig(~ik2, <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D2', z_bad>)>
+   )
+   ]
+  --[
+  Neq( z_bad,
+       mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m),
+                pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m))
+  ),
+  IAOpened( g, 'D1', 'D2', ~sid )
+  ]->
+   [ Out( <ecdh_key(~u1, ~u2), dleq_left(~u1, pub_blind(~u2), ~sid)> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) IA_Open_D2_Against_Faulty_D3:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !IA_Guard_23_D2( g, ~sid, prof, ~p, ~m ),
+   In( <z_bad, 
+        sig(~ik3, <'RESP', g, ~sid, 'PAIR23', prof, ~p, ~m, 'D3', z_bad>)>
+   )
+   ]
+  --[
+  Neq( z_bad,
+       mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m))
+  ),
+  IAOpened( g, 'D2', 'D3', ~sid )
+  ]->
+   [ Out( <ecdh_key(~u2, ~u3), dleq_left(~u2, pub_blind(~u3), ~sid)> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Verify_Aggregate_12:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ),
+   In( combine12(mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m)),
+                 mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m)))
+   )
+   ]
+  --[
+  AcceptedSig( g,
+               combine12(mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                                  pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m)),
+                         mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m),
+                                  pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m))),
+               ~sid, prof, ~p, ~m
+  )
+  ]->
+   [
+   !VerifiedSig( g,
+                 combine12(mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                                    pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m)),
+                           mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m),
+                                    pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m))),
+                 ~sid, prof, ~p, ~m
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Verify_Aggregate_13:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ),
+   In( combine13(mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m)),
+                 mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m)))
+   )
+   ]
+  --[
+  AcceptedSig( g,
+               combine13(mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                                  pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m)),
+                         mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                                  pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m))),
+               ~sid, prof, ~p, ~m
+  )
+  ]->
+   [
+   !VerifiedSig( g,
+                 combine13(mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                                    pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m)),
+                           mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                                    pair_mask(ecdh_key(~u1, ~u3), ~sid, prof, ~p, ~m))),
+                 ~sid, prof, ~p, ~m
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Verify_Aggregate_23:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ),
+   In( combine23(mask_pos(raw_part(~s2, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m)),
+                 mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                          pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m)))
+   )
+   ]
+  --[
+  AcceptedSig( g,
+               combine23(mask_pos(raw_part(~s2, ~sid, prof, ~p, ~m),
+                                  pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m)),
+                         mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                                  pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m))),
+               ~sid, prof, ~p, ~m
+  )
+  ]->
+   [
+   !VerifiedSig( g,
+                 combine23(mask_pos(raw_part(~s2, ~sid, prof, ~p, ~m),
+                                    pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m)),
+                           mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                                    pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m))),
+                 ~sid, prof, ~p, ~m
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Check_Cross_Session_Splice_12:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !IssuedShare( g, 'D2', ~sid_a, prof_a, ~p_a, ~m_a,
+                 mask_neg(raw_part(~s2, ~sid_b, prof_b, ~p_b, ~m_b),
+                          pair_mask(ecdh_key(~u1, ~u2), ~sid_b, prof_b, ~p_b, ~m_b))
+   ),
+   !Session( ~sid_b, prof_b, ~p_b, ~m_b ),
+   In( combine12(mask_pos(raw_part(~s1, ~sid_b, prof_b, ~p_b, ~m_b),
+                          pair_mask(ecdh_key(~u1, ~u2), ~sid_b, prof_b, ~p_b, ~m_b)),
+                 mask_neg(raw_part(~s2, ~sid_b, prof_b, ~p_b, ~m_b),
+                          pair_mask(ecdh_key(~u1, ~u2), ~sid_b, prof_b, ~p_b, ~m_b)))
+   )
+   ]
+  --[ Neq( ~sid_a, ~sid_b ), SpliceAccepted( g, ~sid_a, ~sid_b ) ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Verify_Traitor_Cert_D1_In_12:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ),
+   In( <'D1', 'PAIR12', z_sub, 
+        sig(~ik1, <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D1', z_sub>), 
+        ecdh_key(~u1, ~u2), dleq_right(~u2, pub_blind(~u1), ~sid)>
+   )
+   ]
+  --[
+  Neq( z_sub,
+       mask_pos(raw_part(~s1, ~sid, prof, ~p, ~m),
+                pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m))
+  ),
+  TraitorBlamed( g,
+                 cert_bad_share('D1', ~sid, prof, ~p, ~m, z_sub,
+                                dleq_right(~u2, pub_blind(~u1), ~sid)),
+                 'D1', ~sid, 'BAD_MASKED_SHARE'
+  )
+  ]->
+   [ !EjectedTraitor( g, 'D1' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Verify_Traitor_Cert_D2_In_12:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ),
+   In( <'D2', 'PAIR12', z_sub, 
+        sig(~ik2, <'RESP', g, ~sid, 'PAIR12', prof, ~p, ~m, 'D2', z_sub>), 
+        ecdh_key(~u1, ~u2), dleq_left(~u1, pub_blind(~u2), ~sid)>
+   )
+   ]
+  --[
+  Neq( z_sub,
+       mask_neg(raw_part(~s2, ~sid, prof, ~p, ~m),
+                pair_mask(ecdh_key(~u1, ~u2), ~sid, prof, ~p, ~m))
+  ),
+  TraitorBlamed( g,
+                 cert_bad_share('D2', ~sid, prof, ~p, ~m, z_sub,
+                                dleq_left(~u1, pub_blind(~u2), ~sid)),
+                 'D2', ~sid, 'BAD_MASKED_SHARE'
+  )
+  ]->
+   [ !EjectedTraitor( g, 'D2' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Verify_Traitor_Cert_D3_In_23:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !Session( ~sid, prof, ~p, ~m ),
+   In( <'D3', 'PAIR23', z_sub, 
+        sig(~ik3, <'RESP', g, ~sid, 'PAIR23', prof, ~p, ~m, 'D3', z_sub>), 
+        ecdh_key(~u2, ~u3), dleq_left(~u2, pub_blind(~u3), ~sid)>
+   )
+   ]
+  --[
+  Neq( z_sub,
+       mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m))
+  ),
+  TraitorBlamed( g,
+                 cert_bad_share('D3', ~sid, prof, ~p, ~m, z_sub,
+                                dleq_left(~u2, pub_blind(~u3), ~sid)),
+                 'D3', ~sid, 'BAD_MASKED_SHARE'
+  )
+  ]->
+   [ !EjectedTraitor( g, 'D3' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Verify_Traitor_Cert_Replay:
+   [
+   !DomainState( g, d, ~s_d, ~ik_d, ~u_d ),
+   !Session( ~sid1, prof1, ~p1, ~m1 ), !Session( ~sid2, prof2, ~p2, ~m2 ),
+   In( <d, ptag, row, sig(~ik_d, <'ROW', g, ~sid1, ptag, d, row>), 
+        sig(~ik_d, <'ROW', g, ~sid2, ptag, d, row>)>
+   )
+   ]
+  --[
+  Neq( ~sid1, ~sid2 ),
+  TraitorBlamed( g,
+                 cert_replay(d, ~sid1, ~sid2, row,
+                             sig(~ik_d, <'ROW', g, ~sid1, ptag, d, row>),
+                             sig(~ik_d, <'ROW', g, ~sid2, ptag, d, row>)),
+                 d, ~sid2, 'NONCE_REPLAY_SPLICE'
+  )
+  ]->
+   [ !EjectedTraitor( g, d ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Cluster_Recovery_23_After_D1_Ejection:
+   [
+   !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3 ),
+   !EjectedTraitor( g, 'D1' ),
+   !VerifiedSig( g,
+                 combine23(mask_pos(raw_part(~s2, ~sid, prof, ~p, ~m),
+                                    pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m)),
+                           mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                                    pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m))),
+                 ~sid, prof, ~p, ~m
+   )
+   ]
+  --[ ClusterRecovered( g, ~sid, prof, ~p, ~m ) ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+lemma adaptive_f1_key_secrecy:
+  all-traces
+  "∀ g m_sec d s_d u_d ik_d #i.
+    (DomainSecrets( g, m_sec, d, s_d, u_d, ik_d ) @ #i) ⇒
+    ((((¬(∃ #k. K( m_sec ) @ #k)) ∧
+       ((∃ #c. Corrupted( d ) @ #c) ∨ (¬(∃ #k1. K( s_d ) @ #k1)))) ∧
+      ((∃ #c. Corrupted( d ) @ #c) ∨ (¬(∃ #k2. K( u_d ) @ #k2)))) ∧
+     ((∃ #c. Corrupted( d ) @ #c) ∨ (¬(∃ #k3. K( ik_d ) @ #k3))))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ g m_sec d s_d u_d ik_d #i.
+  (DomainSecrets( g, m_sec, d, s_d, u_d, ik_d ) @ #i)
+ ∧
+  ((∃ #k. (K( m_sec ) @ #k)) ∨
+   ((∀ #c. (Corrupted( d ) @ #c) ⇒ ⊥) ∧ (∃ #k1. (K( s_d ) @ #k1))) ∨
+   ((∀ #c. (Corrupted( d ) @ #c) ⇒ ⊥) ∧ (∃ #k2. (K( u_d ) @ #k2))) ∨
+   ((∀ #c. (Corrupted( d ) @ #c) ⇒ ⊥) ∧ (∃ #k3. (K( ik_d ) @ #k3))))"
+*/
+simplify
+solve( (∃ #k. (K( m_sec ) @ #k))  ∥
+       ((∀ #c. (Corrupted( d ) @ #c) ⇒ ⊥) ∧ (∃ #k1. (K( s_d ) @ #k1)))  ∥
+       ((∀ #c. (Corrupted( d ) @ #c) ⇒ ⊥) ∧ (∃ #k2. (K( u_d ) @ #k2)))  ∥
+       ((∀ #c. (Corrupted( d ) @ #c) ⇒ ⊥) ∧ (∃ #k3. (K( ik_d ) @ #k3))) )
+  case case_1
+  solve( DomainSecrets( g, m_sec, d, s_d, u_d, ik_d ) @ #i )
+    case DKG_Ceremony_Genesis_case_1
+    solve( !KU( master_secret(~s1, ~s2, ~s3) ) @ #vk )
+      case Lagrange_Reconstruct_12
+      solve( !KU( ~s1 ) @ #vk.2 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s2 ) @ #vk.3 )
+      qed
+    next
+      case Lagrange_Reconstruct_13
+      solve( !KU( ~s1 ) @ #vk.2 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s3 ) @ #vk.3 )
+      qed
+    next
+      case Lagrange_Reconstruct_23
+      solve( !KU( ~s2 ) @ #vk.2 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s3 ) @ #vk.3 )
+      qed
+    next
+      case c_master_secret
+      solve( !KU( ~s1 ) @ #vk.1 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s2 ) @ #vk.2 )
+      qed
+    qed
+  next
+    case DKG_Ceremony_Genesis_case_2
+    solve( !KU( master_secret(~s1, ~s2, ~s3) ) @ #vk )
+      case Lagrange_Reconstruct_12
+      solve( !KU( ~s1 ) @ #vk.2 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s2 ) @ #vk.3 )
+      qed
+    next
+      case Lagrange_Reconstruct_13
+      solve( !KU( ~s1 ) @ #vk.2 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s3 ) @ #vk.3 )
+      qed
+    next
+      case Lagrange_Reconstruct_23
+      solve( !KU( ~s2 ) @ #vk.2 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s3 ) @ #vk.3 )
+      qed
+    next
+      case c_master_secret
+      solve( !KU( ~s1 ) @ #vk.1 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s2 ) @ #vk.2 )
+      qed
+    qed
+  next
+    case DKG_Ceremony_Genesis_case_3
+    solve( !KU( master_secret(~s1, ~s2, ~s3) ) @ #vk )
+      case Lagrange_Reconstruct_12
+      solve( !KU( ~s1 ) @ #vk.2 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s2 ) @ #vk.3 )
+      qed
+    next
+      case Lagrange_Reconstruct_13
+      solve( !KU( ~s1 ) @ #vk.2 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s3 ) @ #vk.3 )
+      qed
+    next
+      case Lagrange_Reconstruct_23
+      solve( !KU( ~s2 ) @ #vk.2 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s3 ) @ #vk.3 )
+      qed
+    next
+      case c_master_secret
+      solve( !KU( ~s1 ) @ #vk.1 )
+        case Adaptive_Corrupt_Domain
+        by solve( !KU( ~s2 ) @ #vk.2 )
+      qed
+    qed
+  qed
+next
+  case case_2
+  solve( DomainSecrets( g, m_sec, d, s_d, u_d, ik_d ) @ #i )
+    case DKG_Ceremony_Genesis_case_1
+    solve( !KU( ~s1 ) @ #vk )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case DKG_Ceremony_Genesis_case_2
+    solve( !KU( ~s2 ) @ #vk )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case DKG_Ceremony_Genesis_case_3
+    solve( !KU( ~s3 ) @ #vk )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  qed
+next
+  case case_3
+  solve( DomainSecrets( g, m_sec, d, s_d, u_d, ik_d ) @ #i )
+    case DKG_Ceremony_Genesis_case_1
+    solve( !KU( ~u1 ) @ #vk )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case DKG_Ceremony_Genesis_case_2
+    solve( !KU( ~u2 ) @ #vk )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case DKG_Ceremony_Genesis_case_3
+    solve( !KU( ~u3 ) @ #vk )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  qed
+next
+  case case_4
+  solve( DomainSecrets( g, m_sec, d, s_d, u_d, ik_d ) @ #i )
+    case DKG_Ceremony_Genesis_case_1
+    solve( !KU( ~ik1 ) @ #vk )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case DKG_Ceremony_Genesis_case_2
+    solve( !KU( ~ik2 ) @ #vk )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case DKG_Ceremony_Genesis_case_3
+    solve( !KU( ~ik3 ) @ #vk )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  qed
+qed
+
+lemma honest_pair_blinding_key_secrecy:
+  all-traces
+  "∀ g d1 d2 k_pair #i.
+    (PairBlindingKey( g, d1, d2, k_pair ) @ #i) ⇒
+    (((∃ #c1. Corrupted( d1 ) @ #c1) ∨ (∃ #c2. Corrupted( d2 ) @ #c2)) ∨
+     (¬(∃ #k. K( k_pair ) @ #k)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ g d1 d2 k_pair #i.
+  (PairBlindingKey( g, d1, d2, k_pair ) @ #i)
+ ∧
+  (∀ #c1. (Corrupted( d1 ) @ #c1) ⇒ ⊥) ∧
+  (∀ #c2. (Corrupted( d2 ) @ #c2) ⇒ ⊥) ∧
+  (∃ #k. (K( k_pair ) @ #k))"
+*/
+simplify
+solve( PairBlindingKey( g, d1, d2, k_pair ) @ #i )
+  case DKG_Ceremony_Genesis_case_1
+  solve( !KU( ecdh_key(~u1, ~u2) ) @ #vk )
+    case ECDH_Derive_From_U1
+    solve( !KU( ~u1 ) @ #vk.1 )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case ECDH_Derive_From_U2
+    solve( !KU( ~u2 ) @ #vk.1 )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case IA_Open_D1_Against_Faulty_D2
+    solve( !KU( sig(~ik2,
+                    <'RESP', pk_group(~s1, ~s2, ~s3), ~sid, 'PAIR12', 'DLOG', ~p, ~m, 'D2', 
+                     z_bad>)
+           ) @ #vk.3 )
+      case Honest_Sign_12_D2
+      by contradiction /* from formulas */
+    next
+      case c_sig
+      solve( !KU( ~ik2 ) @ #vk.5 )
+        case Adaptive_Corrupt_Domain
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case IA_Open_D2_Against_Faulty_D1
+    solve( !KU( sig(~ik1,
+                    <'RESP', pk_group(~s1, ~s2, ~s3), ~sid, 'PAIR12', 'DLOG', ~p, ~m, 'D1', 
+                     z_bad>)
+           ) @ #vk.3 )
+      case Corrupt_Sabotage_12_D1
+      solve( !KU( ~ik1 ) @ #vk.4 )
+        case Adaptive_Corrupt_Domain
+        by contradiction /* from formulas */
+      qed
+    next
+      case Honest_Sign_12_D1
+      by contradiction /* from formulas */
+    next
+      case c_sig
+      solve( !KU( ~ik1 ) @ #vk.5 )
+        case Adaptive_Corrupt_Domain
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case c_ecdh_key
+    solve( !KU( ~u1 ) @ #vk.1 )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  qed
+next
+  case DKG_Ceremony_Genesis_case_2
+  solve( !KU( ecdh_key(~u1, ~u3) ) @ #vk )
+    case ECDH_Derive_From_U1
+    solve( !KU( ~u1 ) @ #vk.1 )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case ECDH_Derive_From_U3
+    solve( !KU( ~u3 ) @ #vk.1 )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case c_ecdh_key
+    solve( !KU( ~u1 ) @ #vk.1 )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  qed
+next
+  case DKG_Ceremony_Genesis_case_3
+  solve( !KU( ecdh_key(~u2, ~u3) ) @ #vk )
+    case ECDH_Derive_From_U2
+    solve( !KU( ~u2 ) @ #vk.1 )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case ECDH_Derive_From_U3
+    solve( !KU( ~u3 ) @ #vk.1 )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  next
+    case IA_Open_D2_Against_Faulty_D3
+    solve( !KU( sig(~ik3,
+                    <'RESP', pk_group(~s1, ~s2, ~s3), ~sid, 'PAIR23', 'DLOG', ~p, ~m, 'D3', 
+                     z_bad>)
+           ) @ #vk.3 )
+      case Honest_Sign_23_D3
+      by contradiction /* from formulas */
+    next
+      case c_sig
+      solve( !KU( ~ik3 ) @ #vk.5 )
+        case Adaptive_Corrupt_Domain
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case c_ecdh_key
+    solve( !KU( ~u2 ) @ #vk.1 )
+      case Adaptive_Corrupt_Domain
+      by contradiction /* from formulas */
+    qed
+  qed
+qed
+
+lemma unforgeability_under_adaptive_f1:
+  all-traces
+  "∀ g agg sid prof p m #j.
+    (AcceptedSig( g, agg, sid, prof, p, m ) @ #j) ⇒
+    (∃ h #i.
+      ((HonestSign( g, h, sid, prof, p, m ) @ #i) ∧ (#i < #j)) ∧
+      (¬(∃ #c. Corrupted( h ) @ #c)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ g agg sid prof p m #j.
+  (AcceptedSig( g, agg, sid, prof, p, m ) @ #j)
+ ∧
+  ∀ h #i.
+   (HonestSign( g, h, sid, prof, p, m ) @ #i)
+  ⇒
+   ((¬(#i < #j)) ∨ (∃ #c. (Corrupted( h ) @ #c)))"
+*/
+simplify
+solve( AcceptedSig( g, agg, sid, prof, p, m ) @ #j )
+  case Verify_Aggregate_12
+  solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+         ) ▶₀ #j )
+    case DKG_Ceremony_Genesis
+    solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #j )
+      case New_Signing_Session
+      solve( !KU( combine12(mask_pos(raw_part(~s1, ~sid, 'DLOG', ~p, ~m),
+                                     pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m)),
+                            mask_neg(raw_part(~s2, ~sid, 'DLOG', ~p, ~m),
+                                     pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m)))
+             ) @ #vk )
+        case c_combine12
+        solve( !KU( mask_pos(raw_part(~s1, ~sid, 'DLOG', ~p, ~m),
+                             pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m))
+               ) @ #vk.1 )
+          case Honest_Sign_12_D1
+          solve( !DomainState( g, 'D1', ~s_d, ~ik_d, ~u_d ) ▶₀ #c )
+            case DKG_Ceremony_Genesis
+            solve( !KU( mask_neg(raw_part(~s2, ~sid, 'DLOG', ~p, ~m),
+                                 pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m))
+                   ) @ #vk.2 )
+              case c_mask_neg
+              solve( !KU( raw_part(~s2, ~sid, 'DLOG', ~p, ~m) ) @ #vk.3 )
+                case c_raw_part
+                by solve( !KU( ~s2 ) @ #vk.5 )
+              qed
+            qed
+          qed
+        next
+          case c_mask_pos
+          solve( !KU( raw_part(~s1, ~sid, 'DLOG', ~p, ~m) ) @ #vk.3 )
+            case c_raw_part
+            solve( !KU( ~s1 ) @ #vk.5 )
+              case Adaptive_Corrupt_Domain
+              solve( !KU( pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m)
+                     ) @ #vk.5 )
+                case c_pair_mask
+                solve( !KU( mask_neg(raw_part(~s2, ~sid, 'DLOG', ~p, ~m),
+                                     pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m))
+                       ) @ #vk.5 )
+                  case c_mask_neg
+                  solve( !KU( raw_part(~s2, ~sid, 'DLOG', ~p, ~m) ) @ #vk.11 )
+                    case c_raw_part
+                    by solve( !KU( ~s2 ) @ #vk.12 )
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+next
+  case Verify_Aggregate_13
+  solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+         ) ▶₀ #j )
+    case DKG_Ceremony_Genesis
+    solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #j )
+      case New_Signing_Session
+      solve( !KU( combine13(mask_pos(raw_part(~s1, ~sid, 'DLOG', ~p, ~m),
+                                     pair_mask(ecdh_key(~u1, ~u3), ~sid, 'DLOG', ~p, ~m)),
+                            mask_neg(raw_part(~s3, ~sid, 'DLOG', ~p, ~m),
+                                     pair_mask(ecdh_key(~u1, ~u3), ~sid, 'DLOG', ~p, ~m)))
+             ) @ #vk )
+        case c_combine13
+        solve( !KU( mask_pos(raw_part(~s1, ~sid, 'DLOG', ~p, ~m),
+                             pair_mask(ecdh_key(~u1, ~u3), ~sid, 'DLOG', ~p, ~m))
+               ) @ #vk.1 )
+          case Honest_Sign_13_D1
+          solve( !DomainState( g, 'D1', ~s_d, ~ik_d, ~u_d ) ▶₀ #c )
+            case DKG_Ceremony_Genesis
+            solve( !KU( mask_neg(raw_part(~s3, ~sid, 'DLOG', ~p, ~m),
+                                 pair_mask(ecdh_key(~u1, ~u3), ~sid, 'DLOG', ~p, ~m))
+                   ) @ #vk.2 )
+              case c_mask_neg
+              solve( !KU( raw_part(~s3, ~sid, 'DLOG', ~p, ~m) ) @ #vk.3 )
+                case c_raw_part
+                by solve( !KU( ~s3 ) @ #vk.5 )
+              qed
+            qed
+          qed
+        next
+          case c_mask_pos
+          solve( !KU( raw_part(~s1, ~sid, 'DLOG', ~p, ~m) ) @ #vk.3 )
+            case c_raw_part
+            solve( !KU( ~s1 ) @ #vk.5 )
+              case Adaptive_Corrupt_Domain
+              solve( !KU( pair_mask(ecdh_key(~u1, ~u3), ~sid, 'DLOG', ~p, ~m)
+                     ) @ #vk.5 )
+                case c_pair_mask
+                solve( !KU( mask_neg(raw_part(~s3, ~sid, 'DLOG', ~p, ~m),
+                                     pair_mask(ecdh_key(~u1, ~u3), ~sid, 'DLOG', ~p, ~m))
+                       ) @ #vk.5 )
+                  case c_mask_neg
+                  solve( !KU( raw_part(~s3, ~sid, 'DLOG', ~p, ~m) ) @ #vk.11 )
+                    case c_raw_part
+                    by solve( !KU( ~s3 ) @ #vk.12 )
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+next
+  case Verify_Aggregate_23
+  solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+         ) ▶₀ #j )
+    case DKG_Ceremony_Genesis
+    solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #j )
+      case New_Signing_Session
+      solve( !KU( combine23(mask_pos(raw_part(~s2, ~sid, 'DLOG', ~p, ~m),
+                                     pair_mask(ecdh_key(~u2, ~u3), ~sid, 'DLOG', ~p, ~m)),
+                            mask_neg(raw_part(~s3, ~sid, 'DLOG', ~p, ~m),
+                                     pair_mask(ecdh_key(~u2, ~u3), ~sid, 'DLOG', ~p, ~m)))
+             ) @ #vk )
+        case c_combine23
+        solve( !KU( mask_pos(raw_part(~s2, ~sid, 'DLOG', ~p, ~m),
+                             pair_mask(ecdh_key(~u2, ~u3), ~sid, 'DLOG', ~p, ~m))
+               ) @ #vk.1 )
+          case Honest_Sign_23_D2
+          solve( !DomainState( g, 'D2', ~s_d, ~ik_d, ~u_d ) ▶₀ #c )
+            case DKG_Ceremony_Genesis
+            solve( !KU( mask_neg(raw_part(~s3, ~sid, 'DLOG', ~p, ~m),
+                                 pair_mask(ecdh_key(~u2, ~u3), ~sid, 'DLOG', ~p, ~m))
+                   ) @ #vk.2 )
+              case c_mask_neg
+              solve( !KU( raw_part(~s3, ~sid, 'DLOG', ~p, ~m) ) @ #vk.3 )
+                case c_raw_part
+                by solve( !KU( ~s3 ) @ #vk.5 )
+              qed
+            qed
+          qed
+        next
+          case c_mask_pos
+          solve( !KU( raw_part(~s2, ~sid, 'DLOG', ~p, ~m) ) @ #vk.3 )
+            case c_raw_part
+            solve( !KU( ~s2 ) @ #vk.5 )
+              case Adaptive_Corrupt_Domain
+              solve( !KU( pair_mask(ecdh_key(~u2, ~u3), ~sid, 'DLOG', ~p, ~m)
+                     ) @ #vk.5 )
+                case c_pair_mask
+                solve( !KU( mask_neg(raw_part(~s3, ~sid, 'DLOG', ~p, ~m),
+                                     pair_mask(ecdh_key(~u2, ~u3), ~sid, 'DLOG', ~p, ~m))
+                       ) @ #vk.5 )
+                  case c_mask_neg
+                  solve( !KU( raw_part(~s3, ~sid, 'DLOG', ~p, ~m) ) @ #vk.11 )
+                    case c_raw_part
+                    by solve( !KU( ~s3 ) @ #vk.12 )
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma unforgeable_honest_domain_accusation:
+  all-traces
+  "∀ g cert d sid kind #j.
+    (TraitorBlamed( g, cert, d, sid, kind ) @ #j) ⇒
+    (∃ #c. (Corrupted( d ) @ #c) ∧ (#c < #j))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ g cert d sid kind #j.
+  (TraitorBlamed( g, cert, d, sid, kind ) @ #j)
+ ∧
+  ∀ #c. (Corrupted( d ) @ #c) ⇒ ¬(#c < #j)"
+*/
+simplify
+solve( TraitorBlamed( g, cert, d, sid, kind ) @ #j )
+  case Verify_Traitor_Cert_D1_In_12
+  solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+         ) ▶₀ #j )
+    case DKG_Ceremony_Genesis
+    solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #j )
+      case New_Signing_Session
+      solve( !KU( sig(~ik1,
+                      <'RESP', pk_group(~s1, ~s2, ~s3), ~sid, 'PAIR12', 'DLOG', ~p, ~m, 'D1', 
+                       z_sub>)
+             ) @ #vk.7 )
+        case Corrupt_Sabotage_12_D1
+        solve( !KU( ~ik1 ) @ #vk.11 )
+          case Adaptive_Corrupt_Domain
+          by contradiction /* from formulas */
+        qed
+      next
+        case Honest_Sign_12_D1
+        by contradiction /* from formulas */
+      next
+        case c_sig
+        solve( !KU( ~ik1 ) @ #vk.13 )
+          case Adaptive_Corrupt_Domain
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+next
+  case Verify_Traitor_Cert_D2_In_12
+  solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+         ) ▶₀ #j )
+    case DKG_Ceremony_Genesis
+    solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #j )
+      case New_Signing_Session
+      solve( !KU( sig(~ik2,
+                      <'RESP', pk_group(~s1, ~s2, ~s3), ~sid, 'PAIR12', 'DLOG', ~p, ~m, 'D2', 
+                       z_sub>)
+             ) @ #vk.7 )
+        case Honest_Sign_12_D2
+        by contradiction /* from formulas */
+      next
+        case c_sig
+        solve( !KU( ~ik2 ) @ #vk.13 )
+          case Adaptive_Corrupt_Domain
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+next
+  case Verify_Traitor_Cert_D3_In_23
+  solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+         ) ▶₀ #j )
+    case DKG_Ceremony_Genesis
+    solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #j )
+      case New_Signing_Session
+      solve( !KU( sig(~ik3,
+                      <'RESP', pk_group(~s1, ~s2, ~s3), ~sid, 'PAIR23', 'DLOG', ~p, ~m, 'D3', 
+                       z_sub>)
+             ) @ #vk.7 )
+        case Honest_Sign_23_D3
+        by contradiction /* from formulas */
+      next
+        case c_sig
+        solve( !KU( ~ik3 ) @ #vk.13 )
+          case Adaptive_Corrupt_Domain
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+next
+  case Verify_Traitor_Cert_Replay
+  solve( !DomainState( g, d, ~s_d, ~ik_d, ~u_d ) ▶₀ #j )
+    case DKG_Ceremony_Genesis_case_1
+    solve( !Session( ~sid1, prof1, ~p1, ~m1 ) ▶₁ #j )
+      case New_Signing_Session
+      solve( !Session( ~sid2, prof2, ~p2, ~m2 ) ▶₂ #j )
+        case New_Signing_Session
+        solve( !KU( sig(~ik_d,
+                        <'ROW', pk_group(~s_d, ~s2, ~s3), ~sid1, ptag, 'D1', row>)
+               ) @ #vk.7 )
+          case Honest_Sign_12_D1
+          solve( !KU( sig(~ik_d,
+                          <'ROW', pk_group(~s_d, ~s2, ~s3), ~sid2, 'PAIR12', 'D1', 
+                           nonce_row('D1', ~n1)>)
+                 ) @ #vk.8 )
+            case Honest_Sign_12_D1
+            by contradiction /* from formulas */
+          next
+            case c_sig
+            solve( !KU( ~ik_d ) @ #vk.11 )
+              case Adaptive_Corrupt_Domain
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Honest_Sign_13_D1
+          solve( !KU( sig(~ik_d,
+                          <'ROW', pk_group(~s_d, ~s2, ~s3), ~sid2, 'PAIR13', 'D1', 
+                           nonce_row('D1', ~n1)>)
+                 ) @ #vk.8 )
+            case Honest_Sign_13_D1
+            by contradiction /* from formulas */
+          next
+            case c_sig
+            solve( !KU( ~ik_d ) @ #vk.11 )
+              case Adaptive_Corrupt_Domain
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case c_sig
+          solve( !KU( ~ik_d ) @ #vk.11 )
+            case Adaptive_Corrupt_Domain
+            by contradiction /* from formulas */
+          qed
+        qed
+      qed
+    qed
+  next
+    case DKG_Ceremony_Genesis_case_2
+    solve( !Session( ~sid1, prof1, ~p1, ~m1 ) ▶₁ #j )
+      case New_Signing_Session
+      solve( !Session( ~sid2, prof2, ~p2, ~m2 ) ▶₂ #j )
+        case New_Signing_Session
+        solve( !KU( sig(~ik_d,
+                        <'ROW', pk_group(~s1, ~s_d, ~s3), ~sid1, ptag, 'D2', row>)
+               ) @ #vk.7 )
+          case Honest_Sign_12_D2
+          solve( !KU( sig(~ik_d,
+                          <'ROW', pk_group(~s1, ~s_d, ~s3), ~sid2, 'PAIR12', 'D2', 
+                           nonce_row('D2', ~n2)>)
+                 ) @ #vk.8 )
+            case Honest_Sign_12_D2
+            by contradiction /* from formulas */
+          next
+            case c_sig
+            solve( !KU( ~ik_d ) @ #vk.11 )
+              case Adaptive_Corrupt_Domain
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Honest_Sign_23_D2
+          solve( !KU( sig(~ik_d,
+                          <'ROW', pk_group(~s1, ~s_d, ~s3), ~sid2, 'PAIR23', 'D2', 
+                           nonce_row('D2', ~n2)>)
+                 ) @ #vk.8 )
+            case Honest_Sign_23_D2
+            by contradiction /* from formulas */
+          next
+            case c_sig
+            solve( !KU( ~ik_d ) @ #vk.11 )
+              case Adaptive_Corrupt_Domain
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case c_sig
+          solve( !KU( ~ik_d ) @ #vk.11 )
+            case Adaptive_Corrupt_Domain
+            by contradiction /* from formulas */
+          qed
+        qed
+      qed
+    qed
+  next
+    case DKG_Ceremony_Genesis_case_3
+    solve( !Session( ~sid1, prof1, ~p1, ~m1 ) ▶₁ #j )
+      case New_Signing_Session
+      solve( !Session( ~sid2, prof2, ~p2, ~m2 ) ▶₂ #j )
+        case New_Signing_Session
+        solve( !KU( sig(~ik_d,
+                        <'ROW', pk_group(~s1, ~s2, ~s_d), ~sid1, ptag, 'D3', row>)
+               ) @ #vk.7 )
+          case Honest_Sign_13_D3
+          solve( !KU( sig(~ik_d,
+                          <'ROW', pk_group(~s1, ~s2, ~s_d), ~sid2, 'PAIR13', 'D3', 
+                           nonce_row('D3', ~n3)>)
+                 ) @ #vk.8 )
+            case Honest_Sign_13_D3
+            by contradiction /* from formulas */
+          next
+            case c_sig
+            solve( !KU( ~ik_d ) @ #vk.11 )
+              case Adaptive_Corrupt_Domain
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Honest_Sign_23_D3
+          solve( !KU( sig(~ik_d,
+                          <'ROW', pk_group(~s1, ~s2, ~s_d), ~sid2, 'PAIR23', 'D3', 
+                           nonce_row('D3', ~n3)>)
+                 ) @ #vk.8 )
+            case Honest_Sign_23_D3
+            by contradiction /* from formulas */
+          next
+            case c_sig
+            solve( !KU( ~ik_d ) @ #vk.11 )
+              case Adaptive_Corrupt_Domain
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case c_sig
+          solve( !KU( ~ik_d ) @ #vk.11 )
+            case Adaptive_Corrupt_Domain
+            by contradiction /* from formulas */
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma zero_cross_session_splice_acceptance:
+  all-traces
+  "(¬(∃ g sid_a sid_b #j. SpliceAccepted( g, sid_a, sid_b ) @ #j)) ∧
+   (∀ g agg sid prof p m #j.
+     (AcceptedSig( g, agg, sid, prof, p, m ) @ #j) ⇒
+     (∃ h #i. (HonestSign( g, h, sid, prof, p, m ) @ #i) ∧ (#i < #j)))"
+/*
+guarded formula characterizing all counter-examples:
+"((∃ g sid_a sid_b #j. (SpliceAccepted( g, sid_a, sid_b ) @ #j)) ∨
+  (∃ g agg sid prof p m #j.
+    (AcceptedSig( g, agg, sid, prof, p, m ) @ #j)
+   ∧
+    ∀ h #i. (HonestSign( g, h, sid, prof, p, m ) @ #i) ⇒ ¬(#i < #j)))"
+*/
+induction
+  case empty_trace
+  by contradiction /* from formulas */
+next
+  case non_empty_trace
+  solve( (∃ g sid_a sid_b #j. (SpliceAccepted( g, sid_a, sid_b ) @ #j))  ∥
+         (∃ g agg sid prof p m #j.
+           (AcceptedSig( g, agg, sid, prof, p, m ) @ #j)
+          ∧
+           ∀ h #i. (HonestSign( g, h, sid, prof, p, m ) @ #i) ⇒ ¬(#i < #j)) )
+    case case_1
+    solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+           ) ▶₀ #j )
+      case DKG_Ceremony_Genesis
+      solve( !IssuedShare( pk_group(~s1, ~s2, ~s3), 'D2', ~sid_a, prof_a, ~p_a,
+                           ~m_a,
+                           mask_neg(raw_part(~s2, ~sid_b, prof_b, ~p_b, ~m_b),
+                                    pair_mask(ecdh_key(~u1, ~u2), ~sid_b, prof_b, ~p_b, ~m_b))
+             ) ▶₁ #j )
+        case Honest_Sign_12_D2
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case case_2
+    solve( (last(#j))  ∥
+           (∃ h #i.
+             (HonestSign( g, h, sid, prof, p, m ) @ #i) ∧ (¬(last(#i))) ∧ (#i < #j)) )
+      case case_1
+      solve( AcceptedSig( g, agg, sid, prof, p, m ) @ #j )
+        case Verify_Aggregate_12
+        solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+               ) ▶₀ #j )
+          case DKG_Ceremony_Genesis
+          solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #j )
+            case New_Signing_Session
+            solve( !KU( combine12(mask_pos(raw_part(~s1, ~sid, 'DLOG', ~p, ~m),
+                                           pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m)),
+                                  mask_neg(raw_part(~s2, ~sid, 'DLOG', ~p, ~m),
+                                           pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m)))
+                   ) @ #vk )
+              case c_combine12
+              solve( !KU( mask_pos(raw_part(~s1, ~sid, 'DLOG', ~p, ~m),
+                                   pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m))
+                     ) @ #vk.1 )
+                case Honest_Sign_12_D1
+                by contradiction /* from formulas */
+              next
+                case c_mask_pos
+                solve( !KU( raw_part(~s1, ~sid, 'DLOG', ~p, ~m) ) @ #vk.3 )
+                  case c_raw_part
+                  solve( !KU( ~s1 ) @ #vk.5 )
+                    case Adaptive_Corrupt_Domain
+                    solve( !KU( pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m)
+                           ) @ #vk.5 )
+                      case c_pair_mask
+                      solve( !KU( mask_neg(raw_part(~s2, ~sid, 'DLOG', ~p, ~m),
+                                           pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m))
+                             ) @ #vk.5 )
+                        case Honest_Sign_12_D2
+                        by contradiction /* from formulas */
+                      next
+                        case c_mask_neg
+                        solve( !KU( raw_part(~s2, ~sid, 'DLOG', ~p, ~m) ) @ #vk.11 )
+                          case c_raw_part
+                          by solve( !KU( ~s2 ) @ #vk.12 )
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      next
+        case Verify_Aggregate_13
+        solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+               ) ▶₀ #j )
+          case DKG_Ceremony_Genesis
+          solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #j )
+            case New_Signing_Session
+            solve( !KU( combine13(mask_pos(raw_part(~s1, ~sid, 'DLOG', ~p, ~m),
+                                           pair_mask(ecdh_key(~u1, ~u3), ~sid, 'DLOG', ~p, ~m)),
+                                  mask_neg(raw_part(~s3, ~sid, 'DLOG', ~p, ~m),
+                                           pair_mask(ecdh_key(~u1, ~u3), ~sid, 'DLOG', ~p, ~m)))
+                   ) @ #vk )
+              case c_combine13
+              solve( !KU( mask_pos(raw_part(~s1, ~sid, 'DLOG', ~p, ~m),
+                                   pair_mask(ecdh_key(~u1, ~u3), ~sid, 'DLOG', ~p, ~m))
+                     ) @ #vk.1 )
+                case Honest_Sign_13_D1
+                by contradiction /* from formulas */
+              next
+                case c_mask_pos
+                solve( !KU( raw_part(~s1, ~sid, 'DLOG', ~p, ~m) ) @ #vk.3 )
+                  case c_raw_part
+                  solve( !KU( ~s1 ) @ #vk.5 )
+                    case Adaptive_Corrupt_Domain
+                    solve( !KU( pair_mask(ecdh_key(~u1, ~u3), ~sid, 'DLOG', ~p, ~m)
+                           ) @ #vk.5 )
+                      case c_pair_mask
+                      solve( !KU( mask_neg(raw_part(~s3, ~sid, 'DLOG', ~p, ~m),
+                                           pair_mask(ecdh_key(~u1, ~u3), ~sid, 'DLOG', ~p, ~m))
+                             ) @ #vk.5 )
+                        case Honest_Sign_13_D3
+                        by contradiction /* from formulas */
+                      next
+                        case c_mask_neg
+                        solve( !KU( raw_part(~s3, ~sid, 'DLOG', ~p, ~m) ) @ #vk.11 )
+                          case c_raw_part
+                          by solve( !KU( ~s3 ) @ #vk.12 )
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      next
+        case Verify_Aggregate_23
+        solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+               ) ▶₀ #j )
+          case DKG_Ceremony_Genesis
+          solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #j )
+            case New_Signing_Session
+            solve( !KU( combine23(mask_pos(raw_part(~s2, ~sid, 'DLOG', ~p, ~m),
+                                           pair_mask(ecdh_key(~u2, ~u3), ~sid, 'DLOG', ~p, ~m)),
+                                  mask_neg(raw_part(~s3, ~sid, 'DLOG', ~p, ~m),
+                                           pair_mask(ecdh_key(~u2, ~u3), ~sid, 'DLOG', ~p, ~m)))
+                   ) @ #vk )
+              case c_combine23
+              solve( !KU( mask_pos(raw_part(~s2, ~sid, 'DLOG', ~p, ~m),
+                                   pair_mask(ecdh_key(~u2, ~u3), ~sid, 'DLOG', ~p, ~m))
+                     ) @ #vk.1 )
+                case Honest_Sign_23_D2
+                by contradiction /* from formulas */
+              next
+                case c_mask_pos
+                solve( !KU( raw_part(~s2, ~sid, 'DLOG', ~p, ~m) ) @ #vk.3 )
+                  case c_raw_part
+                  solve( !KU( ~s2 ) @ #vk.5 )
+                    case Adaptive_Corrupt_Domain
+                    solve( !KU( pair_mask(ecdh_key(~u2, ~u3), ~sid, 'DLOG', ~p, ~m)
+                           ) @ #vk.5 )
+                      case c_pair_mask
+                      solve( !KU( mask_neg(raw_part(~s3, ~sid, 'DLOG', ~p, ~m),
+                                           pair_mask(ecdh_key(~u2, ~u3), ~sid, 'DLOG', ~p, ~m))
+                             ) @ #vk.5 )
+                        case Honest_Sign_23_D3
+                        by contradiction /* from formulas */
+                      next
+                        case c_mask_neg
+                        solve( !KU( raw_part(~s3, ~sid, 'DLOG', ~p, ~m) ) @ #vk.11 )
+                          case c_raw_part
+                          by solve( !KU( ~s3 ) @ #vk.12 )
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    next
+      case case_2
+      by contradiction /* from formulas */
+    qed
+  qed
+qed
+
+lemma witness_honest_masked_sign:
+  exists-trace
+  "∃ g agg sid prof p m #j.
+    (AcceptedSig( g, agg, sid, prof, p, m ) @ #j) ∧
+    (¬(∃ d #c. Corrupted( d ) @ #c))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ g agg sid prof p m #j.
+  (AcceptedSig( g, agg, sid, prof, p, m ) @ #j)
+ ∧
+  ∀ d #c. (Corrupted( d ) @ #c) ⇒ ⊥"
+*/
+simplify
+solve( AcceptedSig( g, agg, sid, prof, p, m ) @ #j )
+  case Verify_Aggregate_12
+  solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+         ) ▶₀ #j )
+    case DKG_Ceremony_Genesis
+    solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #j )
+      case New_Signing_Session
+      solve( !KU( combine12(mask_pos(raw_part(~s1, ~sid, 'DLOG', ~p, ~m),
+                                     pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m)),
+                            mask_neg(raw_part(~s2, ~sid, 'DLOG', ~p, ~m),
+                                     pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m)))
+             ) @ #vk )
+        case c_combine12
+        solve( !KU( mask_pos(raw_part(~s1, ~sid, 'DLOG', ~p, ~m),
+                             pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m))
+               ) @ #vk.1 )
+          case Honest_Sign_12_D1
+          solve( !KU( mask_neg(raw_part(~s2, ~sid, 'DLOG', ~p, ~m),
+                               pair_mask(ecdh_key(~u1, ~u2), ~sid, 'DLOG', ~p, ~m))
+                 ) @ #vk.2 )
+            case Honest_Sign_12_D2
+            SOLVED // trace found
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma witness_traitor_certificate:
+  exists-trace
+  "∃ g cert sid #j.
+    TraitorBlamed( g, cert, 'D1', sid, 'BAD_MASKED_SHARE' ) @ #j"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ g cert sid #j.
+  (TraitorBlamed( g, cert, 'D1', sid, 'BAD_MASKED_SHARE' ) @ #j)"
+*/
+simplify
+solve( TraitorBlamed( g, cert, 'D1', sid, 'BAD_MASKED_SHARE' ) @ #j )
+  case Verify_Traitor_Cert_D1_In_12
+  solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+         ) ▶₀ #j )
+    case DKG_Ceremony_Genesis
+    solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #j )
+      case New_Signing_Session
+      solve( !KU( sig(~ik1,
+                      <'RESP', pk_group(~s1, ~s2, ~s3), ~sid, 'PAIR12', 'DLOG', ~p, ~m, 'D1', 
+                       z_sub>)
+             ) @ #vk.7 )
+        case Corrupt_Sabotage_12_D1
+        solve( !KU( ~ik1 ) @ #vk.11 )
+          case Adaptive_Corrupt_Domain
+          solve( !KU( ecdh_key(~u1, ~u2) ) @ #vk.10 )
+            case ECDH_Derive_From_U1
+            solve( !KU( dleq_right(~u2, pub_blind(~u1), ~sid) ) @ #vk.11 )
+              case IA_Open_D2_Against_Faulty_D1
+              solve( !KU( sig(~ik1,
+                              <'RESP', pk_group(~s1, ~s2, ~s3), ~sid, 'PAIR12', 'DLOG', ~p, ~m, 'D1', 
+                               z_bad>)
+                     ) @ #vk.15 )
+                case Corrupt_Sabotage_12_D1
+                solve( !KU( ~u1 ) @ #vk.13 )
+                  case Adaptive_Corrupt_Domain
+                  solve( !KU( nonce_row('D1', ~delta) ) @ #vk.14 )
+                    case Corrupt_Sabotage_12_D1
+                    solve( !KU( nonce_row('D1', ~delta.1) ) @ #vk.15 )
+                      case Corrupt_Sabotage_12_D1
+                      SOLVED // trace found
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma witness_cluster_recovery:
+  exists-trace
+  "∃ g cert sid_bad sid_ok prof p m #b #r.
+    ((TraitorBlamed( g, cert, 'D1', sid_bad, 'BAD_MASKED_SHARE' ) @ #b) ∧
+     (ClusterRecovered( g, sid_ok, prof, p, m ) @ #r)) ∧
+    (#b < #r)"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ g cert sid_bad sid_ok prof p m #b #r.
+  (TraitorBlamed( g, cert, 'D1', sid_bad, 'BAD_MASKED_SHARE' ) @ #b) ∧
+  (ClusterRecovered( g, sid_ok, prof, p, m ) @ #r)
+ ∧
+  #b < #r"
+*/
+simplify
+solve( !Cluster( g, ~s1, ~s2, ~s3, ~ik1, ~ik2, ~ik3, ~u1, ~u2, ~u3
+       ) ▶₀ #r )
+  case DKG_Ceremony_Genesis
+  solve( !EjectedTraitor( pk_group(~s1, ~s2, ~s3), 'D1' ) ▶₁ #r )
+    case Verify_Traitor_Cert_D1_In_12
+    solve( !VerifiedSig( pk_group(~s1, ~s2, ~s3),
+                         combine23(mask_pos(raw_part(~s2, ~sid, prof, ~p, ~m),
+                                            pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m)),
+                                   mask_neg(raw_part(~s3, ~sid, prof, ~p, ~m),
+                                            pair_mask(ecdh_key(~u2, ~u3), ~sid, prof, ~p, ~m))),
+                         ~sid, prof, ~p, ~m
+           ) ▶₂ #r )
+      case Verify_Aggregate_23
+      solve( TraitorBlamed( pk_group(~s1, ~s2, ~s3), cert, 'D1', sid_bad,
+                            'BAD_MASKED_SHARE'
+             ) @ #b )
+        case Verify_Traitor_Cert_D1_In_12
+        solve( !Cluster( pk_group(~s1, ~s2, ~s3), ~s1.1, ~s2.1, ~s3.1, ~ik1,
+                         ~ik2, ~ik3, ~u1, ~u2, ~u3
+               ) ▶₀ #b )
+          case DKG_Ceremony_Genesis
+          solve( !Session( ~sid, prof, ~p, ~m ) ▶₁ #b )
+            case New_Signing_Session
+            solve( !KU( sig(~ik1,
+                            <'RESP', pk_group(~s1, ~s2, ~s3), ~sid.2, 'PAIR12', 'DLOG', ~p.2, ~m.2, 
+                             'D1', z_sub.1>)
+                   ) @ #vk.10 )
+              case Corrupt_Sabotage_12_D1
+              solve( !KU( ~ik1 ) @ #vk.22 )
+                case Adaptive_Corrupt_Domain
+                solve( !KU( ecdh_key(~u1, ~u2) ) @ #vk.13 )
+                  case ECDH_Derive_From_U1
+                  solve( !KU( dleq_right(~u2, pub_blind(~u1), ~sid.2) ) @ #vk.17 )
+                    case IA_Open_D2_Against_Faulty_D1
+                    solve( !KU( mask_pos(raw_part(~s2, ~sid.1, 'DLOG', ~p.1, ~m.1),
+                                         pair_mask(ecdh_key(~u2, ~u3), ~sid.1, 'DLOG', ~p.1, ~m.1))
+                           ) @ #vk.18 )
+                      case Honest_Sign_23_D2
+                      solve( !KU( mask_neg(raw_part(~s3, ~sid.1, 'DLOG', ~p.1, ~m.1),
+                                           pair_mask(ecdh_key(~u2, ~u3), ~sid.1, 'DLOG', ~p.1, ~m.1))
+                             ) @ #vk.19 )
+                        case Honest_Sign_23_D3
+                        solve( !KU( sig(~ik1,
+                                        <'RESP', pk_group(~s1, ~s2, ~s3), ~sid, 'PAIR12', 'DLOG', ~p, ~m, 
+                                         'D1', z_sub>)
+                               ) @ #vk.21 )
+                          case Corrupt_Sabotage_12_D1
+                          solve( !KU( dleq_right(~u2, pub_blind(~u1), ~sid) ) @ #vk.22 )
+                            case IA_Open_D2_Against_Faulty_D1
+                            solve( !KU( sig(~ik1,
+                                            <'RESP', pk_group(~s1, ~s2, ~s3), ~sid.2, 'PAIR12', 'DLOG', ~p.2, 
+                                             ~m.2, 'D1', z_bad>)
+                                   ) @ #vk.26 )
+                              case Corrupt_Sabotage_12_D1
+                              solve( !KU( sig(~ik1,
+                                              <'RESP', pk_group(~s1, ~s2, ~s3), ~sid, 'PAIR12', 'DLOG', ~p, 
+                                               ~m, 'D1', z_bad>)
+                                     ) @ #vk.29 )
+                                case Corrupt_Sabotage_12_D1
+                                solve( !KU( ~u1 ) @ #vk.26 )
+                                  case Adaptive_Corrupt_Domain
+                                  solve( !KU( nonce_row('D1', ~delta.1) ) @ #vk.26 )
+                                    case Corrupt_Sabotage_12_D1
+                                    solve( !KU( nonce_row('D1', ~delta) ) @ #vk.27 )
+                                      case Corrupt_Sabotage_12_D1
+                                      solve( !KU( nonce_row('D1', ~delta.2) ) @ #vk.28 )
+                                        case Corrupt_Sabotage_12_D1
+                                        solve( !KU( nonce_row('D1', ~delta.3) ) @ #vk.29 )
+                                          case Corrupt_Sabotage_12_D1
+                                          SOLVED // trace found
+                                        qed
+                                      qed
+                                    qed
+                                  qed
+                                qed
+                              qed
+                            qed
+                          qed
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+/* All wellformedness checks were successful. */
+
+/*
+Generated from:
+Tamarin version 1.12.0
+Maude version 3.5.1
+Git revision: 82780bbaf3328a45f624ddb41e51bf75425f851c (with uncommited changes), branch: master
+Compiled at: 2026-03-07 14:22:39.174278293 UTC
+*/
+
+end
+
+==============================================================================
+summary of summaries:
+
+analyzed: fafrost.spthy
+
+  processing time: 19.45s
+  
+  adaptive_f1_key_secrecy (all-traces): verified (51 steps)
+  honest_pair_blinding_key_secrecy (all-traces): verified (37 steps)
+  unforgeability_under_adaptive_f1 (all-traces): verified (44 steps)
+  unforgeable_honest_domain_accusation (all-traces): verified (62 steps)
+  zero_cross_session_splice_acceptance (all-traces): verified (45 steps)
+  witness_honest_masked_sign (exists-trace): verified (8 steps)
+  witness_traitor_certificate (exists-trace): verified (13 steps)
+  witness_cluster_recovery (exists-trace): verified (23 steps)
+
+==============================================================================
