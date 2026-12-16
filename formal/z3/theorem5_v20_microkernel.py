@@ -69,6 +69,7 @@ def run_theorem() -> TheoremReport:
             "bridge": vault,
             "dispatch": vault,
             "custody": vault,
+            "slot4": vault,
             "range": underwrite,
         }.get(family, pool)
         report.checks.append(
@@ -673,6 +674,59 @@ def run_theorem() -> TheoremReport:
         "bridge.staggered_recovery",
         funded + ladder + [ht == opening + delay],
         z.And(z.If(ht > mb, ht, mb) < due, actual - v - F >= (live - 1) * MAX),
+    )
+
+    # Sidecar Slot 4 (a == 4) strict OUTPUTS(0) vault conservation & BILL_AUTH binding (V110-WB-CRIT-01).
+    v_in_val, v_out_val, v_in_auth_n, v_out_auth_n, s4_act, s4_tok_n = bv(
+        "vInVal vOutVal vInAuthN vOutAuthN slot4Act slot4TokN"
+    )
+    v_in_prop, v_out_prop, v_in_nft, v_out_nft, v_in_auth, v_out_auth, s4_tok = z.BitVecs(
+        "vInProp vOutProp vInNft vOutNft vInAuth vOutAuth slot4Tok", 256
+    )
+    v_in_state, v_out_state = z.BitVecs("vInRegsR4toR9 vOutRegsR4toR9", 256)
+    s4_hot, s4_cold = z.Bools("slot4VaultHot slot4VaultCold")
+    slot4_guard = selected + [
+        action == 4,
+        d == pins[4],
+        inp >= 2,
+        out >= 2,
+        between(M, 1, 2147474287),
+        between(ht, 0, M + 2159),
+        between(live, 0, 31),
+        between(F, FLOOR_MIN, VAULT),
+        between(v_in_val, F, VAULT),
+        v_in_nft != v_in_auth,
+        v_in_auth_n == 33 - live,
+        # Vault (a == 4) & Sidecar Slot 4 (idx == 1) compiled conservation + binding guards:
+        s4_act == 0,
+        s4_tok == v_in_auth,
+        s4_tok_n == 1,
+        v_out_val == v_in_val,
+        v_out_prop == v_in_prop,
+        v_out_nft == v_in_nft,
+        v_out_auth == v_in_auth,
+        v_out_auth_n == v_in_auth_n,
+        v_out_state == v_in_state,
+        z.Or(s4_hot, s4_cold),
+    ]
+    query(
+        "slot4.vault_conservation",
+        slot4_guard,
+        z.And(
+            local == 4,
+            s4_act == 0,
+            s4_tok == v_in_auth,
+            s4_tok_n == 1,
+            v_out_val == v_in_val,
+            v_out_val >= F,
+            v_out_prop == v_in_prop,
+            v_out_nft == v_in_nft,
+            v_out_auth == v_in_auth,
+            v_out_auth_n == 33 - live,
+            v_out_state == v_in_state,
+            z.Or(s4_hot, s4_cold),
+            ht < M + 2160,
+        ),
     )
     report.elapsed_ms = (time.perf_counter() - started) * 1000
     return report

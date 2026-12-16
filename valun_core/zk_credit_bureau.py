@@ -1317,11 +1317,14 @@ class FrostCreditBureau:
             if (req.default_epoch_bitmap & self.trailing_mask) != 0:
                 raise CreditCryptoError("Non-zero slash bit in trailing default_epoch_bitmap")
 
-            # Compose master leaf commitment B_i = M_rep + tau*H_TIER + c*H_COUNT + b*H_BMP + e*H_EXP
+            # Compose master leaf commitment B_i = M_rep + tau*H_TIER + min_req_cycles*H_COUNT + e*H_EXP.
+            # Folding the 2-of-3 FROST-verified cohort clean-settlement floor (and clean trailing bitmap)
+            # directly into cohort issuance eliminates unconstrained `p1`/`p2` points on L1 (sealing
+            # V110-WB-CRIT-02) while keeping heterogeneous firm settlement counts indistinguishable.
             m_pt = decode_point(req.m_rep_bytes)
             attr_pt = point_add(
-                point_add(point_mul(req.tier_bucket, H_TIER), point_mul(req.clean_settlement_count, H_COUNT)),
-                point_add(point_mul(req.default_epoch_bitmap, H_BMP), point_mul(req.expiry_height, H_EXP)),
+                point_add(point_mul(req.tier_bucket, H_TIER), point_mul(min_req_cycles, H_COUNT)),
+                point_mul(req.expiry_height, H_EXP),
             )
             b_pt = point_add(m_pt, attr_pt)
             assert b_pt is not None
@@ -1404,6 +1407,21 @@ def verify_epoch_cohort(bureau_pubkey33: bytes, cohort: EpochCohortRing) -> bool
     return verify_frost_schnorr(bureau_pubkey33, cohort_msg, cohort.frost_cohort_sig65)
 
 
+def compute_cohort_attribute_point(
+    tier_bucket: int,
+    min_clean_cycles: int,
+    expiry_height: int,
+) -> bytes:
+    """Canonical L1 `coh.R7` cohort attribute commitment `tau*H_TIER + min_cycles*H_COUNT + e*H_EXP`."""
+    pt = point_add(
+        point_add(point_mul(tier_bucket, H_TIER), point_mul(min_clean_cycles, H_COUNT)),
+        point_mul(expiry_height, H_EXP),
+    )
+    if pt is None:
+        raise CreditCryptoError("Degenerate cohort attribute point")
+    return encode_point(pt)
+
+
 # ---------------------------------------------------------------------------
 # 5. Deterministic L1 Slash Revocation & Verifiable Slash Escrow (Sidecar Slot 3)
 # ---------------------------------------------------------------------------
@@ -1423,10 +1441,10 @@ def compute_revocation_tag_key(q_rep_bytes: bytes) -> bytes:
 
 
 def compute_indexed_slash_key(slash_index: int) -> bytes:
-    """Canonical 32-byte Scorex AVL+ key matching `v20_credit_tier_verifier.es` byte-for-byte."""
-    if not (0 <= slash_index < 128):
-        raise ValueError("slash_index out of inline positive-Byte window [0, 127]; use tag key for Action 2")
-    return blake2b256(bytes([115, slash_index]))
+    """Canonical 32-byte Scorex AVL+ key matching `v20_credit_tier_verifier.es` (`blake2b256(longToByteArray(i.toLong))`)."""
+    if not (0 <= slash_index <= 0x7FFFFFFF):
+        raise ValueError("slash_index out of valid non-negative 31-bit Int bounds [0, 2^31 - 1]")
+    return blake2b256(int(slash_index).to_bytes(8, "big"))
 
 
 @dataclass
@@ -1709,20 +1727,21 @@ def present_credit_credential(
     c_count_b = encode_point(c_count_pt)
     c_bmp_b = encode_point(c_bmp_pt)
 
-    # Algebraic attribute strip: D' = C_cred - (tau*H_TIER + e*H_EXP + C_count + C_bmp)
-    #                               = sk_rep * H_REV + gamma * G
-    pub_attr_pt = point_add(
-        point_add(
-            point_mul(credential.tier_bucket, H_TIER),
-            point_mul(credential.expiry_height, H_EXP),
-        ),
-        point_add(c_count_pt, c_bmp_pt),
+    # Algebraic cohort-folded attribute strip (V110-WB-CRIT-02):
+    #   D' = C_cred - (tau*H_TIER + cohort.min_clean_cycles*H_COUNT + e*H_EXP)
+    #      = sk_rep * H_REV + gamma * G
+    pub_attr_pt = decode_point(
+        compute_cohort_attribute_point(
+            credential.tier_bucket,
+            cohort.min_clean_cycles,
+            credential.expiry_height,
+        )
     )
     d_prime_pt = point_sub(c_cred_pt, pub_attr_pt)
     if d_prime_pt is None:
         raise CreditCryptoError("Degenerate D_prime point")
     d_prime_b = encode_point(d_prime_pt)
-    gamma = (credential.beta_blind + rho_cred - rho_count - rho_bmp) % N
+    gamma = (credential.beta_blind + rho_cred) % N
 
     # Rerandomized DHTuple handle (U, V) + context pair (J_ctx, W_ctx) + linkage E = r_rev * D'
     u_pt = point_mul(r_rev, H_REV)
@@ -1908,6 +1927,8 @@ def verify_credit_presentation(
             return False
         if current_height > presentation.expiry_height:
             return False
+        if cohort.min_clean_cycles < required_min_clean_cycles:
+            return False
         if presentation.proven_min_clean_cycles < required_min_clean_cycles:
             return False
         if presentation.avl_root_digest33 != revocation_registry.root_digest33:
@@ -1926,13 +1947,13 @@ def verify_credit_presentation(
         j_ctx_pt = decode_point(presentation.j_ctx_bytes)
         decode_point(presentation.w_ctx_bytes)
 
-        # Verify algebraic attribute strip without negative exponents: D' + attr == C_cred
-        pub_attr_pt = point_add(
-            point_add(
-                point_mul(presentation.claimed_tier_bucket, H_TIER),
-                point_mul(presentation.expiry_height, H_EXP),
-            ),
-            point_add(c_count_pt, c_bmp_pt),
+        # Verify algebraic cohort-folded attribute strip without negative exponents: D' + coh_attr == C_cred
+        pub_attr_pt = decode_point(
+            compute_cohort_attribute_point(
+                cohort.tier_bucket,
+                cohort.min_clean_cycles,
+                cohort.expiry_height,
+            )
         )
         if point_add(d_prime_pt, pub_attr_pt) != c_cred_pt:
             return False

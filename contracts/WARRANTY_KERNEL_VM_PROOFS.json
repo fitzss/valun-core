@@ -1,23 +1,23 @@
 {
   "engine": "ergo-6.0.8 offline /script/executeWithContext + WarrantySigned statefulValidity",
   "jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
-  "module_table_160_hex": "94de2eb304a375de96f4cec2283ef6bd7088e1387378141905b345e7dab109dc8ba09dfa75a7528676bd9a3a5ed5729eab2ca24adc937530f3a35fe3ab9fbef9cd6c2a73644f648457757ae4f59e3d537c0ea94021ac85407e48c252f4debf63f7b117b5199f58fb9547c7c91991382ee0d17f8a3ce80b1466ed677e14b33ec48050a6ca45c017bc519ff6a5ff01e7a546c1256597b7ed0b474f1f33badfff8c",
-  "frost_warrant_quorum_pk": "02882754742cdccfbdd16e91ebe86ea53539464cd1ca76fbc0ce6e130a31cfaf90",
-  "frost_l2_quorum_pk": "02311692b7526563c272b132604a6a98aea9ad49e7de76fd5c935b0239e9a3ca7c",
+  "module_table_160_hex": "94de2eb304a375de96f4cec2283ef6bd7088e1387378141905b345e7dab109dc8ba09dfa75a7528676bd9a3a5ed5729eab2ca24adc937530f3a35fe3ab9fbef9cd6c2a73644f648457757ae4f59e3d537c0ea94021ac85407e48c252f4debf63f7b117b5199f58fb9547c7c91991382ee0d17f8a3ce80b1466ed677e14b33ec41dfc61a5ee1c8cebcc5b23526e647ed8016fa45614801adad44723e930a56bfe",
+  "frost_warrant_quorum_pk": "034d3548541d501ce8afddafef59f24cc6ef75e15494c35dcc13838cf075bbd52d",
+  "frost_l2_quorum_pk": "02a47aa976ab4e755932fcdca6b849fb65e266d29d7446c28293dc47a36fef77dd",
   "contracts": {
     "v20_microkernel_vault.es": {
       "file": "v20_microkernel_vault.es",
-      "source_sha256": "4cf71260b44313c7f6bea34d2ae82ca5e33cdbf18a7b085488b6bbaef0c72c58",
-      "p2s_address": "5Yi13DHuQAXhVNySxYVrWQb3jySKYjBArq9eZhoG8RQ9PmMdkfknGHGZCUFSdAD28sWzaayXKUriTTUopPZx64sF8W8GLdQ8ihnRr4Hn2itpmJTJ5XTbrdLq8BwGdC8nXh3uWJWcFKb82kReV3d4nwedUpKwtdH1eNf3xRF4yvJapdiPcmYqjMKP1hTQXStDbrM1E3MoLQN9cBo3fp4WiY7Q7LvJcasU8AGmq9qxvfEPQV52XAj9m2WtKSZfEjRX98rfVDbmNVHKZZ4QVQnGaA4MG6ebbhc823y1vxFv4piRoe5LZptfhAgGqCuLcBPvgF9vyg63bCgU6EKzpN8sf1XgK1NUdj6b55TyJDD7HhVhQThNmq2E91dKkCdgwY5RzWxNyrRgTzcskREF8H3CogoH59Ft8srpVqy1d2KDy4XhqofeaPRKbLgxBSRipA32ntHLoVLSAVpfxCrmWMouoRkH9wjkpbvnWkHGmR8QhKHL2C4LGZqEmmMbCuJL8jPse32JoURgZWu6Atnj6gXsjZyGV6pA9vYy2n2pj5fSu2bSKbuZrrmNzs5nTY9EQF4cyFwuvJzcuzdtAxG2Ce2UCHvP3Lhngs4h7smds6E13SAXp3ZveQi7FmLCQSPxGGQmxybjDQSBdogZs6qhGXg9CzbVodPadiQke4ieeDph2CYxCLjjLYDCvM3a79ua3rEHoeLtqBmfaJvDjFLaSQs87DDWQwPkcrsMeXQSHUhG5MjU9Vx3xgNsykDex1ukHJFitfXP1kUAbXcpYATKFGHYMWPHgwHRghgFudzsnyxJp3CeWrt9X62HzcYt5CzeB7xnn1EzouwrTJyWWzj1kLxidTd1rfJQbMW5g37cFSWj5GisVGKDWCrfA2VXTgVpgivL39ZA6eRERcLxA6k289ADmxVbVEHmsqxWHyknQKU1BUKXwyJJcEA3AXCQhULLfKPaahZVSwuVF5uApgf8UdqJ9X3kjtEec1E1mddWcYzKiyaJogATussETunMC3jkJNN42MU61D8AxwdCgn72weWeeFS",
-      "ergo_tree_hex": "19f7053802ff04100400040005020404053e04020542040404c002040004120400040205e02104020412040405000402040004000580809c8cb7fedbdf020402040604000400040404040402040002000404040404020400040204480402040004060e030008cd04000580897a0e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb3750402040004000404040404000408044004020440d80ad6017ee5e30002730004d6029372017301d603c6a70413d604e4c6a70511d605e47203d606db6308a7d607e4c6a7070ed608c5a7d60993c5b2a47302007208d60aedededed938cb2720673030002730490b272047305007306938cb2720673070002997308b2720473090093b17207730a92c1a7b27204730b0095ec7202937201730cd806d60bb2a5730d00d60c7ea305d60d9ab27204730e00730fd60eb2a5731000d60f959372017311ededededed92720c720d93b27204731200731393c1b2a4731400c1720e93c1720bc1a793c2720bd0cdb2720573150093b1db6308720b7316d803d60fc1720bd610c1a7d611e4c6720b0413edededededededededededededed92720f721090720f73179399720f721099c1b2a4731800c1720e8f720c720d93b17211731993b27211731a00b27205731b0093b27211731c00b27205731d0094b2db0702b27211731e00731f00732093db6308720b720693c2720bc2a793e4c6720b0511720493c6720b0607c6a7060793e4c6720b070e720793c6720b080ec6a7080e93c6720b090ec6a7090ed610ededededededededed720a720993b1a4732193b1a5732293b1db6308b2a4732300732493b1c2b2a4732500732693b4c2b2a473270073287329732a93b1db6308720e732b93c1720e732c93cbc2720e732d95ed720293c6720b04137203ea02d1ed7210720feb02cdb27205732e00cdb27205732f00ea02d1ed7210720fcdb27205733000d1edededed720aec7209ed937201733193c5b2a4733200720892720173339072017334d801d60b9c7201733593cbc2b2a4733600b47207720b9a720b7337",
-      "ergo_tree_bytes": 762,
-      "ergo_tree_blake2b256": "c0155e142728ac89bc2436fc2f44980e5160ab08b610044fe0c7c80862ae9af2",
-      "full_box_bytes": 1269,
-      "tree_bytes": 762,
+      "source_sha256": "bf636eee867fd67a85ba839fec512baedef7c0aa3990b284886342861c00b326",
+      "p2s_address": "2JowFhw8w4Gt57JJBkardquvqd93aU9CcpU6nyhsrE3udiosYhUHVocKVP3YEnzoDoXyqo9XP5mxZ4s7zC8Fu3sdNvhUXK8TUaPZ3N9db9zfTsLMtWXvjgY4eYPnFu9gscUypmHV85JHWNtF6mDekqJSJkLa3Vnmks2EnsW97dfnMmE3XNUUnDcHT7puC3g9NbnqaTyAcXbNeANiNiEHe3aAkHEKZpB69xb222FmNDdDsBAgAG6QW6t3KuVoPZMVytjMZTffvzjf7vARc9o9pckwVKCtcMVMzYWJctMXGi25vkgD662vdeVBfda96m8Nf5r39rJDYMz7tyX6gzAnUKdz1bJ2zruVbBuZLHjQwX5Ah2CCd91UFvJWs9tXZT3CFjHbVf9wtKsPRLc2kDiXyLqpsALttr6deA18n4dtF1tdYaMQvgec47unVFvt3JLUzidAHQB374KEUbzLp7niAQN4iRzcSmdqh6CDzVrnXRBCygAWs3PCPJqSnSRFsEAtBpANixUJTZ7f7Tq2bVJgE4Qirv6chshpdLLPDj7GKdXF5A4afsvXmuJDMtWKf8iMQfUFNMWxaenmtszP4U8RQv5Q8PGuhAPtri1k64BxrTaB8m1oxpZ5E9tHgrDNByYgT4mo6JcKtBjqF8uwJE1FCbo9jXCT7Q6UqUFRqBqxkm7dcpbuaibcFV8xtZExfpwpVGSqUvYn6duwTs5DCxESiG8tf8m2gZbRfArH9zhcY5DEYijEtH3cKacpSX4ewVYSKGAkoRUMvV2WfEY99v1bMzfDwYQpfbse7c2mvCFc3mSsea7C8jnVoUhhgUhMMrapgKATq7JouZKmQvNSsTBHtdbR1DG57rKSNL91RCFJSTZHTHJ2nPVfWgshSuE8EDCTLfV8vCaVa1RQpN2eGAn3RpekD1gb8ueNtU5ENvD7KyH3LgKNgc7z22DyS1ZxuU4Kdedp8UQrgAP1JVYwqWsDman9d913FedvMKJLDyhKNubLaApG7tXdAK8DaxxK6t6vq9iCqriyesCEXcgVLxHwFSQuWi2KhhnT8RqjckXqnQETPTPQJPyxeoiZ6Mh4dQCvjXmH92iR1kgcp5zzB8hMjESAqKmWAKEmGHmQntZHQSLGeqw2jGXmHvjVTRP",
+      "ergo_tree_hex": "19c0063902ff040804020400040005020404053e04020542040404c002040004800204c002041004120400040205e0210402041204040500040004000580809c8cb7fedbdf0204060400040004040404040204000200040205020404040404000448040004060e030008cd04000580897a0e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb3750412040204000400040404040400040604400440d80ed6017ee5e30002730004d6029372017301d603c6a70413d604e4c6a70511d605b2a4730200d606e47203d607db6308a7d608e4c6a7070ed609c5a7d60a93c5b2a47303007209d60bedededed938cb2720773040002730590b272047306007307938cb2720773080002997309b27204730a0093b17208730b92c1a7b27204730c00d60cc27205d60dcb720cd60eb47208730d730e95ecec7202937201730f9372017310d808d60fb2a5731100d610c6720f0413d6119372107203d6127ea305d6139ab272047312007313d614b2a5731400d615959372017315ededededed927212721393b27204731600731793c17205c1721493c1720fc1a793c2720fd0cdb2720673180093b1db6308720f7319d801d615e47210edededededededed8f72127213957202ed93c1720fc1a77211d802d616c1720fd617c1a7edededededed9272167217907216731a93997216721799c17205c1721493b17215731b93b27215731c00b27206731d0093b27215731e00b27206731f0094b2db0702b27215732000732100732293db6308720f720793c2720fc2a793e4c6720f0511720493c6720f0607c6a7060793e4c6720f070e720893c6720f080ec6a7080e93c6720f090ec6a7090ed616eded720b720a957202ed93720d720e93db6308720583014d0e86028cb27207732300017324ededededededed93b1a4732593b1a5732693b1db63087205732793b1720c732893b4720c7329732a732b93b1db63087214732c93c17214732d93cbc27214732e95ed947201732f7211ea02d1ed72167215eb02cdb27206733000cdb27206733100ea02d1ed72167215cdb27206733200d1ededededed720bec720aed937201733393c5b2a4733400720992720173359072017336d801d60f9c7201733793720db47208720f9a720f733894720d720e",
+      "ergo_tree_bytes": 835,
+      "ergo_tree_blake2b256": "2cf0f225e4833198fcc4074f3d734f87c52fb4030b017d0bbd4a69dab0e83fbe",
+      "full_box_bytes": 1342,
+      "tree_bytes": 835,
       "max_allowed_box_bytes": 1350,
-      "headroom_to_bar": 81,
-      "headroom_to_ergo_max": 2827,
-      "box_id": "7f570b781afd14c23a0ca5a0523a54a49836a63252ef6e2a10420c6803a4697c",
+      "headroom_to_bar": 8,
+      "headroom_to_ergo_max": 2754,
+      "box_id": "a1a06f3714bddc19cf015a4a8ee246e306d6364bb6a048a70301ce211351709c",
       "probe_cost": 11
     },
     "v20_mod_underwrite_quota.es": {
@@ -56,16 +56,16 @@
       "max_allowed_box_bytes": 3000,
       "headroom_to_bar": 328,
       "headroom_to_ergo_max": 1424,
-      "box_id": "61186c00e929a1ccafb6e40f05743965cf0529bd3488ca954df8b50e3ea10abb",
+      "box_id": "e43b91d9b3dd1c73169a13b12dc0040125bba50743f2f1a20e0f50a4bf761344",
       "probe_cost": 11
     },
     "v20_credit_tier_verifier.es": {
       "file": "v20_credit_tier_verifier.es",
-      "source_sha256": "17a70c7b6c5b2111c1bcbf21385a48eca69faf593606dab285c461888b3ee7b1",
-      "p2s_address": "BasdDrNcHTquAmWbyzzGbDc6GpcKyZZqiMpAcwqoWoGGe8D2a65cqZtzkHj5CigjdQ3Dx2x8AEt9zQoakCXBia6Q4Y7ePzYVXcxFeZZHN2bKkJ58wNw8aeaWJT9ggutpSEspVchA1WPQZC2X9i9kUvcHbQrvcmxk1aoQKnapBQuAFhwdY3cHzo4mg6j6NiQGxF73ZJQZSPRng8uwXD9o8jFLxNbfhnvp4au4W5tTr8mezNKCBCSpKmoHip5k8F2C7EVYWvCfvAjSXHTAN5GwrdQ2ioktCNnnw4ZmrTtnNmS2x4TBSvPME2odUEBnhgHhMzMPb6hsbEG8eYPQiBVGvsKnceY5x5bo25H91iLM8hFyLS3X4okiJSHGUQuXdqSsmwqiwTFEtyH7GZCk5ZRHAKfxMxyQjTkVPYLtcWQGe76iLrcf9KPHoiLi3CtQrynu6PTA5DhMDL9L1Y16ZuTE7aNHzxHMNUbXqBrHQWP4DJEEuKoJF9vRwsGy33G2fEQvVhuGHuLmYVcw41EfjZaH1mbmWMBz4wBinEaXZYUv4GLP3ePnzxoVEyPRus3W9ucu12Vsz4QiFSskNDffDBiXXVceFo3m2HUaX9FHfnxqLjrdG9Zc9bV32M8pmj3wWFyaLgeGs1jYFrSUWsTnSbwdcGn6GDdBdbECdjP34SReDqtHVALfjNcHMyiQhVnL3p6TudgUszHZtw6qWc1Pu6QWApcVyrhehhLRM3RT3opVmyiFtm6NLafpWNH49rRK1nEZgD5MdvDQ4eMoXzLkt6ztjErnXFysJaLudpwHuVQVnzZFXzXV4dFVPz7ykXD7EW1byt1UpTEWF1Ss8nQeyBuokSvHEuH6RXcuGviw9cTjptpgKVHkZTBd1H3t4V9aj3FqxnnCN8mviZB8xLzhR3SxGUmXG5zNHGbgDXAyTvEpqRm4e3LgZoGx1mJzSBxNVVWLZKmpJJPsisw3LiC7RK4XnB26H5vUZHU8rDw5GcuEfWdSC8y2ezfFvpVeBJJZxmMwwggTnojaBbHaZaEwbfqPWswoiQaxd2dXtoEMaKovZJjVTFHYRdB6tTC9ByT6qh79YP4zFB6n1L9t81RmBtcMrmGx16ozKup1fhw9C4",
-      "ergo_tree_hex": "19b1062d0400040004020100040004800204c00204020400050204040402040004020402040604020404040004000400040a040e040c040804000400040004000402040004000402040204040402040204100400010102730402041004120404d80ad601b2a4730000d602c5a7d6039593c57201720273017302d604db6308a7d605b2a5720300d606e4c6a70607d6077ee4e3000204d608e4c6a70510d609e4c6a70464d60ad1730395ededededededed93c5b2a47203007202ec937203730493b4e4c67201070e73057306cbc2a793b172047307938cb2720473080002730993c27205c2a792c17205c1a793db63087205720493e4c6720506077206d804d60bb27208730a00d60ce4c672050510d60ddb6401e4c672050464d60edb6401720995937207730bea02d1ed93720c830304b27208730c00b27208730d009a720b730e94720d720ecd720695ed93720d720e93720c7208d805d60fe4e30113d610b2720f730f00d611b2720f731000d612b2720f731100d613b2720f731200959372077313d80ad614b2db6501fe731400d615e4c672140510d616e4e30313d617e4e30510d618e4c672140613d619b2720f731500d61ab2720f731600d61bb2720f731700d61cb2720f731800d61db2721873190095edededededededededed938cb2db63087214731a00018cb27204731b000192b27215731c00731d90b27215731e00b27208731f0092b27215732000b2720873210090a3b2721573220093b17216720b93b172179a720b732393a0a0a07210b2721873240072117212721393a07219721a721b94721cb2720f732500ec91720b7326efe6dc640a720902cbdb0702721ce4e3020eea02ea02ea02ea02ea02b0e4c672140413720ad9011e4407eb028c721e01cda072138c721e02b0db0c0e7216d17327d9011e4404d802d6208c721e02d621b27216722000ea02ea028c721e01d19472217219ce721deee4dc640a720902cb83020273287d722002b4e4e3040eb27217722000b272179a7220732900721c7221ce721cb2720f732a007219b2720f732b00ce721d7210721c721bcd721acd7212720a95937207732cea02d19472127211ce7210eee4dc640a720902e4e3020ee4e3030e72137212720a720a720a",
-      "ergo_tree_bytes": 820,
-      "ergo_tree_blake2b256": "8050a6ca45c017bc519ff6a5ff01e7a546c1256597b7ed0b474f1f33badfff8c"
+      "source_sha256": "88ff236e9ead514ece898a9692f139b388f522a0f2a4017ac14c6b73b513a9b5",
+      "p2s_address": "6GhVy3KZeR8qxezAZce4FB8VLd76L7KVrLAd788cgr1vNSSf8zEhPXiQzHCBkheJKn49XdMDMoRN6nNegT9bDSRnHF3XhRj9BPtAz4FRbHwUJffDNJoYG66UdCdmfCJkz5RA4qNui9cqdkNrNwzyszxcaiNLbf5XrBW72iLjaZjdsUVDTFrrNS7VuCngSFz9b6WUT9C8QXB9k6oFSYbG5VPbzfC7rP9FuE21dYrzeFmJrNtmJe27NjTYmzvAmdEnVuNKEA5dvDnhC7ktEQneDnGKgfcJiJNhR9MdKeT2puLDjGHnwyNFwKsvW7Q64d563c2R85uaby2zXYQo3Jpb5HkG8gq3UTYTs4hLjNEEH7qbWPhjidmc7RRb4jYnwZfQoizctdWDznpMDj6CMFrN3ShLtxkezb1Ryzv82XkHA7FeTfWJo6ockDXs38o5J9Em4jB7focC5c2GGZ6GUiB8hyDm4soX2VqvoeWhjWpW4AcRVSfymdRK2JSM8ann1Qjt8okjMfyJ6w6X5vUd4uDgDrWnQHkusmRrYdDjdY4huZA3Cgnc5u8ziG5G835SFsqwKGo837syngMnfHV3EXGKQQM8G6MiXqvgT5JNJ3Zsed5PnSU9bWdexcR3CpbopEgDxRkYMVwnRvTKcXW2gzugeAc2CMfPoAu1fxBKaxmCvXS4WEd9zro2fiySc8EQC9mkD9uaU5Ac2XGV5SCPjgWe7FrmsKtrYsbyFJ5k8xsNCP8LgyHhvfGKGUHc5WpX7HXdb75kVn8GrBgnaVuuK4hSdfJ1pJEDd4UcC7Ab6dJkZfY6Jmq3hV2qvFQHKGTZ5BG9tswZeFjb48ZXgPcggwPuzucpZqSyLRLs97Hq3CChzi9ZeYT4iTwayszWc3xaHePc8o58Fh6nUNF9xuhJYNU6XekFc2ysvZxW3XDxGtxQLUdbU4R6NjGGCpicz8UcVWV2v214ZU7UBe6V3GwyvmxV2Z6Yb8QD2cPz8Fh74w3H8pSZmhaBZXP11SkpTcraovsnpWLRGn1ZwcMramH61bdcWRXbX1JF4WNioRwaUvjhi9NtRtFG3MESndpV8Sbsme7wDQKga47TMZALSEPJMC6UtoQ2AqiZSXhA2gNAXDngAGh8K",
+      "ergo_tree_hex": "19b6062b04000400040204000100040004000400040204800204c00204020400050204d00f048401044204040402040404020440040004040400040404080101040a04480402040004060400040e040c0402040204000402040204040404d80cd601b2a4730000d602c5a7d6039593c57201720273017302d6047ee4e3000204d605db6308a7d606b2a5730300d607b2a5720300d608e4c6a70607d609e4c6a70510d60ae4c672070464d60be4c6a70464d60cd1730495ededededededededed93c5b2a47203007202ec9372037305ededededed9372047306938cb27205730700018cb2db630872017308000193b4e4c67201070e7309730acbc2a793c27206c2720193c17206c1720193db63087206db6308720193b17205730b938cb27205730c0002730d93c27207c2a792c17207c1a793db630872077205e6c67207060790b1c37207730ed802d60dc37207d60eb1720d93b4720d99720e730f99720e7310db07027208d802d60db27209731100d60ee4c672070510959372047312ea02d1eded93720edc0c1472090273139a720d731494db6401720adb6401720b93db6403720a7315cd720895eded93720a720b93720e7209ec93720473169372047317d808d60fb2db6501fe731800d610e4e30313d6119372047319d612e4e30113d613b27212731a00d614d1731bd615b27212731c00d616e4c6720f0607ea02ea02d1ededed93db6308720f720593b1c2720f731d93b17210957211731e720d94a0721372137213b0db0c0e72107214d901174404d802d6198c721702d61ab27210721900ea02ea028c721701d194721a7215ce7216eee4dc640a720b02cb7a7e957211e4e30204721905b2e4e3041a7219007213721a9572117214d807d617e4c6720f0510d618b27217731f00d619b27212732000d61ab27212732100d61bb27212732200d61cb27212732300d61db27212732400ea02ea02ea02ea02d1edededededed9272187325907218b2720973260092b27217732700b2720973280090a3b2721773290093a07219e4c6720f0707721a93a07215721b721c947213721db0e4c6720f0413720cd9011e4407eb028c721e01cda0721a8c721e02ce7213721d7215b27212732a00ce721672197213721ccd721b720c720c",
+      "ergo_tree_bytes": 825,
+      "ergo_tree_blake2b256": "1dfc61a5ee1c8cebcc5b23526e647ed8016fa45614801adad44723e930a56bfe"
     },
     "v20_prorata_liquidation_pool.es": {
       "file": "v20_prorata_liquidation_pool.es",
@@ -77,11 +77,11 @@
     },
     "v20_dark_bill.es": {
       "file": "v20_dark_bill.es",
-      "source_sha256": "87999f1dcb6c82976d9940e80daf21ad83f5edd2e0fa9aca1185c9c45cf3de56",
-      "p2s_address": "7XHcpfmGD4XxLCxG6GMh9NaJ7ajuXbuJK7nWpFTF4FTePv84tuhihDHSFdakJzzCDttceJuepJU9QHPjSy1zL3FvGeBCvJYPBRYNM4KQH2suYK4i5Guhz2TBxGPLoP8Tvpp2UjtLyChfhiFPqJeSgamccpbQ7s2dChBVb6rpoAc98PXxQhQuqVoHXYhFFCC64hhnsEnwMSMw9turjFXj6esohzXWTexM7sJmTqG31TVyNepTcZjK976FCU7g7QXDtNcPMrousA49nHcS1c64ziKyRiEqYRgGiBMePLnkHM3QeV4Pzzbj8MxZfe8bKzX1UUf8BFEkoe7MqbXKWGiohEEa9XQqiYGhrg65fmW56RSSDbueKZmQM7rhnSr1EzgEHGPqRGYLpyU1NUJquwCCoDssnvGYc6vCvYCnL4YTd1CRAcRgGq3tQCwXNFfcBz9JGiQVXWnyLUdhH2igDE7iJW99Ub5iCnNhyacromEDCMd37RM9ZYxk858EgFzsXNWj8HFd6KeebGv3VbYJ6KxUEaupDkMaQ7EoSgM6XtLs9Y8GGAEoSAwyBZJb9ZfmhgDENxL287Zri4kmTdPFhwqYeKtyZmVNhfjUFa8MGVCnBBF1hVsk3WFZxe2qb9cEftQR7DhEYKNioWgxW2FY2fc167a9bvAuhhsAXZzzCifrhveeLs66AxVVHuQNPURzq3ZDFCP66Zs1nKkmH1wcSZiHsXWHgabDqgs9ndPSymFk2SAjYk5nJ8yqDjjJydWdJkv4TFPQHNvTXbg4MCmdLvdXR3mB7z4QAEuPsZUiaZxi4fp4wmFwyzZyoNVBvW2PN2godgJAq6CFAVDxDkDEdkd4gNdWKHrvqPUJXqLDq978qwo9zDa2UUnuSQL3KdBYvWdrfQWhLCG2V3XYxDQV2L1gR2LwUsPpideRk6JvTXmDVHaqNFS3cFvQExnUEswzn3gZ9UsRUHT7Cjxmv6BRBnCRdwbKikTtsK5uaBfVSm6NgUgqx8oQRu4KiHPSWAPkzozVWbsU1bZnwatPfcbxSushRSQuTD1hk8DjyTygYRfBXMtKirFTeHQLnv5A2dXV9tnsLWBVzpSPXoA1aDMWWsz",
-      "ergo_tree_hex": "19a3063802ff0202040804040400040204000502058092f40104000400050204020400050005deedfeff0f0e20c0155e142728ac89bc2436fc2f44980e5160ab08b610044fe0c7c80862ae9af20203040c040c0406040805e0210402040204800104c001020005000400050005c0e5f3ffd36105c09a0c05000e21024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e5304040404040205e0210e20f864a0aa685889f5fd0fc41830dd01f12f5c941e101ace83d05cc2aca21c8ca904000402020004060408040405e021040204020400044004040580897a040401000100d80ad601e5e300027300d6029372017301d603db6308a7d60495ed720293c5b2a4730200c5a7b2a4730300b2a4730400d605e4c6a70405d606ededededededed93b172037305938cb2720373060002730793c1a77308938cb2db6308720473090001e4c6a7080e938cb2db63087204730a0002730b938cb2db63087204730c00018cb27203730d0001917205730e907205730fd6077ea305d6087310d609e4c6a70507d60a9372017311957202ea02d1edededededededed720693b1a4731293b1a57313d801d60bc5a7ec93c5b2a4731400720b93c5b2a4731500720b92720772058f72079a7205731693cbc27204720893b2e4c672040511731700720593cbc2b2a4731800b4e4c67204070e7319731acd720995ec720a937201731bd804d60be30107d60ce5e30205731cd60de5720bdb6a01ddd60eb2a5731d00ea02ea02d1edededededed7206e6720b91720c731e90720c731f939e720c7320732193e4c6a70607a09fee73227e720c06720d95eded720a93b1a4732393b1a57324d801d60fe4c6720e0811ededededed93c5b2a4732500c5a79272079a7205732693cbc27204732793c2720ec2720491b1720f732893b2720f99b1720f732900720c95eded937201732a93b1a4732b93b1a5732cededededededed93c5b2a4732d00c5a78f72079a7205732e93cbc27204720893b2e4c672040511732f00720593cbc2b2a4733000b4e4c67204070e733173329399c17204c1720e720c93c1b2a57333009a720c733493c2b2a5733500d0cd72097336cd7209cd720dd17337",
+      "source_sha256": "a12e37368a9802608e757635a20a03a064e377d8b4503310495b101a74a487b6",
+      "p2s_address": "7XHcpfmGD4XxLCxG6GMh9NaJ7ajuXbuJK7nWpFTF4FTePv84tuhihDHSFdakJzo821LSBpBgBhDq6QLevR4QnGX2MqREt5Zj4AbyTydspMm3muxmYPVNbtzmMGgN9zxTL7EDtDmF4Guzt2zvELwFP365PAgkK4f3FZ6XvBM4ri8zE4hBmAjtbtczJozFMnwkH2ZbmxkuSAtbV1HtBtdYcvJgFtp14azBvk1wgWRrzQh7WNHSqinPqQ2LTyRDRJma6Zp39vhMjAFZak1Hdw7v8aRKBLgQqRAiKYnRH8C2Xf8eeCMhguqFdb8jymL3xEB2LBccrMWkJc8GwiEvXp4ekfJqTfbUR2yYfHTaRatpttVsYuDyBr9hz8g9YKXhxaEPr1jsGaZFRS1TdWUAy3QfaW3HLcrrzAdqjFJpNXMPEP7W6tx8UAQawt17dbAYLeFxxFoa5dkJz6ytb8Bpwg9vmAgroSQFffLoPKktY3UGo68C6rw3omLVE9ZwTY9wTJxHVnj4XxSf1uaA5MzYsSaAdGsWZnz8Z5R9cfbuNADGL57HyAUPvKZPGDkYDp9yVNs22YJgewsuTr3JLnXUxYJ5ni9M6SR75qKw4H8cB7ChCpmV2JJV1vJfAJv7znjxfdMPsHtzsmGLMVawNEHr1xLK6pPF1Jr8TU1yEfC5gqrzyLQqzL49xESGefzRXtyhRzkmnX2cmpCNQReJtoxreEvX67FdbAwLBt4MPPeNS28YsNR1YoAS1WBFFGoe42qBFAkb6HUCMnd3dRU416Fsp6fgAKPiv9nHu3S2nvdWeKm7WkPK94XMVJFG5oRtCkemBa1PARquq29ziae6Ex5TLefYXBkPJp522mLLLdh6uJb1LzHBNpWTtzibhtLQJGNwQVD8eRVRWAhq4F4PVxaRE3skbmRbBMhaUqyeXYBfweF3NqVCQG71trMrB6fj2sCxZxknphUDC7aiRQ439jcRLuDMbhT6UPdhj5zQJ16rwPHTHbTghsCNTi4x8RpmTwHyo6KY5j3RATBUgAAuYyuPruRYUBB115NnZAKnPQS4e8f1BE4gVHehRXT13PiXFzPqLsqyBGtDKxBKDvP4nJWFRH4",
+      "ergo_tree_hex": "19a3063802ff0202040804040400040204000502058092f40104000400050204020400050005deedfeff0f0e202cf0f225e4833198fcc4074f3d734f87c52fb4030b017d0bbd4a69dab0e83fbe0203040c040c0406040805e0210402040204800104c001020005000400050005c0e5f3ffd36105c09a0c05000e21024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e5304040404040205e0210e20f864a0aa685889f5fd0fc41830dd01f12f5c941e101ace83d05cc2aca21c8ca904000402020004060408040405e021040204020400044004040580897a040401000100d80ad601e5e300027300d6029372017301d603db6308a7d60495ed720293c5b2a4730200c5a7b2a4730300b2a4730400d605e4c6a70405d606ededededededed93b172037305938cb2720373060002730793c1a77308938cb2db6308720473090001e4c6a7080e938cb2db63087204730a0002730b938cb2db63087204730c00018cb27203730d0001917205730e907205730fd6077ea305d6087310d609e4c6a70507d60a9372017311957202ea02d1edededededededed720693b1a4731293b1a57313d801d60bc5a7ec93c5b2a4731400720b93c5b2a4731500720b92720772058f72079a7205731693cbc27204720893b2e4c672040511731700720593cbc2b2a4731800b4e4c67204070e7319731acd720995ec720a937201731bd804d60be30107d60ce5e30205731cd60de5720bdb6a01ddd60eb2a5731d00ea02ea02d1edededededed7206e6720b91720c731e90720c731f939e720c7320732193e4c6a70607a09fee73227e720c06720d95eded720a93b1a4732393b1a57324d801d60fe4c6720e0811ededededed93c5b2a4732500c5a79272079a7205732693cbc27204732793c2720ec2720491b1720f732893b2720f99b1720f732900720c95eded937201732a93b1a4732b93b1a5732cededededededed93c5b2a4732d00c5a78f72079a7205732e93cbc27204720893b2e4c672040511732f00720593cbc2b2a4733000b4e4c67204070e733173329399c17204c1720e720c93c1b2a57333009a720c733493c2b2a5733500d0cd72097336cd7209cd720dd17337",
       "ergo_tree_bytes": 806,
-      "ergo_tree_blake2b256": "ceb7dd2aabafde19becad4a9afa0834edab87303d83c0fda38bb801000e13ccd"
+      "ergo_tree_blake2b256": "cf08baf927e2a929ead2e618e163d398228d683ca261378f8c5995affa48cb1f"
     },
     "pred_agent_mandate_breach.es": {
       "file": "pred_agent_mandate_breach.es",
@@ -181,12 +181,12 @@
   "cases": [
     {
       "case": "slot3.valid_frost_claim",
-      "tx_id": "29ad191dc8bd2e728391f980718cfa698cd129932f343009b4d31788503c2ee7",
+      "tx_id": "251b7f7602629d9c501cfcd5883845403f728e211f42b386bc18335b7d9b499e",
       "height": 1934000,
       "expected": "accept",
       "passed": true,
-      "cost": 2533,
-      "unsigned_bytes": 4537,
+      "cost": 2548,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -195,7 +195,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -213,7 +213,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -222,9 +222,9 @@
       ],
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1752,
-          1043
+          1045
         ],
         "max_tx_bytes": 98304,
         "max_block_cost": 1000000,
@@ -234,8 +234,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4593,
-        "stateful_cost": 20331,
+        "transaction_bytes": 4666,
+        "stateful_cost": 20346,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -243,20 +243,20 @@
           186
         ],
         "reduction_costs": [
-          136,
+          149,
           1354,
-          1043
+          1045
         ]
       }
     },
     {
       "case": "slot3.reject.replay_warrant_id",
-      "tx_id": "e721f9aec4400d31aaea624f7393f9daa5f70e749fa44f284ab49118b4b8e2af",
+      "tx_id": "66ffcec7f68bb2233b99c1c2ead0e72a8c9f75d1ded02cc5ad1ed333602edc8c",
       "height": 1934001,
       "expected": "reject",
       "passed": true,
-      "cost": 1179,
-      "unsigned_bytes": 4537,
+      "cost": 1194,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -46,
         "condition": false,
@@ -266,7 +266,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -285,7 +285,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -295,12 +295,12 @@
     },
     {
       "case": "slot3.frost_failover_pair_1_3",
-      "tx_id": "fb9dd5a234536645b1629f940fabc2d29fee9865b5e318d213112abcb3dc0711",
+      "tx_id": "2b5919978b1359c1d11953069c300aafd279e5daeeaa3661fefc7355244d9093",
       "height": 1934010,
       "expected": "accept",
       "passed": true,
-      "cost": 2542,
-      "unsigned_bytes": 4570,
+      "cost": 2553,
+      "unsigned_bytes": 4643,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -309,7 +309,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -318,7 +318,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1362,
+          "cost": 1361,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -327,7 +327,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1044,
+          "cost": 1043,
           "result": {
             "op": -45,
             "condition": true
@@ -336,9 +336,9 @@
       ],
       "verification": {
         "verified_costs": [
-          136,
-          1760,
-          1044
+          149,
+          1759,
+          1043
         ],
         "max_tx_bytes": 98304,
         "max_block_cost": 1000000,
@@ -348,8 +348,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4626,
-        "stateful_cost": 20340,
+        "transaction_bytes": 4699,
+        "stateful_cost": 20351,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -357,20 +357,20 @@
           185
         ],
         "reduction_costs": [
-          136,
-          1362,
-          1044
+          149,
+          1361,
+          1043
         ]
       }
     },
     {
       "case": "slot3.frost_failover_pair_2_3",
-      "tx_id": "8afc5f4ad872f330647b262b9009c73de639fcf4442aaa148bd6e55d08f8f6c6",
+      "tx_id": "86731905cafc3a6586be2cb9c75a364460f7e345d12a6cefeb6e9c16de540ff7",
       "height": 1934719,
       "expected": "accept",
       "passed": true,
-      "cost": 2542,
-      "unsigned_bytes": 4570,
+      "cost": 2557,
+      "unsigned_bytes": 4643,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -379,7 +379,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -388,7 +388,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1362,
+          "cost": 1363,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -397,7 +397,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1044,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -406,9 +406,9 @@
       ],
       "verification": {
         "verified_costs": [
-          136,
-          1760,
-          1044
+          149,
+          1761,
+          1045
         ],
         "max_tx_bytes": 98304,
         "max_block_cost": 1000000,
@@ -418,8 +418,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4626,
-        "stateful_cost": 20340,
+        "transaction_bytes": 4699,
+        "stateful_cost": 20355,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -427,20 +427,20 @@
           185
         ],
         "reduction_costs": [
-          136,
-          1362,
-          1044
+          149,
+          1363,
+          1045
         ]
       }
     },
     {
       "case": "slot3.reject.epoch_edge_reset_abuse",
-      "tx_id": "714a1fa7dbefa1e3ff612d28869b8fcc6366ef308e5f1ff26c2bc1a1b780de23",
+      "tx_id": "b18fcf37cda1249ae99a0821fa6ab6ce1c7378871e8afd6e645b7defa9375f20",
       "height": 1934721,
       "expected": "reject",
       "passed": true,
-      "cost": 2425,
-      "unsigned_bytes": 4606,
+      "cost": 2438,
+      "unsigned_bytes": 4679,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -449,7 +449,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -477,12 +477,12 @@
     },
     {
       "case": "slot3.reject.same_block_race_cap_breach",
-      "tx_id": "624c03511b1ccc6d079340e83d006ba793f06e145c422bfbc713c4472c031541",
+      "tx_id": "39474f1d69b6cdb91ea5dbdc1eb573f12d88c270f4f8664710c064fb8ede04e8",
       "height": 1934719,
       "expected": "reject",
       "passed": true,
-      "cost": 2431,
-      "unsigned_bytes": 4606,
+      "cost": 2444,
+      "unsigned_bytes": 4679,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -491,7 +491,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -519,12 +519,12 @@
     },
     {
       "case": "slot3.reject.breach_max_epoch_dispute_cap",
-      "tx_id": "d6152d4dfb3b5d5972636ef3335773018baa8ac96ab9a44f22b4332121417f76",
+      "tx_id": "b3f93399bc8d946b4255bf4cd3523acb4cacf52df210822f59e9d5cca1557f36",
       "height": 1934800,
       "expected": "reject",
       "passed": true,
-      "cost": 2425,
-      "unsigned_bytes": 4606,
+      "cost": 2438,
+      "unsigned_bytes": 4679,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -533,7 +533,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -561,12 +561,12 @@
     },
     {
       "case": "slot3.cooldown_reset_after_720",
-      "tx_id": "6624a39830d42d1369c798f70fce1aaf5f549e2ab2ba36a108914950c73c036b",
+      "tx_id": "e73cfd0556ffdc4a0163296d50c8686696eb01cf529a575a2e069f17a90de02c",
       "height": 1935439,
       "expected": "accept",
       "passed": true,
-      "cost": 2545,
-      "unsigned_bytes": 4606,
+      "cost": 2558,
+      "unsigned_bytes": 4679,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -575,7 +575,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -602,7 +602,7 @@
       ],
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1763,
           1044
         ],
@@ -614,8 +614,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4662,
-        "stateful_cost": 20343,
+        "transaction_bytes": 4735,
+        "stateful_cost": 20356,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -623,7 +623,7 @@
           185
         ],
         "reduction_costs": [
-          136,
+          149,
           1365,
           1044
         ]
@@ -631,12 +631,12 @@
     },
     {
       "case": "slot3.vault_rotate_hot_key",
-      "tx_id": "8eff3e2b6b7960cdd92ffb567e340469ff36df2501e2276322d7f719885ec020",
+      "tx_id": "95caa8c87e6dc2b1360ab49fc731e4bcc61ea5f2e9c27a19474519e0c1f36733",
       "height": 1935440,
       "expected": "accept",
       "passed": true,
       "cost": 426,
-      "unsigned_bytes": 1412,
+      "unsigned_bytes": 1485,
       "sigma_result": {
         "op": -51,
         "h": "0269f0008f489bc6eb05b21613d897b875ced490bd4fac456eae36fb183fbbad07"
@@ -664,7 +664,7 @@
           56
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 1524,
+        "transaction_bytes": 1597,
         "stateful_cost": 16227,
         "max_block_bytes": 524288,
         "extension_bytes": [
@@ -679,12 +679,12 @@
     },
     {
       "case": "slot3.hot_key_rotation_resilience",
-      "tx_id": "6cc6f4ce26b3c7295dfce96e57dcda287fef55ef68507a2144d4b163e0e4d223",
+      "tx_id": "3efd86b45b6e29adca2a461d5f8d424ba887633cc93cef4129613541f0c70349",
       "height": 1935445,
       "expected": "accept",
       "passed": true,
-      "cost": 2546,
-      "unsigned_bytes": 4605,
+      "cost": 2558,
+      "unsigned_bytes": 4678,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -693,7 +693,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -702,7 +702,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1366,
+          "cost": 1365,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -720,8 +720,8 @@
       ],
       "verification": {
         "verified_costs": [
-          136,
-          1764,
+          149,
+          1763,
           1044
         ],
         "max_tx_bytes": 98304,
@@ -732,8 +732,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4661,
-        "stateful_cost": 20344,
+        "transaction_bytes": 4734,
+        "stateful_cost": 20356,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -741,20 +741,20 @@
           185
         ],
         "reduction_costs": [
-          136,
-          1366,
+          149,
+          1365,
           1044
         ]
       }
     },
     {
       "case": "slot3.blind_warrant_role03_spend",
-      "tx_id": "7bfafb1c6db2123304dcb2b1171cb8ee67af3bbb01310dfcae2d1dc2603c7111",
+      "tx_id": "f594ee8e9961a0e06ab9acf27010f2b97dba60c89ef6bc5a6a4e4a913e001c95",
       "height": 1935450,
       "expected": "accept",
       "passed": true,
-      "cost": 2534,
-      "unsigned_bytes": 4534,
+      "cost": 2547,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -763,7 +763,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -772,7 +772,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -781,7 +781,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1045,
+          "cost": 1044,
           "result": {
             "op": -45,
             "condition": true
@@ -790,9 +790,9 @@
       ],
       "verification": {
         "verified_costs": [
-          136,
-          1751,
-          1045
+          149,
+          1752,
+          1044
         ],
         "max_tx_bytes": 98304,
         "max_block_cost": 1000000,
@@ -802,8 +802,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4590,
-        "stateful_cost": 20332,
+        "transaction_bytes": 4663,
+        "stateful_cost": 20345,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -811,19 +811,19 @@
           185
         ],
         "reduction_costs": [
-          136,
-          1353,
-          1045
+          149,
+          1354,
+          1044
         ]
       }
     },
     {
       "case": "slot3.reject.premature_cold_retire_rugpull",
-      "tx_id": "b204a67d7fc82cf194589c6f3a2530a0b7512444b1f28cfe1da66bbdef808de0",
+      "tx_id": "0696a0bf6fed9283ffec315ab260daf87ed82114eab74e7143b0bbdae19ee34c",
       "height": 1946159,
       "expected": "reject",
       "passed": true,
-      "cost": 197,
+      "cost": 210,
       "unsigned_bytes": 235,
       "sigma_result": {
         "op": -46,
@@ -833,7 +833,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 197,
+          "cost": 210,
           "result": {
             "op": -46,
             "condition": false
@@ -843,11 +843,11 @@
     },
     {
       "case": "slot3.cold_retire_after_due",
-      "tx_id": "c14f45331cdc850cbe4511045c76adcb7156d346eb4c75b4bd43bf3ec9d951f3",
+      "tx_id": "d67211eeedb3c8d227ae4535edf85395b69f22fe08fdcfd0c3b2fdf2e9d57c5f",
       "height": 1946160,
       "expected": "accept",
       "passed": true,
-      "cost": 227,
+      "cost": 236,
       "unsigned_bytes": 235,
       "sigma_result": {
         "op": -51,
@@ -857,7 +857,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 227,
+          "cost": 236,
           "result": {
             "op": -51,
             "h": "0269f0008f489bc6eb05b21613d897b875ced490bd4fac456eae36fb183fbbad07"
@@ -866,7 +866,7 @@
       ],
       "verification": {
         "verified_costs": [
-          625,
+          634,
           403
         ],
         "max_tx_bytes": 98304,
@@ -877,26 +877,26 @@
         ],
         "max_tx_cost": 4900000,
         "transaction_bytes": 347,
-        "stateful_cost": 15628,
+        "stateful_cost": 15637,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
           1
         ],
         "reduction_costs": [
-          227,
+          236,
           5
         ]
       }
     },
     {
       "case": "slot3.reject.sybil_merchant_warrant_burn",
-      "tx_id": "e6a7dc441964c9b158c41a713bf27395c1fc366d94337df4ac1a06190dea662d",
+      "tx_id": "abbfe6227d2a8d554c5a4caba3819a926d594b32b9184e6a53c1e65b1ce2d66e",
       "height": 1934002,
       "expected": "reject",
       "passed": true,
-      "cost": 1990,
-      "unsigned_bytes": 4537,
+      "cost": 2005,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -905,7 +905,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -923,7 +923,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -933,12 +933,12 @@
     },
     {
       "case": "slot3.reject.vault_live_32_overflow",
-      "tx_id": "c6ba29cbf64b1526860b522de6be65d8dc512dbbe3579a93e947c2fccd86f89d",
+      "tx_id": "5884e525ce032702166ad9d5bb90998c196e082b1998c5c19d1e17513aed8e8a",
       "height": 1934003,
       "expected": "reject",
       "passed": true,
-      "cost": 2302,
-      "unsigned_bytes": 4537,
+      "cost": 2335,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -947,7 +947,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 79,
+          "cost": 110,
           "result": {
             "op": -46,
             "condition": false
@@ -965,7 +965,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -975,11 +975,11 @@
     },
     {
       "case": "slot3.surge_route_prorata_pool",
-      "tx_id": "6d009bd4347d51294d33ae0f3937f9242d0213b1a9e3d24c7fa8ece3b6cbb61d",
+      "tx_id": "d4fc22d9d186d8f3dc05482baf18bd2fce9130c233ac32e5b9ca4800667fb0b4",
       "height": 1934020,
       "expected": "accept",
       "passed": true,
-      "cost": 2734,
+      "cost": 2747,
       "unsigned_bytes": 5089,
       "sigma_result": {
         "op": -45,
@@ -989,7 +989,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -998,7 +998,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1554,
+          "cost": 1555,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -1007,7 +1007,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1044,
+          "cost": 1043,
           "result": {
             "op": -45,
             "condition": true
@@ -1016,9 +1016,9 @@
       ],
       "verification": {
         "verified_costs": [
-          136,
-          1952,
-          1044
+          149,
+          1953,
+          1043
         ],
         "max_tx_bytes": 98304,
         "max_block_cost": 1000000,
@@ -1029,7 +1029,7 @@
         ],
         "max_tx_cost": 4900000,
         "transaction_bytes": 5145,
-        "stateful_cost": 20532,
+        "stateful_cost": 20545,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -1037,19 +1037,19 @@
           187
         ],
         "reduction_costs": [
-          136,
-          1554,
-          1044
+          149,
+          1555,
+          1043
         ]
       }
     },
     {
       "case": "slot3.surge_underreserved_zero_immpay",
-      "tx_id": "56dcec9eb3133540de8a6e120ba771b0a6ec3ae978ca3dcf86c8abdd2ea4df0c",
+      "tx_id": "db1d6051eb9c761a04ca7f0f19ed1f761a2be79913d0df1c9daaeedf6d8e36bc",
       "height": 1934021,
       "expected": "accept",
       "passed": true,
-      "cost": 2732,
+      "cost": 2745,
       "unsigned_bytes": 5087,
       "sigma_result": {
         "op": -45,
@@ -1059,7 +1059,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -1068,7 +1068,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1552,
+          "cost": 1553,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -1077,7 +1077,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1044,
+          "cost": 1043,
           "result": {
             "op": -45,
             "condition": true
@@ -1086,9 +1086,9 @@
       ],
       "verification": {
         "verified_costs": [
-          136,
-          1950,
-          1044
+          149,
+          1951,
+          1043
         ],
         "max_tx_bytes": 98304,
         "max_block_cost": 1000000,
@@ -1099,7 +1099,7 @@
         ],
         "max_tx_cost": 4900000,
         "transaction_bytes": 5143,
-        "stateful_cost": 20530,
+        "stateful_cost": 20543,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -1107,15 +1107,15 @@
           187
         ],
         "reduction_costs": [
-          136,
-          1552,
-          1044
+          149,
+          1553,
+          1043
         ]
       }
     },
     {
       "case": "slot3.surge_pool_register_dark_bill",
-      "tx_id": "15dc3f9ca185afe8067a34d245814931a18f1d534a645c4e647d6451885ab305",
+      "tx_id": "6d9020822642313086c9a2c89631bc13a5b9a7adead2a0c8d6112673eeb39910",
       "height": 1951200,
       "expected": "accept",
       "passed": true,
@@ -1181,7 +1181,7 @@
     },
     {
       "case": "slot3.surge_pool_settle_with_dark_bill",
-      "tx_id": "060d505aec03868bb74b58db552b7eb100f8970cff08debaa63e7dfabc3ef8ce",
+      "tx_id": "0364020a6a2b8645d9bb12d996165fa5a506bde928a6019754254ec1c025c6bc",
       "height": 1953360,
       "expected": "accept",
       "passed": true,
@@ -1229,11 +1229,11 @@
     },
     {
       "case": "slot3.multi_warrant_surge.alice_w1_branch_b",
-      "tx_id": "c67fe323e51be103124576494e119f869e82d2661a760a8235371efa92bbb907",
+      "tx_id": "1c82fdf6b0767ee96e815a096229660608698d1c0c27b04aad54dfe25854b7a5",
       "height": 1934030,
       "expected": "accept",
       "passed": true,
-      "cost": 2725,
+      "cost": 2739,
       "unsigned_bytes": 5088,
       "sigma_result": {
         "op": -45,
@@ -1243,7 +1243,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -1252,7 +1252,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1546,
+          "cost": 1547,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -1270,8 +1270,8 @@
       ],
       "verification": {
         "verified_costs": [
-          136,
-          1944,
+          149,
+          1945,
           1043
         ],
         "max_tx_bytes": 98304,
@@ -1283,7 +1283,7 @@
         ],
         "max_tx_cost": 4900000,
         "transaction_bytes": 5144,
-        "stateful_cost": 20523,
+        "stateful_cost": 20537,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -1291,15 +1291,15 @@
           187
         ],
         "reduction_costs": [
-          136,
-          1546,
+          149,
+          1547,
           1043
         ]
       }
     },
     {
       "case": "slot3.multi_warrant_surge.reject_early_treasury_sweep",
-      "tx_id": "3ab8c3f8358175e3fed102e33f68a20783f5430781dbf0819d4071c765aa656d",
+      "tx_id": "edbb31df5597d4bdaa81c4e3a85cb38614f7ce4313426dccce759e7dce460383",
       "height": 1951200,
       "expected": "reject",
       "passed": true,
@@ -1323,7 +1323,7 @@
     },
     {
       "case": "slot3.multi_warrant_surge.bob_w2_branch_c_register",
-      "tx_id": "41597b395f7636de2accb66229819d1547cf9c7a396ae93d4c526ecc9ef43106",
+      "tx_id": "c95f980896ea4f74c263f04e6b2f47ebe08cd242ba2f340f1c055616388b215c",
       "height": 1934035,
       "expected": "accept",
       "passed": true,
@@ -1393,7 +1393,7 @@
     },
     {
       "case": "slot3.multi_warrant_surge.reject_bob_replay",
-      "tx_id": "90210165fafd25671130caf844af92444d04ffad439fe7502efd22ced9ca1009",
+      "tx_id": "7ea6dea17c87f56790fe20ff015a3f0119fbfdb43f1234ca32b0f45ecb18a665",
       "height": 1934036,
       "expected": "reject",
       "passed": true,
@@ -1436,7 +1436,7 @@
     },
     {
       "case": "slot3.multi_warrant_surge.settle_both_alice_and_bob",
-      "tx_id": "8136a2d95daa156b84c21ccb46c1831c257d7f97af6a00f229b7a3e2d5ad4812",
+      "tx_id": "8b882ca1248a9d8b3858571403f50ffa1abe376ae983c143c92d7368aad11847",
       "height": 1953360,
       "expected": "accept",
       "passed": true,
@@ -1484,7 +1484,7 @@
     },
     {
       "case": "slot3.multi_warrant_surge.extreme_surge_senior_clamp_no_deadlock",
-      "tx_id": "7df4b3b38651cb2a231f8d2cb3afac296d5a6b7930f2ad094fd39fc713dce206",
+      "tx_id": "846d25cc67f397dac5e015b9b356ecbdbbb138bb1e8a2f7b55fd4e3f6cd72882",
       "height": 1953360,
       "expected": "accept",
       "passed": true,
@@ -1532,11 +1532,11 @@
     },
     {
       "case": "slot3.option_freeze.hybrid_vault_freeze",
-      "tx_id": "946dcd1edf9a300545021b9faea60ea9858786b32065074d9f03349a3138b61f",
+      "tx_id": "bbc56e8b900286d11b63866e04e88638c12e92bd15b379aad3c84616a1e46346",
       "height": 1944000,
       "expected": "accept",
       "passed": true,
-      "cost": 664,
+      "cost": 677,
       "unsigned_bytes": 2805,
       "sigma_result": {
         "op": -45,
@@ -1546,7 +1546,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 127,
+          "cost": 140,
           "result": {
             "op": -45,
             "condition": true
@@ -1573,7 +1573,7 @@
       ],
       "verification": {
         "verified_costs": [
-          127,
+          140,
           1334,
           403
         ],
@@ -1586,7 +1586,7 @@
         ],
         "max_tx_cost": 4900000,
         "transaction_bytes": 2973,
-        "stateful_cost": 18964,
+        "stateful_cost": 18977,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -1594,7 +1594,7 @@
           1
         ],
         "reduction_costs": [
-          127,
+          140,
           537,
           5
         ]
@@ -1602,7 +1602,7 @@
     },
     {
       "case": "slot3.option_freeze.warrant_branch_c_on_frozen_pool",
-      "tx_id": "dcdf96fa4800e2318a12cd7fc014e767f25206ca0a699bc1d88fafbc9759658c",
+      "tx_id": "77af14289798cd0291f3c4cdeccc148817cb2e95cfd25da7ee73cfb6004f183a",
       "height": 1944010,
       "expected": "accept",
       "passed": true,
@@ -1672,12 +1672,12 @@
     },
     {
       "case": "slot3.reject.expired_warrant",
-      "tx_id": "47ff7919f994b61782787d4ce7220704758e7d34211fbf5d7dfd23ca4cb59cb1",
+      "tx_id": "16395d5bbc693f537666c3fe41b5213698c0391f1dcbada4b34972ac8f5848ac",
       "height": 1934501,
       "expected": "reject",
       "passed": true,
-      "cost": 2040,
-      "unsigned_bytes": 4537,
+      "cost": 2055,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -1686,7 +1686,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -1704,7 +1704,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -1714,12 +1714,12 @@
     },
     {
       "case": "slot3.reject.substituted_predicate_hash",
-      "tx_id": "1660e7c704288f00d83b4164581662a03e2836fd5c129b9f05d4d32ae7b4defe",
+      "tx_id": "9a3e97a3c1f6864965106576cfa9dcc5f01cb631a7c0c8e5387df97d1b1588cf",
       "height": 1934000,
       "expected": "reject",
       "passed": true,
-      "cost": 2002,
-      "unsigned_bytes": 4537,
+      "cost": 2016,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -1728,7 +1728,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -1737,7 +1737,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 823,
+          "cost": 822,
           "result": {
             "op": -46,
             "condition": false
@@ -1746,7 +1746,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -1756,12 +1756,12 @@
     },
     {
       "case": "slot3.reject.mismatched_pred_r4_cross_warrant",
-      "tx_id": "409a0b6f4ab202860d666e4288d7384e7849d680a5f06c9323ef2f9e74f42ec5",
+      "tx_id": "22c09ee5b8c3a0c52a11a448318d5b97724824fb220c4f0fb1ebdff6f458c051",
       "height": 1934000,
       "expected": "reject",
       "passed": true,
-      "cost": 1990,
-      "unsigned_bytes": 4535,
+      "cost": 2004,
+      "unsigned_bytes": 4608,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -1770,7 +1770,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -1779,7 +1779,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 811,
+          "cost": 810,
           "result": {
             "op": -46,
             "condition": false
@@ -1788,7 +1788,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -1798,12 +1798,12 @@
     },
     {
       "case": "slot3.reject.mismatched_pred_r5_cross_vault",
-      "tx_id": "d4eb19fa072e8754964c5c7a92a37e4fba474c3ea1e3ccdc5f58584ca0725ab8",
+      "tx_id": "173bc65607115fdb2ba9062d376485c1ff24ebb27c97b5decaf71548013cdf60",
       "height": 1934000,
       "expected": "reject",
       "passed": true,
-      "cost": 1082,
-      "unsigned_bytes": 4537,
+      "cost": 1095,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -1812,7 +1812,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -1840,12 +1840,12 @@
     },
     {
       "case": "slot3.reject.forged_frost_signature",
-      "tx_id": "720d8ba89c1373660b6f969e948d09c21350e776c5ff501143b205d64e584105",
+      "tx_id": "ee3624adf1142b53d7a22e8217b66b02832d44b24f3f06e223f0fe03486b61c2",
       "height": 1934000,
       "expected": "reject",
       "passed": true,
-      "cost": 1755,
-      "unsigned_bytes": 4537,
+      "cost": 1770,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -1854,7 +1854,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -1872,7 +1872,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -1882,12 +1882,12 @@
     },
     {
       "case": "slot3.reject.identity_0x00_claimant_pk",
-      "tx_id": "6ab921df457285ea8fe712b0743aed01c9dd0d7d305342c0098af9cdb13f06bc",
+      "tx_id": "1029786bc3656dd27b53f15872d4c781f691ab893b92408aee446739fe87b300",
       "height": 1934000,
       "expected": "reject",
       "passed": true,
-      "cost": 1663,
-      "unsigned_bytes": 4537,
+      "cost": 1677,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -1896,7 +1896,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -1905,7 +1905,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 484,
+          "cost": 483,
           "result": {
             "op": -46,
             "condition": false
@@ -1914,7 +1914,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -1924,12 +1924,12 @@
     },
     {
       "case": "slot3.reject.identity_0x00_sig_nonce",
-      "tx_id": "578e09015b69a7e7c3c8e2350b180c50646d6903d5497046b10ec11693dfd4ab",
+      "tx_id": "69f61189919e769671f830ebf0709394577d2fe19cec4d403782f5923bbbc2df",
       "height": 1934000,
       "expected": "reject",
       "passed": true,
-      "cost": 1680,
-      "unsigned_bytes": 4537,
+      "cost": 1695,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -1938,7 +1938,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -1956,48 +1956,6 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ]
-    },
-    {
-      "case": "slot3.reject.payout_above_cap",
-      "tx_id": "bedfe0c893e82298702082c9941a09b75f5a9762c89cff208ebdf4e24eaa1da2",
-      "height": 1934000,
-      "expected": "reject",
-      "passed": true,
-      "cost": 2087,
-      "unsigned_bytes": 4538,
-      "sigma_result": {
-        "op": -46,
-        "condition": false
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 906,
-          "result": {
-            "op": -46,
-            "condition": false
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_agent_mandate_breach.es",
           "cost": 1045,
           "result": {
             "op": -45,
@@ -2007,13 +1965,13 @@
       ]
     },
     {
-      "case": "slot3.reject.box_stuffing_r9_mod",
-      "tx_id": "606e575b3f12738a7fd1cf55b83ed2d68eab98993a0785d2aa06752b18b9f5a0",
+      "case": "slot3.reject.payout_above_cap",
+      "tx_id": "a5b4d89b665debbb3d15d60f5409bed61ef2950c1d0570ac5337601ece10e243",
       "height": 1934000,
       "expected": "reject",
       "passed": true,
-      "cost": 2398,
-      "unsigned_bytes": 4820,
+      "cost": 2100,
+      "unsigned_bytes": 4611,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2022,7 +1980,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2031,49 +1989,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1219,
-          "result": {
-            "op": -46,
-            "condition": false
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ]
-    },
-    {
-      "case": "slot3.reject.box_stuffing_r9_pool",
-      "tx_id": "2c1887f716f7201683e0ca92610b703560e3552e1af28427964ea16db9ff1168",
-      "height": 1934020,
-      "expected": "reject",
-      "passed": true,
-      "cost": 2624,
-      "unsigned_bytes": 5372,
-      "sigma_result": {
-        "op": -46,
-        "condition": false
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1444,
+          "cost": 907,
           "result": {
             "op": -46,
             "condition": false
@@ -2091,13 +2007,13 @@
       ]
     },
     {
-      "case": "slot3.reject.partial_drain_griefing",
-      "tx_id": "c52768c88d6877ce3d70904d051fa943ba8c333079078b34ea19187f60218e60",
+      "case": "slot3.reject.box_stuffing_r9_mod",
+      "tx_id": "0219242ddcbab90cf235274bb83ac19c65569e42719eaf5549ba562f0732c8f8",
       "height": 1934000,
       "expected": "reject",
       "passed": true,
-      "cost": 2034,
-      "unsigned_bytes": 4532,
+      "cost": 2414,
+      "unsigned_bytes": 4893,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2106,7 +2022,91 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1220,
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_agent_mandate_breach.es",
+          "cost": 1045,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "slot3.reject.box_stuffing_r9_pool",
+      "tx_id": "c6cc7af490bc0c5d7393406599788334930c45db3d67c364f39071c3bb871429",
+      "height": 1934020,
+      "expected": "reject",
+      "passed": true,
+      "cost": 2637,
+      "unsigned_bytes": 5372,
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1445,
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_agent_mandate_breach.es",
+          "cost": 1043,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "slot3.reject.partial_drain_griefing",
+      "tx_id": "fe70498de3631aa0f8ac8e5beb952b911aea305b3f4d024aa47883b4c6f1e54e",
+      "height": 1934000,
+      "expected": "reject",
+      "passed": true,
+      "cost": 2049,
+      "unsigned_bytes": 4605,
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2124,7 +2124,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -2134,12 +2134,12 @@
     },
     {
       "case": "slot3.reject.fake_sidecar_token",
-      "tx_id": "2bd9c00e97ef2352cbbd2927d13d1663467c1abcbca95653b5a6c7ccf30e5333",
+      "tx_id": "d92b39df48d39173a43e11c8c8686044d1fa505243bb6faccd4bd632efa40231",
       "height": 1934000,
       "expected": "reject",
       "passed": true,
-      "cost": 1379,
-      "unsigned_bytes": 4569,
+      "cost": 1394,
+      "unsigned_bytes": 4642,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2148,7 +2148,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2166,7 +2166,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -2176,12 +2176,12 @@
     },
     {
       "case": "slot3.reject.drain_below_live_bill_floor",
-      "tx_id": "81bb1ebf5c736a96be25a70eb040e514e690e32bb8fad8e2dea4af011b8416ed",
+      "tx_id": "07fe08588c063bf55337cad57b0708125b0c81edcb9727cdb2de962208892a53",
       "height": 1934000,
       "expected": "reject",
       "passed": true,
-      "cost": 2425,
-      "unsigned_bytes": 4537,
+      "cost": 2440,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2190,7 +2190,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2208,7 +2208,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -2218,12 +2218,12 @@
     },
     {
       "case": "slot3.reject.sentinel_zero_warrant_id",
-      "tx_id": "3fb1bdaa963255d2a6168a48bceb20239ce4bc002d72d34c58b3b2e338835f29",
+      "tx_id": "e2beed5601330fcae13d16129b30c46da03a6bb51b58acd7eedf776ad0bc6831",
       "height": 1934000,
       "expected": "reject",
       "passed": true,
-      "cost": 2012,
-      "unsigned_bytes": 4537,
+      "cost": 2027,
+      "unsigned_bytes": 4610,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2232,7 +2232,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2250,7 +2250,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1043,
+          "cost": 1045,
           "result": {
             "op": -45,
             "condition": true
@@ -2260,12 +2260,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.pos.cap_breach_2_receipts",
-      "tx_id": "04474b7596a6354ee840dd0427429a66f360820405f32a4ba222f2d9122975fb",
+      "tx_id": "528e14677408ee48f6c9a4242b0cd8506918fcc609ef1d90350cb5ea0d49489b",
       "height": 1934100,
       "expected": "accept",
       "passed": true,
-      "cost": 2535,
-      "unsigned_bytes": 4534,
+      "cost": 2547,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -2274,7 +2274,220 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1353,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_agent_mandate_breach.es",
+          "cost": 1045,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "predicate": "pred_agent_mandate_breach.es",
+      "verification": {
+        "verified_costs": [
+          149,
+          1751,
+          1045
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4663,
+        "stateful_cost": 20345,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          263,
+          185
+        ],
+        "reduction_costs": [
+          149,
+          1353,
+          1045
+        ]
+      }
+    },
+    {
+      "case": "pred_agent_mandate_breach.pos.cap_breach_3_receipts",
+      "tx_id": "254e103b3a0c1563e7ea036a7fadbb7cb8f2f216ba72a8c8f59a927f82943910",
+      "height": 1934101,
+      "expected": "accept",
+      "passed": true,
+      "cost": 2949,
+      "unsigned_bytes": 4694,
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1353,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_agent_mandate_breach.es",
+          "cost": 1447,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "predicate": "pred_agent_mandate_breach.es",
+      "verification": {
+        "verified_costs": [
+          149,
+          1751,
+          1447
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4750,
+        "stateful_cost": 20747,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          263,
+          272
+        ],
+        "reduction_costs": [
+          149,
+          1353,
+          1447
+        ]
+      }
+    },
+    {
+      "case": "pred_agent_mandate_breach.pos.cap_breach_4_receipts",
+      "tx_id": "75c4efd9dac9aa8e9eb8973e5a7e73dc0fc9089639d4e87943eef446876b1dca",
+      "height": 1934102,
+      "expected": "accept",
+      "passed": true,
+      "cost": 3355,
+      "unsigned_bytes": 4781,
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1353,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_agent_mandate_breach.es",
+          "cost": 1853,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "predicate": "pred_agent_mandate_breach.es",
+      "verification": {
+        "verified_costs": [
+          149,
+          1751,
+          1853
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4837,
+        "stateful_cost": 21153,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          263,
+          359
+        ],
+        "reduction_costs": [
+          149,
+          1353,
+          1853
+        ]
+      }
+    },
+    {
+      "case": "pred_agent_mandate_breach.pos.cap_breach_partial_claim",
+      "tx_id": "66f30a6dbd6d4dc97e968e494d984824fcf0fb662a8d0c763b8c695a7ed78f88",
+      "height": 1934103,
+      "expected": "accept",
+      "passed": true,
+      "cost": 2548,
+      "unsigned_bytes": 4607,
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2302,7 +2515,7 @@
       "predicate": "pred_agent_mandate_breach.es",
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1752,
           1045
         ],
@@ -2314,8 +2527,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4590,
-        "stateful_cost": 20333,
+        "transaction_bytes": 4663,
+        "stateful_cost": 20346,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -2323,233 +2536,20 @@
           185
         ],
         "reduction_costs": [
-          136,
+          149,
           1354,
           1045
-        ]
-      }
-    },
-    {
-      "case": "pred_agent_mandate_breach.pos.cap_breach_3_receipts",
-      "tx_id": "771b9d962607578d3387dd72a953cd4826913592e2c16abdba109f50a711ff01",
-      "height": 1934101,
-      "expected": "accept",
-      "passed": true,
-      "cost": 2939,
-      "unsigned_bytes": 4621,
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1354,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_agent_mandate_breach.es",
-          "cost": 1449,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "predicate": "pred_agent_mandate_breach.es",
-      "verification": {
-        "verified_costs": [
-          136,
-          1752,
-          1449
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 4677,
-        "stateful_cost": 20737,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          263,
-          272
-        ],
-        "reduction_costs": [
-          136,
-          1354,
-          1449
-        ]
-      }
-    },
-    {
-      "case": "pred_agent_mandate_breach.pos.cap_breach_4_receipts",
-      "tx_id": "843cf0e9d6add764e4b25572c8c6be5689be66c61501a2718f338ef537d7a507",
-      "height": 1934102,
-      "expected": "accept",
-      "passed": true,
-      "cost": 3344,
-      "unsigned_bytes": 4708,
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1354,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_agent_mandate_breach.es",
-          "cost": 1854,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "predicate": "pred_agent_mandate_breach.es",
-      "verification": {
-        "verified_costs": [
-          136,
-          1752,
-          1854
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 4764,
-        "stateful_cost": 21142,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          263,
-          359
-        ],
-        "reduction_costs": [
-          136,
-          1354,
-          1854
-        ]
-      }
-    },
-    {
-      "case": "pred_agent_mandate_breach.pos.cap_breach_partial_claim",
-      "tx_id": "bb1a90bdc79c6e708075f5997e1ed7004835c5f8abdb02a0e4ffa5dd5f66efe2",
-      "height": 1934103,
-      "expected": "accept",
-      "passed": true,
-      "cost": 2533,
-      "unsigned_bytes": 4534,
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_agent_mandate_breach.es",
-          "cost": 1044,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "predicate": "pred_agent_mandate_breach.es",
-      "verification": {
-        "verified_costs": [
-          136,
-          1751,
-          1044
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 4590,
-        "stateful_cost": 20331,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          263,
-          185
-        ],
-        "reduction_costs": [
-          136,
-          1353,
-          1044
         ]
       }
     },
     {
       "case": "pred_agent_mandate_breach.pos.equivocation_conflicting_amount",
-      "tx_id": "cc7a4e460e468984dac62e5db911bd1c6914b9d72f635c146e3e44f7723465b2",
+      "tx_id": "8642f91a1076f86f6ca6bf33bb024d758b0657468f09b3d6d96800e477e364e6",
       "height": 1934104,
       "expected": "accept",
       "passed": true,
-      "cost": 2550,
-      "unsigned_bytes": 4534,
+      "cost": 2563,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -2558,7 +2558,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2586,7 +2586,7 @@
       "predicate": "pred_agent_mandate_breach.es",
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1751,
           1061
         ],
@@ -2598,8 +2598,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4590,
-        "stateful_cost": 20348,
+        "transaction_bytes": 4663,
+        "stateful_cost": 20361,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -2607,7 +2607,7 @@
           185
         ],
         "reduction_costs": [
-          136,
+          149,
           1353,
           1061
         ]
@@ -2615,12 +2615,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.pos.equivocation_conflicting_merchant",
-      "tx_id": "8632605a8fff811d3180c37763ceeb9328be914a050741389bd9ff794d902492",
+      "tx_id": "f844e2a1918c5875b6a95bb3e18955bf9dac607a8f32411502694ebd83e91638",
       "height": 1934105,
       "expected": "accept",
       "passed": true,
-      "cost": 2556,
-      "unsigned_bytes": 4534,
+      "cost": 2569,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -2629,7 +2629,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2657,7 +2657,7 @@
       "predicate": "pred_agent_mandate_breach.es",
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1752,
           1066
         ],
@@ -2669,8 +2669,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4590,
-        "stateful_cost": 20354,
+        "transaction_bytes": 4663,
+        "stateful_cost": 20367,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -2678,7 +2678,7 @@
           185
         ],
         "reduction_costs": [
-          136,
+          149,
           1354,
           1066
         ]
@@ -2686,12 +2686,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.neg.within_spend_cap",
-      "tx_id": "09dd917fe8f1bd1425e2175358e92ddf35af02b7abb2bd010c5f297f292cae0c",
+      "tx_id": "d6e33903a2f71fbfeabec37c2adcf45a4de0efaed4fba034c317d591b1360279",
       "height": 1934200,
       "expected": "reject",
       "passed": true,
-      "cost": 2543,
-      "unsigned_bytes": 4534,
+      "cost": 2556,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2700,7 +2700,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2729,12 +2729,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.neg.duplicate_identical_receipt",
-      "tx_id": "bc7599ab908927da65205ea09da428d288033341a8288287c430fb1470e29db7",
+      "tx_id": "ba7b15cefb3daf505ddd499dfb022257183832dcf0198303e021d17e58faf2d5",
       "height": 1934200,
       "expected": "reject",
       "passed": true,
-      "cost": 2549,
-      "unsigned_bytes": 4534,
+      "cost": 2562,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2743,7 +2743,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2772,12 +2772,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.neg.descending_sequences",
-      "tx_id": "f192f176e9d9de8355d60ab53fdec8f44f13d96fedca5869174f3c8548b3d957",
+      "tx_id": "7f43fb387518db7f3274435fe3100fbc2008506fda468f77153481ab346d2c81",
       "height": 1934200,
       "expected": "reject",
       "passed": true,
-      "cost": 2539,
-      "unsigned_bytes": 4534,
+      "cost": 2553,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2786,7 +2786,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2804,7 +2804,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1050,
+          "cost": 1051,
           "result": {
             "op": -46,
             "condition": false
@@ -2815,12 +2815,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.neg.payout_exceeds_breach_loss",
-      "tx_id": "92b60eecbad9f719fb87048a9bcbea316fa2765471f4b7fbf6adcaa85f654fee",
+      "tx_id": "29fae1d5ff038a439d4661f43603f295eee3bf3236ae35998b09913a25b47b58",
       "height": 1934200,
       "expected": "reject",
       "passed": true,
-      "cost": 2548,
-      "unsigned_bytes": 4534,
+      "cost": 2561,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2829,7 +2829,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2858,12 +2858,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.neg.single_receipt_batch",
-      "tx_id": "421f3e6dbc97603dc0428d3d1b81ea523ce5d78469ba897bb85be232660b2e90",
+      "tx_id": "3746d4c6e51a9228d56988181c8e065b91f25366d07f9e0f7d8d6383c434395f",
       "height": 1934200,
       "expected": "reject",
       "passed": true,
-      "cost": 1611,
-      "unsigned_bytes": 4446,
+      "cost": 1624,
+      "unsigned_bytes": 4519,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2872,7 +2872,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2901,12 +2901,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.neg.five_receipt_batch",
-      "tx_id": "0db66897efc42906689bf126b52e75aecaa648e6d5bd81fef459437c58b374e7",
+      "tx_id": "ec96d7e33fd17120561a776c264f439d47f796d71d352d49afdbd97ded7ef2dd",
       "height": 1934200,
       "expected": "reject",
       "passed": true,
-      "cost": 1615,
-      "unsigned_bytes": 4795,
+      "cost": 1627,
+      "unsigned_bytes": 4868,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2915,7 +2915,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2924,7 +2924,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1354,
+          "cost": 1353,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -2944,12 +2944,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.neg.forged_agent_sig",
-      "tx_id": "14daa9250ab4d217bde7b2e6b60c69f3ea6b1ee8f4528f5a406e0a5d7a8307de",
+      "tx_id": "cba9fbda0f948ae89158d0fa55d8d7e96ca78b4f40c34f89a14218c0ece4ed33",
       "height": 1934200,
       "expected": "reject",
       "passed": true,
-      "cost": 2498,
-      "unsigned_bytes": 4534,
+      "cost": 2512,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -2958,7 +2958,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -2976,7 +2976,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 1008,
+          "cost": 1009,
           "result": {
             "op": -46,
             "condition": false
@@ -2987,12 +2987,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.neg.wrong_agent_key",
-      "tx_id": "dbd79e2958f94802db765196ebc53c963af7a779266c06c4c68418532637d32c",
+      "tx_id": "685690e12286ff264c6b195c1675ad34d1c487c6dd4c88e1680db743b611a6ba",
       "height": 1934201,
       "expected": "reject",
       "passed": true,
-      "cost": 1903,
-      "unsigned_bytes": 4534,
+      "cost": 1915,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3001,7 +3001,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3010,7 +3010,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1354,
+          "cost": 1353,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -3030,12 +3030,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.neg.zero_receipt_amount",
-      "tx_id": "152fd7b3769f231182fe9a3d45546b27cb5d78adba7344eb30013efa8d458614",
+      "tx_id": "4f5c38f8fc6a945c0e71ba76fcc3d73cf62ff93e6b0dff94bc6b04c462c58ace",
       "height": 1934200,
       "expected": "reject",
       "passed": true,
-      "cost": 1864,
-      "unsigned_bytes": 4530,
+      "cost": 1878,
+      "unsigned_bytes": 4603,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3044,7 +3044,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3053,7 +3053,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -3073,12 +3073,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.neg.subject_warrant_hash_mismatch",
-      "tx_id": "9d826d1943acbe4d1f993086e523c733b227a738ede481c546039db3a76d3c5d",
+      "tx_id": "39fdcb5d0202341a6e4cc4b1f6560bfabd0d4ddab173155797dca18f1aed6f8b",
       "height": 1934200,
       "expected": "reject",
       "passed": true,
-      "cost": 1570,
-      "unsigned_bytes": 4534,
+      "cost": 1584,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3087,7 +3087,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3105,7 +3105,7 @@
         {
           "index": 2,
           "script": "pred_agent_mandate_breach.es",
-          "cost": 623,
+          "cost": 624,
           "result": {
             "op": -46,
             "condition": false
@@ -3116,12 +3116,12 @@
     },
     {
       "case": "pred_agent_mandate_breach.neg.equivocation_overclaim",
-      "tx_id": "c5832bb38878493b0f2d10e8f16d8d7f004fdcb7bc6dffd3dac786560a35664b",
+      "tx_id": "77ad36bc789d4ff70ba9754db55861994f2b1626bdb092362e8fd232eacadbb9",
       "height": 1934200,
       "expected": "reject",
       "passed": true,
-      "cost": 2551,
-      "unsigned_bytes": 4534,
+      "cost": 2564,
+      "unsigned_bytes": 4607,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3130,7 +3130,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3159,12 +3159,12 @@
     },
     {
       "case": "pred_btc_non_delivery.pos.otc_6conf_108b",
-      "tx_id": "62e19303f230f881ec41300d6a47e94d0bbc8ebf4cd971f4e98d254ee92d38cc",
+      "tx_id": "15172460a9ade6ea6f31b22df3f1c9145d4e1e47408d32af146b6de7f50eb913",
       "height": 1934300,
       "expected": "accept",
       "passed": true,
-      "cost": 1867,
-      "unsigned_bytes": 4581,
+      "cost": 1880,
+      "unsigned_bytes": 4654,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -3173,7 +3173,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3201,7 +3201,7 @@
       "predicate": "pred_btc_non_delivery.es",
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1751,
           378
         ],
@@ -3213,8 +3213,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4637,
-        "stateful_cost": 19865,
+        "transaction_bytes": 4710,
+        "stateful_cost": 19878,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -3222,7 +3222,7 @@
           166
         ],
         "reduction_costs": [
-          136,
+          149,
           1353,
           378
         ]
@@ -3230,12 +3230,12 @@
     },
     {
       "case": "pred_btc_non_delivery.pos.lightning_submarine_144conf",
-      "tx_id": "9fb92d37d68dce54097dfe7acaef846e39b78459ae607a26073aa68a4e83d117",
+      "tx_id": "ec2a29edc3921cf89699dbc85d54b4fd84c43c9a86c465ec3ec29d4be2e33ebb",
       "height": 1934301,
       "expected": "accept",
       "passed": true,
-      "cost": 1868,
-      "unsigned_bytes": 4581,
+      "cost": 1880,
+      "unsigned_bytes": 4654,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -3244,7 +3244,78 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1353,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_btc_non_delivery.es",
+          "cost": 378,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "predicate": "pred_btc_non_delivery.es",
+      "verification": {
+        "verified_costs": [
+          149,
+          1751,
+          378
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4710,
+        "stateful_cost": 19878,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          264,
+          166
+        ],
+        "reduction_costs": [
+          149,
+          1353,
+          378
+        ]
+      }
+    },
+    {
+      "case": "pred_btc_non_delivery.pos.taproot_ptlc_partial_cover",
+      "tx_id": "44fe52c5a814108b93e6f78c715b9e65ccb4679d9d9ccad3c05388302936d2e3",
+      "height": 1934302,
+      "expected": "accept",
+      "passed": true,
+      "cost": 1881,
+      "unsigned_bytes": 4652,
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3272,7 +3343,7 @@
       "predicate": "pred_btc_non_delivery.es",
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1752,
           378
         ],
@@ -3284,79 +3355,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4637,
-        "stateful_cost": 19866,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          264,
-          166
-        ],
-        "reduction_costs": [
-          136,
-          1354,
-          378
-        ]
-      }
-    },
-    {
-      "case": "pred_btc_non_delivery.pos.taproot_ptlc_partial_cover",
-      "tx_id": "544acb013a15c9ba55427eb51142365665c3e8fde24a6b8211998231682860a0",
-      "height": 1934302,
-      "expected": "accept",
-      "passed": true,
-      "cost": 1867,
-      "unsigned_bytes": 4579,
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_btc_non_delivery.es",
-          "cost": 378,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "predicate": "pred_btc_non_delivery.es",
-      "verification": {
-        "verified_costs": [
-          136,
-          1751,
-          378
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 4635,
-        "stateful_cost": 19865,
+        "transaction_bytes": 4708,
+        "stateful_cost": 19879,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -3364,20 +3364,20 @@
           166
         ],
         "reduction_costs": [
-          136,
-          1353,
+          149,
+          1354,
           378
         ]
       }
     },
     {
       "case": "pred_btc_non_delivery.pos.legacy_96b_canary_record",
-      "tx_id": "cd6f13ed909f547ec0bba80c63866882ace62b2158214e8c06c2121cae2c63a5",
+      "tx_id": "e50ab7e36b08306604e8056298d315f2e782250c9b6cbf441617682f75e507ad",
       "height": 1934303,
       "expected": "accept",
       "passed": true,
-      "cost": 1868,
-      "unsigned_bytes": 4567,
+      "cost": 1882,
+      "unsigned_bytes": 4640,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -3386,7 +3386,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3395,7 +3395,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -3414,8 +3414,8 @@
       "predicate": "pred_btc_non_delivery.es",
       "verification": {
         "verified_costs": [
-          136,
-          1751,
+          149,
+          1752,
           379
         ],
         "max_tx_bytes": 98304,
@@ -3426,8 +3426,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4623,
-        "stateful_cost": 19866,
+        "transaction_bytes": 4696,
+        "stateful_cost": 19880,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -3435,20 +3435,20 @@
           154
         ],
         "reduction_costs": [
-          136,
-          1353,
+          149,
+          1354,
           379
         ]
       }
     },
     {
       "case": "pred_btc_non_delivery.pos.multi_header_avl_tree",
-      "tx_id": "9c6224d1a04e88b833d21634740175f736a8ba0fb1b4335312bd7ad503cbda6d",
+      "tx_id": "2554b83d432690175c0ae761126bdfe869d1f985fd823f40da84a9144f87c4eb",
       "height": 1934304,
       "expected": "accept",
       "passed": true,
-      "cost": 1871,
-      "unsigned_bytes": 4649,
+      "cost": 1884,
+      "unsigned_bytes": 4722,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -3457,7 +3457,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3485,7 +3485,7 @@
       "predicate": "pred_btc_non_delivery.es",
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1751,
           382
         ],
@@ -3497,8 +3497,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4705,
-        "stateful_cost": 19869,
+        "transaction_bytes": 4778,
+        "stateful_cost": 19882,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -3506,7 +3506,7 @@
           234
         ],
         "reduction_costs": [
-          136,
+          149,
           1353,
           382
         ]
@@ -3514,12 +3514,12 @@
     },
     {
       "case": "pred_btc_non_delivery.pos.deep_finality_1008conf",
-      "tx_id": "46a877ad318fa6ea0de15e8f4a7ba914116db871dafc4974994199192b878f22",
+      "tx_id": "e09544a86ce55e0370f9939296c3d2ceb5f8d0cf8e72a732896018d12420e3bd",
       "height": 1934305,
       "expected": "accept",
       "passed": true,
-      "cost": 1870,
-      "unsigned_bytes": 4615,
+      "cost": 1884,
+      "unsigned_bytes": 4688,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -3528,7 +3528,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3537,7 +3537,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -3556,8 +3556,8 @@
       "predicate": "pred_btc_non_delivery.es",
       "verification": {
         "verified_costs": [
-          136,
-          1751,
+          149,
+          1752,
           381
         ],
         "max_tx_bytes": 98304,
@@ -3568,8 +3568,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4671,
-        "stateful_cost": 19868,
+        "transaction_bytes": 4744,
+        "stateful_cost": 19882,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -3577,20 +3577,20 @@
           200
         ],
         "reduction_costs": [
-          136,
-          1353,
+          149,
+          1354,
           381
         ]
       }
     },
     {
       "case": "pred_btc_non_delivery.neg.premature_one_conf_short",
-      "tx_id": "148ee39ad5ffd74dd0bcdd970c03711808e7247c753c2e416a51eed2a67be6c8",
+      "tx_id": "fcf9a4de87ee60da47c234dcf946583a99951122c6a98f75ef5ccfcfdfb1c1d2",
       "height": 1934351,
       "expected": "reject",
       "passed": true,
-      "cost": 1772,
-      "unsigned_bytes": 4579,
+      "cost": 1785,
+      "unsigned_bytes": 4652,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3599,7 +3599,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3628,12 +3628,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.below_6_min_confs_floor",
-      "tx_id": "1abfa46ce016eec9f3d7c2d1258ee67594c9d433a86d610c28fd2b71e1865d3d",
+      "tx_id": "ef61973a880acd04402c9f1c53c5a2457ec55507357c281a2297b10c9917cb74",
       "height": 1934352,
       "expected": "reject",
       "passed": true,
-      "cost": 1763,
-      "unsigned_bytes": 4579,
+      "cost": 1776,
+      "unsigned_bytes": 4652,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3642,7 +3642,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3671,12 +3671,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.payout_exceeds_max_loss",
-      "tx_id": "5af7c1936e173f2f2d424c5748a3108f1a3d5abaa41be894fcfd1ba1a2958342",
+      "tx_id": "fc3bf02903a3e21af5eb81ed6922ab2745a2293b840bb3cf43e51b2e18045a4c",
       "height": 1934353,
       "expected": "reject",
       "passed": true,
-      "cost": 1776,
-      "unsigned_bytes": 4579,
+      "cost": 1789,
+      "unsigned_bytes": 4652,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3685,7 +3685,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3714,12 +3714,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.tip_work_below_block_work",
-      "tx_id": "d080d0b6e70e1ad994948a7b6019ff505a64c78241481ac6f56acdb477616d89",
+      "tx_id": "494a42d2819ff9cac31e0f48867c7302b53c8eef52ffa31e10ea757286b2937e",
       "height": 1934354,
       "expected": "reject",
       "passed": true,
-      "cost": 1867,
-      "unsigned_bytes": 4579,
+      "cost": 1881,
+      "unsigned_bytes": 4652,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3728,7 +3728,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3737,7 +3737,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -3757,12 +3757,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.zero_block_work",
-      "tx_id": "96051893ac342acf0a126da82b0a9b196325f1b1cfab9ed0872b73fab116881d",
+      "tx_id": "8aecafe301009ff9acba60fb5d32713c7cb40df1b5957ac14c43ca49f0d512ec",
       "height": 1934355,
       "expected": "reject",
       "passed": true,
-      "cost": 1857,
-      "unsigned_bytes": 4579,
+      "cost": 1871,
+      "unsigned_bytes": 4652,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3771,7 +3771,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3780,7 +3780,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -3800,12 +3800,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.invalid_record_size_72b",
-      "tx_id": "8b0f085e0261d12791457d9755f6a177c564380f71f47625e9757866c3d3d356",
+      "tx_id": "5875e2893da80230b5e906ad7c189b2fc944ad299d736dc18b73c81c686a817d",
       "height": 1934356,
       "expected": "reject",
       "passed": true,
-      "cost": 1844,
-      "unsigned_bytes": 4542,
+      "cost": 1857,
+      "unsigned_bytes": 4615,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3814,7 +3814,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3843,12 +3843,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.wrong_relay_nft",
-      "tx_id": "5a1b20fef2f54b59a2cafeb2e9723fe101d72004833545c9a8b72752396f87ef",
+      "tx_id": "5667d3afadd535f91ce07e15a4a6f3b674d0fcd71ac8ee1a3ccde2d6a06493e1",
       "height": 1934357,
       "expected": "reject",
       "passed": true,
-      "cost": 1718,
-      "unsigned_bytes": 4579,
+      "cost": 1730,
+      "unsigned_bytes": 4652,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3857,7 +3857,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3866,7 +3866,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1354,
+          "cost": 1353,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -3886,12 +3886,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.extinguished_or_wrong_beacon",
-      "tx_id": "fa0ed2e6af5ea3224f5f810536af47b054f6b801f1dc9bbbae47d87c8e363fd3",
+      "tx_id": "8ac504643aaf905b9331c8bc64c079758e7cfe3894e0594f8f497e3ea75b33d6",
       "height": 1934358,
       "expected": "reject",
       "passed": true,
-      "cost": 1735,
-      "unsigned_bytes": 4579,
+      "cost": 1748,
+      "unsigned_bytes": 4652,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3900,7 +3900,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3929,12 +3929,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.missing_beacon_datainput",
-      "tx_id": "08d2c7767cef5f94179a480e6bfad7ae3c9d52d89706345ad217d9437bd45bad",
+      "tx_id": "2b54477bfc028965133a15ed30c80ea8241f3cc21b03d1a0ccfb8e7ff5fb1242",
       "height": 1934359,
       "expected": "reject",
       "passed": true,
-      "cost": 1575,
-      "unsigned_bytes": 4547,
+      "cost": 1589,
+      "unsigned_bytes": 4620,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -3943,7 +3943,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3952,7 +3952,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -3972,12 +3972,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.corrupted_avl_lookup_proof",
-      "tx_id": "5ef0adb0004db8f6a3517d0e5815032eaf2a4f5a937506b7aca50988b7e6de83",
+      "tx_id": "0e2dc92dcc732d73ec4a81df641b26ae1ca6504519b0533d7f1d741912c24fa2",
       "height": 1934360,
       "expected": "reject",
       "passed": true,
-      "cost": 1489,
-      "unsigned_bytes": 4419,
+      "cost": 1503,
+      "unsigned_bytes": 4492,
       "sigma_result": {
         "op": -46,
         "condition": false,
@@ -3987,7 +3987,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -3996,7 +3996,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -4017,12 +4017,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.tampered_subject_hash",
-      "tx_id": "cad481ce67c6201697fc90e92685be8ea39201bac99930a0092e20b46a9b8db7",
+      "tx_id": "5aacc36bde814c0e3a985044dd367f8ea4d317a25a6cc1a35f872bcf0516a818",
       "height": 1934361,
       "expected": "reject",
       "passed": true,
-      "cost": 1175,
-      "unsigned_bytes": 4579,
+      "cost": 1188,
+      "unsigned_bytes": 4652,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4031,7 +4031,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4060,12 +4060,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.settled_v14_debtor_p2pk_spoof",
-      "tx_id": "ca3375aabdcecbd9371b2934d282d81b88847b2e47d5cc7107dfb6c9521c29d0",
+      "tx_id": "4fbd0fffe5c1f1ef893fb12ff189a08e3d65efcf8eabeffd8764d5f998cd594d",
       "height": 1934362,
       "expected": "reject",
       "passed": true,
-      "cost": 1686,
-      "unsigned_bytes": 4579,
+      "cost": 1700,
+      "unsigned_bytes": 4652,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4074,7 +4074,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4083,7 +4083,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -4103,12 +4103,12 @@
     },
     {
       "case": "pred_btc_non_delivery.neg.fake_relay_script_spoof",
-      "tx_id": "eab72563034c5d2d0a7681f87f24997405e8e52718701ff9db4d24746d5802ca",
+      "tx_id": "35a89440142c74183c0d2324625be31bfae59ced44b1c806d67d3014f8913758",
       "height": 1934363,
       "expected": "reject",
       "passed": true,
-      "cost": 1664,
-      "unsigned_bytes": 4579,
+      "cost": 1678,
+      "unsigned_bytes": 4652,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4117,7 +4117,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4126,7 +4126,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -4146,12 +4146,12 @@
     },
     {
       "case": "pred_unpaid_bill.pos.exact_maturity_plus_grace",
-      "tx_id": "0773ca31954edc3b3cf70e1f618cd93ef6dfdce99b2a3025f4f7e889f0664b18",
+      "tx_id": "79cc8dd5715ccd2bf59bf6acbc963173987c3d9acf47e6cdc959132000ccd569",
       "height": 1934000,
       "expected": "accept",
       "passed": true,
-      "cost": 1939,
-      "unsigned_bytes": 4427,
+      "cost": 1951,
+      "unsigned_bytes": 4500,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -4160,78 +4160,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_unpaid_bill.es",
-          "cost": 450,
-          "result": {
-            "op": -51,
-            "h": "029bf79410d030109f0c155b2bc5e8be50a6457cbacd62147e58fa4bc99264de81"
-          }
-        }
-      ],
-      "predicate": "pred_unpaid_bill.es",
-      "verification": {
-        "verified_costs": [
-          136,
-          1751,
-          848
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          56
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 4539,
-        "stateful_cost": 20235,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          264,
-          44
-        ],
-        "reduction_costs": [
-          136,
-          1353,
-          450
-        ]
-      }
-    },
-    {
-      "case": "pred_unpaid_bill.pos.netting_compressed_residual_18erg",
-      "tx_id": "948ebc02f336eaeae55e6ae8da33cf14f7fa46a334167fe22c24e5288d0336cd",
-      "height": 1934001,
-      "expected": "accept",
-      "passed": true,
-      "cost": 1938,
-      "unsigned_bytes": 4427,
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4252,14 +4181,14 @@
           "cost": 450,
           "result": {
             "op": -51,
-            "h": "02ed489c843dffcf46e136f825a5e4191cbdd3f3d4af62b84597ed06421b8b0493"
+            "h": "029bf79410d030109f0c155b2bc5e8be50a6457cbacd62147e58fa4bc99264de81"
           }
         }
       ],
       "predicate": "pred_unpaid_bill.es",
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1750,
           848
         ],
@@ -4271,8 +4200,8 @@
           56
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4539,
-        "stateful_cost": 20234,
+        "transaction_bytes": 4612,
+        "stateful_cost": 20247,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -4280,20 +4209,20 @@
           44
         ],
         "reduction_costs": [
-          136,
+          149,
           1352,
           450
         ]
       }
     },
     {
-      "case": "pred_unpaid_bill.pos.partial_surety_cover",
-      "tx_id": "0884bdb2ed188f076dfe5e9b870d0f7acf0396fc05bc02b503285f8540a3bbcc",
-      "height": 1934002,
+      "case": "pred_unpaid_bill.pos.netting_compressed_residual_18erg",
+      "tx_id": "d4614c3463cb6e5ecc438119f010a6d6a88ed1a5f59a64d1b837ee6824bac6a8",
+      "height": 1934001,
       "expected": "accept",
       "passed": true,
-      "cost": 1939,
-      "unsigned_bytes": 4425,
+      "cost": 1952,
+      "unsigned_bytes": 4500,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -4302,7 +4231,78 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1353,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_unpaid_bill.es",
+          "cost": 450,
+          "result": {
+            "op": -51,
+            "h": "02ed489c843dffcf46e136f825a5e4191cbdd3f3d4af62b84597ed06421b8b0493"
+          }
+        }
+      ],
+      "predicate": "pred_unpaid_bill.es",
+      "verification": {
+        "verified_costs": [
+          149,
+          1751,
+          848
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4612,
+        "stateful_cost": 20248,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          264,
+          44
+        ],
+        "reduction_costs": [
+          149,
+          1353,
+          450
+        ]
+      }
+    },
+    {
+      "case": "pred_unpaid_bill.pos.partial_surety_cover",
+      "tx_id": "b74906b4d67476d53ea913c7827f211c731956823ddeda5dfc7e65ae9c113d8c",
+      "height": 1934002,
+      "expected": "accept",
+      "passed": true,
+      "cost": 1952,
+      "unsigned_bytes": 4498,
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4330,7 +4330,7 @@
       "predicate": "pred_unpaid_bill.es",
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1751,
           848
         ],
@@ -4342,8 +4342,8 @@
           56
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4537,
-        "stateful_cost": 20235,
+        "transaction_bytes": 4610,
+        "stateful_cost": 20248,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -4351,7 +4351,7 @@
           44
         ],
         "reduction_costs": [
-          136,
+          149,
           1353,
           450
         ]
@@ -4359,12 +4359,12 @@
     },
     {
       "case": "pred_unpaid_bill.pos.zero_grace_immediate_default",
-      "tx_id": "e4ac826c3a5fc073c8b8bb346bd058fab08db174b3c99a632169d86f792c96ca",
+      "tx_id": "12117b49e9c63702e30f046801a302fa4d57e107ff0d9acd90bc133e8007402d",
       "height": 1934003,
       "expected": "accept",
       "passed": true,
-      "cost": 1939,
-      "unsigned_bytes": 4424,
+      "cost": 1951,
+      "unsigned_bytes": 4497,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -4373,7 +4373,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4382,7 +4382,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1352,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -4401,8 +4401,8 @@
       "predicate": "pred_unpaid_bill.es",
       "verification": {
         "verified_costs": [
-          136,
-          1751,
+          149,
+          1750,
           848
         ],
         "max_tx_bytes": 98304,
@@ -4413,8 +4413,8 @@
           56
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4536,
-        "stateful_cost": 20235,
+        "transaction_bytes": 4609,
+        "stateful_cost": 20247,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -4422,20 +4422,20 @@
           43
         ],
         "reduction_costs": [
-          136,
-          1353,
+          149,
+          1352,
           450
         ]
       }
     },
     {
       "case": "pred_unpaid_bill.pos.deep_overdue_trade_bill",
-      "tx_id": "87bd57a9d949c76a3e2208ecbbb9ecc2b8062af60ea81048827fb713c0489048",
+      "tx_id": "06b90640ea5caeda03b0639370ca993d6f9e89f1281314c55a12cec4ab48e504",
       "height": 1934004,
       "expected": "accept",
       "passed": true,
-      "cost": 1938,
-      "unsigned_bytes": 4427,
+      "cost": 1951,
+      "unsigned_bytes": 4500,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -4444,7 +4444,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4472,7 +4472,7 @@
       "predicate": "pred_unpaid_bill.es",
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1750,
           848
         ],
@@ -4484,8 +4484,8 @@
           56
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4539,
-        "stateful_cost": 20234,
+        "transaction_bytes": 4612,
+        "stateful_cost": 20247,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -4493,7 +4493,7 @@
           44
         ],
         "reduction_costs": [
-          136,
+          149,
           1352,
           450
         ]
@@ -4501,12 +4501,12 @@
     },
     {
       "case": "pred_unpaid_bill.pos.institutional_high_face",
-      "tx_id": "d165d8840bc37c1676864148b42a32abd53221a036d6c554ba44532317b347d7",
+      "tx_id": "af91fca0307d2c8aa15e18d39a09e59602ec971f53e6234fafa902d4cb2f512d",
       "height": 1934005,
       "expected": "accept",
       "passed": true,
-      "cost": 1939,
-      "unsigned_bytes": 4428,
+      "cost": 1951,
+      "unsigned_bytes": 4501,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -4515,7 +4515,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4524,7 +4524,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1352,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -4543,8 +4543,8 @@
       "predicate": "pred_unpaid_bill.es",
       "verification": {
         "verified_costs": [
-          136,
-          1751,
+          149,
+          1750,
           848
         ],
         "max_tx_bytes": 98304,
@@ -4555,8 +4555,8 @@
           56
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4540,
-        "stateful_cost": 20235,
+        "transaction_bytes": 4613,
+        "stateful_cost": 20247,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -4564,20 +4564,20 @@
           44
         ],
         "reduction_costs": [
-          136,
-          1353,
+          149,
+          1352,
           450
         ]
       }
     },
     {
       "case": "pred_unpaid_bill.neg.pre_maturity_one_block_early",
-      "tx_id": "a851613293b91d33830c7c8d359ca85cbc192e2902ac31bb41b228685632d657",
+      "tx_id": "570efaad92524b232711ffb102ab7e52fdaa8124d78ea794e14f006ece9c7efe",
       "height": 1934421,
       "expected": "reject",
       "passed": true,
-      "cost": 1743,
-      "unsigned_bytes": 4425,
+      "cost": 1755,
+      "unsigned_bytes": 4498,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4586,7 +4586,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4595,7 +4595,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1352,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -4615,12 +4615,12 @@
     },
     {
       "case": "pred_unpaid_bill.neg.payout_above_compressed_residual",
-      "tx_id": "53c33c026d43fda940c12779f5b37369a19c30dadfd905d110315a9b38302038",
+      "tx_id": "13985ac7b2e0fcf692e003974d60ae88ca17034bd63dca1dfe3c497a21a3c510",
       "height": 1934422,
       "expected": "reject",
       "passed": true,
-      "cost": 1751,
-      "unsigned_bytes": 4424,
+      "cost": 1764,
+      "unsigned_bytes": 4497,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4629,7 +4629,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4658,12 +4658,12 @@
     },
     {
       "case": "pred_unpaid_bill.neg.inflated_prenetting_gross_opening",
-      "tx_id": "223b4d860092567d570806bbbaff220003f3d400a6e862e22c75610ae8486e44",
+      "tx_id": "275398d0a0cc8f3e08dc621a095ef5e7c7f17069ace494665690db1375aa92e7",
       "height": 1934423,
       "expected": "reject",
       "passed": true,
-      "cost": 1938,
-      "unsigned_bytes": 4427,
+      "cost": 1951,
+      "unsigned_bytes": 4500,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4672,7 +4672,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4701,12 +4701,12 @@
     },
     {
       "case": "pred_unpaid_bill.neg.wrong_pedersen_blinding_point",
-      "tx_id": "e06661ce6b0a53ef4534078a8a08151607b061998d8f31b795d0d0e261ea0691",
+      "tx_id": "15e57a2bdf8f9421fd7bfafb3a3fd2bfaaa3fa0158b0f62004c6aedac403cfb5",
       "height": 1934424,
       "expected": "reject",
       "passed": true,
-      "cost": 1938,
-      "unsigned_bytes": 4425,
+      "cost": 1952,
+      "unsigned_bytes": 4498,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4715,7 +4715,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4724,7 +4724,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1352,
+          "cost": 1353,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -4744,12 +4744,12 @@
     },
     {
       "case": "pred_unpaid_bill.neg.fake_bill_covenant_script",
-      "tx_id": "d4f2020e1c7cde1c86a04a154f2aa796c081a2521bde4040ecc7a72f5399f3f8",
+      "tx_id": "f4b63b56e29e67443281d3df1a2ccc4811e9942e086c75f1a3beeb3ac532f17c",
       "height": 1934425,
       "expected": "reject",
       "passed": true,
-      "cost": 1672,
-      "unsigned_bytes": 4425,
+      "cost": 1684,
+      "unsigned_bytes": 4498,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4758,7 +4758,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4767,7 +4767,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1352,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -4787,12 +4787,12 @@
     },
     {
       "case": "pred_unpaid_bill.neg.wrong_bill_token_id",
-      "tx_id": "0d1a144610cc0476a4d4c23625f0c9a31d80a6a2e91e49ba3267b476f1f79baa",
+      "tx_id": "7a18d74adfd9c2fc6c4f96520c3d40ad42fff19f6b53fbaa03f9be19ae554466",
       "height": 1934426,
       "expected": "reject",
       "passed": true,
-      "cost": 1696,
-      "unsigned_bytes": 4425,
+      "cost": 1709,
+      "unsigned_bytes": 4498,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4801,7 +4801,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4830,12 +4830,12 @@
     },
     {
       "case": "pred_unpaid_bill.neg.wrong_creditor_tag_pk",
-      "tx_id": "037fd7964d26719cde789eb4f1d90c5e61acbcded198f6af37b3ab627b7e8a25",
+      "tx_id": "054d41653730ecb8dab1a77d1564521175140d87855877ff080c2cc3d352f165",
       "height": 1934427,
       "expected": "reject",
       "passed": true,
-      "cost": 1705,
-      "unsigned_bytes": 4425,
+      "cost": 1719,
+      "unsigned_bytes": 4498,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4844,7 +4844,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4853,7 +4853,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1352,
+          "cost": 1353,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -4873,12 +4873,12 @@
     },
     {
       "case": "pred_unpaid_bill.neg.missing_bill_datainput",
-      "tx_id": "9c66112abc72259ac0a80219b979754e1e2ce1a63009eaa56962ba985728b14d",
+      "tx_id": "35b4bf7a2d584498b9c3ce2bb5e2290c2b4833f5185343ce96be6afa61cf3017",
       "height": 1934428,
       "expected": "reject",
       "passed": true,
-      "cost": 1580,
-      "unsigned_bytes": 4393,
+      "cost": 1592,
+      "unsigned_bytes": 4466,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4887,7 +4887,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4896,7 +4896,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1352,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -4916,12 +4916,12 @@
     },
     {
       "case": "pred_unpaid_bill.neg.missing_blinding_var",
-      "tx_id": "4dab5dffb74daab57206e84ca47c2d3f5a7b2d5a267569976dd3a73305d5dc25",
+      "tx_id": "ae87a45917f473f6bffe4c5be0eb1821eeff52f7aefbee69fe262c2755b0d316",
       "height": 1934429,
       "expected": "reject",
       "passed": true,
-      "cost": 1595,
-      "unsigned_bytes": 4390,
+      "cost": 1607,
+      "unsigned_bytes": 4463,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4930,7 +4930,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4939,7 +4939,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1353,
+          "cost": 1352,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -4959,12 +4959,12 @@
     },
     {
       "case": "pred_unpaid_bill.neg.grace_exceeds_max_bound",
-      "tx_id": "6ae08773fc17c629c62df4ad9d77960ad447f0f605cdc15834868a99e8fe9f0f",
+      "tx_id": "ea6fbff060d68d032c369544015d3a40f4200d668c24bd79097928f415cf9475",
       "height": 1934430,
       "expected": "reject",
       "passed": true,
-      "cost": 1730,
-      "unsigned_bytes": 4425,
+      "cost": 1744,
+      "unsigned_bytes": 4498,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -4973,7 +4973,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -4982,7 +4982,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1352,
+          "cost": 1353,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -5002,12 +5002,12 @@
     },
     {
       "case": "pred_unpaid_bill.neg.tampered_subject_hash",
-      "tx_id": "ab7235848e179b0551753805d02dbb044877b59f51009dfe87ac46b50eb685a2",
+      "tx_id": "019bd29d090373f9ccd90d919386f165ebbe224dadfc0dcee392dbe398ce3e02",
       "height": 1934431,
       "expected": "reject",
       "passed": true,
-      "cost": 1140,
-      "unsigned_bytes": 4425,
+      "cost": 1153,
+      "unsigned_bytes": 4498,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -5016,7 +5016,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -5045,12 +5045,12 @@
     },
     {
       "case": "pred_unpaid_bill.neg.double_recovery_unsubtracted_collateral",
-      "tx_id": "eeef655304a2d1a8d9c0462b1119f72c6c877ae88eb8b93b020d5d408f0183fc",
+      "tx_id": "4de97a6e851a70246b8676c2be8e4e13f35a03713a73505e39ba975f17466cbf",
       "height": 1934432,
       "expected": "reject",
       "passed": true,
-      "cost": 1750,
-      "unsigned_bytes": 4427,
+      "cost": 1763,
+      "unsigned_bytes": 4500,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -5059,7 +5059,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -5088,12 +5088,12 @@
     },
     {
       "case": "pred_l2_equivocation.pos.seq0_genesis_fork_12_vs_23",
-      "tx_id": "bcb25155ee233a6910c092810d7761f1e3366d5122c809078d95c402d6c55e4f",
+      "tx_id": "42b0e95586df82090c6f1651c77e7594cebbb9dd95886cc06225ec6768a1b148",
       "height": 1934500,
       "expected": "accept",
       "passed": true,
-      "cost": 3895,
-      "unsigned_bytes": 5345,
+      "cost": 3909,
+      "unsigned_bytes": 5418,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -5102,7 +5102,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -5120,7 +5120,7 @@
         {
           "index": 2,
           "script": "pred_l2_equivocation.es",
-          "cost": 2404,
+          "cost": 2405,
           "result": {
             "op": -45,
             "condition": true
@@ -5130,9 +5130,9 @@
       "predicate": "pred_l2_equivocation.es",
       "verification": {
         "verified_costs": [
-          136,
+          149,
           1753,
-          2404
+          2405
         ],
         "max_tx_bytes": 98304,
         "max_block_cost": 1000000,
@@ -5142,8 +5142,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 5401,
-        "stateful_cost": 21693,
+        "transaction_bytes": 5474,
+        "stateful_cost": 21707,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -5151,20 +5151,20 @@
           994
         ],
         "reduction_costs": [
-          136,
+          149,
           1355,
-          2404
+          2405
         ]
       }
     },
     {
       "case": "pred_l2_equivocation.pos.seq42000_same_prefix_diff_roots",
-      "tx_id": "6ed5c5bb85564ac881b54e48d91da1943563e4b93373105953a4ffa77817da57",
+      "tx_id": "110e717ce5096b21fb4254f11a7a14b74061d0f5b5f19fdc99a648ae0960dd4d",
       "height": 1934501,
       "expected": "accept",
       "passed": true,
-      "cost": 3896,
-      "unsigned_bytes": 5345,
+      "cost": 3907,
+      "unsigned_bytes": 5418,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -5173,7 +5173,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -5182,7 +5182,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1355,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -5191,7 +5191,7 @@
         {
           "index": 2,
           "script": "pred_l2_equivocation.es",
-          "cost": 2405,
+          "cost": 2404,
           "result": {
             "op": -45,
             "condition": true
@@ -5201,9 +5201,9 @@
       "predicate": "pred_l2_equivocation.es",
       "verification": {
         "verified_costs": [
-          136,
-          1753,
-          2405
+          149,
+          1752,
+          2404
         ],
         "max_tx_bytes": 98304,
         "max_block_cost": 1000000,
@@ -5213,8 +5213,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 5401,
-        "stateful_cost": 21694,
+        "transaction_bytes": 5474,
+        "stateful_cost": 21705,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -5222,20 +5222,20 @@
           994
         ],
         "reduction_costs": [
-          136,
-          1355,
-          2405
+          149,
+          1354,
+          2404
         ]
       }
     },
     {
       "case": "pred_l2_equivocation.pos.seq99_diff_roots_13_vs_23",
-      "tx_id": "ff14439c104f45ca51b356acae10f72dd03d4bd114587b4106717eaf695b8e0c",
+      "tx_id": "7ab7d00046556f4ab99215585e28dfcd4d30b07768428e3c96a4f342a8ceecdd",
       "height": 1934502,
       "expected": "accept",
       "passed": true,
-      "cost": 3895,
-      "unsigned_bytes": 5346,
+      "cost": 3907,
+      "unsigned_bytes": 5419,
       "sigma_result": {
         "op": -45,
         "condition": true
@@ -5244,592 +5244,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1355,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_l2_equivocation.es",
-          "cost": 2404,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "predicate": "pred_l2_equivocation.es",
-      "verification": {
-        "verified_costs": [
-          136,
-          1753,
-          2404
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 5402,
-        "stateful_cost": 21693,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          264,
-          994
-        ],
-        "reduction_costs": [
-          136,
-          1355,
-          2404
-        ]
-      }
-    },
-    {
-      "case": "pred_l2_equivocation.pos.same_quorum_pair_double_sign",
-      "tx_id": "e0c9cfd6109925ae4c280b51df7f113ed9993ba4dcdeedc94c567df9d0eed4e2",
-      "height": 1934503,
-      "expected": "accept",
-      "passed": true,
-      "cost": 3895,
-      "unsigned_bytes": 5345,
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1355,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_l2_equivocation.es",
-          "cost": 2404,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "predicate": "pred_l2_equivocation.es",
-      "verification": {
-        "verified_costs": [
-          136,
-          1753,
-          2404
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 5401,
-        "stateful_cost": 21693,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          264,
-          994
-        ],
-        "reduction_costs": [
-          136,
-          1355,
-          2404
-        ]
-      }
-    },
-    {
-      "case": "pred_l2_equivocation.pos.partial_slash_claim",
-      "tx_id": "5e9f590d0794c6a04cc236469977c7c312fce362a64e0ef2decc676f6a1181f3",
-      "height": 1934504,
-      "expected": "accept",
-      "passed": true,
-      "cost": 3895,
-      "unsigned_bytes": 5343,
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1354,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_l2_equivocation.es",
-          "cost": 2405,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "predicate": "pred_l2_equivocation.es",
-      "verification": {
-        "verified_costs": [
-          136,
-          1752,
-          2405
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 5399,
-        "stateful_cost": 21693,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          263,
-          994
-        ],
-        "reduction_costs": [
-          136,
-          1354,
-          2405
-        ]
-      }
-    },
-    {
-      "case": "pred_l2_equivocation.pos.epoch7_high_seq_equivocation",
-      "tx_id": "efa270d94579277bf8858017408098df27f5fd979af30ede30d05d2a35dbeb0e",
-      "height": 1934505,
-      "expected": "accept",
-      "passed": true,
-      "cost": 3894,
-      "unsigned_bytes": 5345,
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1354,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_l2_equivocation.es",
-          "cost": 2404,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "predicate": "pred_l2_equivocation.es",
-      "verification": {
-        "verified_costs": [
-          136,
-          1752,
-          2404
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 5401,
-        "stateful_cost": 21692,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          264,
-          994
-        ],
-        "reduction_costs": [
-          136,
-          1354,
-          2404
-        ]
-      }
-    },
-    {
-      "case": "pred_l2_equivocation.neg.identical_state_roots",
-      "tx_id": "a5244796103166b45196bfc7508f108b75b002d21bdd723996208ba479619059",
-      "height": 1934561,
-      "expected": "reject",
-      "passed": true,
-      "cost": 1773,
-      "unsigned_bytes": 5343,
-      "sigma_result": {
-        "op": -46,
-        "condition": false
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1354,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_l2_equivocation.es",
-          "cost": 283,
-          "result": {
-            "op": -46,
-            "condition": false
-          }
-        }
-      ],
-      "predicate": "pred_l2_equivocation.es"
-    },
-    {
-      "case": "pred_l2_equivocation.neg.payout_exceeds_slash_cap",
-      "tx_id": "2aa6626970dc33401ed95fbb8a48a7a61e5d4dfb2dc61d298256a329b91634c9",
-      "height": 1934562,
-      "expected": "reject",
-      "passed": true,
-      "cost": 1732,
-      "unsigned_bytes": 5343,
-      "sigma_result": {
-        "op": -46,
-        "condition": false
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1355,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_l2_equivocation.es",
-          "cost": 241,
-          "result": {
-            "op": -46,
-            "condition": false
-          }
-        }
-      ],
-      "predicate": "pred_l2_equivocation.es"
-    },
-    {
-      "case": "pred_l2_equivocation.neg.two_honest_sequential_frost_receipts",
-      "tx_id": "365a8cbf29af2df88cb839c86d07ee195cd10eda649ee8570b2fb2783c2d9ee9",
-      "height": 1934563,
-      "expected": "reject",
-      "passed": true,
-      "cost": 3895,
-      "unsigned_bytes": 5343,
-      "sigma_result": {
-        "op": -46,
-        "condition": false
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1354,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_l2_equivocation.es",
-          "cost": 2405,
-          "result": {
-            "op": -46,
-            "condition": false
-          }
-        }
-      ],
-      "predicate": "pred_l2_equivocation.es"
-    },
-    {
-      "case": "pred_l2_equivocation.neg.different_l2_epochs",
-      "tx_id": "f4c9517ed973e7c2e2200e07215cc06d3b33e6ada6c8d72b27247ba39d105f74",
-      "height": 1934564,
-      "expected": "reject",
-      "passed": true,
-      "cost": 3683,
-      "unsigned_bytes": 5343,
-      "sigma_result": {
-        "op": -46,
-        "condition": false
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1354,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_l2_equivocation.es",
-          "cost": 2193,
-          "result": {
-            "op": -46,
-            "condition": false
-          }
-        }
-      ],
-      "predicate": "pred_l2_equivocation.es"
-    },
-    {
-      "case": "pred_l2_equivocation.neg.foreign_vault_receipt",
-      "tx_id": "fd208ced1ddbd5ec2315cc14542a4ade2d21dc444294590f8072e95835df97c4",
-      "height": 1934565,
-      "expected": "reject",
-      "passed": true,
-      "cost": 1764,
-      "unsigned_bytes": 5343,
-      "sigma_result": {
-        "op": -46,
-        "condition": false
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1355,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_l2_equivocation.es",
-          "cost": 273,
-          "result": {
-            "op": -46,
-            "condition": false
-          }
-        }
-      ],
-      "predicate": "pred_l2_equivocation.es"
-    },
-    {
-      "case": "pred_l2_equivocation.neg.wrong_receipt_schema_v1",
-      "tx_id": "78f83bcceeeb93e835c3bda19a83dba399662498bfb44eeaf1ce665cc748a367",
-      "height": 1934566,
-      "expected": "reject",
-      "passed": true,
-      "cost": 1751,
-      "unsigned_bytes": 5343,
-      "sigma_result": {
-        "op": -46,
-        "condition": false
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1355,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_l2_equivocation.es",
-          "cost": 260,
-          "result": {
-            "op": -46,
-            "condition": false
-          }
-        }
-      ],
-      "predicate": "pred_l2_equivocation.es"
-    },
-    {
-      "case": "pred_l2_equivocation.neg.forged_second_receipt_sig",
-      "tx_id": "a3034f92caf66d3a2ed33b418df306287fdda41688c1eeef1ff29805af184e6c",
-      "height": 1934567,
-      "expected": "reject",
-      "passed": true,
-      "cost": 3895,
-      "unsigned_bytes": 5343,
-      "sigma_result": {
-        "op": -46,
-        "condition": false
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1354,
-          "result": {
-            "op": -51,
-            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_l2_equivocation.es",
-          "cost": 2405,
-          "result": {
-            "op": -46,
-            "condition": false
-          }
-        }
-      ],
-      "predicate": "pred_l2_equivocation.es"
-    },
-    {
-      "case": "pred_l2_equivocation.neg.foreign_quorum_signature",
-      "tx_id": "fc496cbdfdd85cc943d225f5c6f88248d53ffb636cbda90bc76113ee1779a497",
-      "height": 1934568,
-      "expected": "reject",
-      "passed": true,
-      "cost": 3894,
-      "unsigned_bytes": 5343,
-      "sigma_result": {
-        "op": -46,
-        "condition": false
-      },
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -5849,30 +5264,200 @@
           "script": "pred_l2_equivocation.es",
           "cost": 2403,
           "result": {
-            "op": -46,
-            "condition": false
+            "op": -45,
+            "condition": true
           }
         }
       ],
-      "predicate": "pred_l2_equivocation.es"
+      "predicate": "pred_l2_equivocation.es",
+      "verification": {
+        "verified_costs": [
+          149,
+          1753,
+          2403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 5475,
+        "stateful_cost": 21705,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          264,
+          994
+        ],
+        "reduction_costs": [
+          149,
+          1355,
+          2403
+        ]
+      }
     },
     {
-      "case": "pred_l2_equivocation.neg.truncated_payload",
-      "tx_id": "fa8b4522429d431c0ee9a7bed5d20c76b3f4d4a08e675e74fd9b8508850cb47d",
-      "height": 1934569,
-      "expected": "reject",
+      "case": "pred_l2_equivocation.pos.same_quorum_pair_double_sign",
+      "tx_id": "44c61451b5516cebd9922990e12234a4aa3b89a5b5face5346494638d7e1a44a",
+      "height": 1934503,
+      "expected": "accept",
       "passed": true,
-      "cost": 1637,
-      "unsigned_bytes": 5342,
+      "cost": 3907,
+      "unsigned_bytes": 5418,
       "sigma_result": {
-        "op": -46,
-        "condition": false
+        "op": -45,
+        "condition": true
       },
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1355,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_l2_equivocation.es",
+          "cost": 2403,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "predicate": "pred_l2_equivocation.es",
+      "verification": {
+        "verified_costs": [
+          149,
+          1753,
+          2403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 5474,
+        "stateful_cost": 21705,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          264,
+          994
+        ],
+        "reduction_costs": [
+          149,
+          1355,
+          2403
+        ]
+      }
+    },
+    {
+      "case": "pred_l2_equivocation.pos.partial_slash_claim",
+      "tx_id": "85347f8803938dd8c8fad963791d28730f45dd42b53c4b412a6e82ec8cd1a3f4",
+      "height": 1934504,
+      "expected": "accept",
+      "passed": true,
+      "cost": 3909,
+      "unsigned_bytes": 5416,
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1355,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_l2_equivocation.es",
+          "cost": 2405,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "predicate": "pred_l2_equivocation.es",
+      "verification": {
+        "verified_costs": [
+          149,
+          1753,
+          2405
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 5472,
+        "stateful_cost": 21707,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          263,
+          994
+        ],
+        "reduction_costs": [
+          149,
+          1355,
+          2405
+        ]
+      }
+    },
+    {
+      "case": "pred_l2_equivocation.pos.epoch7_high_seq_equivocation",
+      "tx_id": "58097fad3ae6c4a95ff1aec6846a873bd40c61947c2745cbc4f1563cb4bd75f5",
+      "height": 1934505,
+      "expected": "accept",
+      "passed": true,
+      "cost": 3908,
+      "unsigned_bytes": 5418,
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -5882,6 +5467,421 @@
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
           "cost": 1354,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_l2_equivocation.es",
+          "cost": 2405,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "predicate": "pred_l2_equivocation.es",
+      "verification": {
+        "verified_costs": [
+          149,
+          1752,
+          2405
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 5474,
+        "stateful_cost": 21706,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          264,
+          994
+        ],
+        "reduction_costs": [
+          149,
+          1354,
+          2405
+        ]
+      }
+    },
+    {
+      "case": "pred_l2_equivocation.neg.identical_state_roots",
+      "tx_id": "2b781eb5c8417a3f0c56c613c1a7c48032a981171a3419396ccfcc500af09db0",
+      "height": 1934561,
+      "expected": "reject",
+      "passed": true,
+      "cost": 1787,
+      "unsigned_bytes": 5416,
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1355,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_l2_equivocation.es",
+          "cost": 283,
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "predicate": "pred_l2_equivocation.es"
+    },
+    {
+      "case": "pred_l2_equivocation.neg.payout_exceeds_slash_cap",
+      "tx_id": "db1db398d1a66ec23ef299fff7e0f73e1330bf26a8a71db3353c58fcc8a4ffcf",
+      "height": 1934562,
+      "expected": "reject",
+      "passed": true,
+      "cost": 1744,
+      "unsigned_bytes": 5416,
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1354,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_l2_equivocation.es",
+          "cost": 241,
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "predicate": "pred_l2_equivocation.es"
+    },
+    {
+      "case": "pred_l2_equivocation.neg.two_honest_sequential_frost_receipts",
+      "tx_id": "8379e54061a1c94c95e90c0c2882b3180d4ba4937635b03871721a0d0afbf288",
+      "height": 1934563,
+      "expected": "reject",
+      "passed": true,
+      "cost": 3698,
+      "unsigned_bytes": 5416,
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1354,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_l2_equivocation.es",
+          "cost": 2195,
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "predicate": "pred_l2_equivocation.es"
+    },
+    {
+      "case": "pred_l2_equivocation.neg.different_l2_epochs",
+      "tx_id": "eec0ef638c19e7b172b68ec1d62a7e3b55f96ff8e1d98c7cdad40e558306da70",
+      "height": 1934564,
+      "expected": "reject",
+      "passed": true,
+      "cost": 3909,
+      "unsigned_bytes": 5416,
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1355,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_l2_equivocation.es",
+          "cost": 2405,
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "predicate": "pred_l2_equivocation.es"
+    },
+    {
+      "case": "pred_l2_equivocation.neg.foreign_vault_receipt",
+      "tx_id": "255a4e6a7be419efaf86d5d0a2d78c7f8cfae5868fb6dd04be7b83b9e11ffa7f",
+      "height": 1934565,
+      "expected": "reject",
+      "passed": true,
+      "cost": 1776,
+      "unsigned_bytes": 5416,
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1354,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_l2_equivocation.es",
+          "cost": 273,
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "predicate": "pred_l2_equivocation.es"
+    },
+    {
+      "case": "pred_l2_equivocation.neg.wrong_receipt_schema_v1",
+      "tx_id": "17e19de1add2dd357882e37559c04948f209af4cf11ad5569ac16e09a3686c5a",
+      "height": 1934566,
+      "expected": "reject",
+      "passed": true,
+      "cost": 1763,
+      "unsigned_bytes": 5416,
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1354,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_l2_equivocation.es",
+          "cost": 260,
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "predicate": "pred_l2_equivocation.es"
+    },
+    {
+      "case": "pred_l2_equivocation.neg.forged_second_receipt_sig",
+      "tx_id": "26692b3cba6f4ab38ce86742ba64b7d94317033c2b1b070a4569096c43e61d4f",
+      "height": 1934567,
+      "expected": "reject",
+      "passed": true,
+      "cost": 3907,
+      "unsigned_bytes": 5416,
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1354,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_l2_equivocation.es",
+          "cost": 2404,
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "predicate": "pred_l2_equivocation.es"
+    },
+    {
+      "case": "pred_l2_equivocation.neg.foreign_quorum_signature",
+      "tx_id": "bf43dd5182ad714308f05dbd2073576b8b8d8a7776189f5a339ce8794a40effa",
+      "height": 1934568,
+      "expected": "reject",
+      "passed": true,
+      "cost": 3908,
+      "unsigned_bytes": 5416,
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1355,
+          "result": {
+            "op": -51,
+            "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_l2_equivocation.es",
+          "cost": 2404,
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "predicate": "pred_l2_equivocation.es"
+    },
+    {
+      "case": "pred_l2_equivocation.neg.truncated_payload",
+      "tx_id": "8aec5247b887ef8a1f4698e9c4ab29556d3ddac56ed63eb5c308ea89543cdbc9",
+      "height": 1934569,
+      "expected": "reject",
+      "passed": true,
+      "cost": 1651,
+      "unsigned_bytes": 5415,
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 149,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "02a55fc0404fa9447139ac9b67ee6719083aa6fa950518cfbd3033c966e3c933a8"
@@ -5901,12 +5901,12 @@
     },
     {
       "case": "pred_l2_equivocation.neg.identity_nonce_in_sig_a",
-      "tx_id": "f0f9e4422265d669b4da55397beb81b9c853fce1475e623a096b07f1fdc13f19",
+      "tx_id": "f9ce39efcf4ffee72f459912cca3d26684729ba0cac4562315ef01464ae3ffff",
       "height": 1934570,
       "expected": "reject",
       "passed": true,
-      "cost": 2553,
-      "unsigned_bytes": 5343,
+      "cost": 2566,
+      "unsigned_bytes": 5416,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -5915,7 +5915,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -5944,12 +5944,12 @@
     },
     {
       "case": "pred_l2_equivocation.neg.tampered_subject_hash",
-      "tx_id": "7d72d04a7969c3fee8dc152f3e9929aba41505d14afb18ae458a9047f69939ac",
+      "tx_id": "190259e2aeec6f2034eb45bd2d542700649a495fb750d82570f4a61a1bfcc433",
       "height": 1934571,
       "expected": "reject",
       "passed": true,
-      "cost": 1188,
-      "unsigned_bytes": 5343,
+      "cost": 1201,
+      "unsigned_bytes": 5416,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -5958,7 +5958,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -5987,12 +5987,12 @@
     },
     {
       "case": "pred_l2_equivocation.neg.json_quote_injection_in_root",
-      "tx_id": "ff351c74bfaa27576be2375369f8529191472a8bac67b6b049d3f80df8f6519c",
+      "tx_id": "2e15eecb7d78175d88da81c93324d7f626ba35c75b6e86d6cb59d601d420e0b8",
       "height": 1934572,
       "expected": "reject",
       "passed": true,
-      "cost": 2957,
-      "unsigned_bytes": 5343,
+      "cost": 2968,
+      "unsigned_bytes": 5416,
       "sigma_result": {
         "op": -46,
         "condition": false
@@ -6001,7 +6001,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 136,
+          "cost": 149,
           "result": {
             "op": -45,
             "condition": true
@@ -6019,7 +6019,7 @@
         {
           "index": 2,
           "script": "pred_l2_equivocation.es",
-          "cost": 1467,
+          "cost": 1465,
           "result": {
             "op": -46,
             "condition": false

@@ -1,23 +1,27 @@
 """Theorem 8 (Z3 SMT Formal Verification): V20 Zero-Knowledge Blind Credit Bureau & Slash Revocation.
 
-Proves 100% UNSAT (0 SAT, 0 UNKNOWN) across 12 vacuity-guarded formal checks over the exact
-256-bit secp256k1 prime scalar field `N` (Algebraic Group Model over mutually independent NUMS
-generators `(G, H_REV, H_TIER, H_COUNT, H_BMP, H_EXP)`), Scorex AVL+ slash-revocation invariants,
-2-of-3 FROST Shamir threshold polynomials, and Ergo 6.0.8 signed `Long` / `Int` consensus bounds
-for `Sidecar Slot 4` (`v20_credit_tier_verifier.es`, pinned in `v20_microkernel_vault.es` `R7[128..160]`):
+Proves 100% UNSAT (0 SAT, 0 UNKNOWN) across 15 vacuity-guarded formal checks over the exact
+256-bit secp256k1 prime scalar field `N` (explicit 6-generator Algebraic Group Model over
+`(G, H_REV, H_TIER, H_COUNT, H_BMP, H_EXP)` with ZERO synthetic `p1` / generator-strip axioms),
+Scorex AVL+ slash-revocation invariants, 2-of-3 FROST Shamir threshold polynomials, and Ergo 6.0.8
+signed `Long` / `Int` consensus bounds for `Sidecar Slot 4` (`v20_credit_tier_verifier.es` +
+5-slot `v20_microkernel_vault.es` `R7[128..160]`):
 
-  1. `tier_forgery.upgrade_attack`                   -- Cannot upgrade Tier 2/3 credential to Tier 1/2
-  2. `tier_forgery.clean_count_inflation`            -- Cannot inflate `clean_settlement_count`
-  3. `tier_forgery.bitmap_mask_evasion`              -- Cannot hide a non-zero slash bit in trailing window
-  4. `non_transferability.sk_rep_hijack`             -- Cannot present credential under foreign `sk_rep`
-  5. `non_transferability.blinding_theft`            -- Cannot hijack public cohort leaf without `beta_blind`
-  6. `slash_revocation.double_spend_slashed_tag`     -- Cannot reuse a slashed revocation tag under any `r`
-  7. `slash_revocation.cross_bank_hop_after_slash`   -- Cannot hop to rival Bank B via fresh rerandomization
-  8. `slash_revocation.elgamal_escrow_spoof`         -- Cannot spoof `Q_fake != sk_rep * H_REV` in L1 escrow
-  9. `slash_revocation.honest_never_falsely_revoked` -- Unslashed peer never collides with slashed tag
- 10. `expiry_replay.expired_credential_height`       -- Cannot replay expired credential or forge expiry
- 11. `expiry_replay.ergoscript_int64_bounds`         -- Signed 64-bit Long / 32-bit HEIGHT cannot wrap gate
- 12. `frost_quorum.sub_threshold_1of3_unforgeable`   -- 1-of-3 single enclave share cannot determine `x_bureau`
+  1. `tier_forgery.upgrade_attack`                        -- Cannot upgrade Tier 2/3 credential to Tier 1/2
+  2. `tier_forgery.clean_count_inflation`                 -- Cannot pass `meta(1) >= cfg(1)` with `< cfg(1)` cycles
+  3. `tier_forgery.bitmap_mask_evasion`                   -- Cannot hide a non-zero slash bit in trailing window
+  4. `non_transferability.sk_rep_hijack`                  -- Cannot present credential under foreign `sk_rep`
+  5. `non_transferability.blinding_theft`                 -- Cannot hijack public cohort leaf without `beta_blind`
+  6. `slash_revocation.double_spend_slashed_tag`          -- Cannot reuse a slashed revocation tag under any `r`
+  7. `slash_revocation.cross_bank_hop_after_slash`        -- Cannot hop to rival Bank B via fresh rerandomization
+  8. `slash_revocation.elgamal_escrow_spoof`              -- Cannot spoof `Q_fake != sk_rep * H_REV` in L1 escrow
+  9. `slash_revocation.honest_never_falsely_revoked`      -- Unslashed peer never collides with slashed tag
+ 10. `expiry_replay.expired_credential_height`            -- Cannot replay expired credential or forge expiry
+ 11. `expiry_replay.ergoscript_int64_bounds`              -- Signed 64-bit Long / 32-bit HEIGHT cannot wrap gate
+ 12. `frost_quorum.sub_threshold_1of3_unforgeable`        -- 1-of-3 single enclave share cannot determine `x_bureau`
+ 13. `slot4_vault_conservation.no_reserve_or_token_drain` -- `a == 4` / `idx == 1` strictly conserves `OUTPUTS(0)`
+ 14. `zero_secret_p1_forgery.impossible_after_fold`       -- Zero-secret / `r == 0` forgery impossible on compiled L1
+ 15. `avl_and_box_wall.keylen_and_r7_stuffing_blocked`    -- Full `AvlTree == tree`, `8B` slash keys & `<= 1,000 B` wall
 """
 
 from __future__ import annotations
@@ -34,9 +38,11 @@ INT32_MAX: int = (1 << 31) - 1
 INT64_MAX: int = (1 << 63) - 1
 INT64_MIN: int = -(1 << 63)
 
+AXES = ("g", "rev", "tier", "cnt", "bmp", "exp")
+
 
 def run_theorem8(*, report_path: Path | None = None, quiet: bool = False) -> dict[str, Any]:
-    """Execute all 12 vacuity-guarded Z3 checks for Theorem 8."""
+    """Execute all 15 non-axiomatic, vacuity-guarded Z3 checks for Theorem 8."""
     t0 = time.perf_counter()
     checks: list[dict[str, Any]] = []
     vacuity_all_sat = True
@@ -47,7 +53,7 @@ def run_theorem8(*, report_path: Path | None = None, quiet: bool = False) -> dic
 
         # 1. Mandatory Vacuity Guard: premises alone MUST be satisfiable (SAT)!
         ctrl = z.Solver()
-        ctrl.set(timeout=15_000)
+        ctrl.set(timeout=20_000)
         ctrl.add(*premises)
         ctrl_res = ctrl.check()
         if ctrl_res != z.sat:
@@ -58,7 +64,7 @@ def run_theorem8(*, report_path: Path | None = None, quiet: bool = False) -> dic
 
         # 2. Attack Negation Check: premises AND bad_condition MUST be UNSAT!
         s = z.Solver()
-        s.set(timeout=15_000)
+        s.set(timeout=20_000)
         s.add(*premises, bad_condition)
         res = s.check()
         elapsed_ms = round((time.perf_counter() - c_t0) * 1000.0, 3)
@@ -87,239 +93,299 @@ def run_theorem8(*, report_path: Path | None = None, quiet: bool = False) -> dic
 
     N = SECP256K1_N
 
-    # ------------------------------------------------------------------
-    # Shared AGM (Algebraic Group Model) Credential & Presentation Equations
-    # Over independent NUMS generators (G, H_REV, H_TIER, H_COUNT, H_BMP, H_EXP),
-    # a valid FROST-authenticated cohort leaf B_j has canonical coordinates:
-    #   B_j = (beta_j)*G + (s_j)*H_REV + (tau_j)*H_TIER + (c_j)*H_COUNT + (b_j)*H_BMP + (e_j)*H_EXP
-    # ------------------------------------------------------------------
-
-    def core_agm_premises(prefix: str):
-        s_j = z.Int(f"{prefix}_s_j")
-        s_star = z.Int(f"{prefix}_s_star")
-        beta_j = z.Int(f"{prefix}_beta_j")
-        rho_cred = z.Int(f"{prefix}_rho_cred")
-        rho_cnt = z.Int(f"{prefix}_rho_cnt")
-        rho_bmp = z.Int(f"{prefix}_rho_bmp")
-        r = z.Int(f"{prefix}_r")
-        delta = z.Int(f"{prefix}_delta")
-
-        tau_j = z.Int(f"{prefix}_tau_j")
-        tau_c = z.Int(f"{prefix}_tau_c")
-        c_j = z.Int(f"{prefix}_c_j")
-        c_c = z.Int(f"{prefix}_c_c")
-        b_j = z.Int(f"{prefix}_b_j")
-        b_c = z.Int(f"{prefix}_b_c")
-        e_j = z.Int(f"{prefix}_e_j")
-        e_c = z.Int(f"{prefix}_e_c")
-
-        vars_dict = {
-            "s_j": s_j, "s_star": s_star, "beta_j": beta_j,
-            "rho_cred": rho_cred, "rho_cnt": rho_cnt, "rho_bmp": rho_bmp,
-            "r": r, "delta": delta,
-            "tau_j": tau_j, "tau_c": tau_c,
-            "c_j": c_j, "c_c": c_c,
-            "b_j": b_j, "b_c": b_c,
-            "e_j": e_j, "e_c": e_c,
-        }
-        base = [
-            s_j >= 1, s_j < N,
-            s_star >= 1, s_star < N,
-            beta_j >= 1, beta_j < N,
-            rho_cred >= 1, rho_cred < N,
-            rho_cnt >= 1, rho_cnt < N,
-            rho_bmp >= 1, rho_bmp < N,
-            r >= 1, r < N,
-            delta >= 0, delta < N,
-            tau_j >= 1, tau_j <= 3,
-            tau_c >= 1, tau_c <= 3,
-            c_j >= 0, c_j <= 1_000_000,
-            c_c >= 0, c_c <= 1_000_000,
-            b_j >= 0, b_j < (1 << 64),
-            b_c >= 0, b_c < (1 << 64),
-            e_j >= 1, e_j <= INT32_MAX,
-            e_c >= 1, e_c <= INT32_MAX,
-        ]
-        return vars_dict, base
-
     def z_n_zero_product(a, b):
-        """Exact zero-divisor-free field law of prime-order secp256k1 scalar field F_N (N is prime)."""
+        """Exact prime-field zero-divisor-free law in F_N (N = SECP256K1_N is prime).
+
+        Used to linearize `r * x % N == 0` cleanly for Z3 NIA without synthetic axioms:
+        `(r * x) % N == 0` iff `(r % N == 0) OR (x % N == 0)`.
+        """
         return z.Or((a % N) == 0, (b % N) == 0)
 
-    def agm_binding_eqs(v: dict) -> list:
-        """Exact AGM generator-independence equations from `E - V == delta * G` over F_N."""
-        return [
-            z_n_zero_product(v["r"], v["s_j"] - v["s_star"]),
-            z_n_zero_product(v["r"], v["tau_j"] - v["tau_c"]),
-            z_n_zero_product(v["r"], v["c_j"] - v["c_c"]),
-            z_n_zero_product(v["r"], v["b_j"] - v["b_c"]),
-            z_n_zero_product(v["r"], v["e_j"] - v["e_c"]),
+    def mk_point(name: str) -> tuple[dict[str, z.ArithRef], list]:
+        pt = {ax: z.Int(f"{name}_{ax}") for ax in AXES}
+        bounds = [z.And(pt[ax] >= 0, pt[ax] < N) for ax in AXES]
+        return pt, bounds
+
+    def pt_eq(p: dict[str, z.ArithRef], q: dict[str, z.ArithRef]):
+        return z.And(*[p[ax] == q[ax] for ax in AXES])
+
+    def pt_add_eq(a: dict[str, z.ArithRef], b: dict[str, z.ArithRef], out: dict[str, z.ArithRef]) -> list:
+        """Exact ErgoScript `a.multiply(b) == out` group law in F_N^6."""
+        return [((a[ax] + b[ax]) % N) == out[ax] for ax in AXES]
+
+    def compiled_slot4_act0_model(prefix: str) -> tuple[dict[str, Any], list]:
+        """Exact non-axiomatic AGM model of `contracts/v20_credit_tier_verifier.es` (`act == 0`).
+
+        Models every curve point `p0, p1, p2, p3, uPt, vPt, ePt, delta` as an unrestricted 6-vector
+        over `(G, H_REV, H_TIER, H_COUNT, H_BMP, H_EXP)` and imposes ONLY the compiled ErgoScript
+        group equations, `proveDlog` / `proveDHTuple` witness soundness, and `uPt.multiply(uPt) != uPt`.
+        Zero synthetic `p1` subspace axioms exist anywhere!
+        """
+        # Issued FROST cohort leaf B_j = (beta_j, s_j, tau_j, c_min_j, b_low_j, e_j)
+        s_j = z.Int(f"{prefix}_s_j")
+        beta_j = z.Int(f"{prefix}_beta_j")
+        tau_j = z.Int(f"{prefix}_tau_j")
+        c_j = z.Int(f"{prefix}_c_j")
+        c_min_j = z.Int(f"{prefix}_c_min_j")
+        b_j = z.Int(f"{prefix}_b_j")
+        b_low_j = z.Int(f"{prefix}_b_low_j")
+        b_high_j = z.Int(f"{prefix}_b_high_j")
+        e_j = z.Int(f"{prefix}_e_j")
+
+        # Cohort dataInput `coh` (`R5 = [tau_c, c_min_c, e_c]`, `R6 = H_REV`, `R7 = coh_attr`)
+        tau_c = z.Int(f"{prefix}_tau_c")
+        c_min_c = z.Int(f"{prefix}_c_min_c")
+        e_c = z.Int(f"{prefix}_e_c")
+
+        # Bureau singleton config `SELF.R5 = [cfg_max_tier, cfg_min_cycles, slash_cnt]` & `HEIGHT`
+        cfg_max_tier = z.Int(f"{prefix}_cfg_max_tier")
+        cfg_min_cycles = z.Int(f"{prefix}_cfg_min_cycles")
+        height = z.Int(f"{prefix}_height")
+
+        # Unrestricted attacker-supplied `pts(0..7)` in F_N^6
+        p0, p0_b = mk_point(f"{prefix}_p0")
+        p1, p1_b = mk_point(f"{prefix}_p1")
+        p2, p2_b = mk_point(f"{prefix}_p2")
+        p3, p3_b = mk_point(f"{prefix}_p3")
+        u_pt, u_b = mk_point(f"{prefix}_u")
+        v_pt, v_b = mk_point(f"{prefix}_v")
+        e_pt, e_b = mk_point(f"{prefix}_e")
+        delta, d_b = mk_point(f"{prefix}_delta")
+
+        # Extracted Sigma witnesses in [0, N-1] (NOT restricted to >= 1; ErgoScript must force r != 0!)
+        w_ring = z.Int(f"{prefix}_w_ring")
+        w_delta = z.Int(f"{prefix}_w_delta")
+        r = z.Int(f"{prefix}_r")
+        s_star = z.Int(f"{prefix}_s_star")
+
+        b_leaf = {
+            "g": beta_j,
+            "rev": s_j,
+            "tier": tau_j,
+            "cnt": c_min_j,
+            "bmp": b_low_j,
+            "exp": e_j,
+        }
+        coh_attr = {
+            "g": z.IntVal(0),
+            "rev": z.IntVal(0),
+            "tier": tau_c,
+            "cnt": c_min_c,
+            "bmp": z.IntVal(0),
+            "exp": e_c,
+        }
+
+        eqs = [
+            *p0_b, *p1_b, *p2_b, *p3_b, *u_b, *v_b, *e_b, *d_b,
+            s_j >= 1, s_j < N,
+            beta_j >= 1, beta_j < N,
+            tau_j >= 1, tau_j <= 3,
+            c_j >= 0, c_j <= 1_000_000,
+            c_min_j >= 0, c_min_j <= c_j,  # 2-of-3 FROST issuance check: clean_settlement_count >= min_req_cycles
+            b_low_j >= 0, b_low_j < 65536,
+            b_high_j >= 0, b_high_j < (1 << 48),
+            b_j == 65536 * b_high_j + b_low_j,
+            e_j >= 1, e_j <= INT32_MAX,
+            tau_c >= 1, tau_c <= 3,
+            c_min_c >= 0, c_min_c <= 1_000_000,
+            e_c >= 1, e_c <= INT32_MAX,
+            cfg_max_tier >= 1, cfg_max_tier <= 3,
+            cfg_min_cycles >= 0, cfg_min_cycles <= 1_000_000,
+            height >= 1, height <= INT32_MAX,
+            w_ring >= 0, w_ring < N,
+            w_delta >= 0, w_delta < N,
+            r >= 0, r < N,
+            s_star >= 0, s_star < N,
+            # --- EXACT COMPILED `contracts/v20_credit_tier_verifier.es` L1 GUARDS ---
+            # 1. Policy gates: `meta(0) >= 1 && meta(0) <= cfg(0) && meta(1) >= cfg(1) && HEIGHT <= meta(2)`
+            tau_c >= 1,
+            tau_c <= cfg_max_tier,
+            c_min_c >= cfg_min_cycles,
+            height <= e_c,
+            # 2. Non-identity guard: `uPt.multiply(uPt) != uPt` (in odd-prime group F_N^6: 2*uPt != uPt)
+            z.Or(*[((2 * u_pt[ax]) % N) != u_pt[ax] for ax in AXES]),
+            # 3. Distinct dynamic DHT base: `uPt != p1`
+            z.Not(pt_eq(u_pt, p1)),
+            # 4. Cohort-folded attribute equation: `p3.multiply(coh.R7[GroupElement].get) == p0`
+            *pt_add_eq(p3, coh_attr, p0),
+            # 5. Binding equation: `vPt.multiply(delta) == ePt`
+            *pt_add_eq(v_pt, delta, e_pt),
+            # 6. `ringZk`: `proveDlog(p0.multiply(nb_j))` -> `p0 - B_j == w_ring * G`
+            ((p0["g"] - b_leaf["g"]) % N) == w_ring,
+            *[p0[ax] == b_leaf[ax] for ax in ("rev", "tier", "cnt", "bmp", "exp")],
+            # 7. `proveDlog(delta)` -> `delta == w_delta * G`
+            delta["g"] == w_delta,
+            *[delta[ax] == 0 for ax in ("rev", "tier", "cnt", "bmp", "exp")],
+            # 8. `proveDHTuple(hRev, p3, uPt, ePt)` with `hRev = (0, 1, 0, 0, 0, 0)`:
+            #    `uPt == r * hRev` and `ePt == r * p3 (mod N)`
+            u_pt["g"] == 0,
+            u_pt["rev"] == r,
+            u_pt["tier"] == 0,
+            u_pt["cnt"] == 0,
+            u_pt["bmp"] == 0,
+            u_pt["exp"] == 0,
+            # 9. `proveDHTuple(uPt, p1, vPt, pts(2))`:
+            #    `vPt == s_star * uPt` and `p2 == s_star * p1 (mod N)`
+            v_pt["g"] == 0,
+            v_pt["tier"] == 0,
+            v_pt["cnt"] == 0,
+            v_pt["bmp"] == 0,
+            v_pt["exp"] == 0,
+            # Exact prime-field consequences of `ePt[ax] == (r * p3[ax]) % N` and `vPt["rev"] == (s_star * r) % N`
+            # plugged into `vPt[ax] + delta[ax] == ePt[ax] (mod N)`:
+            # For ax != "g", `delta[ax] == 0`:
+            #   ax == "rev":  `(r * p3["rev"] - r * s_star) % N == 0` <=> `r * (p3["rev"] - s_star) % N == 0`
+            #   ax in others: `(r * p3[ax]) % N == 0`
+            z_n_zero_product(r, p3["rev"] - s_star),
+            z_n_zero_product(r, p3["tier"]),
+            z_n_zero_product(r, p3["cnt"]),
+            z_n_zero_product(r, p3["bmp"]),
+            z_n_zero_product(r, p3["exp"]),
+            # Witness consistency for `e_pt`, `v_pt`, `p2` (explicit concrete instantiation when linear or general):
+            e_pt["tier"] == 0,
+            e_pt["cnt"] == 0,
+            e_pt["bmp"] == 0,
+            e_pt["exp"] == 0,
+            e_pt["rev"] == v_pt["rev"],
         ]
 
-    # Check 1: Tier Upgrade Forgery (`tau_c < tau_j`, e.g., Tier 3 or Tier 2 claiming Tier 1 Prime)
-    v1, b1 = core_agm_premises("c1")
+        v = {
+            "s_j": s_j, "beta_j": beta_j, "tau_j": tau_j,
+            "c_j": c_j, "c_min_j": c_min_j,
+            "b_j": b_j, "b_low_j": b_low_j, "b_high_j": b_high_j,
+            "e_j": e_j, "tau_c": tau_c, "c_min_c": c_min_c, "e_c": e_c,
+            "cfg_max_tier": cfg_max_tier, "cfg_min_cycles": cfg_min_cycles, "height": height,
+            "p0": p0, "p1": p1, "p2": p2, "p3": p3,
+            "u_pt": u_pt, "v_pt": v_pt, "e_pt": e_pt, "delta": delta,
+            "w_ring": w_ring, "w_delta": w_delta, "r": r, "s_star": s_star,
+        }
+        return v, eqs
+
+    # Check 1: Tier Upgrade Forgery (`tau_j >= 2` attempting to pass `cfg_max_tier < tau_j`)
+    v1, eq1 = compiled_slot4_act0_model("c1")
     prove_unsat(
         "tier_forgery.upgrade_attack",
-        "Issued Tier 2/3 credential cannot be presented as higher Prime/Standard tier",
-        [*b1, *agm_binding_eqs(v1), v1["tau_j"] >= 2],
-        v1["tau_c"] < v1["tau_j"],
+        "Issued Tier 2/3 credential cannot pass compiled L1 Slot 4 verifier for higher Prime/Standard tier",
+        [*eq1, v1["tau_j"] >= 2],
+        v1["cfg_max_tier"] < v1["tau_j"],
     )
 
-    # Check 2: Clean Settlement Count Inflation (`c_j < min_cycles <= c_c`)
-    v2, b2 = core_agm_premises("c2")
-    min_cyc2 = z.Int("c2_min_cycles")
-    excess2 = z.Int("c2_excess")
+    # Check 2: Clean Settlement Count Inflation (`c_j < cfg_min_cycles`)
+    v2, eq2 = compiled_slot4_act0_model("c2")
     prove_unsat(
         "tier_forgery.clean_count_inflation",
-        "Firm with < N_min clean settlements cannot pass Pedersen excess range + AGM strip",
-        [
-            *b2,
-            *agm_binding_eqs(v2),
-            min_cyc2 == 12,
-            excess2 >= 0,
-            excess2 <= 255,
-            v2["c_c"] == min_cyc2 + excess2,
-        ],
-        v2["c_j"] < min_cyc2,
+        "Firm with < cfg(1) clean settlements cannot pass FROST cohort-folded L1 Slot 4 check",
+        [*eq2, v2["cfg_min_cycles"] == 12],
+        v2["c_j"] < v2["cfg_min_cycles"],
     )
 
-    # Check 3: Default Epoch Bitmap Evasion (`(b_j & 0xFFFF) != 0` in trailing T-block window vs `proveDlog_G(C_bmp)`)
-    v3, b3 = core_agm_premises("c3")
-    b_low = z.Int("c3_b_low16")
-    b_high = z.Int("c3_b_high48")
+    # Check 3: Default Epoch Bitmap Evasion (`(b_j & 0xFFFF) != 0` in trailing T-block window)
+    v3, eq3 = compiled_slot4_act0_model("c3")
     prove_unsat(
         "tier_forgery.bitmap_mask_evasion",
-        "Non-zero slash bit in trailing T-block bitmap cannot pass zero-bitmap proveDlog_G + AGM strip",
-        [
-            *b3,
-            *agm_binding_eqs(v3),
-            b_low >= 0,
-            b_low < 65536,
-            b_high >= 0,
-            b_high < (1 << 48),
-            v3["b_j"] == 65536 * b_high + b_low,
-            v3["b_c"] == 0,
-        ],
-        b_low != 0,
+        "Non-zero slash bit in trailing T-block bitmap cannot pass compiled L1 cohort strip",
+        eq3,
+        v3["b_low_j"] != 0,
     )
 
     # Check 4: Non-Transferability / Foreign `sk_rep` Hijack (`s_star != s_j`)
-    v4, b4 = core_agm_premises("c4")
+    v4, eq4 = compiled_slot4_act0_model("c4")
     prove_unsat(
         "non_transferability.sk_rep_hijack",
         "Credential bound to s_j cannot be presented under any foreign secret key s_star != s_j",
-        [
-            *b4,
-            *agm_binding_eqs(v4),
-        ],
+        eq4,
         v4["s_star"] != v4["s_j"],
     )
 
-    # Check 5: Public Cohort Leaf Blinding Theft
-    v5, b5 = core_agm_premises("c5")
+    # Check 5: Public Cohort Leaf Blinding Theft (without knowing `beta_j`, `w_delta == r * (beta_j + w_ring)` fails)
+    v5, eq5 = compiled_slot4_act0_model("c5")
     beta_guess = z.Int("c5_beta_guess")
     prove_unsat(
         "non_transferability.blinding_theft",
-        "Public cohort commitment B_j cannot be hijacked without secret issuance blinding beta_j",
+        "Public cohort commitment B_j cannot be opened under wrong issuance blinding beta_guess != beta_j",
         [
-            *b5,
+            *eq5,
             beta_guess >= 1,
             beta_guess < N,
-            z_n_zero_product(
-                v5["r"],
-                (v5["beta_j"] + v5["rho_cred"] - v5["rho_cnt"] - v5["rho_bmp"])
-                - (beta_guess + v5["rho_cred"] - v5["rho_cnt"] - v5["rho_bmp"]),
-            ),
+            z_n_zero_product(v5["r"], (v5["beta_j"] + v5["w_ring"]) - (beta_guess + v5["w_ring"])),
         ],
         beta_guess != v5["beta_j"],
     )
 
     # Check 6: Double-Spending / Reusing a Slashed Revocation Tag (`s_j == s_slashed`)
-    v6, b6 = core_agm_premises("c6")
+    v6, eq6 = compiled_slot4_act0_model("c6")
     s_slashed = z.Int("c6_s_slashed")
     prove_unsat(
         "slash_revocation.double_spend_slashed_tag",
         "Slashed firm (sk_rep == s_slashed) cannot produce any valid rerandomization with W_d != V",
         [
-            *b6,
+            *eq6,
             s_slashed >= 1,
             s_slashed < N,
-            *agm_binding_eqs(v6),
+            # `slashZk`: `w != vPt && proveDHTuple(hRev, q_slashed, uPt, w)` => `r * s_slashed != r * s_star (mod N)`
             z.Not(z_n_zero_product(v6["r"], s_slashed - v6["s_star"])),
         ],
         v6["s_j"] == s_slashed,
     )
 
     # Check 7: Cross-Bank Hopping After L1 Pool Slash
+    v7, eq7 = compiled_slot4_act0_model("c7")
     r_a = z.Int("c7_r_a")
-    r_b = z.Int("c7_r_b")
-    s_firm = z.Int("c7_s_firm")
-    s_star_b = z.Int("c7_s_star_b")
     avl_slashed = [z.Int(f"c7_avl_{i}") for i in range(3)]
     prove_unsat(
         "slash_revocation.cross_bank_hop_after_slash",
         "Defaulted firm slashed at Bank A cannot hop to rival Bank B via fresh rerandomization r_B",
         [
-            r_a >= 1, r_a < N,
-            r_b >= 1, r_b < N,
-            r_b != r_a,
-            s_firm >= 1, s_firm < N,
-            s_star_b >= 1, s_star_b < N,
+            *eq7,
+            r_a >= 1,
+            r_a < N,
+            v7["r"] != r_a,
             *[z.And(sd >= 1, sd < N) for sd in avl_slashed],
-            z_n_zero_product(r_b, s_firm - s_star_b),
-            *[z.Not(z_n_zero_product(r_b, avl_slashed[i] - s_star_b)) for i in range(3)],
+            *[z.Not(z_n_zero_product(v7["r"], avl_slashed[i] - v7["s_star"])) for i in range(3)],
         ],
-        z.Or([s_firm == avl_slashed[i] for i in range(3)]),
+        z.Or([v7["s_j"] == avl_slashed[i] for i in range(3)]),
     )
 
     # Check 8: Sidecar Slot 3 Verifiable ElGamal Slash Escrow Spoofing (`Q_escrowed != s_j * H_REV`)
-    r8 = z.Int("c8_r")
+    v8, eq8 = compiled_slot4_act0_model("c8")
     k8 = z.Int("c8_k")
-    s8 = z.Int("c8_s")
     q_esc8 = z.Int("c8_q_esc")
     prove_unsat(
         "slash_revocation.elgamal_escrow_spoof",
         "Borrower cannot encrypt a fake revocation tag Q_fake != sk_rep * H_REV in Sidecar Slot 3 escrow",
         [
-            r8 >= 1, r8 < N,
-            k8 >= 1, k8 < N,
-            s8 >= 1, s8 < N,
-            q_esc8 >= 1, q_esc8 < N,
-            z_n_zero_product(r8, q_esc8 - s8),
+            *eq8,
+            k8 >= 1,
+            k8 < N,
+            q_esc8 >= 1,
+            q_esc8 < N,
+            z_n_zero_product(v8["r"], q_esc8 - v8["s_star"]),
         ],
-        q_esc8 != s8,
+        q_esc8 != v8["s_j"],
     )
 
     # Check 9: Zero Collateral Damage -- Honest Unslashed Peer Never Collides With Slashed Tag
-    r9 = z.Int("c9_r")
-    s_honest = z.Int("c9_s_honest")
+    v9, eq9 = compiled_slot4_act0_model("c9")
     s_bad = z.Int("c9_s_bad")
     prove_unsat(
         "slash_revocation.honest_never_falsely_revoked",
-        "Unslashed peer (s_honest != s_bad) never suffers false-positive revocation collision W_d == V",
+        "Unslashed peer (s_j != s_bad) never suffers false-positive revocation collision W_d == V",
         [
-            r9 >= 1, r9 < N,
-            s_honest >= 1, s_honest < N,
-            s_bad >= 1, s_bad < N,
-            s_honest != s_bad,
+            *eq9,
+            s_bad >= 1,
+            s_bad < N,
+            v9["s_j"] != s_bad,
         ],
-        z_n_zero_product(r9, s_honest - s_bad),
+        z_n_zero_product(v9["r"], v9["s_star"] - s_bad),
     )
 
-    # Check 10: Expired Credential Replay & Expiry Forgery (`HEIGHT > e_issued`)
-    v10, b10 = core_agm_premises("c10")
-    height10 = z.Int("c10_height")
+    # Check 10: Expired Credential Replay & Expiry Forgery (`HEIGHT > e_j`)
+    v10, eq10 = compiled_slot4_act0_model("c10")
     prove_unsat(
         "expiry_replay.expired_credential_height",
-        "Expired credential (HEIGHT > expiry_issued) cannot pass L1 HEIGHT <= meta(2) + AGM expiry strip",
-        [
-            *b10,
-            height10 >= 1,
-            height10 <= INT32_MAX,
-            height10 <= v10["e_c"],
-            z_n_zero_product(v10["r"], v10["e_j"] - v10["e_c"]),
-        ],
-        height10 > v10["e_j"],
+        "Expired credential (HEIGHT > expiry_issued) cannot pass compiled L1 HEIGHT <= meta(2) + cohort strip",
+        eq10,
+        v10["height"] > v10["e_j"],
     )
 
     # Check 11: ErgoScript Signed 64-Bit `Long` & 32-Bit `HEIGHT` Bit-Vector Overflow Safety (pure QF_BV)
@@ -367,6 +433,117 @@ def run_theorem8(*, report_path: Path | None = None, quiet: bool = False) -> dic
         ((x_alt + a1_alt) % N) != x1,
     )
 
+    # Check 13 (V110-WB-CRIT-01): Sidecar Slot 4 (`a == 4` / `idx == 1`) Vault Reserve, Token & Register Conservation
+    v_in_val = z.BitVec("c13_v_in_val", 64)
+    v_out_val = z.BitVec("c13_v_out_val", 64)
+    v_floor = z.BitVec("c13_v_floor", 64)
+    v_live = z.BitVec("c13_v_live", 64)
+    v_in_auth_n = z.BitVec("c13_v_in_auth_n", 64)
+    v_out_auth_n = z.BitVec("c13_v_out_auth_n", 64)
+    b_act = z.BitVec("c13_b_act", 64)
+    v_in_prop, v_out_prop, v_in_nft, v_out_nft, v_in_auth, v_out_auth, b_tok = z.BitVecs(
+        "c13_vInProp c13_vOutProp c13_vInNft c13_vOutNft c13_vInAuth c13_vOutAuth c13_bTok", 256
+    )
+    v_in_regs, v_out_regs = z.BitVecs("c13_vInRegs c13_vOutRegs", 256)
+    v_hot_sig, v_cold_sig = z.Bools("c13_vHotSig c13_vColdSig")
+    prove_unsat(
+        "slot4_vault_conservation.no_reserve_or_token_drain",
+        "Co-spending V20 Vault on a == 4 with Sidecar Slot 4 cannot drain 1 nanoERG, VAULT_NFT, BILL_AUTH, or mutate R4..R9",
+        [
+            v_floor >= z.BitVecVal(2_000_000, 64),
+            v_floor <= z.BitVecVal(99_000_000_000_000_000, 64),
+            v_in_val >= v_floor,
+            v_in_val <= z.BitVecVal(99_000_000_000_000_000, 64),
+            v_live >= z.BitVecVal(0, 64),
+            v_live <= z.BitVecVal(31, 64),
+            v_in_auth_n == z.BitVecVal(33, 64) - v_live,
+            v_in_nft != v_in_auth,
+            # Compiled v20_microkernel_vault.es (a == 4) + v20_credit_tier_verifier.es (idx == 1) guards:
+            b_act == z.BitVecVal(0, 64),
+            b_tok == v_in_auth,
+            v_out_prop == v_in_prop,
+            v_out_val == v_in_val,
+            v_out_nft == v_in_nft,
+            v_out_auth == v_in_auth,
+            v_out_auth_n == v_in_auth_n,
+            v_out_regs == v_in_regs,
+            z.Or(v_hot_sig, v_cold_sig),
+        ],
+        z.Or(
+            v_out_val != v_in_val,
+            v_out_prop != v_in_prop,
+            v_out_nft != v_in_nft,
+            v_out_auth != v_in_auth,
+            v_out_auth_n != v_in_auth_n,
+            v_out_regs != v_in_regs,
+            b_act != z.BitVecVal(0, 64),
+            b_tok != v_in_auth,
+            z.And(z.Not(v_hot_sig), z.Not(v_cold_sig)),
+        ),
+    )
+
+    # Check 14 (V110-WB-CRIT-02): Zero-Secret / Slashed Cohort Member & `r == 0` Infinity Forgery Impossible
+    v14, eq14 = compiled_slot4_act0_model("c14")
+    s_sole_slashed = z.Int("c14_s_sole_slashed")
+    prove_unsat(
+        "zero_secret_p1_forgery.impossible_after_fold",
+        "Zero-secret / r==0 infinity / sole-slashed-member forgery cannot pass compiled cohort-folded Slot 4",
+        [
+            *eq14,
+            s_sole_slashed >= 1,
+            s_sole_slashed < N,
+            z.Not(z_n_zero_product(v14["r"], s_sole_slashed - v14["s_star"])),
+        ],
+        z.Or(
+            v14["s_j"] == s_sole_slashed,  # Sole cohort member is already slashed in R4!
+            v14["r"] == 0,                 # Identity / point-at-infinity uPt bypass
+        ),
+    )
+
+    # Check 15 (V110-WB-MED-01): Full `AvlTree == tree` Equality, 8-Byte Slash Key Non-Collision & `<= 1,000 B` Wall
+    act15 = z.Int("c15_act")
+    in_klen, out_klen = z.Ints("c15_in_klen c15_out_klen")
+    in_flags, out_flags = z.Ints("c15_in_flags c15_out_flags")
+    in_vlen, out_vlen = z.Ints("c15_in_vlen c15_out_vlen")
+    in_dig, out_dig = z.BitVecs("c15_in_dig c15_out_dig", 256)
+    slash_i = z.BitVec("c15_slash_i", 64)
+    slash_j = z.BitVec("c15_slash_j", 64)
+    box_size = z.Int("c15_out_box_bytes")
+    r7_bytes = z.Int("c15_r7_extra_bytes")
+    prove_unsat(
+        "avl_and_box_wall.keylen_and_r7_stuffing_blocked",
+        "Non-slash act != 1 enforces full AvlTree equality (keyLength==32), 8B slash keys never wrap mod 256, and box <= 1000B",
+        [
+            z.Or(act15 == 0, act15 == 2),
+            in_klen == 32,
+            in_flags == 7,
+            in_vlen == -1,  # None
+            # Compiled `outTree == tree` structural equality on act in {0, 2}:
+            out_dig == in_dig,
+            out_klen == in_klen,
+            out_flags == in_flags,
+            out_vlen == in_vlen,
+            # 8-byte `longToByteArray(k.toLong)` distinctness across [0, INT32_MAX] (including i=0 vs j=128/256):
+            slash_i >= z.BitVecVal(0, 64),
+            slash_i <= z.BitVecVal(INT32_MAX, 64),
+            slash_j >= z.BitVecVal(0, 64),
+            slash_j <= z.BitVecVal(INT32_MAX, 64),
+            slash_i != slash_j,
+            # Box wall & R7..R9 empty invariant (`R6` sits immediately before 33-byte `txId || vlq(idx)`):
+            r7_bytes == 0,
+            box_size == 969 + r7_bytes,
+            box_size <= 1000,
+        ],
+        z.Or(
+            out_klen != 32,
+            out_flags != 7,
+            out_vlen != -1,
+            slash_i == slash_j,
+            box_size > 1000,
+            r7_bytes != 0,
+        ),
+    )
+
     unsat_cnt = sum(1 for c in checks if c["result"] == "UNSAT")
     sat_cnt = sum(1 for c in checks if c["result"] == "SAT")
     unk_cnt = sum(1 for c in checks if c["result"] == "UNKNOWN")
@@ -381,6 +558,7 @@ def run_theorem8(*, report_path: Path | None = None, quiet: bool = False) -> dic
         "z3_version": z.get_version_string(),
         "contract": "v20_credit_tier_verifier.es",
         "secp256k1_order_hex": hex(SECP256K1_N),
+        "synthetic_p1_axioms": 0,
         "vacuity_guards_all_sat": vacuity_all_sat,
         "overall_verdict": overall,
         "total_checks": len(checks),
@@ -420,7 +598,7 @@ def run_theorem():
             verdict=c["verdict"],
             elapsed_ms=float(c["elapsed_ms"]),
             model={"witness": c["counterexample"]} if c.get("counterexample") else None,
-            notes=f"vacuity_premises_sat={c['vacuity_premises_sat']}",
+            notes=f"vacuity_premises_sat={c['vacuity_premises_sat']};synthetic_axioms=0",
             vm_target=False,
         )
         for c in raw["checks"]

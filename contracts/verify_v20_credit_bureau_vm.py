@@ -25,6 +25,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from valun_core import surety_kernel as S
+from valun_core import v20_microkernel as v20
 from valun_core import zk_credit_bureau as zk
 from valun_core.ergo_tx import (
     p2pk_ergo_tree_hex,
@@ -36,8 +37,21 @@ from valun_core.ergo_tx import (
     sigma_coll_int,
     sigma_coll_long,
     sigma_group_element,
+    sigma_int,
+    vlq_encode,
     worst_case_covenant_box_bytes,
 )
+
+
+def sigma_coll_coll_byte(items: list[bytes] | tuple[bytes, ...]) -> str:
+    """Serialize Ergo `Coll[Coll[Byte]]` constant (NestedCollectionTypeCode 24 + SByte 2 = 0x1a)."""
+    out = bytearray([0x1A])
+    out.extend(vlq_encode(len(items)))
+    for raw in items:
+        b = bytes(raw)
+        out.extend(vlq_encode(len(b)))
+        out.extend(b)
+    return out.hex()
 
 CONTRACT_PATH = HERE / "v20_credit_tier_verifier.es"
 OUT_PROOFS = HERE / "V20_CREDIT_BUREAU_VM_PROOFS.json"
@@ -212,11 +226,12 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
         assert module_table_160[128:160] == bytes.fromhex(ergo_tree_digest)
 
         # Build real cryptographic fixtures from valun_core.zk_credit_bureau
+        # Sidecar Slot 4 carries 1 EIP-4 `BILL_AUTH` singleton token matching Vault's `SELF.tokens(1)._1`.
         bureau = zk.FrostCreditBureau.setup_2of3(b"valun-ergo6-vm-seed")
         registry = zk.SlashRevocationRegistry()
-        bureau_nft = "42" * 32
         vault_nft = "31" * 32
         bill_auth = "32" * 32
+        bureau_nft = bill_auth
         height = 1_950_000
         expiry_h = 2_000_000
         maturity = 1_960_000
@@ -300,13 +315,25 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
         probe_res = vm.execute_with_context(probe_src, probe_ctx, tree_version=1)
         assert probe_res["value"] == YES, probe_res
 
-        h_rev_b = zk.encode_point(zk.H_REV)
-        tier_exp_pt = zk.point_add(
-            zk.point_mul(cohort.tier_bucket, zk.H_TIER),
-            zk.point_mul(cohort.expiry_height, zk.H_EXP),
+        # Verify `Coll[Coll[Byte]]` (type code 0x1a) deserialization round-trip inside ergo-6.0.8.jar
+        coll_probe_ctx = make_ergo_context(
+            height=height,
+            boxes_to_spend=[live_box],
+            outputs=[live_box],
+            extension={"4": sigma_coll_coll_byte([b"\x01\x02", bytes.fromhex("deadbeef")])},
         )
-        assert tier_exp_pt is not None
-        tier_exp_b = zk.encode_point(tier_exp_pt)
+        coll_probe_res = vm.execute_with_context(
+            '{ val p = getVar[Coll[Coll[Byte]]](4).get; sigmaProp(p.size == 2 && p(1) == fromBase16("deadbeef")) }',
+            coll_probe_ctx,
+            tree_version=1,
+        )
+        assert coll_probe_res["value"] == YES, coll_probe_res
+
+        g_b = zk.encode_point(zk.G)
+        h_rev_b = zk.encode_point(zk.H_REV)
+        coh_attr_b = zk.compute_cohort_attribute_point(
+            cohort.tier_bucket, cohort.min_clean_cycles, cohort.expiry_height
+        )
 
         cohort_data_box = make_ergo_box(
             value=1_000_000,
@@ -318,7 +345,8 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
                 "R5": sigma_coll_int(
                     [cohort.tier_bucket, cohort.min_clean_cycles, cohort.expiry_height]
                 ),
-                "R6": sigma_coll_group_element([h_rev_b, tier_exp_b]),
+                "R6": sigma_group_element(h_rev_b),
+                "R7": sigma_group_element(coh_attr_b),
             },
             tx_id_hex="cc" * 32,
         )
@@ -366,34 +394,26 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
             cases.append(row)
 
         def build_action0_ext(pres: zk.CreditPresentation) -> dict[str, str]:
-            pts10 = [
+            pts8 = [
                 pres.c_cred_bytes,
-                pres.c_count_bytes,
-                pres.c_bmp_bytes,
+                pres.j_ctx_bytes,
+                pres.w_ctx_bytes,
                 pres.d_prime_bytes,
                 pres.u_bytes,
                 pres.v_bytes,
                 pres.e_bytes,
                 pres.delta_bytes,
-                pres.j_ctx_bytes,
-                pres.w_ctx_bytes,
             ]
             w_slashes = [ex.w_slash_bytes for ex in pres.slash_exclusions]
-            blob = bytearray()
-            offs = [0]
-            for ex in pres.slash_exclusions:
-                blob.extend(ex.avl_lookup_proof)
-                offs.append(len(blob))
+            prfs = [ex.avl_lookup_proof for ex in pres.slash_exclusions]
             return {
                 "0": sigma_byte(0),
-                "1": sigma_coll_group_element(pts10),
-                "2": sigma_coll_byte(pres.empty_sentinel_avl_proof),
+                "1": sigma_coll_group_element(pts8),
                 "3": sigma_coll_group_element(w_slashes),
-                "4": sigma_coll_byte(bytes(blob)),
-                "5": sigma_coll_int(offs),
+                "4": sigma_coll_coll_byte(prfs),
             }
 
-        # --- CASE 1 (Positive): Action 0 Clean Prime Tier Presentation + Empty Scorex AVL+ Proof ---
+        # --- CASE 1 (Positive): Action 0 Clean Prime Tier Presentation + Cohort-Folded Strip ---
         pres0 = zk.present_credit_credential(
             creds[0],
             firms_sk[0],
@@ -421,7 +441,7 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
             "accept",
             st1,
             res1,
-            st1 == 200 and len(dlogs1) == 6 and len(dhts1) == 2,
+            st1 == 200 and len(dlogs1) == 5 and len(dhts1) == 2,
             {"dlog_leaves": len(dlogs1), "dht_leaves": len(dhts1)},
         )
 
@@ -455,8 +475,11 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
             tx_id_hex="04" * 32,
             index=0,
         )
+        assert v20.validate_credit_slot4_genesis(
+            v20_vault_in, in_box0, expected_bureau_pk=bureau.group_pubkey_bytes
+        )
         cospend_exts = [{"0": sigma_byte(4)}, build_action0_ext(pres0)]
-        # Verify BOTH INPUTS(0) (5-slot v20_microkernel_vault.es a==4) AND INPUTS(1) (Sidecar Slot 4)
+        # Verify BOTH INPUTS(0) (5-slot v20_microkernel_vault.es a==4 -> COR(hot, cold)) AND INPUTS(1) (Sidecar Slot 4)
         ctx2_vault = make_ergo_context(
             height=height,
             boxes_to_spend=[v20_vault_in, in_box0],
@@ -466,7 +489,15 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
             extensions=cospend_exts,
         )
         st2_v, res2_v = exec_vm(ctx2_vault, script_src=srcs["v20_microkernel_vault.es"])
-        assert st2_v == 200 and res2_v.get("value") == YES, (st2_v, res2_v)
+        v_dlogs, v_dhts = _collect_sigma_leaves(res2_v.get("value"))
+        assert (
+            st2_v == 200
+            and isinstance(res2_v.get("value"), dict)
+            and res2_v["value"].get("op") in (-105, 151)
+            and len(v_dlogs) == 2
+            and {d.get("h") for d in v_dlogs} == {hot_pk.hex(), cold_pk.hex()}
+            and len(v_dhts) == 0
+        ), (st2_v, res2_v)
 
         ctx2_slot4 = make_ergo_context(
             height=height,
@@ -483,7 +514,7 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
             "accept",
             st2,
             res2,
-            st2 == 200 and len(dlogs2) == 6 and len(dhts2) == 2,
+            st2 == 200 and len(dlogs2) == 5 and len(dhts2) == 2,
             {
                 "vault_slot4_dispatch_cost": res2_v.get("cost"),
                 "vault_slot4_dispatch_sigma": res2_v.get("value"),
@@ -543,7 +574,7 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
             "accept",
             st4,
             res4,
-            st4 == 200 and len(dlogs4) == 6 and len(dhts4) == 3,
+            st4 == 200 and len(dlogs4) == 5 and len(dhts4) == 3,
             {"dlog_leaves": len(dlogs4), "dht_leaves": len(dhts4)},
         )
 
@@ -559,10 +590,11 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
             extension={
                 "0": sigma_byte(2),
                 "1": sigma_coll_group_element(
-                    [pres1_post_slash.u_bytes, pres1_post_slash.v_bytes, ex0.w_slash_bytes, h_rev_b]
+                    [g_b, g_b, g_b, g_b, pres1_post_slash.u_bytes, pres1_post_slash.v_bytes]
                 ),
-                "2": sigma_coll_byte(idx0_key),
-                "3": sigma_coll_byte(idx0_prf),
+                "2": sigma_int(0),
+                "3": sigma_coll_group_element([ex0.w_slash_bytes]),
+                "4": sigma_coll_coll_byte([idx0_prf]),
             },
         )
         st5, res5 = exec_vm(ctx5)
@@ -577,7 +609,7 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
         )
 
         # ------------------------------------------------------------------
-        # 10 HOSTILE / ADVERSARIAL EXPLOIT REJECTIONS (All Must Reduce to False!)
+        # 13 HOSTILE / ADVERSARIAL EXPLOIT REJECTIONS (All Must Reduce to False!)
         # ------------------------------------------------------------------
 
         # --- ADV 1: Slashed Firm 0 Replays `W_0 == V` Against Live AVL+ Slash Tree ---
@@ -602,7 +634,7 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
         # --- ADV 2: Slashed Firm Omits Active Slash Exclusion Witness (`ws = []` when `cfg(2) == 1`) ---
         ext_omit = dict(build_action0_ext(pres1_post_slash))
         ext_omit["3"] = sigma_coll_group_element([])
-        ext_omit["5"] = sigma_coll_int([0])
+        ext_omit["4"] = sigma_coll_coll_byte([])
         ctx_adv2 = make_ergo_context(
             height=height + 10,
             boxes_to_spend=[in_box1],
@@ -645,7 +677,10 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
             registers={
                 "R4": sigma_coll_group_element(cohort.neg_leaf_commitments),
                 "R5": sigma_coll_int([3, 0, cohort.expiry_height]),
-                "R6": sigma_coll_group_element([h_rev_b, tier_exp_b]),
+                "R6": sigma_group_element(h_rev_b),
+                "R7": sigma_group_element(
+                    zk.compute_cohort_attribute_point(3, 0, cohort.expiry_height)
+                ),
             },
             tx_id_hex="cd" * 32,
         )
@@ -674,7 +709,10 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
             registers={
                 "R4": sigma_coll_group_element(cohort.neg_leaf_commitments),
                 "R5": sigma_coll_int([1, 4, cohort.expiry_height]),
-                "R6": sigma_coll_group_element([h_rev_b, tier_exp_b]),
+                "R6": sigma_group_element(h_rev_b),
+                "R7": sigma_group_element(
+                    zk.compute_cohort_attribute_point(1, 4, cohort.expiry_height)
+                ),
             },
             tx_id_hex="ce" * 32,
         )
@@ -705,7 +743,8 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
                 "R5": sigma_coll_int(
                     [cohort.tier_bucket, cohort.min_clean_cycles, cohort.expiry_height]
                 ),
-                "R6": sigma_coll_group_element([h_rev_b, tier_exp_b]),
+                "R6": sigma_group_element(h_rev_b),
+                "R7": sigma_group_element(coh_attr_b),
             },
             tx_id_hex="cf" * 32,
         )
@@ -729,15 +768,13 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
         bad_bind_ext = build_action0_ext(pres1_post_slash)
         tampered_pts = [
             pres1_post_slash.c_cred_bytes,
-            pres1_post_slash.c_count_bytes,
-            pres1_post_slash.c_bmp_bytes,
+            pres1_post_slash.j_ctx_bytes,
+            pres1_post_slash.w_ctx_bytes,
             pres1_post_slash.d_prime_bytes,
             pres1_post_slash.u_bytes,
             pres1_post_slash.u_bytes,  # Corrupted V := U -> breaks V + Delta == E
             pres1_post_slash.e_bytes,
             pres1_post_slash.delta_bytes,
-            pres1_post_slash.j_ctx_bytes,
-            pres1_post_slash.w_ctx_bytes,
         ]
         bad_bind_ext["1"] = sigma_coll_group_element(tampered_pts)
         ctx_adv7 = make_ergo_context(
@@ -760,15 +797,13 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
         degen_ext = build_action0_ext(pres1_post_slash)
         degen_pts = [
             pres1_post_slash.c_cred_bytes,
-            pres1_post_slash.c_count_bytes,
-            pres1_post_slash.c_bmp_bytes,
+            pres1_post_slash.u_bytes,  # jCtx == uPt forbidden
+            pres1_post_slash.v_bytes,
             pres1_post_slash.d_prime_bytes,
             pres1_post_slash.u_bytes,
             pres1_post_slash.v_bytes,
             pres1_post_slash.e_bytes,
             pres1_post_slash.delta_bytes,
-            pres1_post_slash.u_bytes,  # jCtx == uPt forbidden
-            pres1_post_slash.v_bytes,
         ]
         degen_ext["1"] = sigma_coll_group_element(degen_pts)
         ctx_adv8 = make_ergo_context(
@@ -844,6 +879,360 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
             res_a10,
             st_a10 == 200 and res_a10.get("value") == NO,
             {"vault_rejected_false": res_a10_v.get("value") == NO},
+        )
+
+        # --- ADV 11 (`V110-WB-CRIT-01`): Unprivileged `500.002 ERG + VAULT_NFT + 33 BILL_AUTH` Drain on `a == 4` ---
+        _, caller_pk = S.keypair_from_seed(b"wb-crit01-unprivileged-drainer")
+        dummy_tok = "ab" * 32
+        vault_500_in = make_ergo_box(
+            value=500_002_000_000,
+            ergo_tree_hex=vault_comp["ergo_tree_hex"],
+            creation_height=1_940_000,
+            assets=[{"tokenId": vault_nft, "amount": 1}, {"tokenId": bill_auth, "amount": 33}],
+            registers=vault_regs,
+            tx_id_hex="1a" * 32,
+            index=0,
+        )
+        dummy_slot4_in = make_ergo_box(
+            value=2_000_000,
+            ergo_tree_hex=ergo_tree_hex,
+            creation_height=1_940_000,
+            assets=[{"tokenId": dummy_tok, "amount": 1}],
+            registers={
+                "R4": sigma_avl_tree(bytes.fromhex(zk.SCOREX_EMPTY_DIGEST_HEX), tree_flags=0x07, key_length=32),
+                "R5": sigma_coll_int([1, 0, 0]),
+                "R6": sigma_group_element(caller_pk),
+            },
+            tx_id_hex="1b" * 32,
+            index=0,
+        )
+        caller_drain_out = make_ergo_box(
+            value=500_001_000_000,
+            ergo_tree_hex=p2pk_ergo_tree_hex(caller_pk),
+            creation_height=height,
+            assets=[{"tokenId": vault_nft, "amount": 1}, {"tokenId": bill_auth, "amount": 33}],
+            registers={},
+            tx_id_hex="1c" * 32,
+            index=0,
+        )
+        dummy_slot4_out = make_ergo_box(
+            value=2_000_000,
+            ergo_tree_hex=ergo_tree_hex,
+            creation_height=height,
+            assets=[{"tokenId": dummy_tok, "amount": 1}],
+            registers={
+                "R4": sigma_avl_tree(registry.root_digest33, tree_flags=0x07, key_length=32),
+                "R5": sigma_coll_int([1, 0, 1]),
+                "R6": sigma_group_element(caller_pk),
+            },
+            tx_id_hex="1c" * 32,
+            index=1,
+        )
+        drain_exts = [{"0": sigma_byte(4)}, {"0": sigma_byte(1)}]
+        # Sub-check A1: Exact Lane 4 empty-register P2PK drain -> Vault throws None.get (HTTP 400), Slot 4 returns NO
+        ctx_crit01_empty_regs = make_ergo_context(
+            height=height,
+            boxes_to_spend=[vault_500_in, dummy_slot4_in],
+            outputs=[caller_drain_out, dummy_slot4_out],
+            self_index=0,
+            extensions=drain_exts,
+        )
+        st_c1_empty, res_c1_empty = exec_vm(ctx_crit01_empty_regs, script_src=srcs["v20_microkernel_vault.es"])
+        assert st_c1_empty == 400 or res_c1_empty.get("value") == NO, (st_c1_empty, res_c1_empty)
+
+        # Sub-check A2: Register-stuffed P2PK drain (copies R4..R9 to avoid None.get) -> BOTH reduce to HTTP 200 NO
+        caller_drain_with_regs_out = make_ergo_box(
+            value=500_001_000_000,
+            ergo_tree_hex=p2pk_ergo_tree_hex(caller_pk),
+            creation_height=height,
+            assets=[{"tokenId": vault_nft, "amount": 1}, {"tokenId": bill_auth, "amount": 33}],
+            registers=vault_regs,
+            tx_id_hex="1c" * 32,
+            index=0,
+        )
+        ctx_crit01_vault = make_ergo_context(
+            height=height,
+            boxes_to_spend=[vault_500_in, dummy_slot4_in],
+            outputs=[caller_drain_with_regs_out, dummy_slot4_out],
+            self_index=0,
+            extensions=drain_exts,
+        )
+        st_c1_v, res_c1_v = exec_vm(ctx_crit01_vault, script_src=srcs["v20_microkernel_vault.es"])
+        assert st_c1_v == 200 and res_c1_v.get("value") == NO, (st_c1_v, res_c1_v)
+
+        ctx_crit01_slot4 = make_ergo_context(
+            height=height,
+            boxes_to_spend=[vault_500_in, dummy_slot4_in],
+            outputs=[caller_drain_with_regs_out, dummy_slot4_out],
+            self_index=1,
+            extensions=drain_exts,
+        )
+        st_c1_s, res_c1_s = exec_vm(ctx_crit01_slot4)
+        assert st_c1_s == 200 and res_c1_s.get("value") == NO, (st_c1_s, res_c1_s)
+
+        # Also verify 1-nanoERG shave even with real `(BILL_AUTH, 1L)` Slot 4 on `act == 0` reduces to NO on BOTH inputs
+        vault_500_shaved_out = make_ergo_box(
+            value=500_001_999_999,
+            ergo_tree_hex=vault_comp["ergo_tree_hex"],
+            creation_height=height,
+            assets=[{"tokenId": vault_nft, "amount": 1}, {"tokenId": bill_auth, "amount": 33}],
+            registers=vault_regs,
+            tx_id_hex="1d" * 32,
+            index=0,
+        )
+        ctx_crit01_shave_v = make_ergo_context(
+            height=height,
+            boxes_to_spend=[vault_500_in, in_box0],
+            outputs=[vault_500_shaved_out, out_box0],
+            self_index=0,
+            data_boxes=[cohort_data_box],
+            extensions=cospend_exts,
+        )
+        st_c1_sv, res_c1_sv = exec_vm(ctx_crit01_shave_v, script_src=srcs["v20_microkernel_vault.es"])
+        assert st_c1_sv == 200 and res_c1_sv.get("value") == NO, (st_c1_sv, res_c1_sv)
+        ctx_crit01_shave_s = make_ergo_context(
+            height=height,
+            boxes_to_spend=[vault_500_in, in_box0],
+            outputs=[vault_500_shaved_out, out_box0],
+            self_index=1,
+            data_boxes=[cohort_data_box],
+            extensions=cospend_exts,
+        )
+        st_c1_ss, res_c1_ss = exec_vm(ctx_crit01_shave_s)
+        assert st_c1_ss == 200 and res_c1_ss.get("value") == NO, (st_c1_ss, res_c1_ss)
+
+        record_case(
+            "adv_wb_crit01_unprivileged_500erg_vault_drain_rejected",
+            "reject",
+            st_c1_v,
+            res_c1_v,
+            st_c1_v == 200 and res_c1_v.get("value") == NO and res_c1_s.get("value") == NO,
+            {
+                "vault_drain_rejected": res_c1_v.get("value") == NO,
+                "slot4_dummy_act1_rejected": res_c1_s.get("value") == NO,
+                "vault_1nanoerg_shave_rejected": res_c1_sv.get("value") == NO and res_c1_ss.get("value") == NO,
+            },
+        )
+
+        # --- ADV 12 (`V110-WB-CRIT-02`): Lane 4 Zero-Secret Tier-1 Prime Forgery (`p1 = p0 - p3 - gens(1) - p2`, `slashCnt = 1`) ---
+        # Sole cohort member `firms_sk[0]` is already slashed in `in_box1.R4` (`slashCnt = 1`).
+        _, sole_cohort = bureau.issue_blind_batch_cohort(
+            [reqs[0]], signer_ids=(1, 2), aux_rand=zk.blake2b256(b"vm-sole-slashed-coh")
+        )
+        sole_coh_attr_b = zk.compute_cohort_attribute_point(
+            sole_cohort.tier_bucket, sole_cohort.min_clean_cycles, sole_cohort.expiry_height
+        )
+        sole_slashed_coh_box = make_ergo_box(
+            value=1_000_000,
+            ergo_tree_hex=p2pk_ergo_tree_hex(bureau.group_pubkey_bytes),
+            creation_height=1_940_000,
+            assets=[{"tokenId": bureau_nft, "amount": 1}],
+            registers={
+                "R4": sigma_coll_group_element(sole_cohort.neg_leaf_commitments),
+                "R5": sigma_coll_int(
+                    [sole_cohort.tier_bucket, sole_cohort.min_clean_cycles, sole_cohort.expiry_height]
+                ),
+                "R6": sigma_group_element(h_rev_b),
+                "R7": sigma_group_element(sole_coh_attr_b),
+            },
+            tx_id_hex="2a" * 32,
+        )
+        # Attacker knows ZERO bureau secrets: picks arbitrary scalars k0, s_fake != firms_sk[0], r_f, d_f, z_ctx
+        k0_f = 1337
+        s_fake = 424242
+        r_f = 987654321
+        d_f = 555555
+        z_ctx_f = 777777
+        nb0_pt = zk.decode_point(sole_cohort.neg_leaf_commitments[0])
+        b0_pt = (nb0_pt[0], (-nb0_pt[1]) % zk.P)
+        p0_f = zk.point_add(b0_pt, zk.point_mul(k0_f, zk.G))
+        u_f = zk.point_mul(r_f, zk.H_REV)
+        v_f = zk.point_mul((r_f * s_fake) % zk.N, zk.H_REV)
+        delta_f = zk.point_mul(d_f, zk.G)
+        e_f = zk.point_add(v_f, delta_f)
+        r_f_inv = pow(r_f, -1, zk.N)
+        p3_f = zk.point_mul(r_f_inv, e_f)
+        p1_f = zk.point_mul(z_ctx_f, u_f)
+        p2_wctx_f = zk.point_mul(z_ctx_f, v_f)
+        w0_f = zk.point_mul(r_f, zk.decode_point(q_slashed0))  # r_f * (firms_sk[0] * H_REV) != v_f
+        forged_ext_crit02 = {
+            "0": sigma_byte(0),
+            "1": sigma_coll_group_element(
+                [
+                    zk.encode_point(p0_f),
+                    zk.encode_point(p1_f),
+                    zk.encode_point(p2_wctx_f),
+                    zk.encode_point(p3_f),
+                    zk.encode_point(u_f),
+                    zk.encode_point(v_f),
+                    zk.encode_point(e_f),
+                    zk.encode_point(delta_f),
+                ]
+            ),
+            "3": sigma_coll_group_element([zk.encode_point(w0_f)]),
+            "4": sigma_coll_coll_byte([idx0_prf]),
+        }
+        ctx_crit02 = make_ergo_context(
+            height=height + 10,
+            boxes_to_spend=[in_box1],
+            outputs=[out_box1],
+            data_boxes=[sole_slashed_coh_box],
+            extension=forged_ext_crit02,
+        )
+        st_c2, res_c2 = exec_vm(ctx_crit02)
+        assert st_c2 == 200 and res_c2.get("value") == NO, (st_c2, res_c2)
+
+        # Sub-check B: If attacker forces `p3_alt = p0_f - coh.R7` and `e_alt = r_f * p3_alt`,
+        # then for any provable `<G>` point `delta_f`, `v_f * delta_f == e_alt` fails closed (`NO`)!
+        coh_attr_pt = zk.decode_point(sole_coh_attr_b)
+        neg_coh_attr_pt = (coh_attr_pt[0], (-coh_attr_pt[1]) % zk.P)
+        p3_alt = zk.point_add(p0_f, neg_coh_attr_pt)
+        e_alt = zk.point_mul(r_f, p3_alt)
+        forged_ext_crit02_alt = dict(forged_ext_crit02)
+        forged_ext_crit02_alt["1"] = sigma_coll_group_element(
+            [
+                zk.encode_point(p0_f),
+                zk.encode_point(p1_f),
+                zk.encode_point(p2_wctx_f),
+                zk.encode_point(p3_alt),
+                zk.encode_point(u_f),
+                zk.encode_point(v_f),
+                zk.encode_point(e_alt),
+                zk.encode_point(delta_f),
+            ]
+        )
+        ctx_crit02_alt = make_ergo_context(
+            height=height + 10,
+            boxes_to_spend=[in_box1],
+            outputs=[out_box1],
+            data_boxes=[sole_slashed_coh_box],
+            extension=forged_ext_crit02_alt,
+        )
+        st_c2_alt, res_c2_alt = exec_vm(ctx_crit02_alt)
+        assert st_c2_alt == 200 and res_c2_alt.get("value") == NO, (st_c2_alt, res_c2_alt)
+
+        record_case(
+            "adv_wb_crit02_zero_secret_p1_tier1_forgery_post_slash_rejected",
+            "reject",
+            st_c2,
+            res_c2,
+            st_c2 == 200 and res_c2.get("value") == NO and res_c2_alt.get("value") == NO,
+            {
+                "zero_secret_p1_forgery_rejected": res_c2.get("value") == NO,
+                "forced_p3_delta_mismatch_rejected": res_c2_alt.get("value") == NO,
+            },
+        )
+
+        # --- ADV 13 (`V110-WB-MED-01`): `AvlTree.keyLength = 1` Bricking + `R7` Box-Stuffing Wall ---
+        bricked_keylen1_act0_out = make_ergo_box(
+            value=2_000_000,
+            ergo_tree_hex=ergo_tree_hex,
+            creation_height=1_940_000,
+            assets=[{"tokenId": bureau_nft, "amount": 1}],
+            registers={
+                "R4": sigma_avl_tree(registry.root_digest33, tree_flags=0x07, key_length=1),
+                "R5": sigma_coll_int([1, 12, 1]),
+                "R6": sigma_group_element(bureau.group_pubkey_bytes),
+            },
+            tx_id_hex="3a" * 32,
+        )
+        ctx_med01_k1_act0 = make_ergo_context(
+            height=height + 10,
+            boxes_to_spend=[in_box1],
+            outputs=[bricked_keylen1_act0_out],
+            data_boxes=[cohort_data_box],
+            extension=build_action0_ext(pres1_post_slash),
+        )
+        st_m1_a0, res_m1_a0 = exec_vm(ctx_med01_k1_act0)
+        assert st_m1_a0 == 200 and res_m1_a0.get("value") == NO, (st_m1_a0, res_m1_a0)
+
+        # Variant B: `act == 1` slash update trying to brick `keyLength = 1`
+        bricked_keylen1_act1_out = make_ergo_box(
+            value=2_000_000,
+            ergo_tree_hex=ergo_tree_hex,
+            creation_height=1_940_000,
+            assets=[{"tokenId": bureau_nft, "amount": 1}],
+            registers={
+                "R4": sigma_avl_tree(registry.root_digest33, tree_flags=0x07, key_length=1),
+                "R5": sigma_coll_int([1, 12, 1]),
+                "R6": sigma_group_element(bureau.group_pubkey_bytes),
+            },
+            tx_id_hex="3b" * 32,
+        )
+        ctx_med01_k1_act1 = make_ergo_context(
+            height=height + 5,
+            boxes_to_spend=[in_box0],
+            outputs=[bricked_keylen1_act1_out],
+            extension={"0": sigma_byte(1)},
+        )
+        st_m1_a1, res_m1_a1 = exec_vm(ctx_med01_k1_act1)
+        assert st_m1_a1 == 200 and res_m1_a1.get("value") == NO, (st_m1_a1, res_m1_a1)
+
+        # Variant C: `R7` stuffing (both 2,800B > 1,000B AND 8B small R7 <= 1,000B)
+        stuffed_2800_out = make_ergo_box(
+            value=2_000_000,
+            ergo_tree_hex=ergo_tree_hex,
+            creation_height=1_940_000,
+            assets=[{"tokenId": bureau_nft, "amount": 1}],
+            registers={
+                "R4": sigma_avl_tree(registry.root_digest33, tree_flags=0x07, key_length=32),
+                "R5": sigma_coll_int([1, 12, 1]),
+                "R6": sigma_group_element(bureau.group_pubkey_bytes),
+                "R7": sigma_coll_byte(b"\xee" * 2800),
+            },
+            tx_id_hex="3c" * 32,
+        )
+        ctx_med01_r7_big = make_ergo_context(
+            height=height + 10,
+            boxes_to_spend=[in_box1],
+            outputs=[stuffed_2800_out],
+            data_boxes=[cohort_data_box],
+            extension=build_action0_ext(pres1_post_slash),
+        )
+        st_m1_big, res_m1_big = exec_vm(ctx_med01_r7_big)
+        assert st_m1_big == 200 and res_m1_big.get("value") == NO, (st_m1_big, res_m1_big)
+
+        stuffed_8b_out = make_ergo_box(
+            value=2_000_000,
+            ergo_tree_hex=ergo_tree_hex,
+            creation_height=1_940_000,
+            assets=[{"tokenId": bureau_nft, "amount": 1}],
+            registers={
+                "R4": sigma_avl_tree(registry.root_digest33, tree_flags=0x07, key_length=32),
+                "R5": sigma_coll_int([1, 12, 1]),
+                "R6": sigma_group_element(bureau.group_pubkey_bytes),
+                "R7": sigma_coll_byte(b"\xee" * 8),
+            },
+            tx_id_hex="3d" * 32,
+        )
+        ctx_med01_r7_small = make_ergo_context(
+            height=height + 10,
+            boxes_to_spend=[in_box1],
+            outputs=[stuffed_8b_out],
+            data_boxes=[cohort_data_box],
+            extension=build_action0_ext(pres1_post_slash),
+        )
+        st_m1_sm, res_m1_sm = exec_vm(ctx_med01_r7_small)
+        assert st_m1_sm == 200 and res_m1_sm.get("value") == NO, (st_m1_sm, res_m1_sm)
+
+        record_case(
+            "adv_wb_med01_avl_keylength1_and_r7_box_stuffing_rejected",
+            "reject",
+            st_m1_a0,
+            res_m1_a0,
+            (
+                st_m1_a0 == 200
+                and res_m1_a0.get("value") == NO
+                and res_m1_a1.get("value") == NO
+                and res_m1_big.get("value") == NO
+                and res_m1_sm.get("value") == NO
+            ),
+            {
+                "act0_keylength1_rejected": res_m1_a0.get("value") == NO,
+                "act1_keylength1_rejected": res_m1_a1.get("value") == NO,
+                "r7_2800b_stuffing_rejected": res_m1_big.get("value") == NO,
+                "r7_8b_stuffing_rejected": res_m1_sm.get("value") == NO,
+            },
         )
 
     pos_count = sum(1 for c in cases if c["expected"] == "accept")

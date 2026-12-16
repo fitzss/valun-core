@@ -30,7 +30,7 @@ DATA = ROOT / "valun_core" / "package_data"
 RECEIPT = "WARRANTY_KERNEL_VM_PROOFS.json"
 
 SURETY_P1_P4_SIZES = {
-    "v20_microkernel_vault.es": (762, 1269, 1350),
+    "v20_microkernel_vault.es": (835, 1342, 1350),
     "v20_mod_predicate_claim.es": (2463, 2672, 3000),
     "pred_agent_mandate_breach.es": (783, 971, 1000),
     "pred_btc_non_delivery.es": (653, 872, 1000),

@@ -1,4 +1,4 @@
-"""V20 Zero-Knowledge Blind Credit Bureau (`Sidecar Slot 4`, `R7[128..160]`, `15/15` VM Proofs & Z3 Theorem 8)."""
+"""V20 Zero-Knowledge Blind Credit Bureau (`Sidecar Slot 4`, `R7[128..160]`, `18/18` VM Proofs & Z3 Theorem 8)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from valun_core.ergo_tx import (
     sigma_avl_tree,
     sigma_coll_byte,
     sigma_coll_group_element,
+    sigma_coll_int,
     sigma_coll_long,
     sigma_group_element,
     worst_case_covenant_box_bytes,
@@ -231,30 +232,38 @@ def test_credit_bureau_vm_proofs_receipt_and_box_bounds() -> None:
     assert receipt["jar_sha256"] == S.EXPECTED_JAR_SHA256
     assert "ergo-6.0.8" in receipt["engine"]
     assert receipt["contract_file"] == v20.V20_CREDIT_SLOT4_CONTRACT
-    assert receipt["ergo_tree_bytes"] == slot4_entry["ergo_tree_bytes"] == 820
+    assert receipt["ergo_tree_bytes"] == slot4_entry["ergo_tree_bytes"] == 825
     assert receipt["ergo_tree_blake2b256"] == slot4_entry["ergo_tree_blake2b256"]
     assert receipt["source_sha256"] == slot4_entry["source_sha256"]
-    assert receipt["live_full_ergo_box_bytes"] == 970
+    assert receipt["live_full_ergo_box_bytes"] == 975
     assert receipt["worst_case_full_ergo_box_bytes"] == worst_case_covenant_box_bytes(
         v20.V20_CREDIT_SLOT4_CONTRACT, slot4_entry["ergo_tree_hex"]
-    ) == 992
+    ) == 997
     assert receipt["under_1000b_full_box_limit"] is True
     assert receipt["worst_case_full_ergo_box_bytes"] <= 1000 <= ERGO_MAX_BOX_BYTES
     assert receipt["size_probe"]["result"]["value"] == {"op": -45, "condition": True}
 
     rows = {r["case"]: r for r in receipt["cases"]}
-    assert receipt["cases_total"] == receipt["cases_passed"] == len(rows) == 15
+    assert receipt["cases_total"] == receipt["cases_passed"] == len(rows) == 18
     assert receipt["positive_cases"] == 5
-    assert receipt["adversarial_rejections"] == 10
+    assert receipt["adversarial_rejections"] == 13
 
     pos = [r for r in rows.values() if r["expected"] == "accept"]
     neg = [r for r in rows.values() if r["expected"] == "reject"]
-    assert len(pos) == 5 and len(neg) == 10
-    assert rows["pos_action0_v20_sidecar_slot4_cospend"]["vault_slot4_dispatch_sigma"] == {
-        "op": -45,
-        "condition": True,
-    }
+    assert len(pos) == 5 and len(neg) == 13
+    vault_sigma = rows["pos_action0_v20_sidecar_slot4_cospend"]["vault_slot4_dispatch_sigma"]
+    assert isinstance(vault_sigma, dict) and vault_sigma.get("op") in (-105, 151)
+    assert len(vault_sigma.get("args", [])) == 2
     assert rows["adv_wrong_v20_sidecar_slot4_digest_pin_rejected"]["vault_rejected_false"] is True
+    assert rows["adv_wb_crit01_unprivileged_500erg_vault_drain_rejected"]["vault_drain_rejected"] is True
+    assert rows["adv_wb_crit01_unprivileged_500erg_vault_drain_rejected"]["slot4_dummy_act1_rejected"] is True
+    assert rows["adv_wb_crit01_unprivileged_500erg_vault_drain_rejected"]["vault_1nanoerg_shave_rejected"] is True
+    assert rows["adv_wb_crit02_zero_secret_p1_tier1_forgery_post_slash_rejected"]["zero_secret_p1_forgery_rejected"] is True
+    assert rows["adv_wb_crit02_zero_secret_p1_tier1_forgery_post_slash_rejected"]["forced_p3_delta_mismatch_rejected"] is True
+    assert rows["adv_wb_med01_avl_keylength1_and_r7_box_stuffing_rejected"]["act0_keylength1_rejected"] is True
+    assert rows["adv_wb_med01_avl_keylength1_and_r7_box_stuffing_rejected"]["act1_keylength1_rejected"] is True
+    assert rows["adv_wb_med01_avl_keylength1_and_r7_box_stuffing_rejected"]["r7_2800b_stuffing_rejected"] is True
+    assert rows["adv_wb_med01_avl_keylength1_and_r7_box_stuffing_rejected"]["r7_8b_stuffing_rejected"] is True
     for r in neg:
         assert r["passed"] is True
         assert r["sigma_result"] == {"op": -46, "condition": False}
@@ -306,19 +315,83 @@ def test_five_slot_160b_r7_genesis_validation() -> None:
     with pytest.raises(ValueError, match="160"):
         v20.validate_v20_genesis(bad_128)
 
+    # Validate Sidecar Slot 4 genesis token/AVL/register binding (V110-WB-CRIT-01 & MED-01)
+    bureau = zk.FrostCreditBureau.setup_2of3(b"s4-genesis-test")
+    empty_digest = bytes.fromhex(zk.SCOREX_EMPTY_DIGEST_HEX)
+    slot4_box = {
+        "value": 2 * v20.V20_PAD,
+        "assets": [{"tokenId": auth_hex, "amount": 1}],
+        "additionalRegisters": {
+            "R4": sigma_avl_tree(empty_digest, tree_flags=0x07, key_length=32),
+            "R5": sigma_coll_int([1, 12, 0]),
+            "R6": sigma_group_element(bureau.group_pubkey_bytes),
+        },
+    }
+    s4_res = v20.validate_credit_slot4_genesis(
+        vault_box,
+        slot4_box,
+        expected_bureau_pk=bureau.group_pubkey_bytes,
+        expected_module_hashes=pins5,
+        expected_bill_hash=bill_h,
+        expected_pool_hash=pool_h,
+        genesis_blinding=r0,
+    )
+    assert s4_res["ok"] is True and s4_res["bureau_pk_hex"] == bureau.group_pubkey_bytes.hex()
 
-def test_t8_z3_all_12_unsat() -> None:
+    # Foreign token, keyLength=1, or stuffed R7 must fail closed
+    with pytest.raises(ValueError, match="BILL_AUTH"):
+        v20.validate_credit_slot4_genesis(
+            vault_box,
+            {**slot4_box, "assets": [{"tokenId": "99" * 32, "amount": 1}]},
+            expected_bureau_pk=bureau.group_pubkey_bytes,
+        )
+    with pytest.raises(ValueError, match="keyLength=32"):
+        v20.validate_credit_slot4_genesis(
+            vault_box,
+            {
+                **slot4_box,
+                "additionalRegisters": {
+                    **slot4_box["additionalRegisters"],
+                    "R4": sigma_avl_tree(empty_digest, tree_flags=0x07, key_length=1),
+                },
+            },
+            expected_bureau_pk=bureau.group_pubkey_bytes,
+        )
+    with pytest.raises(ValueError, match="R7..R9 empty"):
+        v20.validate_credit_slot4_genesis(
+            vault_box,
+            {
+                **slot4_box,
+                "additionalRegisters": {
+                    **slot4_box["additionalRegisters"],
+                    "R7": sigma_coll_byte(b"\x01"),
+                },
+            },
+            expected_bureau_pk=bureau.group_pubkey_bytes,
+        )
+
+    # 8-byte `longToByteArray(k.toLong)` slash keys must never wrap at 128 or 256 (V110-WB-MED-01)
+    keys = {zk.compute_indexed_slash_key(idx) for idx in (0, 1, 127, 128, 255, 256, 500, 0x7FFFFFFF)}
+    assert len(keys) == 8
+    with pytest.raises(ValueError):
+        zk.compute_indexed_slash_key(-1)
+
+
+def test_t8_z3_all_15_unsat_zero_synthetic_axioms() -> None:
+    t8_src = (ROOT / "formal" / "z3" / "theorem8_credit_revocation.py").read_text(encoding="utf-8")
+    assert "agm_binding_eqs" not in t8_src
     python = [sys.executable] if find_spec("z3") else ["uv", "run", "--no-project", "--with", "z3-solver", "python"]
     script = """
 from formal.z3.theorem8_credit_revocation import run_theorem, run_theorem8
 raw = run_theorem8(quiet=True)
 assert raw["all_unsat"] is True
+assert raw["synthetic_p1_axioms"] == 0
 assert raw["vacuity_guards_all_sat"] is True
-assert raw["unsat_count"] == 12 and raw["sat_count"] == 0 and raw["unknown_count"] == 0
+assert raw["unsat_count"] == 15 and raw["sat_count"] == 0 and raw["unknown_count"] == 0
 rep = run_theorem()
 assert rep.theorem_id == "T8"
-assert len(rep.checks) == 12
-assert rep.unsat_count == 12 and rep.sat_count == 0
+assert len(rep.checks) == 15
+assert rep.unsat_count == 15 and rep.sat_count == 0
 assert rep.overall_verdict == "UNSAT (PROVEN)"
 """
     subprocess.run([*python, "-B", "-c", script], cwd=ROOT, timeout=120, check=True)

@@ -22,7 +22,7 @@ CONTRACTS = ROOT / "contracts"
 DATA = ROOT / "valun_core" / "package_data"
 RECEIPT = "V20_MICROKERNEL_VM_PROOFS.json"
 SIZES = {
-    "v20_microkernel_vault.es": (762, 1269),
+    "v20_microkernel_vault.es": (835, 1342),
     "v20_mod_underwrite_quota.es": (1898, 1943),
     "v20_mod_freeze_option.es": (841, 886),
     "v20_prorata_liquidation_pool.es": (1535, 3127),
@@ -35,7 +35,7 @@ V100_PHASE35_SIZES = {
 }
 V110_SURETY_SIZES = {
     "v20_mod_predicate_claim.es": (2463, 2672),
-    "v20_credit_tier_verifier.es": (820, 992),
+    "v20_credit_tier_verifier.es": (825, 997),
     "pred_agent_mandate_breach.es": (783, 971),
     "pred_btc_non_delivery.es": (653, 872),
     "pred_unpaid_bill.es": (530, 766),

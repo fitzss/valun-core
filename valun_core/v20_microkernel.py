@@ -348,6 +348,52 @@ def validate_surety_series_genesis(
     }
 
 
+def validate_credit_slot4_genesis(
+    vault_box: dict,
+    slot4_box: dict,
+    *,
+    expected_bureau_pk: bytes,
+    expected_module_hashes: Sequence[bytes] | None = None,
+    expected_bill_hash: bytes | None = None,
+    expected_pool_hash: bytes | None = None,
+    genesis_blinding: int | None = None,
+) -> dict[str, object]:
+    """Fail-closed series-genesis verifier for 5-slot V20 + Sidecar Slot 4 credit bureau boxes.
+
+    Enforces `(BILL_AUTH, 1)` singleton token binding between Vault and Sidecar Slot 4
+    (`V110-WB-CRIT-01`), Scorex `AvlTree` (`keyLength == 32`, `valueLengthOpt == None`),
+    empty `R7..R9` (`V110-WB-MED-01`), and `2-of-3` FROST bureau public key pinning in `R6`.
+    """
+    vault_info = validate_v20_genesis(
+        vault_box,
+        expected_module_hashes=expected_module_hashes,
+        expected_bill_hash=expected_bill_hash,
+        expected_pool_hash=expected_pool_hash,
+        genesis_blinding=genesis_blinding,
+    )
+    auth_hex = str(vault_info["bill_auth_hex"])
+    s_assets = slot4_box.get("assets")
+    if not isinstance(s_assets, Sequence) or len(s_assets) != 1:
+        raise ValueError("Sidecar Slot 4 genesis requires exactly 1 BILL_AUTH singleton token")
+    if s_assets[0].get("tokenId") != auth_hex or s_assets[0].get("amount") != 1:
+        raise ValueError("Sidecar Slot 4 token distribution must be (BILL_AUTH, 1)")
+    val = _bounded(slot4_box.get("value"), 2 * V20_PAD, V20_VAULT_LIMIT, "slot4 value")
+    s_regs = slot4_box.get("additionalRegisters")
+    if not isinstance(s_regs, dict) or set(s_regs) != {"R4", "R5", "R6"}:
+        raise ValueError("Sidecar Slot 4 genesis requires exact registers R4..R6 (R7..R9 empty)")
+    avl_raw = bytes.fromhex(str(s_regs.get("R4", "")))
+    if len(avl_raw) != 37 or avl_raw[0] != 0x64 or avl_raw[34] != 0x07 or avl_raw[35] != 0x20 or avl_raw[36] != 0x00:
+        raise ValueError("Sidecar Slot 4 R4 must be AvlTree(flags=0x07, keyLength=32, valueLengthOpt=None)")
+    decode_point(expected_bureau_pk)
+    if s_regs.get("R6") != sigma_group_element(expected_bureau_pk):
+        raise ValueError("Sidecar Slot 4 R6 does not pin attested 2-of-3 FROST bureau_pk")
+    return {
+        **vault_info,
+        "slot4_value_nanoerg": val,
+        "bureau_pk_hex": expected_bureau_pk.hex(),
+    }
+
+
 def quota_transition(
     height: int, win_start: int, gross: int, quota: int, live: int, delta: int
 ) -> tuple[int, int, int]:
