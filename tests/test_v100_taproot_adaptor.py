@@ -380,6 +380,67 @@ def test_frost_cand_3rd_replica_observe_blocks_rollback_and_lying_observer():
         assert a.cand_pre_verify((group.key, pub(12)), msg, point, pre)
 
 
+def test_v100_final_high01_frost_cand_cross_domain_reflection():
+    """Close V100-FINAL-HIGH-01 on FrostCandCoordinator: Byzantine domain 1 reflecting honest
+    domain 2's prior D_2 must quarantine only {1} and complete valid CAND pre-sig on (2, 3)."""
+    msg = ergo_message()
+    group, p = cand_fixture(msg)
+    t, point = 6, pub(6)
+    keys = (group.key, pub(12))
+    aux = a._FROST_TAG + point + keys[1] + pub(123)
+    with f.NonceJournal(":memory:") as j1, f.NonceJournal(":memory:") as j2, f.NonceJournal(":memory:") as j3:
+        for j in (j1, j2, j3):
+            j.initialize_parent(p)
+        s1 = a.FrostCandSigner(f.KeyShare(group, 1, 30), j1, identity_secret=1)
+        s2 = a.FrostCandSigner(f.KeyShare(group, 2, 49), j2, identity_secret=2)
+        s3 = a.FrostCandSigner(f.KeyShare(group, 3, 68), j3, identity_secret=3)
+
+        # Session 1 on (1, 2): honest domain 2 publishes D_2, observed by domains 1 and 3.
+        req1 = f.Request(p, b"cand", msg, aux, be(201), (1, 2))
+        row1 = s1.commit(req1)
+        row2 = s2.commit(req1)
+        for row in (row1, row2):
+            for signer in (s1, s2, s3):
+                if signer.id != row.id:
+                    signer.observe(req1, row)
+        s1.abort(req1)
+        s2.abort(req1)
+        stolen_d2 = row2.hiding
+        assert all(stolen_d2[1:] in j.consumed_x_coords for j in (j1, j2, j3))
+
+        # Session 2: Byzantine domain 1 reflects honest domain 2's prior D_2 with valid id_sk_1 sig.
+        counter = iter(range(900, 920))
+
+        class ReflectingCandDomain1:
+            def __init__(self, inner):
+                self._inner, self.group, self.id = inner, inner.group, inner.id
+
+            def commit(self, req):
+                sid = req.sid(self.group)
+                row = f.Commitment(1, stolen_d2, pub(next(counter)))
+                sig = a.schnorr_sign(f._row_message(self.group.context.digest, sid, row), be(1))
+                return replace(row, signature=sig)
+
+            def observe(self, req, row):
+                # Malicious domain 1 ignores peer validation and waits for Round 2.
+                return None
+
+            def respond(self, req, rows):
+                # Without log_G(stolen_d2), domain 1 cannot produce a valid FROST partial.
+                return 1
+
+            def abort(self, req):
+                return self._inner.abort(req)
+
+        coord = a.FrostCandCoordinator([ReflectingCandDomain1(s1), s2, s3])
+        pre = coord.pre_sign(p, msg, point, be(12), pair=(1, 2))
+        assert coord.quarantined == frozenset({1})
+        assert a.cand_pre_verify(keys, msg, point, pre)
+        proof = a.cand_complete(keys, msg, point, pre, t)
+        assert sigma.verify_cand_dlog_sigma(keys, msg, proof)
+        assert a.cand_extract(keys, msg, point, pre, proof) == t
+
+
 def test_btc_pre_verify_rejects_point_at_infinity(vault, monkeypatch):
     """Close V100-P5-LOW-02: btc_pre_verify must fail closed if add() yields None (point at infinity)."""
     m, point = vault.claim_sighash(), pub(6)

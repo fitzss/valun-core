@@ -431,7 +431,7 @@ os._exit(17)
         with pytest.raises(f.NonceReuse):
             db.reserve(label("new sid"), row)
         with pytest.raises(f.NonceReuse):
-            db.observe(f.Commitment(2, pub(42), flip(row.hiding)))
+            db.observe(f.Commitment(1, pub(42), flip(row.hiding)))
         assert db.consumed_x_coords == {row.hiding[1:], row.binding[1:]}
 
 
@@ -463,7 +463,7 @@ def test_journal_state_machine_and_reflections(journals):
     other.observe(row)
     for attack in [row, replace(row, hiding=flip(row.hiding), binding=pub(88)),
                    replace(row, hiding=pub(89), binding=flip(row.binding)),
-                   f.Commitment(3, row.binding, pub(90)), f.Commitment(2, pub(91), row.hiding)]:
+                   f.Commitment(1, row.binding, pub(90)), f.Commitment(1, pub(91), row.hiding)]:
         with pytest.raises(f.NonceReuse):
             db.reserve(label("new"), attack)
         for observer in (peer, other):
@@ -983,3 +983,113 @@ def test_invalid_private_witness_rejected_before_reservation(ceremonies, journal
         with pytest.raises(ValueError, match="witness"):
             coord.sign_issuance(p, MSG, bad)
     assert all(not db.consumed_x_coords and db.lock_status(p) is None for db in journals)
+
+
+def test_v100_final_high01_cross_domain_reflection_quarantines_only_byzantine(ceremonies, journals):
+    """Close V100-FINAL-HIGH-01: Byzantine domain 1 reflecting honest domain 2's D_2 must never
+    quarantine honest {2, 3}; Round-2 verify_partial quarantines only {1} and (2, 3) completes."""
+    p1 = proposal(b"session-1")
+    signers = members(ceremonies, ROLE_HOT, journals, p1)
+    coord1 = f.Coordinator(signers)
+    sp1 = coord1.sign_dlog(p1, b"session-1", pair=(1, 2))
+    stolen_d2 = sp1.session.rows[1].hiding
+    assert sp1.session.rows[1].id == 2
+    assert all(stolen_d2[1:] in db.consumed_x_coords for db in journals)
+
+    winner = f.ConfirmedSpend(p1, label("box-s1"))
+    for db in journals:
+        db.reconcile_l1_confirmed_parent(p1, lambda *_: winner)
+
+    p2 = replace(proposal(b"session-2"), slot=1, parent_box_id=winner.successor_box_id,
+                 parent_root=p1.next_root, next_root=pub(29))
+    s1, s2, s3 = members(ceremonies, ROLE_HOT, journals, p2)
+    counter = iter(range(700, 720))
+
+    class ReflectingDomain1:
+        def __init__(self, inner):
+            self._inner, self.group, self.id = inner, inner.group, inner.id
+
+        def commit(self, req):
+            sid = req.sid(self.group)
+            row = f.Commitment(1, stolen_d2, pub(next(counter)))
+            return signed_row(self.group, sid, row)
+
+        def observe(self, req, row):
+            # Malicious domain 1 ignores peer validation and waits for Round 2.
+            return None
+
+        def respond(self, req, rows):
+            # Domain 1 does not know log_G(stolen_d2), so any response fails verify_partial.
+            return 1
+
+        def abort(self, req):
+            return self._inner.abort(req)
+
+    coord2 = f.Coordinator([ReflectingDomain1(s1), s2, s3])
+    sp2 = coord2.sign_dlog(p2, b"session-2", pair=(1, 2))
+    assert coord2.quarantined == frozenset({1})
+    assert sp2.signers == (2, 3)
+    assert f.verify_dlog(coord2.group.key, b"session-2", sp2.proof)
+
+
+def test_replay_fraud_proof_rejects_cross_domain_framing(ceremonies, journals):
+    """Critical invariant: ReplayFraudProof strictly forbids a.id != b.id (no retroactive framing)."""
+    p = proposal(b"framing")
+    signers = members(ceremonies, ROLE_HOT, journals, p)
+    group = signers[0].group
+    sid_honest = label("honest-sid")
+    sid_fake = label("fake-sid")
+    honest_row2 = signed_row(group, sid_honest, f.Commitment(2, pub(801), pub(802)))
+    forged_row1 = signed_row(group, sid_fake, f.Commitment(1, pub(801), pub(803)))
+    for offender in IDS:
+        for proof in (
+            f.ReplayFraudProof(offender, sid_fake, forged_row1, sid_honest, honest_row2),
+            f.ReplayFraudProof(offender, sid_honest, honest_row2, sid_fake, forged_row1),
+        ):
+            assert not f.verify_replay_fraud_proof(group, proof)
+
+
+def test_legacy_unscoped_journal_migrates_cleanly(tmp_path, ceremonies):
+    """Pre-patch SQLite journals without domain_id migrate losslessly to per-domain scoping."""
+    import sqlite3
+
+    path = tmp_path / "legacy.sqlite"
+    group = ceremonies[ROLE_HOT][2][0].group
+    sid1 = label("legacy-sid-1")
+    row2 = signed_row(group, sid1, f.Commitment(2, pub(811), pub(812)))
+    orphan_x = pub(813)[1:]
+    with sqlite3.connect(path) as conn:
+        conn.executescript("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE nonces(id BLOB PRIMARY KEY, sid BLOB UNIQUE, state TEXT NOT NULL);
+            CREATE TABLE consumed_x_coords(x BLOB PRIMARY KEY);
+            CREATE TABLE observed_signed(
+                id BLOB PRIMARY KEY, sid BLOB NOT NULL, row BLOB NOT NULL, sig BLOB NOT NULL,
+                hiding_x BLOB UNIQUE, binding_x BLOB UNIQUE, context BLOB);
+            CREATE TABLE heads(
+                vault BLOB PRIMARY KEY, parent BLOB NOT NULL, root BLOB NOT NULL,
+                slot BLOB NOT NULL, epoch BLOB NOT NULL);
+            CREATE TABLE locks(lock_key BLOB NOT NULL, body BLOB PRIMARY KEY, state TEXT NOT NULL);
+            CREATE TABLE confirmed(
+                vault BLOB, parent BLOB, body BLOB NOT NULL, successor BLOB NOT NULL,
+                PRIMARY KEY(vault, parent));
+        """)
+        conn.execute("INSERT INTO nonces VALUES(?,?,?)", (row2.nonce_id, None, "OBSERVED"))
+        conn.executemany("INSERT INTO consumed_x_coords VALUES(?)",
+                         [(row2.hiding[1:],), (row2.binding[1:],), (orphan_x,)])
+        conn.execute("INSERT INTO observed_signed VALUES(?,?,?,?,?,?,?)",
+                     (row2.nonce_id, sid1, row2.row(), row2.signature,
+                      row2.hiding[1:], row2.binding[1:], group.context.digest))
+
+    with f.NonceJournal(path) as db:
+        assert db.consumed_x_coords == {row2.hiding[1:], row2.binding[1:], orphan_x}
+        # Cross-domain reflection by Domain 1 no longer collides with Domain 2's migrated row.
+        row1_reflect = signed_row(group, label("sid-reflect"), f.Commitment(1, row2.hiding, pub(814)))
+        db.observe(label("sid-reflect"), row1_reflect, context=group.context.digest)
+        # Same-domain replay by Domain 2 still raises NonceReuse with a valid ReplayFraudProof.
+        row2_replay = signed_row(group, label("sid-replay"), f.Commitment(2, row2.hiding, pub(815)))
+        with pytest.raises(f.NonceReuse) as exc_info:
+            db.observe(label("sid-replay"), row2_replay, context=group.context.digest)
+        assert exc_info.value.proof is not None
+        assert f.verify_replay_fraud_proof(group, exc_info.value.proof)
+        assert exc_info.value.proof.offender_id == 2

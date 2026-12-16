@@ -569,10 +569,13 @@ class NonceJournal:
             self._db.executescript("""
                 CREATE TABLE IF NOT EXISTS nonces(
                     id BLOB PRIMARY KEY, sid BLOB UNIQUE, state TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS consumed_x_coords(x BLOB PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS consumed_x_coords(
+                    domain_id INTEGER NOT NULL, x BLOB NOT NULL, PRIMARY KEY(domain_id, x));
                 CREATE TABLE IF NOT EXISTS observed_signed(
-                    id BLOB PRIMARY KEY, sid BLOB NOT NULL, row BLOB NOT NULL, sig BLOB NOT NULL,
-                    hiding_x BLOB UNIQUE, binding_x BLOB UNIQUE, context BLOB);
+                    id BLOB PRIMARY KEY, domain_id INTEGER NOT NULL, sid BLOB NOT NULL,
+                    row BLOB NOT NULL, sig BLOB NOT NULL, hiding_x BLOB NOT NULL,
+                    binding_x BLOB NOT NULL, context BLOB,
+                    UNIQUE(domain_id, hiding_x), UNIQUE(domain_id, binding_x));
                 CREATE TABLE IF NOT EXISTS heads(
                     vault BLOB PRIMARY KEY, parent BLOB NOT NULL, root BLOB NOT NULL,
                     slot BLOB NOT NULL, epoch BLOB NOT NULL);
@@ -587,6 +590,40 @@ class NonceJournal:
             with self._transaction() as db:
                 if "profile" not in {col[1] for col in db.execute("PRAGMA table_info(locks)")}:
                     db.execute("ALTER TABLE locks ADD COLUMN profile BLOB")
+                if "domain_id" not in {col[1] for col in db.execute("PRAGMA table_info(observed_signed)")}:
+                    prior_obs = db.execute(
+                        "SELECT id,sid,row,sig,hiding_x,binding_x,context FROM observed_signed"
+                    ).fetchall()
+                    db.execute("DROP TABLE observed_signed")
+                    db.execute("""
+                        CREATE TABLE observed_signed(
+                            id BLOB PRIMARY KEY, domain_id INTEGER NOT NULL, sid BLOB NOT NULL,
+                            row BLOB NOT NULL, sig BLOB NOT NULL, hiding_x BLOB NOT NULL,
+                            binding_x BLOB NOT NULL, context BLOB,
+                            UNIQUE(domain_id, hiding_x), UNIQUE(domain_id, binding_x))
+                    """)
+                    db.executemany(
+                        "INSERT INTO observed_signed VALUES(?,?,?,?,?,?,?,?)",
+                        [(nid, raw[0], sid, raw, sig, hx, bx, ctx)
+                         for nid, sid, raw, sig, hx, bx, ctx in prior_obs],
+                    )
+                if "domain_id" not in {col[1] for col in db.execute("PRAGMA table_info(consumed_x_coords)")}:
+                    prior_x = {r[0] for r in db.execute("SELECT x FROM consumed_x_coords")}
+                    scoped = {
+                        (dom, x)
+                        for dom, hx, bx in db.execute(
+                            "SELECT domain_id,hiding_x,binding_x FROM observed_signed"
+                        )
+                        for x in (hx, bx)
+                    }
+                    unmapped = [(0, x) for x in prior_x - {x for _, x in scoped}]
+                    db.execute("DROP TABLE consumed_x_coords")
+                    db.execute("""
+                        CREATE TABLE consumed_x_coords(
+                            domain_id INTEGER NOT NULL, x BLOB NOT NULL, PRIMARY KEY(domain_id, x))
+                    """)
+                    db.executemany("INSERT OR IGNORE INTO consumed_x_coords VALUES(?,?)",
+                                   [*scoped, *unmapped])
         except BaseException:
             self.close()
             raise
@@ -615,16 +652,16 @@ class NonceJournal:
 
     @staticmethod
     def _record(db: sqlite3.Connection, sid: bytes, row: Commitment, context: bytes | None) -> None:
-        db.execute("INSERT INTO observed_signed VALUES(?,?,?,?,?,?,?)",
-                   (row.nonce_id, sid, row.row(), _fixed(row.signature, 65),
+        db.execute("INSERT INTO observed_signed VALUES(?,?,?,?,?,?,?,?)",
+                   (row.nonce_id, row.id, sid, row.row(), _fixed(row.signature, 65),
                     row.hiding[1:], row.binding[1:], context))
 
     @staticmethod
     def _collision(db: sqlite3.Connection, sid: bytes, row: Commitment) -> ReplayFraudProof | None:
         x, y = row.hiding[1:], row.binding[1:]
         matches = db.execute("""SELECT sid,row,sig,context FROM observed_signed
-                                WHERE id=? OR hiding_x IN (?,?) OR binding_x IN (?,?)""",
-                             (row.nonce_id, x, y, x, y))
+                                WHERE domain_id=? AND (id=? OR hiding_x IN (?,?) OR binding_x IN (?,?))""",
+                             (row.id, row.nonce_id, x, y, x, y))
         for prior_sid, raw, sig, context in matches:
             if raw[0] == row.id and (prior_sid != sid or raw != row.row()):
                 prior = Commitment(row.id, raw[1:34], raw[34:], sig)
@@ -637,8 +674,8 @@ class NonceJournal:
             with self._transaction() as db:
                 db.execute("INSERT INTO nonces VALUES(?,?,?)",
                            (row.nonce_id, sid, "RESERVED" if sid is not None else "OBSERVED"))
-                db.executemany("INSERT INTO consumed_x_coords VALUES(?)",
-                               [(row.hiding[1:],), (row.binding[1:],)])
+                db.executemany("INSERT INTO consumed_x_coords VALUES(?,?)",
+                               [(row.id, row.hiding[1:]), (row.id, row.binding[1:])])
                 if peer_sid is not None:
                     self._record(db, peer_sid, row, context)
         except sqlite3.IntegrityError as exc:
