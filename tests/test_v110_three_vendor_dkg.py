@@ -198,6 +198,122 @@ def test_release_measurements_manifest_schema_and_ed25519_signature():
     assert authenticated["source_sha256"] == proj["source_sha256"]
 
 
+def test_resign_manifest_helper_cli_and_offline_fixture_guard(tmp_path: Path):
+    """V110-WB-HIGH-02: resign_release_manifest CLI passes verify_source_tree=True cleanly,
+    and admit() rejects OFFLINE_FIXTURE_ONLY/v1 unless allow_offline_fixture=True."""
+    import subprocess
+
+    target_commit = "a" * 40
+    out_manifest = tmp_path / "RELEASE_MEASUREMENTS.json"
+    seed_hex = "11" * 32
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "valun_core.three_vendor_dkg",
+            "resign-manifest",
+            "--repo-root",
+            str(REPO_ROOT),
+            "--commit",
+            target_commit,
+            "--signing-seed-hex",
+            seed_hex,
+            "--out",
+            str(out_manifest),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    report = json.loads(proc.stdout)
+    assert report["ok"] is True
+    assert report["verify_source_tree"] is True
+    assert report["commit"] == target_commit
+    assert report["updated_module_pins"] is False
+    assert out_manifest.is_file()
+
+    # Independent verify-manifest CLI with --verify-source-tree passes cleanly
+    vproc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "valun_core.three_vendor_dkg",
+            "verify-manifest",
+            "--repo-root",
+            str(REPO_ROOT),
+            "--manifest",
+            str(out_manifest),
+            "--release-public",
+            report["release_public"],
+            "--expected-commit",
+            target_commit,
+            "--verify-source-tree",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        timeout=30,
+    )
+    assert vproc.returncode == 0, vproc.stdout + vproc.stderr
+    vrep = json.loads(vproc.stdout)
+    assert vrep["ok"] is True and vrep["verify_source_tree"] is True
+
+    # admit() rejects OFFLINE_FIXTURE_ONLY/v1 by default (allow_offline_fixture=False)
+    clock = datetime(2026, 12, 16, 18, 30, 0, tzinfo=timezone.utc)
+    manifest_bytes = out_manifest.read_bytes()
+    release = dkg.authenticate_manifest(
+        manifest_bytes,
+        release_public_hex=report["release_public"],
+        verify_source_tree=True,
+        repo_root=REPO_ROOT,
+        expected_commit=target_commit,
+    )
+    authorities = {i: dkg.Authority.make(i, clock=clock) for i in dkg.IDS}
+    anchors = {i: ca.ders()[-1] for i, ca in authorities.items()}
+    issuer = dkg.RsaPrivateKey.generate(2048)
+    oidc = issuer.public_key()
+    channel = {i: dkg.ECPrivateKey.generate(dkg.SECP256K1) for i in dkg.IDS}
+    identity = {i: dkg.ECPrivateKey.generate(dkg.SECP256K1) for i in dkg.IDS}
+    roster = {
+        i: dkg.Hello(
+            channel[i].public_key().compressed(),
+            secrets.token_bytes(32),
+            identity[i].public_key().compressed(),
+        )
+        for i in dkg.IDS
+    }
+    evidence = {i: dkg.issue(i, authorities[i], issuer, release, roster, clock=clock) for i in dkg.IDS}
+
+    with pytest.raises(dkg.Reject, match="offline fixture profile"):
+        dkg.admit(
+            roster,
+            evidence,
+            manifest_bytes,
+            anchors,
+            oidc,
+            clock=clock,
+            release_public_hex=report["release_public"],
+        )
+
+    # Explicit opt-in with verify_source_tree=True succeeds cleanly
+    digests = dkg.admit(
+        roster,
+        evidence,
+        manifest_bytes,
+        anchors,
+        oidc,
+        clock=clock,
+        release_public_hex=report["release_public"],
+        allow_offline_fixture=True,
+        verify_source_tree=True,
+        repo_root=REPO_ROOT,
+        expected_commit=target_commit,
+    )
+    assert len(digests) == 3
+
+
 # ---------------------------------------------------------------------------
 # 3. Full 3-Vendor Mutual-Attestation DKG + All 36/36 Operator-Injection Rejections
 # ---------------------------------------------------------------------------
@@ -298,6 +414,11 @@ def test_nonroot_a_hardening_across_enclave_and_terraform():
     assert "USER root" not in dockerfile
     assert "removexattr" in dockerfile
     assert "security.capability" in dockerfile
+    # V110-WB-LOW-01: removexattr MUST execute BEFORE touch -h -d "@${SOURCE_DATE_EPOCH}" in the same RUN layer
+    idx_remove = dockerfile.index("removexattr")
+    idx_touch = dockerfile.index('find /app /etc/caddy /usr/bin/caddy -exec touch -h -d "@${SOURCE_DATE_EPOCH}"')
+    assert idx_remove < idx_touch, "removexattr must run before SOURCE_DATE_EPOCH timestamp clamping"
+    assert "\nRUN " not in dockerfile[idx_remove:idx_touch], "removexattr and touch must share one RUN layer"
     assert "EXPOSE 8443" in dockerfile
     assert "EXPOSE 443" not in dockerfile
 

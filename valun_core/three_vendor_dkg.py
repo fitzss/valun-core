@@ -30,24 +30,27 @@ Honest scope note:
 
 from __future__ import annotations
 
+import argparse
 import base64
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from hashlib import blake2b, sha1, sha256, sha384, sha512
 import hmac
-from itertools import combinations, product
+from itertools import combinations, count, product
 import json
 import math
+import os
 from pathlib import Path
 import re
 import secrets
 import struct
+import subprocess
 import sys
 from time import perf_counter_ns
 from typing import Any
 
-from .schnorr import schnorr_verify
+from .schnorr import hedged_nonce_scalar, schnorr_verify
 
 
 # ---------------------------------------------------------------------------
@@ -889,6 +892,56 @@ class ECPrivateKey:
             raise ValueError("ECDH yielded point at infinity")
         return be(shared[0], self.curve.size)
 
+    def _hedged_ecdsa_k(self, digest: bytes, aux_rand: bytes, attempt: int) -> int:
+        n = self.curve.n
+        curve_tag = self.curve.name.encode("ascii")
+        domain = b"valun/3vendor-ecdsa/1:" + curve_tag
+        if self.curve is SECP256K1:
+            return hedged_nonce_scalar(
+                be(self.d, 32),
+                self.public_key().compressed(),
+                digest,
+                domain=domain,
+                aux_rand=aux_rand,
+                salt=be(attempt, 4),
+            )
+        secret32 = sha256(b"valun/3vendor-ecdsa-sk/1:" + curve_tag + be(self.d, self.curve.size)).digest()
+        pub33 = b"\x02" + sha256(self.public_key().compressed()).digest()
+        if self.curve is P256:
+            for sub in range(1 << 16):
+                cand = hedged_nonce_scalar(
+                    secret32,
+                    pub33,
+                    digest,
+                    domain=domain,
+                    aux_rand=aux_rand,
+                    salt=be(attempt, 4) + be(sub, 4),
+                )
+                if 1 <= cand < n:
+                    return cand
+            raise ValueError("exhausted P-256 hedged ECDSA nonce counter")
+        for sub in range(1 << 16):
+            lo = hedged_nonce_scalar(
+                secret32,
+                pub33,
+                digest,
+                domain=domain + b":lo",
+                aux_rand=aux_rand,
+                salt=be(attempt, 4) + be(sub, 4),
+            )
+            hi = hedged_nonce_scalar(
+                secret32,
+                pub33,
+                digest,
+                domain=domain + b":hi",
+                aux_rand=aux_rand,
+                salt=be(attempt, 4) + be(sub, 4),
+            )
+            cand = ((hi & ((1 << 128) - 1)) << 256) | lo
+            if 1 <= cand < n:
+                return cand
+        raise ValueError("exhausted P-384 hedged ECDSA nonce counter")
+
     def _sign_rs(self, msg: bytes, hash_name: str | None = None) -> tuple[int, int]:
         n = self.curve.n
         if hash_name is None:
@@ -903,8 +956,9 @@ class ECPrivateKey:
         excess = len(digest) * 8 - n.bit_length()
         if excess > 0:
             z >>= excess
-        while True:
-            k = secrets.randbelow(n - 1) + 1
+        aux_rand = os.urandom(32)
+        for attempt in range(1, 1025):
+            k = self._hedged_ecdsa_k(digest, aux_rand, attempt)
             pt = self.curve.base_mul(k)
             if pt is None:
                 continue
@@ -915,6 +969,7 @@ class ECPrivateKey:
             if s == 0:
                 continue
             return r, s
+        raise ValueError("exhausted ECDSA hedged nonce attempts")
 
     def sign_ecdsa_raw(self, msg: bytes) -> bytes:
         r, s = self._sign_rs(msg)
@@ -1651,9 +1706,12 @@ def chain_key(j: int, ders: list[bytes], anchor: bytes, *, clock: datetime | Non
 # Signed Release Manifest Authentication (`enclave/RELEASE_MEASUREMENTS.json`)
 # ---------------------------------------------------------------------------
 
-def source_projection(repo_root: Path | None = None) -> dict[str, Any]:
+def source_projection(repo_root: Path | None = None, *, commit: str | None = None) -> dict[str, Any]:
     """Deterministic domain-separated test projection, never deployable image measurements."""
     root = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[1]
+    resolved_commit = REVISION if commit is None else commit
+    if not isinstance(resolved_commit, str) or not re.fullmatch(r"[0-9a-f]{40}", resolved_commit):
+        raise ValueError(f"commit must be a 40-char lowercase hex git SHA, got {resolved_commit!r}")
     blobs: dict[str, dict[str, str]] = {}
     for name in INPUTS:
         data = (root / name).read_bytes().replace(b"\r\n", b"\n")
@@ -1680,7 +1738,7 @@ def source_projection(repo_root: Path | None = None) -> dict[str, Any]:
         pins[f"rtmr{i}"] = h384(b"offline-rtmr/" + u(i) + basis).hex()
     return dict(
         profile="OFFLINE_FIXTURE_ONLY/v1",
-        commit=REVISION,
+        commit=resolved_commit,
         git_sources=blobs,
         source_sha256=basis.hex(),
         measurements=pins,
@@ -1745,6 +1803,7 @@ def authenticate_manifest(
     release_public_hex: str = RELEASE_PUBLIC,
     verify_source_tree: bool = False,
     repo_root: Path | None = None,
+    expected_commit: str | None = None,
 ) -> dict[str, Any]:
     doc = verify_call("manifest fields", _json_object, raw)
     check(set(doc) == {"release", "ed25519_signature"}, "manifest fields")
@@ -1754,8 +1813,92 @@ def authenticate_manifest(
     verify_call("release signature", ed25519_verify, pub, sig, body)
     _validate_release_schema(doc["release"])
     if verify_source_tree:
-        check(body == canonical(source_projection(repo_root)), "source projection")
+        target_commit = REVISION if expected_commit is None else expected_commit
+        check(body == canonical(source_projection(repo_root, commit=target_commit)), "source projection")
     return doc["release"]
+
+
+def resign_release_manifest(
+    repo_root: Path | None = None,
+    *,
+    commit: str | None = None,
+    signing_seed: bytes | None = None,
+    output_path: Path | None = None,
+    update_module_pins: bool = False,
+    verify: bool = True,
+) -> dict[str, Any]:
+    """Regenerate and Ed25519-sign `enclave/RELEASE_MEASUREMENTS.json` over current `INPUTS`.
+
+    Intended for post-merge release integration: hashes the finalized `INPUTS` tree at `commit`,
+    writes `enclave/RELEASE_MEASUREMENTS.json` (or `output_path`), optionally updates
+    `RELEASE_PUBLIC` and `REVISION` in `valun_core/three_vendor_dkg.py`, and verifies the signed
+    manifest with `verify_source_tree=True`.
+    """
+    root = Path(repo_root).resolve() if repo_root is not None else Path(__file__).resolve().parents[1]
+    if commit is None:
+        commit = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            text=True,
+        ).strip().lower()
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError(f"commit must be a 40-char lowercase hex git SHA, got {commit!r}")
+
+    seed = secrets.token_bytes(32) if signing_seed is None else bytes(signing_seed)
+    if len(seed) != 32:
+        raise ValueError("Ed25519 signing_seed must be exactly 32 bytes")
+    pub_hex = ed25519_public_key(seed).hex()
+
+    proj = source_projection(root, commit=commit)
+    sig_hex = ed25519_sign(seed, canonical(proj)).hex()
+    doc = {"release": proj, "ed25519_signature": sig_hex}
+    rendered = json.dumps(doc, indent=2) + "\n"
+
+    target_path = Path(output_path) if output_path is not None else (root / "enclave" / "RELEASE_MEASUREMENTS.json")
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(rendered, encoding="utf-8")
+
+    if update_module_pins:
+        mod_path = root / "valun_core" / "three_vendor_dkg.py"
+        src = mod_path.read_text(encoding="utf-8")
+        new_src, n_pub = re.subn(
+            r'^RELEASE_PUBLIC = "[0-9a-f]{64}"$',
+            f'RELEASE_PUBLIC = "{pub_hex}"',
+            src,
+            count=1,
+            flags=re.M,
+        )
+        new_src, n_rev = re.subn(
+            r'^REVISION = "[0-9a-f]{40}"$',
+            f'REVISION = "{commit}"',
+            new_src,
+            count=1,
+            flags=re.M,
+        )
+        if n_pub != 1 or n_rev != 1:
+            raise RuntimeError("Failed to update RELEASE_PUBLIC / REVISION constants in three_vendor_dkg.py")
+        mod_path.write_text(new_src, encoding="utf-8")
+
+    verified_ok = False
+    if verify:
+        authenticate_manifest(
+            target_path.read_bytes(),
+            release_public_hex=pub_hex,
+            verify_source_tree=True,
+            repo_root=root,
+            expected_commit=commit,
+        )
+        verified_ok = True
+
+    return {
+        "ok": True,
+        "manifest_path": str(target_path),
+        "commit": commit,
+        "release_public": pub_hex,
+        "source_sha256": proj["source_sha256"],
+        "profile": proj["profile"],
+        "verify_source_tree": verified_ok,
+        "updated_module_pins": bool(update_module_pins),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -2154,11 +2297,23 @@ def admit(
     *,
     clock: datetime | None = None,
     release_public_hex: str = RELEASE_PUBLIC,
+    allow_offline_fixture: bool = False,
+    verify_source_tree: bool = False,
+    repo_root: Path | None = None,
+    expected_commit: str | None = None,
 ) -> tuple[bytes, bytes, bytes]:
     check(set(evidence) == set(roster) == set(IDS), "complete roster")
     views: list[tuple[bytes, bytes, bytes]] = []
     for i in IDS:
-        release = authenticate_manifest(manifest, release_public_hex=release_public_hex)
+        release = authenticate_manifest(
+            manifest,
+            release_public_hex=release_public_hex,
+            verify_source_tree=verify_source_tree,
+            repo_root=repo_root,
+            expected_commit=expected_commit,
+        )
+        if release["profile"] == "OFFLINE_FIXTURE_ONLY/v1":
+            check(allow_offline_fixture, "offline fixture profile")
         received = {j: (delivery or {}).get((j, i), evidence[j]) for j in IDS}
         # Every domain verifies its own local evidence as well as both remote peers.
         try:
@@ -2204,8 +2359,7 @@ def _mul_k1(k: int, pt: Point) -> Point:
     return SECP256K1.mul(k, pt)
 
 
-def _scalar_k1() -> int:
-    return secrets.randbelow(N - 1) + 1
+_FROST_RECEIPT_COUNTER = count(1)
 
 
 def _lagrange(pair: tuple[int, int], i: int) -> int:
@@ -2293,8 +2447,36 @@ def ceremony(
         return h(b"".join(u(j) + packets[j] for j in IDS))
 
     for j in IDS:
-        a, b, r = _scalar_k1(), _scalar_k1(), _scalar_k1()
-        points = b"".join(_encode_k1(_base_k1(k)) for k in (a, b, r))
+        dealer_sk32 = h(b"F2/dealer-secret/" + be(identity[j].d, 32) + be(channel[j].d, 32))
+        dealer_pk33 = roster[j].identity
+        dealer_ctx_msg = ctx + u(role) + u(j)
+        a = hedged_nonce_scalar(
+            dealer_sk32,
+            dealer_pk33,
+            dealer_ctx_msg,
+            domain=b"valun/3vendor-dkg/poly-a/1",
+            aux_rand=os.urandom(32),
+            salt=b"a:" + u(role) + u(j),
+        )
+        b = hedged_nonce_scalar(
+            dealer_sk32,
+            dealer_pk33,
+            dealer_ctx_msg,
+            domain=b"valun/3vendor-dkg/poly-b/1",
+            aux_rand=os.urandom(32),
+            salt=b"b:" + u(role) + u(j),
+        )
+        a_pt_bytes = _encode_k1(_base_k1(a))
+        b_pt_bytes = _encode_k1(_base_k1(b))
+        r = hedged_nonce_scalar(
+            be(a, 32),
+            a_pt_bytes,
+            dealer_ctx_msg + a_pt_bytes + b_pt_bytes,
+            domain=b"valun/3vendor-dkg/feldman-pok/1",
+            aux_rand=os.urandom(32),
+            salt=b"pok:" + u(role) + u(j),
+        )
+        points = a_pt_bytes + b_pt_bytes + _encode_k1(_base_k1(r))
         z = (r + challenge_pok(ctx, j, points) * a) % N
         if fault == "proof" and j == 1:
             z = (z + 1) % N
@@ -2337,7 +2519,7 @@ def ceremony(
             s = values[j][i]
             if i != j:
                 aad = b"F2/share/" + ctx + barrier + h(openings[j]) + u(j) + u(i)
-                nonce = secrets.token_bytes(12)
+                nonce = h(b"F2/share-nonce/" + aad + be(channel[j].d, 32) + os.urandom(32))[:12]
                 enc = share_cipher(channel[j], roster[i].epk, aad, ctx)
                 if fault == "evaluation" and (j, i) == (1, 2):
                     s = (s + 1) % N
@@ -2382,20 +2564,54 @@ def frost_sign_receipt(
     ctx: bytes,
     pair: tuple[int, int],
     burned: set[bytes],
+    *,
+    message: bytes | None = None,
 ) -> dict[str, Any]:
     group, shares, pub = setup
     pk = _encode_k1(group)
-    message = h(b"wave5 offline FROST test/" + ctx + bytes(pair))
+    msg = h(b"wave5 offline FROST test/" + ctx + bytes(pair)) if message is None else bytes(message)
+    call_seq = next(_FROST_RECEIPT_COUNTER)
     for attempt in range(1, 257):
-        sid = secrets.token_bytes(32)
-        secret = {i: (_scalar_k1(), _scalar_k1()) for i in pair}
+        sid = h(
+            b"F2/frost-sid/"
+            + ctx
+            + bytes(pair)
+            + frame(msg)
+            + be(call_seq, 8)
+            + be(len(burned), 8)
+            + be(attempt, 4)
+            + os.urandom(32)
+        )
+        secret: dict[int, tuple[int, int]] = {}
+        for i in pair:
+            sk_i = be(shares[i], 32)
+            pk_i = _encode_k1(pub[i])
+            nonce_msg = ctx + frame(msg) + sid + bytes(pair) + u(i)
+            slot_tag = be(call_seq, 8) + be(len(burned), 8) + be(attempt, 4) + u(i)
+            d_i = hedged_nonce_scalar(
+                sk_i,
+                pk_i,
+                nonce_msg,
+                domain=b"valun/3vendor-frost/hiding/1",
+                aux_rand=os.urandom(32),
+                salt=b"d:" + slot_tag,
+            )
+            b_i = hedged_nonce_scalar(
+                sk_i,
+                pk_i,
+                nonce_msg,
+                domain=b"valun/3vendor-frost/binding/1",
+                aux_rand=os.urandom(32),
+                salt=b"b:" + slot_tag,
+            )
+            secret[i] = (d_i, b_i)
         rows = {i: u(i) + b"".join(_encode_k1(_base_k1(k)) for k in secret[i]) for i in pair}
         packet = (
             b"F2/rho/"
             + frame(b"receipt")
             + sid
             + pk
-            + frame(message)
+            + frame(msg)
             + frame(b"")
             + b"".join(rows.values())
         )
@@ -2408,7 +2624,7 @@ def frost_sign_receipt(
         r_agg = _total_k1(r_i.values())
         if not r_agg or not all(r_i.values()) or not all(rho.values()):
             continue
-        e = num(blake2b(_encode_k1(r_agg) + message + pk, digest_size=32).digest())
+        e = num(blake2b(_encode_k1(r_agg) + msg + pk, digest_size=32).digest())
         if not (0 < e < (1 << 255)):
             continue
         parts: list[int] = []
@@ -2422,13 +2638,13 @@ def frost_sign_receipt(
         if 0 < response < (1 << 255):
             sig = _encode_k1(r_agg) + be(response)
             check(
-                schnorr_verify(sig, message, pk) and not schnorr_verify(sig, flip(message), pk),
+                schnorr_verify(sig, msg, pk) and not schnorr_verify(sig, flip(msg), pk),
                 "receipt verification",
             )
             return dict(
                 pair=list(pair),
                 attempts=attempt,
-                message=message.hex(),
+                message=msg.hex(),
                 signature=sig.hex(),
                 independent_verify=True,
             )
@@ -2710,7 +2926,16 @@ def run_3vendor_dkg_conformance(
     evidence = {i: issue(i, authorities[i], issuer, release, roster, clock=now_dt) for i in IDS}
     t = mark("synthetic_issuance", t)
 
-    digests = admit(roster, evidence, manifest, anchors, oidc, clock=now_dt, release_public_hex=release_public_hex)
+    digests = admit(
+        roster,
+        evidence,
+        manifest,
+        anchors,
+        oidc,
+        clock=now_dt,
+        release_public_hex=release_public_hex,
+        allow_offline_fixture=True,
+    )
     t = mark("three_local_and_six_remote_checks", t)
 
     roles: list[dict[str, Any]] = []
@@ -2749,6 +2974,7 @@ def run_3vendor_dkg_conformance(
             oidc,
             clock=now_dt,
             release_public_hex=release_public_hex,
+            allow_offline_fixture=True,
         )
 
     for j, case, reason in (
@@ -2797,6 +3023,7 @@ def run_3vendor_dkg_conformance(
             oidc,
             clock=now_dt,
             release_public_hex=release_public_hex,
+            allow_offline_fixture=True,
         ),
     )
 
@@ -2814,6 +3041,7 @@ def run_3vendor_dkg_conformance(
             oidc,
             clock=now_dt,
             release_public_hex=release_public_hex,
+            allow_offline_fixture=True,
         ),
     )
 
@@ -2837,6 +3065,7 @@ def run_3vendor_dkg_conformance(
             oidc,
             clock=now_dt,
             release_public_hex=release_public_hex,
+            allow_offline_fixture=True,
         ),
     )
 
@@ -2856,6 +3085,7 @@ def run_3vendor_dkg_conformance(
             {(3, 2): other},
             clock=now_dt,
             release_public_hex=release_public_hex,
+            allow_offline_fixture=True,
         ),
     )
 
@@ -2908,3 +3138,83 @@ def run_3vendor_dkg_conformance(
         invariants=verify_admission_model_invariants(),
         costs=three_vendor_finops_model(),
     )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Valun 3-Vendor Mutual-Attestation DKG & Release Manifest CLI"
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_resign = sub.add_parser(
+        "resign-manifest",
+        help="Regenerate and Ed25519-sign enclave/RELEASE_MEASUREMENTS.json over finalized INPUTS",
+    )
+    p_resign.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
+    p_resign.add_argument("--commit", default=None, help="40-hex git commit SHA (defaults to HEAD)")
+    p_resign.add_argument(
+        "--signing-seed-hex",
+        default=None,
+        help="Optional 64-hex Ed25519 seed (or set VALUN_RELEASE_SIGNING_SEED_HEX; generates fresh key if omitted)",
+    )
+    p_resign.add_argument("--out", type=Path, default=None, help="Output manifest path (defaults to enclave/RELEASE_MEASUREMENTS.json)")
+    p_resign.add_argument(
+        "--update-pins",
+        action="store_true",
+        help="Update RELEASE_PUBLIC and REVISION in valun_core/three_vendor_dkg.py",
+    )
+    p_resign.add_argument("--no-verify", action="store_true", help="Skip immediate verify_source_tree=True self-check")
+
+    p_verify = sub.add_parser(
+        "verify-manifest",
+        help="Authenticate enclave/RELEASE_MEASUREMENTS.json (optionally with verify_source_tree=True)",
+    )
+    p_verify.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
+    p_verify.add_argument("--manifest", type=Path, default=None)
+    p_verify.add_argument("--release-public", default=RELEASE_PUBLIC)
+    p_verify.add_argument("--expected-commit", default=None)
+    p_verify.add_argument("--verify-source-tree", action="store_true")
+
+    args = parser.parse_args(argv)
+    if args.command == "resign-manifest":
+        seed_hex = args.signing_seed_hex or os.environ.get("VALUN_RELEASE_SIGNING_SEED_HEX", "").strip() or None
+        seed = bytes.fromhex(seed_hex) if seed_hex is not None else None
+        report = resign_release_manifest(
+            repo_root=args.repo_root,
+            commit=args.commit,
+            signing_seed=seed,
+            output_path=args.out,
+            update_module_pins=args.update_pins,
+            verify=not args.no_verify,
+        )
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0
+    if args.command == "verify-manifest":
+        root = args.repo_root.resolve()
+        mpath = args.manifest if args.manifest is not None else (root / "enclave" / "RELEASE_MEASUREMENTS.json")
+        rel = authenticate_manifest(
+            mpath.read_bytes(),
+            release_public_hex=args.release_public,
+            verify_source_tree=args.verify_source_tree,
+            repo_root=root,
+            expected_commit=args.expected_commit,
+        )
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "commit": rel["commit"],
+                    "profile": rel["profile"],
+                    "source_sha256": rel["source_sha256"],
+                    "verify_source_tree": bool(args.verify_source_tree),
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

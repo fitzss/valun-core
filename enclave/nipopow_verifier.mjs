@@ -4,6 +4,8 @@
 
 export const AUTOLYKOS2_N_MAINNET_BASE = 67_108_864; // 2^26
 export const AUTOLYKOS2_K = 32;
+export const ERGO_EPOCH_LENGTH = 1024;
+export const DEFAULT_MAX_TARGET_NBITS_HEX = "20200000"; // target = 2^253 (difficulty >= 8; rejects 0x207fffff)
 export const EMPTY_AVL_DIGEST_HEX32 =
   "4ec61f485b98eb87153f7c57db4f5ecd75556fddbc403b41acf8441fde8e1609";
 
@@ -21,6 +23,63 @@ export class NipopowVerificationError extends Error {
 
 function fail(code, message) {
   throw new NipopowVerificationError(code, message);
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseSafeInt(value, min, max, errCode, label) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) {
+    fail(errCode, `${label} must be a safe integer in [${min}, ${max}]`);
+  }
+  return value;
+}
+
+function parseBigIntStrict(value, min, max, errCode, label) {
+  let out;
+  if (typeof value === "bigint") {
+    out = value;
+  } else if (typeof value === "number") {
+    if (!Number.isSafeInteger(value)) {
+      fail(errCode, `${label} must be a safe integer or base-10 integer string`);
+    }
+    out = BigInt(value);
+  } else if (typeof value === "string") {
+    if (!/^\d+$/.test(value)) {
+      fail(errCode, `${label} must be a non-negative base-10 integer string`);
+    }
+    try {
+      out = BigInt(value);
+    } catch {
+      fail(errCode, `${label} could not be parsed as an integer`);
+    }
+  } else {
+    fail(errCode, `${label} must be a bigint, safe integer, or decimal string`);
+  }
+  if (min !== null && out < min) {
+    fail(errCode, `${label} must be >= ${min}`);
+  }
+  if (max !== null && out > max) {
+    fail(errCode, `${label} must be <= ${max}`);
+  }
+  return out;
+}
+
+export function parseNipopowBundleJson(rawText) {
+  if (typeof rawText !== "string") {
+    fail("E_JSON_SYNTAX", "Expected JSON text string");
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (err) {
+    fail("E_JSON_SYNTAX", `Malformed NiPoPoW JSON: ${err?.message || "syntax error"}`);
+  }
+  if (!isPlainObject(parsed)) {
+    fail("E_BUNDLE_FORMAT", "NiPoPoW bundle JSON must decode to an object");
+  }
+  return parsed;
 }
 
 // ---------------------------------------------------------------------------
@@ -321,7 +380,9 @@ export function assertSecp256k1Compressed(pubBytes, errCode = "E_INVALID_PUBKEY"
 // ---------------------------------------------------------------------------
 
 export function decodeCompactNBits(nbitsBytes4) {
-  if (nbitsBytes4.length !== 4) fail("E_NBITS_INVALID", "nBits must be 4 bytes");
+  if (!(nbitsBytes4 instanceof Uint8Array) || nbitsBytes4.length !== 4) {
+    fail("E_NBITS_INVALID", "nBits must be 4 bytes");
+  }
   const size = nbitsBytes4[0];
   const signBit = nbitsBytes4[1] & 0x80;
   const word = ((nbitsBytes4[1] & 0x7f) << 16) | (nbitsBytes4[2] << 8) | nbitsBytes4[3];
@@ -337,9 +398,8 @@ export function decodeCompactNBits(nbitsBytes4) {
 }
 
 export function serializeHeaderWithoutPow(header) {
-  if (!header || typeof header !== "object") fail("E_HEADER_FORMAT", "Header object required");
-  const version = Number(header.version);
-  if (version !== 2 && version !== 3) fail("E_HEADER_VERSION", "Autolykos2 requires Ergo Header v2/v3");
+  if (!isPlainObject(header)) fail("E_HEADER_FORMAT", "Header object required");
+  const version = parseSafeInt(header.version, 2, 3, "E_HEADER_VERSION", "header.version");
   const parentId = fromHex(header.parent_id_hex, 32, "E_HEADER_FORMAT");
   const adRoot = fromHex(header.ad_proofs_root_hex, 32, "E_HEADER_FORMAT");
   const txRoot = fromHex(header.transactions_root_hex, 32, "E_HEADER_FORMAT");
@@ -347,8 +407,10 @@ export function serializeHeaderWithoutPow(header) {
   const extHash = fromHex(header.extension_hash_hex, 32, "E_HEADER_FORMAT");
   const nbits = fromHex(header.nbits_hex, 4, "E_HEADER_FORMAT");
   const votes = fromHex(header.votes_hex, 3, "E_HEADER_FORMAT");
-  const tsBytes = vlqEncode(header.timestamp);
-  const hBytes = vlqEncode(header.height);
+  const timestamp = parseSafeInt(header.timestamp, 0, Number.MAX_SAFE_INTEGER, "E_HEADER_FORMAT", "header.timestamp");
+  const height = parseSafeInt(header.height, 0, 0xffffffff, "E_HEADER_FORMAT", "header.height");
+  const tsBytes = vlqEncode(timestamp);
+  const hBytes = vlqEncode(height);
   return concatBytes(
     Uint8Array.of(version),
     parentId,
@@ -364,22 +426,33 @@ export function serializeHeaderWithoutPow(header) {
   );
 }
 
-export function verifyAutolykos2Header(header, autolykosN = AUTOLYKOS2_N_MAINNET_BASE) {
+export function verifyAutolykos2Header(header, autolykosN = AUTOLYKOS2_N_MAINNET_BASE, maxTarget = null) {
+  const nVal = parseSafeInt(autolykosN, 1, Number.MAX_SAFE_INTEGER, "E_POLICY_INVALID", "autolykos_n");
   const withoutPow = serializeHeaderWithoutPow(header);
   const minerPk = fromHex(header.miner_pk_hex, 33, "E_HEADER_FORMAT");
   assertSecp256k1Compressed(minerPk, "E_MINER_PUBKEY");
   const nonce8 = fromHex(header.nonce_hex, 8, "E_HEADER_FORMAT");
   const nbits4 = fromHex(header.nbits_hex, 4, "E_NBITS_INVALID");
   const target = decodeCompactNBits(nbits4);
+  if (maxTarget !== null && maxTarget !== undefined) {
+    const ceiling = parseBigIntStrict(maxTarget, 1n, UINT256_ONE - 1n, "E_POLICY_INVALID", "max_target");
+    if (target > ceiling) {
+      fail(
+        "E_DIFFICULTY_TOO_LOW",
+        `Header nBits target exceeds pinned client max_target at height ${header.height}`,
+      );
+    }
+  }
 
   const fullBytes = concatBytes(withoutPow, minerPk, nonce8);
   const computedIdHex = toHex(blake2b256(fullBytes));
-  if (typeof header.id_hex !== "string" || header.id_hex.toLowerCase() !== computedIdHex) {
+  const declaredId = fromHex(header.id_hex, 32, "E_HEADER_ID_MISMATCH");
+  if (toHex(declaredId) !== computedIdHex) {
     fail("E_HEADER_ID_MISMATCH", `Header ID mismatch at height ${header.height}`);
   }
 
   const msg32 = blake2b256(withoutPow);
-  const nBig = BigInt(autolykosN);
+  const nBig = BigInt(nVal);
   const hBe4 = uint32Be(header.height >>> 0);
 
   // Scratch buffer [index4 || height4 || M_PAD(8192B)] allocated once per header verification
@@ -426,6 +499,7 @@ export function verifyAutolykos2Header(header, autolykosN = AUTOLYKOS2_N_MAINNET
   return {
     idHex: computedIdHex,
     height: header.height,
+    timestamp: header.timestamp,
     hit,
     target,
     difficulty,
@@ -438,29 +512,32 @@ export function verifyAutolykos2Header(header, autolykosN = AUTOLYKOS2_N_MAINNET
 // ---------------------------------------------------------------------------
 
 export function verifyExtensionInterlinkProof(extensionHashHex, expectedLevel, expectedTargetIdHex, proof) {
-  if (!proof || typeof proof !== "object" || !Array.isArray(proof.siblings)) {
+  if (!isPlainObject(proof) || !Array.isArray(proof.siblings)) {
     return false;
   }
+  const extHash = toHex(fromHex(extensionHashHex, 32, "E_INTERLINK_MERKLE_INVALID"));
+  const expectedTarget = toHex(fromHex(expectedTargetIdHex, 32, "E_INTERLINK_MERKLE_INVALID"));
+  const levelInt = parseSafeInt(expectedLevel, 0, 255, "E_INTERLINK_LEVEL_INVALID", "expectedLevel");
   const key = fromHex(proof.leaf_key_hex, 2, "E_INTERLINK_MERKLE_INVALID");
   const val = fromHex(proof.leaf_value_hex, 32, "E_INTERLINK_MERKLE_INVALID");
-  if (key[0] !== 0x01 || key[1] !== expectedLevel) {
+  if (key[0] !== 0x01 || key[1] !== levelInt) {
     return false;
   }
-  if (toHex(val) !== expectedTargetIdHex.toLowerCase()) {
+  if (toHex(val) !== expectedTarget) {
     return false;
   }
   let cur = blake2b256(
     concatBytes(Uint8Array.of(0x00, key.length), key, Uint8Array.of(val.length), val),
   );
   for (const step of proof.siblings) {
-    if (!step || (step.side !== "L" && step.side !== "R")) return false;
+    if (!isPlainObject(step) || (step.side !== "L" && step.side !== "R")) return false;
     const sib = fromHex(step.hash_hex, 32, "E_INTERLINK_MERKLE_INVALID");
     cur =
       step.side === "R"
         ? blake2b256(concatBytes(Uint8Array.of(0x01), cur, sib))
         : blake2b256(concatBytes(Uint8Array.of(0x01), sib, cur));
   }
-  return toHex(cur) === extensionHashHex.toLowerCase();
+  return toHex(cur) === extHash;
 }
 
 function compareBytesLex(a, b) {
@@ -472,7 +549,10 @@ function compareBytesLex(a, b) {
 }
 
 export function verifyScorexAvlLookupProof(stateRootHex33, queryKeyHex32, expectedValueBytes, avlProof) {
-  if (!avlProof || typeof avlProof !== "object" || avlProof.found !== true || !Array.isArray(avlProof.path)) {
+  if (!(expectedValueBytes instanceof Uint8Array)) {
+    fail("E_STATEROOT_PROOF_INVALID", "expectedValueBytes must be Uint8Array");
+  }
+  if (!isPlainObject(avlProof) || avlProof.found !== true || !Array.isArray(avlProof.path)) {
     return false;
   }
   const expectedDigest33 = fromHex(stateRootHex33, 33, "E_STATEROOT_PROOF_INVALID");
@@ -486,15 +566,23 @@ export function verifyScorexAvlLookupProof(stateRootHex33, queryKeyHex32, expect
   if (leafVal.length !== expectedValueBytes.length || compareBytesLex(leafVal, expectedValueBytes) !== 0) {
     return false;
   }
-  const treeHeight = Number(avlProof.tree_height);
-  if (!Number.isInteger(treeHeight) || treeHeight < 0 || treeHeight > 255) return false;
+  if (
+    typeof avlProof.tree_height !== "number" ||
+    !Number.isInteger(avlProof.tree_height) ||
+    avlProof.tree_height < 0 ||
+    avlProof.tree_height > 255
+  ) {
+    return false;
+  }
+  const treeHeight = avlProof.tree_height;
 
   let cur = blake2b256(concatBytes(Uint8Array.of(0x00), leafKey, leafVal, leafNext));
   for (const step of avlProof.path) {
-    if (!step || (step.side !== "L" && step.side !== "R")) return false;
-    const bal = Number(step.balance);
-    if (bal !== -1 && bal !== 0 && bal !== 1) return false;
-    const balU8 = bal & 0xff;
+    if (!isPlainObject(step) || (step.side !== "L" && step.side !== "R")) return false;
+    if (typeof step.balance !== "number" || (step.balance !== -1 && step.balance !== 0 && step.balance !== 1)) {
+      return false;
+    }
+    const balU8 = step.balance & 0xff;
     const sib = fromHex(step.sibling_hex, 32, "E_STATEROOT_PROOF_INVALID");
     cur =
       step.side === "L"
@@ -514,6 +602,7 @@ export function parseAndVerifyVaultBox(boxIdHex, boxBytesHex) {
     fail("E_VAULT_BOX_MISMATCH", "Serialized Vault UTXO box does not hash to boxId");
   }
   const valueNanoerg = bytesToBigIntBe(raw.subarray(1, 9));
+  const ergoTreeHashHex = toHex(raw.subarray(9, 41));
   const creationHeight = readUint32Be(raw, 41);
   const tokenCount = raw[45];
   if (tokenCount < 1) fail("E_VAULT_BOX_MISMATCH", "Vault box missing singleton NFT");
@@ -527,11 +616,34 @@ export function parseAndVerifyVaultBox(boxIdHex, boxBytesHex) {
   return {
     boxIdHex: toHex(expectedId),
     valueNanoerg: valueNanoerg.toString(),
+    ergoTreeHashHex,
     creationHeight,
     vaultNftIdHex,
     bankHotPubkeyHex,
     vaultR8Hex,
   };
+}
+
+function assertEpochRetargetValid(prevMeta, currMeta, epochLength) {
+  const prevEpoch = Math.floor(prevMeta.height / epochLength);
+  const currEpoch = Math.floor(currMeta.height / epochLength);
+  if (currEpoch === prevEpoch) {
+    if (currMeta.target !== prevMeta.target) {
+      fail(
+        "E_DIFFICULTY_RETARGET_INVALID",
+        `Intra-epoch target change forbidden between heights ${prevMeta.height} and ${currMeta.height}`,
+      );
+    }
+    return;
+  }
+  const deltaEpochs = currEpoch - prevEpoch;
+  const shift = BigInt(Math.min(deltaEpochs, 128));
+  if (currMeta.target > (prevMeta.target << shift) || prevMeta.target > (currMeta.target << shift)) {
+    fail(
+      "E_DIFFICULTY_RETARGET_INVALID",
+      `Target retarget between heights ${prevMeta.height} and ${currMeta.height} exceeds Ergo epoch bounds`,
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -540,71 +652,151 @@ export function parseAndVerifyVaultBox(boxIdHex, boxBytesHex) {
 
 export function verifyNipopowAndL1BootAnchor(bundle, overridePolicy = null) {
   const tStart = performance.now();
-  if (!bundle || typeof bundle !== "object" || !bundle.proof) {
+  if (!isPlainObject(bundle) || !isPlainObject(bundle.proof)) {
     fail("E_BUNDLE_FORMAT", "Malformed NiPoPoW proof bundle");
   }
-  const policy = { ...(bundle.policy || {}), ...(overridePolicy || {}) };
+  // Security-critical policy MUST come from the pinned client overridePolicy (never untrusted bundle.policy).
+  if (!isPlainObject(overridePolicy)) {
+    fail("E_POLICY_REQUIRED", "Pinned client policy object required (untrusted bundle.policy is ignored)");
+  }
+  const policy = overridePolicy;
+
+  const allowSynthetic = policy.allow_synthetic_bundle === true;
+  if (!allowSynthetic && (bundle.live_l1_chain_backed !== true || bundle.mode === "synthetic_self_contained")) {
+    fail(
+      "E_SYNTHETIC_BUNDLE",
+      "Synthetic / non-live-L1 NiPoPoW bundle rejected in production mode (live_l1_chain_backed !== true)",
+    );
+  }
+
   const proof = bundle.proof;
   const prefix = proof.prefix;
   const suffix = proof.suffix;
-  const interlinkProofs = proof.interlink_proofs || [];
+  if (proof.interlink_proofs !== undefined && !Array.isArray(proof.interlink_proofs)) {
+    fail("E_INTERLINK_FORMAT", "proof.interlink_proofs must be an array");
+  }
+  const interlinkProofs = proof.interlink_proofs ?? [];
 
   if (!Array.isArray(prefix) || prefix.length < 1 || !Array.isArray(suffix) || suffix.length < 1) {
     fail("E_PROOF_EMPTY", "NiPoPoW prefix and suffix must be non-empty");
   }
-  const m = Number(policy.m ?? 6);
-  const k = Number(policy.k ?? 1);
-  const autolykosN = Number(policy.autolykos_n ?? AUTOLYKOS2_N_MAINNET_BASE);
+
+  const pinnedGenesisHex = toHex(fromHex(policy.genesis_id, 32, "E_GENESIS_POLICY"));
+  const autolykosN = parseSafeInt(policy.autolykos_n, 1024, Number.MAX_SAFE_INTEGER, "E_POLICY_INVALID", "policy.autolykos_n");
+  const minWork = parseBigIntStrict(policy.min_cumulative_work, 1n, null, "E_POLICY_INVALID", "policy.min_cumulative_work");
+  const expectedErgoTreeHash = toHex(fromHex(policy.expected_ergo_tree_hash, 32, "E_POLICY_INVALID"));
+
+  const m = policy.m === undefined ? 6 : parseSafeInt(policy.m, 1, 1024, "E_POLICY_INVALID", "policy.m");
+  const k = policy.k === undefined ? 1 : parseSafeInt(policy.k, 1, 1024, "E_POLICY_INVALID", "policy.k");
+  const epochLength =
+    policy.epoch_length === undefined
+      ? ERGO_EPOCH_LENGTH
+      : parseSafeInt(policy.epoch_length, 1, 1_000_000, "E_POLICY_INVALID", "policy.epoch_length");
+  const minConfs =
+    policy.min_confirmations === undefined
+      ? 2
+      : parseSafeInt(policy.min_confirmations, 0, 100_000, "E_POLICY_INVALID", "policy.min_confirmations");
+  const maxAge =
+    policy.max_anchor_age_blocks === undefined
+      ? 30
+      : parseSafeInt(policy.max_anchor_age_blocks, -1, 1_000_000, "E_POLICY_INVALID", "policy.max_anchor_age_blocks");
+
   if (suffix.length < k) {
     fail("E_SUFFIX_TOO_SHORT", `Suffix length ${suffix.length} < required k=${k}`);
   }
-  if (typeof policy.genesis_id !== "string" || policy.genesis_id.length !== 64) {
-    fail("E_GENESIS_POLICY", "Pinned 32-byte genesis_id required in client policy");
+
+  // Resolve client-pinned max_target / minimum per-header difficulty floor (rejects nBits = 0x207fffff).
+  let maxTarget = decodeCompactNBits(fromHex(DEFAULT_MAX_TARGET_NBITS_HEX, 4, "E_POLICY_INVALID"));
+  if (policy.max_target !== undefined && policy.max_target !== null) {
+    maxTarget = parseBigIntStrict(policy.max_target, 1n, UINT256_ONE - 1n, "E_POLICY_INVALID", "policy.max_target");
+  } else if (policy.max_target_nbits_hex !== undefined && policy.max_target_nbits_hex !== null) {
+    maxTarget = decodeCompactNBits(fromHex(policy.max_target_nbits_hex, 4, "E_POLICY_INVALID"));
+  }
+  let minHeaderDifficulty = UINT256_ONE / maxTarget;
+  if (policy.min_header_difficulty !== undefined && policy.min_header_difficulty !== null) {
+    const explicitMinDiff = parseBigIntStrict(
+      policy.min_header_difficulty,
+      1n,
+      UINT256_ONE - 1n,
+      "E_POLICY_INVALID",
+      "policy.min_header_difficulty",
+    );
+    if (explicitMinDiff > minHeaderDifficulty) {
+      minHeaderDifficulty = explicitMinDiff;
+      const diffCeiling = UINT256_ONE / explicitMinDiff;
+      if (diffCeiling < maxTarget) maxTarget = diffCeiling;
+    }
   }
 
-  // 1. Verify Autolykos2 PoW on every prefix header + strict ascending height/timestamp
+  const minScore =
+    policy.min_nipopow_score === undefined || policy.min_nipopow_score === null
+      ? BigInt(m) * minHeaderDifficulty
+      : parseBigIntStrict(policy.min_nipopow_score, 1n, null, "E_POLICY_INVALID", "policy.min_nipopow_score");
+
+  const expectedVaultNftId =
+    policy.expected_vault_nft_id !== undefined && policy.expected_vault_nft_id !== null
+      ? toHex(fromHex(policy.expected_vault_nft_id, 32, "E_POLICY_INVALID"))
+      : null;
+  let expectedBankPubkeyHex = null;
+  if (policy.expected_bank_pubkey_hex !== undefined && policy.expected_bank_pubkey_hex !== null) {
+    const pkBytes = fromHex(policy.expected_bank_pubkey_hex, 33, "E_POLICY_INVALID");
+    assertSecp256k1Compressed(pkBytes, "E_POLICY_INVALID");
+    expectedBankPubkeyHex = toHex(pkBytes);
+  }
+
+  // 1. Verify Autolykos2 PoW, pinned max_target, epoch difficulty bounds, and strict ascending height/timestamp
   const verifiedMeta = new Map();
   let cumulativeWork = 0n;
+  let prevPrefixMeta = null;
   for (let i = 0; i < prefix.length; i++) {
     const h = prefix[i];
-    const meta = verifyAutolykos2Header(h, autolykosN);
+    const meta = verifyAutolykos2Header(h, autolykosN, maxTarget);
+    if (meta.difficulty < minHeaderDifficulty) {
+      fail("E_DIFFICULTY_TOO_LOW", `Header difficulty below pinned floor at height ${meta.height}`);
+    }
     if (i === 0) {
-      if (h.height !== 0 || meta.idHex !== policy.genesis_id.toLowerCase()) {
+      if (meta.height !== 0 || meta.idHex !== pinnedGenesisHex) {
         fail("E_GENESIS_MISMATCH", "NiPoPoW prefix[0] does not match pinned genesis block ID");
       }
     } else {
-      const prev = prefix[i - 1];
-      if (h.height <= prev.height || h.timestamp <= prev.timestamp) {
+      if (meta.height <= prevPrefixMeta.height || meta.timestamp <= prevPrefixMeta.timestamp) {
         fail("E_PREFIX_ORDER", "NiPoPoW prefix heights and timestamps must strictly increase");
       }
+      assertEpochRetargetValid(prevPrefixMeta, meta, epochLength);
     }
     verifiedMeta.set(meta.idHex, meta);
     cumulativeWork += meta.difficulty;
+    prevPrefixMeta = meta;
   }
 
-  // 2. Verify Autolykos2 PoW + strict contiguous parent hash & height links across suffix
+  // 2. Verify Autolykos2 PoW + strict contiguous parent hash, height, and epoch difficulty bounds across suffix
+  let prevSuffixMeta = null;
   for (let j = 0; j < suffix.length; j++) {
     const h = suffix[j];
-    const meta = verifyAutolykos2Header(h, autolykosN);
+    const meta = verifyAutolykos2Header(h, autolykosN, maxTarget);
+    if (meta.difficulty < minHeaderDifficulty) {
+      fail("E_DIFFICULTY_TOO_LOW", `Suffix header difficulty below pinned floor at height ${meta.height}`);
+    }
     if (j === 0) {
-      const tipPrefix = prefix[prefix.length - 1];
-      if (h.height <= tipPrefix.height || h.timestamp <= tipPrefix.timestamp) {
+      if (meta.height <= prevPrefixMeta.height || meta.timestamp <= prevPrefixMeta.timestamp) {
         fail("E_SUFFIX_ORDER", "Suffix[0] must strictly follow prefix[-1]");
       }
+      assertEpochRetargetValid(prevPrefixMeta, meta, epochLength);
     } else {
-      const prev = suffix[j - 1];
-      if (h.height !== prev.height + 1) {
-        fail("E_SUFFIX_HEIGHT_GAP", `Non-contiguous suffix height at ${h.height}`);
+      if (meta.height !== prevSuffixMeta.height + 1) {
+        fail("E_SUFFIX_HEIGHT_GAP", `Non-contiguous suffix height at ${meta.height}`);
       }
-      if (h.parent_id_hex.toLowerCase() !== prev.id_hex.toLowerCase()) {
-        fail("E_SUFFIX_LINK_BROKEN", `Broken suffix parentId at height ${h.height}`);
+      if (h.parent_id_hex.toLowerCase() !== prevSuffixMeta.idHex) {
+        fail("E_SUFFIX_LINK_BROKEN", `Broken suffix parentId at height ${meta.height}`);
       }
-      if (h.timestamp <= prev.timestamp) {
-        fail("E_SUFFIX_TIMESTAMP", `Non-monotonic suffix timestamp at height ${h.height}`);
+      if (meta.timestamp <= prevSuffixMeta.timestamp) {
+        fail("E_SUFFIX_TIMESTAMP", `Non-monotonic suffix timestamp at height ${meta.height}`);
       }
+      assertEpochRetargetValid(prevSuffixMeta, meta, epochLength);
     }
     verifiedMeta.set(meta.idHex, meta);
     cumulativeWork += meta.difficulty;
+    prevSuffixMeta = meta;
   }
 
   // 3. Verify cryptographic ancestry spine across Pi + [Suffix[0]]:
@@ -612,12 +804,12 @@ export function verifyNipopowAndL1BootAnchor(bundle, overridePolicy = null) {
   //    against `curr.extension_hash_hex`, AND if level >= 1 (to non-genesis), target must have PoW level >= mu.
   const proofLookup = new Map();
   for (const ip of interlinkProofs) {
-    if (ip && typeof ip.from_header_id_hex === "string" && typeof ip.to_header_id_hex === "string") {
-      proofLookup.set(
-        `${ip.from_header_id_hex.toLowerCase()}->${ip.to_header_id_hex.toLowerCase()}`,
-        ip,
-      );
+    if (!isPlainObject(ip)) {
+      fail("E_INTERLINK_FORMAT", "Each interlink_proofs entry must be an object");
     }
+    const fromHexNorm = toHex(fromHex(ip.from_header_id_hex, 32, "E_INTERLINK_FORMAT"));
+    const toHexNorm = toHex(fromHex(ip.to_header_id_hex, 32, "E_INTERLINK_FORMAT"));
+    proofLookup.set(`${fromHexNorm}->${toHexNorm}`, ip);
   }
   const spine = [...prefix, suffix[0]];
   for (let i = 1; i < spine.length; i++) {
@@ -634,10 +826,7 @@ export function verifyNipopowAndL1BootAnchor(bundle, overridePolicy = null) {
     if (!ip) {
       fail("E_INTERLINK_MISSING", `Missing Extension interlink proof for jump ${curr.height} -> ${prev.height}`);
     }
-    const jumpLevel = Number(ip.level);
-    if (!Number.isInteger(jumpLevel) || jumpLevel < 0 || jumpLevel > 255) {
-      fail("E_INTERLINK_LEVEL_INVALID", "Invalid interlink level index");
-    }
+    const jumpLevel = parseSafeInt(ip.level, 0, 255, "E_INTERLINK_LEVEL_INVALID", "interlink_proof.level");
     if (prev.height > 0) {
       const targetMeta = verifiedMeta.get(prev.id_hex.toLowerCase());
       if (!targetMeta || jumpLevel < 1 || targetMeta.level < jumpLevel) {
@@ -658,55 +847,62 @@ export function verifyNipopowAndL1BootAnchor(bundle, overridePolicy = null) {
     }
   }
 
-  // 4. Verify KMZ superchain bestArg(Pi, m) score & minimum cumulative work
+  // 4. Difficulty-weighted KMZ superchain bestArg(Pi, m) score & minimum cumulative work
   let maxLevel = 0;
   for (let i = 1; i < prefix.length; i++) {
     const lv = verifiedMeta.get(prefix[i].id_hex.toLowerCase()).level;
     if (lv > maxLevel) maxLevel = lv;
   }
-  let bestScore = 0;
+  let bestWorkScore = 0n;
+  let bestUnweightedScore = 0n;
+  const mBig = BigInt(m);
   for (let mu = 0; mu <= maxLevel; mu++) {
-    let count = 0;
+    let count = 0n;
+    let minSubchainDiff = null;
     for (let i = 1; i < prefix.length; i++) {
-      if (verifiedMeta.get(prefix[i].id_hex.toLowerCase()).level >= mu) count++;
+      const meta = verifiedMeta.get(prefix[i].id_hex.toLowerCase());
+      if (meta.level >= mu) {
+        count += 1n;
+        if (minSubchainDiff === null || meta.difficulty < minSubchainDiff) {
+          minSubchainDiff = meta.difficulty;
+        }
+      }
     }
-    if (count >= m) {
-      const score = count * (1 << Math.min(mu, 30));
-      if (score > bestScore) bestScore = score;
+    if (count >= mBig && minSubchainDiff !== null) {
+      const shift = 1n << BigInt(Math.min(mu, 255));
+      const workScore = count * shift * minSubchainDiff;
+      if (workScore > bestWorkScore) bestWorkScore = workScore;
+      const rawScore = count * shift;
+      if (rawScore > bestUnweightedScore) bestUnweightedScore = rawScore;
     }
   }
-  const minScore = Number(policy.min_nipopow_score ?? m);
-  if (bestScore < minScore) {
-    fail("E_INSUFFICIENT_WORK", `KMZ NiPoPoW score ${bestScore} < policy minimum ${minScore}`);
+  if (bestWorkScore < minScore) {
+    fail("E_INSUFFICIENT_WORK", `Difficulty-weighted KMZ NiPoPoW score ${bestWorkScore} < policy minimum ${minScore}`);
   }
-  if (policy.min_cumulative_work !== undefined && policy.min_cumulative_work !== null) {
-    const minWork = BigInt(policy.min_cumulative_work);
-    if (cumulativeWork < minWork) {
-      fail("E_INSUFFICIENT_WORK", "Verified cumulative PoW work below policy threshold");
-    }
+  if (cumulativeWork < minWork) {
+    fail("E_INSUFFICIENT_WORK", "Verified cumulative PoW work below policy threshold");
   }
 
   // 5. Verify `l1_boot_anchor` Scorex AVL+ `stateRoot` UTXO box inclusion & `state_receipt/2` parity
   const anchorProof = proof.anchor_proof;
-  if (!anchorProof || typeof anchorProof !== "object") {
+  if (!isPlainObject(anchorProof)) {
     fail("E_ANCHOR_MISSING", "Missing anchor_proof for l1_boot_anchor verification");
   }
   const tipHeader = suffix[suffix.length - 1];
   const tipHeight = tipHeader.height;
-  const anchorHeight = Number(anchorProof.anchor_height);
+  const anchorHeight = parseSafeInt(anchorProof.anchor_height, 0, 0xffffffff, "E_ANCHOR_NOT_IN_SUFFIX", "anchor_height");
   const anchorHeader = suffix.find(h => h.height === anchorHeight);
   if (!anchorHeader) {
     fail("E_ANCHOR_NOT_IN_SUFFIX", "l1_boot_anchor header must reside within verified suffix");
   }
-  if (anchorHeader.id_hex.toLowerCase() !== String(anchorProof.anchor_block_hash || "").toLowerCase()) {
+  const anchorBlockHashHex = toHex(fromHex(anchorProof.anchor_block_hash, 32, "E_ANCHOR_HASH_MISMATCH"));
+  if (anchorHeader.id_hex.toLowerCase() !== anchorBlockHashHex) {
     fail("E_ANCHOR_HASH_MISMATCH", "Anchor header ID does not match anchor_block_hash");
   }
   const confirmations = tipHeight - anchorHeight;
-  const minConfs = Number(policy.min_confirmations ?? 2);
   if (confirmations < minConfs) {
     fail("E_INSUFFICIENT_CONFIRMATIONS", `Anchor has ${confirmations} suffix confirmations, need ${minConfs}`);
   }
-  const maxAge = Number(policy.max_anchor_age_blocks ?? 30);
   if (maxAge >= 0 && confirmations > maxAge) {
     fail("E_ANCHOR_STALE", `Anchor age ${confirmations} blocks exceeds max_anchor_age_blocks=${maxAge}`);
   }
@@ -715,6 +911,9 @@ export function verifyNipopowAndL1BootAnchor(bundle, overridePolicy = null) {
     anchorProof.vault_box_id_hex,
     anchorProof.vault_box_bytes_hex,
   );
+  if (parsedVault.ergoTreeHashHex !== expectedErgoTreeHash) {
+    fail("E_VAULT_TREE_MISMATCH", "Vault box ergo_tree_hash does not match pinned client policy");
+  }
   const rawVaultBytes = fromHex(anchorProof.vault_box_bytes_hex, 185, "E_VAULT_BOX_MISMATCH");
   if (
     !verifyScorexAvlLookupProof(
@@ -727,34 +926,38 @@ export function verifyNipopowAndL1BootAnchor(bundle, overridePolicy = null) {
     fail("E_STATEROOT_PROOF_INVALID", "Scorex AVL+ UTXO inclusion proof failed against anchor stateRoot");
   }
 
-  if (
-    policy.expected_vault_nft_id &&
-    parsedVault.vaultNftIdHex !== String(policy.expected_vault_nft_id).toLowerCase()
-  ) {
+  if (expectedVaultNftId !== null && parsedVault.vaultNftIdHex !== expectedVaultNftId) {
     fail("E_VAULT_BOX_MISMATCH", "Vault singleton NFT ID does not match pinned policy");
   }
-  if (
-    policy.expected_bank_pubkey_hex &&
-    parsedVault.bankHotPubkeyHex !== String(policy.expected_bank_pubkey_hex).toLowerCase()
-  ) {
+  if (expectedBankPubkeyHex !== null && parsedVault.bankHotPubkeyHex !== expectedBankPubkeyHex) {
     fail("E_HOTKEY_MISMATCH", "Vault R4 bankHotPk does not match pinned bank key");
   }
 
   const sr = bundle.state_receipt;
-  if (sr != null) {
+  if (sr !== undefined && sr !== null) {
+    if (!isPlainObject(sr)) {
+      fail("E_STATE_RECEIPT_SCHEMA", "state_receipt must be a JSON object");
+    }
     if (sr.schema !== "valun-tee-state-receipt/2" || sr.l1_anchor_verified !== true) {
       fail("E_STATE_RECEIPT_SCHEMA", "Expected verified valun-tee-state-receipt/2");
     }
-    if (String(sr.l1_vault_nft_id || "").toLowerCase() !== parsedVault.vaultNftIdHex) {
+    const srVaultNft = toHex(fromHex(sr.l1_vault_nft_id, 32, "E_VAULT_BOX_MISMATCH"));
+    if (srVaultNft !== parsedVault.vaultNftIdHex) {
       fail("E_VAULT_BOX_MISMATCH", "state_receipt l1_vault_nft_id diverges from stateRoot Vault box");
     }
-    if (String(sr.peer_pubkey_hex || "").toLowerCase() !== parsedVault.bankHotPubkeyHex) {
+    const srPeerPk = toHex(fromHex(sr.peer_pubkey_hex, 33, "E_HOTKEY_MISMATCH"));
+    if (srPeerPk !== parsedVault.bankHotPubkeyHex) {
       fail("E_HOTKEY_MISMATCH", "state_receipt peer_pubkey_hex diverges from L1 Vault R4 bankHotPk");
     }
-    if (String(sr.l1_vault_r8_hex || "").toLowerCase() !== parsedVault.vaultR8Hex) {
+    const srR8 = toHex(fromHex(sr.l1_vault_r8_hex, 32, "E_L1_STATE_ROLLBACK"));
+    if (srR8 !== parsedVault.vaultR8Hex) {
       fail("E_L1_STATE_ROLLBACK", "state_receipt l1_vault_r8_hex diverges from L1 Vault R8");
     }
-    const srRoot32 = String(sr.state_root_hex || "").toLowerCase().slice(0, 64);
+    const srStateRootBytes = fromHex(sr.state_root_hex, null, "E_L1_STATE_ROLLBACK");
+    if (srStateRootBytes.length < 32 || srStateRootBytes.length > 64) {
+      fail("E_L1_STATE_ROLLBACK", "Invalid state_receipt state_root_hex length");
+    }
+    const srRoot32 = toHex(srStateRootBytes.subarray(0, 32));
     if (parsedVault.vaultR8Hex === "00".repeat(32)) {
       if (srRoot32 !== EMPTY_AVL_DIGEST_HEX32) {
         fail("E_L1_STATE_ROLLBACK", "Genesis zero R8 requires empty Scorex AVL+ state_root_hex");
@@ -762,10 +965,9 @@ export function verifyNipopowAndL1BootAnchor(bundle, overridePolicy = null) {
     } else if (srRoot32 !== parsedVault.vaultR8Hex) {
       fail("E_L1_STATE_ROLLBACK", "Attested state_root_hex diverges from L1 Vault R8");
     }
-    if (
-      Number(sr.l1_anchor_height) !== anchorHeight ||
-      String(sr.l1_anchor_block_hash || "").toLowerCase() !== anchorHeader.id_hex.toLowerCase()
-    ) {
+    const srAnchorHeight = parseSafeInt(sr.l1_anchor_height, 0, 0xffffffff, "E_ANCHOR_HASH_MISMATCH", "state_receipt.l1_anchor_height");
+    const srAnchorHash = toHex(fromHex(sr.l1_anchor_block_hash, 32, "E_ANCHOR_HASH_MISMATCH"));
+    if (srAnchorHeight !== anchorHeight || srAnchorHash !== anchorHeader.id_hex.toLowerCase()) {
       fail("E_ANCHOR_HASH_MISMATCH", "state_receipt anchor height/hash diverges from verified suffix header");
     }
   }
@@ -774,6 +976,7 @@ export function verifyNipopowAndL1BootAnchor(bundle, overridePolicy = null) {
   return {
     ok: true,
     zero_rpc: true,
+    live_l1_chain_backed: bundle.live_l1_chain_backed === true,
     tip_height: tipHeight,
     tip_block_hash: tipHeader.id_hex.toLowerCase(),
     anchor_height: anchorHeight,
@@ -781,8 +984,10 @@ export function verifyNipopowAndL1BootAnchor(bundle, overridePolicy = null) {
     confirmations,
     prefix_headers: prefix.length,
     suffix_headers: suffix.length,
-    nipopow_score: bestScore,
+    nipopow_score: bestWorkScore.toString(),
+    nipopow_unweighted_score: bestUnweightedScore.toString(),
     cumulative_work: cumulativeWork.toString(),
+    max_target_hex: maxTarget.toString(16).padStart(64, "0"),
     vault_box: parsedVault,
     verify_ms: Number(verifyMs.toFixed(3)),
   };
@@ -793,7 +998,7 @@ export function verifyNipopowAndL1BootAnchor(bundle, overridePolicy = null) {
  * policy inputs expected by `enclave/verify_attestation_browser.js` — eliminating the Explorer/Node RPC call.
  */
 export function toBrowserAttestationLiveVault(verifiedNipopow) {
-  if (!verifiedNipopow || verifiedNipopow.ok !== true) {
+  if (!isPlainObject(verifiedNipopow) || verifiedNipopow.ok !== true || !isPlainObject(verifiedNipopow.vault_box)) {
     fail("E_UNVERIFIED_PROOF", "Valid verifiedNipopow output required");
   }
   return {
@@ -816,8 +1021,10 @@ export function toBrowserAttestationLiveVault(verifiedNipopow) {
 export function compareNipopowProofs(bundleA, bundleB, overridePolicy = null) {
   const resA = verifyNipopowAndL1BootAnchor(bundleA, overridePolicy);
   const resB = verifyNipopowAndL1BootAnchor(bundleB, overridePolicy);
-  if (resA.nipopow_score !== resB.nipopow_score) {
-    return resA.nipopow_score > resB.nipopow_score ? 1 : -1;
+  const sA = BigInt(resA.nipopow_score);
+  const sB = BigInt(resB.nipopow_score);
+  if (sA !== sB) {
+    return sA > sB ? 1 : -1;
   }
   const wA = BigInt(resA.cumulative_work);
   const wB = BigInt(resB.cumulative_work);
@@ -826,7 +1033,7 @@ export function compareNipopowProofs(bundleA, bundleB, overridePolicy = null) {
 }
 
 // ---------------------------------------------------------------------------
-// Node CLI Entrypoint (`--verify <bundle.json>` | `--selftest`)
+// Node CLI Entrypoint (`--verify <bundle.json> --policy <policy.json> [--allow-synthetic]` | `--selftest`)
 // ---------------------------------------------------------------------------
 
 async function runCli(argv) {
@@ -837,17 +1044,33 @@ async function runCli(argv) {
   const cp = await import("node:child_process");
 
   if (argv[0] === "--verify" && argv[1]) {
-    const raw = JSON.parse(fs.readFileSync(argv[1], "utf8"));
     try {
-      const res = verifyNipopowAndL1BootAnchor(raw);
+      const raw = parseNipopowBundleJson(fs.readFileSync(argv[1], "utf8"));
+      let policyPath = null;
+      let allowSynthetic = false;
+      for (let i = 2; i < argv.length; i++) {
+        if (argv[i] === "--policy" && argv[i + 1]) {
+          policyPath = argv[++i];
+        } else if (argv[i] === "--allow-synthetic") {
+          allowSynthetic = true;
+        }
+      }
+      if (!policyPath) {
+        fail("E_POLICY_REQUIRED", "--policy <client-policy.json> is required (untrusted bundle.policy is never trusted)");
+      }
+      const clientPolicy = parseNipopowBundleJson(fs.readFileSync(policyPath, "utf8"));
+      if (allowSynthetic) {
+        clientPolicy.allow_synthetic_bundle = true;
+      }
+      const res = verifyNipopowAndL1BootAnchor(raw, clientPolicy);
       console.log(JSON.stringify(res));
       process.exit(0);
     } catch (err) {
       console.log(
         JSON.stringify({
           ok: false,
-          error_code: err.code || "E_UNKNOWN",
-          message: err.message,
+          error_code: err instanceof NipopowVerificationError ? err.code : "E_UNKNOWN",
+          message: err?.message || "Verification failed",
         }),
       );
       process.exit(2);
@@ -863,14 +1086,24 @@ async function runCli(argv) {
       cp.execFileSync(pyBin, [builderPath, "--out", tmpFixture], {
         stdio: "pipe",
       });
-      const baseBundle = JSON.parse(fs.readFileSync(tmpFixture, "utf8"));
+      const baseBundle = parseNipopowBundleJson(fs.readFileSync(tmpFixture, "utf8"));
+      const baseVault = parseAndVerifyVaultBox(
+        baseBundle.proof.anchor_proof.vault_box_id_hex,
+        baseBundle.proof.anchor_proof.vault_box_bytes_hex,
+      );
+      const baseClientPolicy = {
+        ...baseBundle.policy,
+        expected_ergo_tree_hash: baseVault.ergoTreeHashHex,
+        max_target_nbits_hex: baseBundle.proof.prefix[0].nbits_hex,
+        allow_synthetic_bundle: true,
+      };
 
       // Warm + benchmark 25 iterations of pure-JS zero-RPC verification
       const samples = [];
       let validOut = null;
       for (let iter = 0; iter < 25; iter++) {
         const t0 = performance.now();
-        validOut = verifyNipopowAndL1BootAnchor(baseBundle);
+        validOut = verifyNipopowAndL1BootAnchor(baseBundle, baseClientPolicy);
         samples.push(performance.now() - t0);
       }
       samples.sort((a, b) => a - b);
@@ -891,8 +1124,7 @@ async function runCli(argv) {
       };
 
       const negativeVectors = [
-        ["forged_pow_nonce", b => {
-          // Loop until a forged nonce actually fails Autolykos2 target even with recomputed header ID
+        ["forged_pow_nonce", (b, p) => {
           const tip = b.proof.suffix[b.proof.suffix.length - 1];
           for (let c = 1; c < 64; c++) {
             const cand = clone(tip);
@@ -901,7 +1133,7 @@ async function runCli(argv) {
             cand.nonce_hex = toHex(nb);
             recomputeHdrId(cand);
             try {
-              verifyAutolykos2Header(cand, b.policy.autolykos_n);
+              verifyAutolykos2Header(cand, p.autolykos_n);
             } catch (e) {
               if (e.code === "E_POW_INVALID") {
                 Object.assign(tip, cand);
@@ -911,15 +1143,15 @@ async function runCli(argv) {
           }
         }],
         ["forged_header_payload", b => { b.proof.suffix[0].timestamp += 500; }],
-        ["wrong_genesis_id", b => { b.policy.genesis_id = flipHex(b.policy.genesis_id, 0); }],
+        ["wrong_genesis_id", (_b, p) => { p.genesis_id = flipHex(p.genesis_id, 0); }],
         ["tampered_interlink_merkle", b => { b.proof.interlink_proofs[0].siblings[0].hash_hex = flipHex(b.proof.interlink_proofs[0].siblings[0].hash_hex, 2); }],
         ["invalid_interlink_level", b => { b.proof.interlink_proofs[0].level = 99; }],
         ["broken_suffix_parent", b => { b.proof.suffix[b.proof.suffix.length - 1].parent_id_hex = flipHex(b.proof.suffix[b.proof.suffix.length - 1].parent_id_hex, 1); }],
         ["suffix_height_gap", b => { b.proof.suffix[b.proof.suffix.length - 1].height += 3; }],
-        ["insufficient_cumulative_work", b => { b.policy.min_cumulative_work = (BigInt(validOut.cumulative_work) * 50n).toString(); }],
-        ["insufficient_nipopow_score", b => { b.policy.min_nipopow_score = validOut.nipopow_score * 50 + 100; }],
-        ["insufficient_confirmations", b => { b.policy.min_confirmations = 10; }],
-        ["stale_anchor", b => { b.policy.max_anchor_age_blocks = 1; }],
+        ["insufficient_cumulative_work", (_b, p) => { p.min_cumulative_work = (BigInt(validOut.cumulative_work) * 50n).toString(); }],
+        ["insufficient_nipopow_score", (_b, p) => { p.min_nipopow_score = (BigInt(validOut.nipopow_score) * 50n + 100n).toString(); }],
+        ["insufficient_confirmations", (_b, p) => { p.min_confirmations = 10; }],
+        ["stale_anchor", (_b, p) => { p.max_anchor_age_blocks = 1; }],
         ["anchor_outside_suffix", b => { b.proof.anchor_proof.anchor_height = 999999; }],
         ["wrong_stateroot_avl_branch", b => {
           b.proof.anchor_proof.avl_proof.path[0].sibling_hex = flipHex(b.proof.anchor_proof.avl_proof.path[0].sibling_hex, 0);
@@ -929,21 +1161,32 @@ async function runCli(argv) {
           b.state_receipt.l1_vault_r8_hex = flipHex(b.state_receipt.l1_vault_r8_hex, 3);
           b.state_receipt.state_root_hex = b.state_receipt.l1_vault_r8_hex + "00";
         }],
+        ["synthetic_bundle_rejected_by_default", (_b, p) => { delete p.allow_synthetic_bundle; }],
+        ["wrong_ergo_tree_hash", (_b, p) => { p.expected_ergo_tree_hash = flipHex(p.expected_ergo_tree_hash, 0); }],
+        ["low_work_nbits_0x207fffff", b => {
+          b.proof.suffix[0].nbits_hex = "207fffff";
+          recomputeHdrId(b.proof.suffix[0]);
+        }],
+        ["malformed_interlink_proofs_type", b => { b.proof.interlink_proofs = 12345; }],
+        ["malformed_min_cumulative_work", (_b, p) => { p.min_cumulative_work = "not-an-integer"; }],
       ];
 
       let rejected = 0;
       const codes = {};
       for (const [label, mutate] of negativeVectors) {
         const candidate = clone(baseBundle);
-        mutate(candidate);
+        const candPolicy = clone(baseClientPolicy);
+        mutate(candidate, candPolicy);
         let failed = false;
         try {
-          verifyNipopowAndL1BootAnchor(candidate);
+          verifyNipopowAndL1BootAnchor(candidate, candPolicy);
         } catch (err) {
           if (err instanceof NipopowVerificationError) {
             failed = true;
             rejected++;
             codes[label] = err.code;
+          } else {
+            throw new Error(`Negative vector ${label} leaked non-NipopowVerificationError: ${err?.name}: ${err?.message}`);
           }
         }
         if (!failed) {
@@ -952,7 +1195,7 @@ async function runCli(argv) {
       }
 
       const adapterOut = toBrowserAttestationLiveVault(validOut);
-      if (adapterOut.liveVault.vault_nft_id !== baseBundle.policy.expected_vault_nft_id) {
+      if (adapterOut.liveVault.vault_nft_id !== baseClientPolicy.expected_vault_nft_id) {
         throw new Error("Browser adapter liveVault mismatch");
       }
 

@@ -80,7 +80,7 @@ def test_nipopow_builder_node_cross_verify_and_selftest(tmp_path: pathlib.Path) 
     verifier_mjs = ROOT / "enclave" / "nipopow_verifier.mjs"
     assert verifier_mjs.is_file()
 
-    # 1. Built-in JS --selftest executes valun_core/nipopow_builder.py + 15/15 negative vectors
+    # 1. Built-in JS --selftest executes valun_core/nipopow_builder.py + 20/20 negative vectors
     selftest = subprocess.run(
         ["node", str(verifier_mjs), "--selftest"],
         capture_output=True,
@@ -91,7 +91,7 @@ def test_nipopow_builder_node_cross_verify_and_selftest(tmp_path: pathlib.Path) 
     assert selftest.returncode == 0, f"STDOUT:\n{selftest.stdout}\nSTDERR:\n{selftest.stderr}"
     report = json.loads(selftest.stdout.strip().splitlines()[-1])
     assert report["ok"] is True
-    assert report["negative_tests_rejected"] == 15
+    assert report["negative_tests_rejected"] == 20
     assert report["compact_wire_bytes"] > 0
 
     # 2. Build fixture directly from valun_core.nipopow_builder and cross-verify via --verify
@@ -100,9 +100,39 @@ def test_nipopow_builder_node_cross_verify_and_selftest(tmp_path: pathlib.Path) 
     assert bundle["mode"] == "synthetic_self_contained"
     bundle_path = tmp_path / "bundle.json"
     bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
+    policy_path = tmp_path / "policy.json"
+    client_policy = {
+        **bundle["policy"],
+        "expected_ergo_tree_hash": nb.DEFAULT_ERGO_TREE_HASH_HEX,
+        "max_target_nbits_hex": bundle["proof"]["prefix"][0]["nbits_hex"],
+    }
+    policy_path.write_text(json.dumps(client_policy), encoding="utf-8")
 
-    proc = subprocess.run(
+    # (a) Without --policy -> fails closed with E_POLICY_REQUIRED
+    proc_no_pol = subprocess.run(
         ["node", str(verifier_mjs), "--verify", str(bundle_path)],
+        capture_output=True,
+        text=True,
+        cwd=str(ROOT),
+        timeout=30,
+    )
+    assert proc_no_pol.returncode == 2
+    assert json.loads(proc_no_pol.stdout.strip().splitlines()[-1])["error_code"] == "E_POLICY_REQUIRED"
+
+    # (b) Without --allow-synthetic -> fails closed with E_SYNTHETIC_BUNDLE
+    proc_no_syn = subprocess.run(
+        ["node", str(verifier_mjs), "--verify", str(bundle_path), "--policy", str(policy_path)],
+        capture_output=True,
+        text=True,
+        cwd=str(ROOT),
+        timeout=30,
+    )
+    assert proc_no_syn.returncode == 2
+    assert json.loads(proc_no_syn.stdout.strip().splitlines()[-1])["error_code"] == "E_SYNTHETIC_BUNDLE"
+
+    # (c) With explicit --policy + --allow-synthetic -> succeeds cleanly
+    proc = subprocess.run(
+        ["node", str(verifier_mjs), "--verify", str(bundle_path), "--policy", str(policy_path), "--allow-synthetic"],
         capture_output=True,
         text=True,
         cwd=str(ROOT),
@@ -147,11 +177,23 @@ def test_http_nipopow_bundle_and_asset_endpoints_zero_network(
         assert bundle["zero_rpc_verifiable"] is True
         assert bundle["policy"]["expected_bank_pubkey_hex"] == node.bank_pubkey33.hex()
 
-        # Verify exact HTTP bundle in Node JS verifier
+        # Verify exact HTTP bundle in Node JS verifier (explicit client policy + --allow-synthetic)
         bundle_file = tmp_path / "http_bundle.json"
         bundle_file.write_text(json.dumps(bundle), encoding="utf-8")
+        policy_file = tmp_path / "http_policy.json"
+        policy_file.write_text(json.dumps(bundle["policy"]), encoding="utf-8")
+        proc_prod = subprocess.run(
+            ["node", str(verifier_mjs), "--verify", str(bundle_file), "--policy", str(policy_file)],
+            capture_output=True,
+            text=True,
+            cwd=str(ROOT),
+            timeout=30,
+        )
+        assert proc_prod.returncode == 2
+        assert json.loads(proc_prod.stdout.strip().splitlines()[-1])["error_code"] == "E_SYNTHETIC_BUNDLE"
+
         proc = subprocess.run(
-            ["node", str(verifier_mjs), "--verify", str(bundle_file)],
+            ["node", str(verifier_mjs), "--verify", str(bundle_file), "--policy", str(policy_file), "--allow-synthetic"],
             capture_output=True,
             text=True,
             cwd=str(ROOT),
@@ -161,6 +203,17 @@ def test_http_nipopow_bundle_and_asset_endpoints_zero_network(
         js_res = json.loads(proc.stdout.strip().splitlines()[-1])
         assert js_res["ok"] is True
         assert js_res["vault_box"]["bankHotPubkeyHex"] == node.bank_pubkey33.hex()
+
+        # In production enclave mode (VALUN_ENCLAVE_MODE=1), /bank/l1-nipopow-bundle refuses synthetic fixtures fail-closed!
+        monkeypatch.setenv("VALUN_ENCLAVE_MODE", "1")
+        st_encl, _, body_encl = _http_get(f"{base}/bank/l1-nipopow-bundle")
+        assert st_encl == 200
+        encl_bundle = json.loads(body_encl.decode("utf-8"))
+        assert encl_bundle["ok"] is False
+        assert encl_bundle["error"] == "E_LIVE_L1_NIPOPOW_UNAVAILABLE"
+        assert encl_bundle["live_l1_chain_backed"] is False
+        assert encl_bundle["zero_rpc_verifiable"] is False
+        monkeypatch.delenv("VALUN_ENCLAVE_MODE", raising=False)
 
         # Cached second call matches deterministically
         st2, _, body2 = _http_get(f"{base}/bank/l1-nipopow-bundle")
@@ -337,16 +390,28 @@ def test_kms_seal_valunpq1_and_legacy_valunenc1_auto_detect(tmp_path: pathlib.Pa
         kms_seal.restore_sqlite_snapshot(bytes(tampered), bad_restored, dek, aad, pq_keypair=kp)
     assert not bad_restored.exists()
 
-    # 4. Legacy VALUNENC1 auto-detect restore (when cryptography is installed)
+    # 4. Legacy VALUNENC1 silent downgrade MUST be rejected fail-closed by default (require_pq=True),
+    #    even when `cryptography` is not installed; explicit opt-in (`allow_legacy_valunenc1=True`) required.
+    legacy_restored = tmp_path / "legacy_restored.db"
+    fake_legacy_blob = b"VALUNENC1" + bytes(12) + b"legacy-sqlite-bytes" + bytes(16)
+    with pytest.raises(pq.EnvelopeAuthenticationError, match="VALUNENC1"):
+        kms_seal.restore_sqlite_snapshot(fake_legacy_blob, legacy_restored, dek, aad, pq_keypair=kp)
+    assert not legacy_restored.exists()
+
     try:
         import cryptography  # noqa: F401
     except ImportError:
         return
     legacy_blob = kms_seal.sqlite_snapshot(src_db, dek, aad)
     assert legacy_blob.startswith(b"VALUNENC1")
-    legacy_restored = tmp_path / "legacy_restored.db"
-    # Even when pq_keypair is supplied on restore, legacy VALUNENC1 header is auto-detected seamlessly!
-    kms_seal.restore_sqlite_snapshot(legacy_blob, legacy_restored, dek, aad, pq_keypair=kp)
+    # Silent downgrade blocked fail-closed!
+    with pytest.raises(pq.EnvelopeAuthenticationError, match="VALUNENC1"):
+        kms_seal.restore_sqlite_snapshot(legacy_blob, legacy_restored, dek, aad, pq_keypair=kp)
+    assert not legacy_restored.exists()
+    # Explicit legacy migration opt-in succeeds cleanly
+    kms_seal.restore_sqlite_snapshot(
+        legacy_blob, legacy_restored, dek, aad, pq_keypair=kp, allow_legacy_valunenc1=True
+    )
     with closing(sqlite3.connect(legacy_restored)) as lconn:
         assert lconn.execute("SELECT k, v FROM secrets").fetchall() == [("blinding", "hndl-secret-scalar-0x99")]
 
@@ -527,6 +592,173 @@ def test_p2p_card_json_advertises_pq_hybrid_pubkey_and_preserves_peercard_compat
                 created_at=1_700_000_000,
                 pq_hybrid_pubkey=bad_pq,
             )
+
+
+def test_verify_remote_enclave_enforces_bind_pq_and_peercard_sig_and_blocks_downgrade() -> None:
+    """V110-WB-MED-02: verify_remote_enclave sends bind_pq=1, verifies PeerCard Schnorr signature
+    over pq_hybrid_pubkey, and fails closed on v2 downgrade (E_PQ_DOWNGRADE) or unsigned/MITM PQ key (E_CARD_SIGNATURE)."""
+    import time as _time
+    from unittest.mock import patch
+    from tests.test_tee_attestation import CLAIMS, DIGEST, JWKS, sign as sign_test_jwt
+
+    bank_kp = KeyPair.from_seed(b"med02-remote-enclave-bank")
+    eph_kp = KeyPair.from_seed(b"med02-remote-enclave-eph")
+    pq_kp = pq.derive_hybrid_keypair_from_seed(bank_kp.secret_bytes)
+    mitm_pq_kp = pq.derive_hybrid_keypair_from_seed(b"mitm-attacker-seed-32-bytes-0000")
+    state_root = "aa" * 33
+    now = int(_time.time())
+
+    signed_card = PeerCard(
+        peer_id="med02-enclave",
+        bank_pubkey33=bank_kp.pubkey,
+        endpoint_url="https://enclave.valun.tech",
+        capabilities=("BANK", "P2P"),
+        created_at=now,
+        pq_hybrid_pubkey=pq_kp.composite_pubkey_bytes,
+    ).sign(bank_kp)
+    card_json = {
+        "peer_id": signed_card.peer_id,
+        "bank_pubkey": signed_card.bank_pubkey33.hex(),
+        "endpoint_url": signed_card.endpoint_url,
+        "capabilities": list(signed_card.capabilities),
+        "created_at": signed_card.created_at,
+        "signature_hex": signed_card.signature65.hex(),
+        "card_cbor_hex": signed_card.to_cbor().hex(),
+        "pq_hybrid_pubkey": signed_card.pq_hybrid_pubkey.hex(),
+    }
+
+    def make_evidence(url: str, *, force_v2: bool = False) -> dict:
+        from urllib.parse import parse_qs, urlsplit
+
+        qs = parse_qs(urlsplit(url).query)
+        nonce = qs["nonce"][0]
+        is_v3 = (not force_v2) and qs.get("bind_pq", [""])[0] == "1"
+        binding = (
+            tee.compute_pq_binding_hash(nonce, bank_kp.pubkey, eph_kp.pubkey, pq_kp.composite_pubkey_bytes)
+            if is_v3
+            else tee.compute_ephemeral_binding_hash(nonce, bank_kp.pubkey, eph_kp.pubkey)
+        )
+        tok = sign_test_jwt({**CLAIMS, "iat": now - 10, "exp": now + 300, "eat_nonce": [binding]})
+        msg = tee.build_state_receipt_message(
+            caller_nonce_hex=nonce,
+            peer_pubkey_hex=bank_kp.pubkey.hex(),
+            ephemeral_pubkey_hex=eph_kp.pubkey.hex(),
+            state_root_hex=state_root,
+            audience=CLAIMS["aud"],
+            issued_at=now,
+        )
+        sig = schnorr_sign(msg, eph_kp.secret_bytes, eph_kp.pubkey)
+        ev = {
+            "ok": True,
+            "schema": "valun-tee-attestation/3" if is_v3 else "valun-tee-attestation/2",
+            "enclave_mode": True,
+            "peer_pubkey_hex": bank_kp.pubkey.hex(),
+            "ephemeral_pubkey_hex": eph_kp.pubkey.hex(),
+            "token": tok,
+            "state_receipt": {
+                "schema": tee.STATE_RECEIPT_SCHEMA,
+                "audience": CLAIMS["aud"],
+                "caller_nonce_hex": nonce,
+                "peer_pubkey_hex": bank_kp.pubkey.hex(),
+                "ephemeral_pubkey_hex": eph_kp.pubkey.hex(),
+                "state_root_hex": state_root,
+                "issued_at": now,
+                "signature_alg": tee.EPHEMERAL_KEY_ALG,
+                "signature_hex": sig.hex(),
+            },
+        }
+        if is_v3:
+            ev["pq_hybrid_pubkey_hex"] = pq_kp.composite_pubkey_hex
+        return ev
+
+    seen_urls: list[str] = []
+
+    def dispatch(card_override=None, *, force_v2: bool = False):
+        def _fake_get(url: str, _timeout: float) -> dict:
+            seen_urls.append(url)
+            if "/bank/attestation" in url:
+                return make_evidence(url, force_v2=force_v2)
+            if "/valun/p2p/card.json" in url:
+                return copy.deepcopy(card_json if card_override is None else card_override)
+            if "/health" in url:
+                return {"avl_digest_hex": state_root, "tee_ephemeral_pubkey": eph_kp.pubkey.hex()}
+            raise AssertionError(f"unexpected URL {url}")
+        return _fake_get
+
+    # 1. Positive: requests &bind_pq=1, verifies PeerCard signature & valun-tee-bind/3 hardware binding!
+    with patch.object(verify_att, "_get_json", side_effect=dispatch()):
+        res = verify_att.verify_remote_enclave(
+            "https://enclave.valun.tech",
+            expected_digest=DIGEST,
+            expected_pubkey=bank_kp.pubkey.hex(),
+            jwks=JWKS,
+        )
+    assert res.ok is True
+    assert res.pq_hybrid_pubkey_sha256 == hashlib.sha256(pq_kp.composite_pubkey_bytes).hexdigest()
+    assert any("&bind_pq=1" in u for u in seen_urls)
+
+    # 2. Hostile downgrade: server returns valun-tee-attestation/2 while card.json advertises pq_hybrid_pubkey -> E_PQ_DOWNGRADE
+    with patch.object(verify_att, "_get_json", side_effect=dispatch(force_v2=True)):
+        with pytest.raises(verify_att.AttestationVerificationError) as err_down:
+            verify_att.verify_remote_enclave(
+                "https://enclave.valun.tech",
+                expected_digest=DIGEST,
+                expected_pubkey=bank_kp.pubkey.hex(),
+                jwks=JWKS,
+            )
+    assert err_down.value.code == "E_PQ_DOWNGRADE"
+
+    # 3. Hostile unsigned card.json advertising pq_hybrid_pubkey -> E_CARD_SIGNATURE
+    unsigned_card = {"bank_pubkey": bank_kp.pubkey.hex(), "pq_hybrid_pubkey": pq_kp.composite_pubkey_hex}
+    with patch.object(verify_att, "_get_json", side_effect=dispatch(card_override=unsigned_card)):
+        with pytest.raises(verify_att.AttestationVerificationError) as err_unsig:
+            verify_att.verify_remote_enclave(
+                "https://enclave.valun.tech",
+                expected_digest=DIGEST,
+                expected_pubkey=bank_kp.pubkey.hex(),
+                jwks=JWKS,
+            )
+    assert err_unsig.value.code == "E_CARD_SIGNATURE"
+
+    # 4. Hostile MITM-substituted pq_hybrid_pubkey in signed card.json -> E_CARD_SIGNATURE
+    mitm_card = {**card_json, "pq_hybrid_pubkey": mitm_pq_kp.composite_pubkey_hex}
+    with patch.object(verify_att, "_get_json", side_effect=dispatch(card_override=mitm_card)):
+        with pytest.raises(verify_att.AttestationVerificationError) as err_mitm:
+            verify_att.verify_remote_enclave(
+                "https://enclave.valun.tech",
+                expected_digest=DIGEST,
+                expected_pubkey=bank_kp.pubkey.hex(),
+                jwks=JWKS,
+            )
+    assert err_mitm.value.code == "E_CARD_SIGNATURE"
+
+    # 5. Hostile tampered card_cbor_hex -> E_CARD_SIGNATURE
+    bad_cbor_card = {**card_json, "card_cbor_hex": "00" + card_json["card_cbor_hex"][2:]}
+    with patch.object(verify_att, "_get_json", side_effect=dispatch(card_override=bad_cbor_card)):
+        with pytest.raises(verify_att.AttestationVerificationError) as err_cbor:
+            verify_att.verify_remote_enclave(
+                "https://enclave.valun.tech",
+                expected_digest=DIGEST,
+                expected_pubkey=bank_kp.pubkey.hex(),
+                jwks=JWKS,
+            )
+    assert err_cbor.value.code == "E_CARD_SIGNATURE"
+
+    # 6. Explicit require_pq_binding=True against v2 server with minimal card -> E_PQ_DOWNGRADE
+    with patch.object(
+        verify_att,
+        "_get_json",
+        side_effect=dispatch(card_override={"bank_pubkey": bank_kp.pubkey.hex()}, force_v2=True),
+    ):
+        with pytest.raises(verify_att.AttestationVerificationError) as err_req:
+            verify_att.verify_remote_enclave(
+                "https://enclave.valun.tech",
+                expected_digest=DIGEST,
+                expected_pubkey=bank_kp.pubkey.hex(),
+                require_pq_binding=True,
+                jwks=JWKS,
+            )
+    assert err_req.value.code == "E_PQ_DOWNGRADE"
 
 
 # ---------------------------------------------------------------------------
