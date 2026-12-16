@@ -1,7 +1,7 @@
 {
   "engine": "ergo-6.0.8 offline /script/executeWithContext + WarrantySigned statefulValidity",
   "jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
-  "module_table_160_hex": "94de2eb304a375de96f4cec2283ef6bd7088e1387378141905b345e7dab109dc68a72338c327f36016698522b22491b12a0b51b660ca111e3478a315b16b549fcd6c2a73644f648457757ae4f59e3d537c0ea94021ac85407e48c252f4debf6396ecdbad32c2fb0fd270c1fad900a52b3d6755e8ebfa9df21c708c51a86bc05b8050a6ca45c017bc519ff6a5ff01e7a546c1256597b7ed0b474f1f33badfff8c",
+  "module_table_160_hex": "94de2eb304a375de96f4cec2283ef6bd7088e1387378141905b345e7dab109dc8ba09dfa75a7528676bd9a3a5ed5729eab2ca24adc937530f3a35fe3ab9fbef9cd6c2a73644f648457757ae4f59e3d537c0ea94021ac85407e48c252f4debf63f7b117b5199f58fb9547c7c91991382ee0d17f8a3ce80b1466ed677e14b33ec48050a6ca45c017bc519ff6a5ff01e7a546c1256597b7ed0b474f1f33badfff8c",
   "contracts": {
     "v20_microkernel_vault.es": {
       "ergo_tree_bytes": 762,
@@ -22,13 +22,13 @@
       "source_sha256": "d488ea957a0bb57f1c383f49648257c083d7846866d5a3ef3f9c809e810bdedf"
     },
     "v20_mod_freeze_option.es": {
-      "ergo_tree_bytes": 823,
+      "ergo_tree_bytes": 841,
       "full_box_bytes": null,
       "max_allowed_box_bytes": null,
       "headroom_to_bar_bytes": null,
       "headroom_to_ergo_4096_wall_bytes": null,
-      "ergo_tree_blake2b256": "68a72338c327f36016698522b22491b12a0b51b660ca111e3478a315b16b549f",
-      "source_sha256": "c17325c695e5f8c3124ca4d49e53882660d822ef0d8dcecd2e808110de55938b"
+      "ergo_tree_blake2b256": "8ba09dfa75a7528676bd9a3a5ed5729eab2ca24adc937530f3a35fe3ab9fbef9",
+      "source_sha256": "82e32b87a9ec5eb94fb462184ab486a02b0218bb6de0dcc0f71e678a2dd115aa"
     },
     "v20_pair_clear.es": {
       "ergo_tree_bytes": 1433,
@@ -40,13 +40,13 @@
       "source_sha256": "67aa2cd20b269e6f67530df3b63d7c4f81492865cc2d98681455273d00dc0005"
     },
     "v20_mod_predicate_claim.es": {
-      "ergo_tree_bytes": 2262,
-      "full_box_bytes": 2471,
-      "max_allowed_box_bytes": 2500,
-      "headroom_to_bar_bytes": 29,
-      "headroom_to_ergo_4096_wall_bytes": 1625,
-      "ergo_tree_blake2b256": "96ecdbad32c2fb0fd270c1fad900a52b3d6755e8ebfa9df21c708c51a86bc05b",
-      "source_sha256": "20a6bde7531d1a1d986ac3ddaf709542ad376e6a46aa1387a4fe2c7781ad1323"
+      "ergo_tree_bytes": 2463,
+      "full_box_bytes": 2672,
+      "max_allowed_box_bytes": 3000,
+      "headroom_to_bar_bytes": 328,
+      "headroom_to_ergo_4096_wall_bytes": 1424,
+      "ergo_tree_blake2b256": "f7b117b5199f58fb9547c7c91991382ee0d17f8a3ce80b1466ed677e14b33ec4",
+      "source_sha256": "dd11fe14f15bd27e43e5e3d2daf4aa86135e862a38219383036a818279012622"
     },
     "v20_credit_tier_verifier.es": {
       "ergo_tree_bytes": 820,
@@ -58,13 +58,13 @@
       "source_sha256": "17a70c7b6c5b2111c1bcbf21385a48eca69faf593606dab285c461888b3ee7b1"
     },
     "v20_prorata_liquidation_pool.es": {
-      "ergo_tree_bytes": 1128,
+      "ergo_tree_bytes": 1535,
       "full_box_bytes": null,
       "max_allowed_box_bytes": null,
       "headroom_to_bar_bytes": null,
       "headroom_to_ergo_4096_wall_bytes": null,
-      "ergo_tree_blake2b256": "21191f23b2acad78af155e1572e40f1b21873be4ee5dd0f916c28d2f999e5a9b",
-      "source_sha256": "d06b5b0fd4babed39e78a72ee8726c4deaedeacd3ea881eccf675c869566e741"
+      "ergo_tree_blake2b256": "f864a0aa685889f5fd0fc41830dd01f12f5c941e101ace83d05cc2aca21c8ca9",
+      "source_sha256": "b6eeb12a6f928d098a218f74bdf8f3a3d56de87888d37d6f39b677d6d574ec2a"
     },
     "v20_dark_bill.es": {
       "ergo_tree_bytes": 806,
@@ -72,8 +72,8 @@
       "max_allowed_box_bytes": null,
       "headroom_to_bar_bytes": null,
       "headroom_to_ergo_4096_wall_bytes": null,
-      "ergo_tree_blake2b256": "3b2f1cbb6459aa1ffbf3ff2be346aaae0b86df01bbc6366f77abf4e568c95b7e",
-      "source_sha256": "79e4551b0555b66f455ba84a5464576e167f9928c5018f5f7573e67ed5afb971"
+      "ergo_tree_blake2b256": "ceb7dd2aabafde19becad4a9afa0834edab87303d83c0fda38bb801000e13ccd",
+      "source_sha256": "87999f1dcb6c82976d9940e80daf21ad83f5edd2e0fa9aca1185c9c45cf3de56"
     },
     "pred_zktls_attested_breach.es": {
       "ergo_tree_bytes": 751,
@@ -102,10 +102,10 @@
     "cases_total": 44,
     "positive_cases": 14,
     "adversarial_rejections": 30,
-    "min_stateful_cost": 15430,
-    "max_stateful_cost": 20254,
+    "min_stateful_cost": 15445,
+    "max_stateful_cost": 20447,
     "min_tx_bytes": 334,
-    "max_tx_bytes": 4455
+    "max_tx_bytes": 5172
   },
   "unsigned_claimant_dlog_controls": {
     "pred_zktls_attested_breach.es": {
@@ -132,15 +132,15 @@
       },
       "passed": true,
       "height": 1934001,
-      "tx_id": "a752309b761969d4f886261d8d18af8154bc10439005fa53546430b1e7d09d09",
+      "tx_id": "f243059653663b8d8c00d18c0d0a26edbf0cacc9637286242e9626c7b41aa566",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -148,407 +148,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
-          "result": {
-            "op": -51,
-            "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_zktls_attested_breach.es",
-          "cost": 625,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "verification": {
-        "verified_costs": [
-          135,
-          1746,
-          625
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 4354,
-        "stateful_cost": 19906,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          263,
-          150
-        ],
-        "reduction_costs": [
-          135,
-          1348,
-          625
-        ]
-      }
-    },
-    {
-      "case": "pred_zktls_attested_breach.pos.openai_usage_partial_claim_13",
-      "predicate": "pred_zktls_attested_breach.es",
-      "expected": "accept",
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "passed": true,
-      "height": 1934002,
-      "tx_id": "c5202c25084ef8ce0bd78631a3e6098636d4b6b7c79a2bd54f7117f962183698",
-      "input_box_bytes": [
-        1255,
-        2452,
-        974
-      ],
-      "output_box_bytes": [
-        1255,
-        2459,
-        79,
-        146
-      ],
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 135,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
-          "result": {
-            "op": -51,
-            "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_zktls_attested_breach.es",
-          "cost": 625,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "verification": {
-        "verified_costs": [
-          135,
-          1745,
-          625
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 4354,
-        "stateful_cost": 19905,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          263,
-          150
-        ],
-        "reduction_costs": [
-          135,
-          1347,
-          625
-        ]
-      }
-    },
-    {
-      "case": "pred_zktls_attested_breach.pos.aws_cost_explorer_zero_cap_23",
-      "predicate": "pred_zktls_attested_breach.es",
-      "expected": "accept",
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "passed": true,
-      "height": 1934003,
-      "tx_id": "858e823a2bca35d324ff55cb6008b5acb860881469e0554a94565ecc18a80b3a",
-      "input_box_bytes": [
-        1255,
-        2452,
-        974
-      ],
-      "output_box_bytes": [
-        1255,
-        2459,
-        79,
-        146
-      ],
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 135,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
-          "result": {
-            "op": -51,
-            "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_zktls_attested_breach.es",
-          "cost": 625,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "verification": {
-        "verified_costs": [
-          135,
-          1745,
-          625
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 4354,
-        "stateful_cost": 19905,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          263,
-          150
-        ],
-        "reduction_costs": [
-          135,
-          1347,
-          625
-        ]
-      }
-    },
-    {
-      "case": "pred_zktls_attested_breach.pos.mercury_bank_wire_total_non_delivery",
-      "predicate": "pred_zktls_attested_breach.es",
-      "expected": "accept",
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "passed": true,
-      "height": 1934004,
-      "tx_id": "3e12f2fe6f8823353e9967ccb26a07814e996594072b95e00dde17bfb79bb6bb",
-      "input_box_bytes": [
-        1255,
-        2452,
-        975
-      ],
-      "output_box_bytes": [
-        1255,
-        2460,
-        79,
-        146
-      ],
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 135,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
-          "result": {
-            "op": -51,
-            "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_zktls_attested_breach.es",
-          "cost": 627,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "verification": {
-        "verified_costs": [
-          135,
-          1745,
-          627
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 4356,
-        "stateful_cost": 19907,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          264,
-          150
-        ],
-        "reduction_costs": [
-          135,
-          1347,
-          627
-        ]
-      }
-    },
-    {
-      "case": "pred_zktls_attested_breach.pos.swift_bank_wire_partial_shortfall",
-      "predicate": "pred_zktls_attested_breach.es",
-      "expected": "accept",
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "passed": true,
-      "height": 1934005,
-      "tx_id": "d2b8271c83459295bdf0f997357512b265bb9aab788d4f4bdc1bbf33da40609b",
-      "input_box_bytes": [
-        1255,
-        2452,
-        974
-      ],
-      "output_box_bytes": [
-        1255,
-        2459,
-        79,
-        146
-      ],
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 135,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        },
-        {
-          "index": 1,
-          "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
-          "result": {
-            "op": -51,
-            "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
-          }
-        },
-        {
-          "index": 2,
-          "script": "pred_zktls_attested_breach.es",
-          "cost": 626,
-          "result": {
-            "op": -45,
-            "condition": true
-          }
-        }
-      ],
-      "verification": {
-        "verified_costs": [
-          135,
-          1746,
-          626
-        ],
-        "max_tx_bytes": 98304,
-        "max_block_cost": 1000000,
-        "proof_bytes": [
-          0,
-          56,
-          0
-        ],
-        "max_tx_cost": 4900000,
-        "transaction_bytes": 4354,
-        "stateful_cost": 19907,
-        "max_block_bytes": 524288,
-        "extension_bytes": [
-          4,
-          263,
-          150
-        ],
-        "reduction_costs": [
-          135,
-          1348,
-          626
-        ]
-      }
-    },
-    {
-      "case": "pred_zktls_attested_breach.pos.cooldown_720_chained_second_claim",
-      "predicate": "pred_zktls_attested_breach.es",
-      "expected": "accept",
-      "sigma_result": {
-        "op": -45,
-        "condition": true
-      },
-      "passed": true,
-      "height": 1934721,
-      "tx_id": "ec4b74bd7de5a7a5aedd817d9e7e8323d0fb6e81095be548684efc7f48ccf22b",
-      "input_box_bytes": [
-        1255,
-        2459,
-        975
-      ],
-      "output_box_bytes": [
-        1255,
-        2460,
-        80,
-        146
-      ],
-      "reductions": [
-        {
-          "index": 0,
-          "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -575,7 +175,7 @@
       ],
       "verification": {
         "verified_costs": [
-          135,
+          136,
           1753,
           625
         ],
@@ -587,23 +187,23 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4392,
-        "stateful_cost": 19913,
+        "transaction_bytes": 4555,
+        "stateful_cost": 19914,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
-          299,
+          263,
           150
         ],
         "reduction_costs": [
-          135,
+          136,
           1355,
           625
         ]
       }
     },
     {
-      "case": "pred_zktls_attested_breach.pos.surge_route_prorata_liquidation_pool",
+      "case": "pred_zktls_attested_breach.pos.openai_usage_partial_claim_13",
       "predicate": "pred_zktls_attested_breach.es",
       "expected": "accept",
       "sigma_result": {
@@ -611,23 +211,24 @@
         "condition": true
       },
       "passed": true,
-      "height": 1934007,
-      "tx_id": "b3a25f425703b8e136a33e491c33f14667612bcf5e21314b249687f36deb2f3b",
+      "height": 1934002,
+      "tx_id": "47e3bfa3af964bbcd0be3a6751201cdc405793e53326de6030359b6cacd810f1",
       "input_box_bytes": [
         1255,
-        2452,
-        975
+        2653,
+        974
       ],
       "output_box_bytes": [
-        1365,
-        80,
+        1255,
+        2660,
+        79,
         146
       ],
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -636,7 +237,247 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1398,
+          "cost": 1354,
+          "result": {
+            "op": -51,
+            "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_zktls_attested_breach.es",
+          "cost": 625,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "verification": {
+        "verified_costs": [
+          136,
+          1752,
+          625
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4555,
+        "stateful_cost": 19913,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          263,
+          150
+        ],
+        "reduction_costs": [
+          136,
+          1354,
+          625
+        ]
+      }
+    },
+    {
+      "case": "pred_zktls_attested_breach.pos.aws_cost_explorer_zero_cap_23",
+      "predicate": "pred_zktls_attested_breach.es",
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "height": 1934003,
+      "tx_id": "2b07d516fc6226dee6f1ca2084c323839149ef6a59f22ba51bc0483679a76ef9",
+      "input_box_bytes": [
+        1255,
+        2653,
+        974
+      ],
+      "output_box_bytes": [
+        1255,
+        2660,
+        79,
+        146
+      ],
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 136,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1354,
+          "result": {
+            "op": -51,
+            "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_zktls_attested_breach.es",
+          "cost": 625,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "verification": {
+        "verified_costs": [
+          136,
+          1752,
+          625
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4555,
+        "stateful_cost": 19913,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          263,
+          150
+        ],
+        "reduction_costs": [
+          136,
+          1354,
+          625
+        ]
+      }
+    },
+    {
+      "case": "pred_zktls_attested_breach.pos.mercury_bank_wire_total_non_delivery",
+      "predicate": "pred_zktls_attested_breach.es",
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "height": 1934004,
+      "tx_id": "ac7056374f5e09da43e415f7820a41e00e163ea21f12b4ecf08ee0c5e49f25b5",
+      "input_box_bytes": [
+        1255,
+        2653,
+        975
+      ],
+      "output_box_bytes": [
+        1255,
+        2661,
+        79,
+        146
+      ],
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 136,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1354,
+          "result": {
+            "op": -51,
+            "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_zktls_attested_breach.es",
+          "cost": 627,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "verification": {
+        "verified_costs": [
+          136,
+          1752,
+          627
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4557,
+        "stateful_cost": 19915,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          264,
+          150
+        ],
+        "reduction_costs": [
+          136,
+          1354,
+          627
+        ]
+      }
+    },
+    {
+      "case": "pred_zktls_attested_breach.pos.swift_bank_wire_partial_shortfall",
+      "predicate": "pred_zktls_attested_breach.es",
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "height": 1934005,
+      "tx_id": "b01aa50e441732236a0f08ce5f07023bac1096f74f4f69a601021968d2beeba4",
+      "input_box_bytes": [
+        1255,
+        2653,
+        974
+      ],
+      "output_box_bytes": [
+        1255,
+        2660,
+        79,
+        146
+      ],
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 136,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -654,8 +495,8 @@
       ],
       "verification": {
         "verified_costs": [
-          135,
-          1796,
+          136,
+          1753,
           626
         ],
         "max_tx_bytes": 98304,
@@ -666,8 +507,168 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 2071,
-        "stateful_cost": 19757,
+        "transaction_bytes": 4555,
+        "stateful_cost": 19915,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          263,
+          150
+        ],
+        "reduction_costs": [
+          136,
+          1355,
+          626
+        ]
+      }
+    },
+    {
+      "case": "pred_zktls_attested_breach.pos.cooldown_720_chained_second_claim",
+      "predicate": "pred_zktls_attested_breach.es",
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "height": 1934721,
+      "tx_id": "f6e252cb92da99b00c121cb2fbe52f951f120d1d3ffef613b81de80a6866c158",
+      "input_box_bytes": [
+        1255,
+        2660,
+        975
+      ],
+      "output_box_bytes": [
+        1255,
+        2661,
+        80,
+        146
+      ],
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 136,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1362,
+          "result": {
+            "op": -51,
+            "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_zktls_attested_breach.es",
+          "cost": 625,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "verification": {
+        "verified_costs": [
+          136,
+          1760,
+          625
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4593,
+        "stateful_cost": 19921,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          299,
+          150
+        ],
+        "reduction_costs": [
+          136,
+          1362,
+          625
+        ]
+      }
+    },
+    {
+      "case": "pred_zktls_attested_breach.pos.surge_route_prorata_liquidation_pool",
+      "predicate": "pred_zktls_attested_breach.es",
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "height": 1934007,
+      "tx_id": "215b1cd8781765c8b6d3b7ba7a17d55bb3d6cc13420362709cbc43c65e881260",
+      "input_box_bytes": [
+        1255,
+        2653,
+        976
+      ],
+      "output_box_bytes": [
+        1804,
+        2661,
+        80,
+        146
+      ],
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 136,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_mod_predicate_claim.es",
+          "cost": 1548,
+          "result": {
+            "op": -51,
+            "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
+          }
+        },
+        {
+          "index": 2,
+          "script": "pred_zktls_attested_breach.es",
+          "cost": 626,
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        }
+      ],
+      "verification": {
+        "verified_costs": [
+          136,
+          1946,
+          626
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          56,
+          0
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 5107,
+        "stateful_cost": 20108,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -675,8 +676,8 @@
           150
         ],
         "reduction_costs": [
-          135,
-          1398,
+          136,
+          1548,
           626
         ]
       }
@@ -691,15 +692,15 @@
       },
       "passed": true,
       "height": 1934101,
-      "tx_id": "8391be6283af32bdd9a6702c099c133a500a6914d5c6ded7e373fd1f89de006a",
+      "tx_id": "da329a1741c298ae3dea57996b08431ec049043424a08e4de998a046106fff6d",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -707,7 +708,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -716,7 +717,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -743,15 +744,15 @@
       },
       "passed": true,
       "height": 1934102,
-      "tx_id": "ca2c05d0f7231a6a7f6b214ebb1c1f68cc25d393fac30e38fd6966ef9a6c84f0",
+      "tx_id": "a7cc4c8636d3b359e64b0454a2bba24ed4b05ccc6d9f7b6fb0a640672424d242",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -759,7 +760,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -768,7 +769,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -795,15 +796,15 @@
       },
       "passed": true,
       "height": 1934103,
-      "tx_id": "c4a48f1031afe0dd86dee6ee8c76c9e6b2bb763a359c25f489a5b79e2bd1e4c8",
+      "tx_id": "2261504f6f4ea718583cf085aab5016509f2d8c9cb0bac6d30c40222a3f2c45d",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -811,7 +812,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -820,7 +821,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -847,15 +848,15 @@
       },
       "passed": true,
       "height": 1934104,
-      "tx_id": "aba3eaa443f484cd685ff7699397a7855b916e9e3bc4c3dc89a5168b7af0e2dd",
+      "tx_id": "c4184ac35fed770345600533c80f5477c83460f9af318326adb084f280b7a41c",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -863,7 +864,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -872,7 +873,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -899,15 +900,15 @@
       },
       "passed": true,
       "height": 1934105,
-      "tx_id": "97d80ba33ef4bceb5b60ce06a11f675cc64e4f6be7137eb1ca9b415d28971461",
+      "tx_id": "da8e59329bdf03ad70bb8a38f374af09102fe451a50eb04b4504561b2d1e6124",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -915,7 +916,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -924,7 +925,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -951,15 +952,15 @@
       },
       "passed": true,
       "height": 1934106,
-      "tx_id": "7e1094b704bcddc1d787edd0229e3cd5b44524cd7c411c5705fe5a54e5c52e64",
+      "tx_id": "aa31baab655c5a8d7ce40a167f1c715ff3fef5b19faa06b9346fe7bf085aaef3",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -967,7 +968,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -976,7 +977,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1003,15 +1004,15 @@
       },
       "passed": true,
       "height": 1934107,
-      "tx_id": "7f4813d6e8d07ff72875d5d2dbb499088fbbe8d7750cea77246a341eb5d1f612",
+      "tx_id": "e31407e3a00c9b4b99d4900766d242ebef96c5b744b1fd32450290199b94b9bf",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1019,7 +1020,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1028,7 +1029,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1056,15 +1057,15 @@
       },
       "passed": true,
       "height": 1934108,
-      "tx_id": "35aef91668792ceb49ab4aa7cd37d1363f92ec0e57ccba066449d1fb218e7eb6",
+      "tx_id": "91299ec7d99921eb146845787370829d782d3dda67bea312e960dbb7bbd36c63",
       "input_box_bytes": [
         1255,
-        2459,
+        2660,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1072,7 +1073,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1109,15 +1110,15 @@
       },
       "passed": true,
       "height": 1934109,
-      "tx_id": "72c57d2861820c28be0aff773280d5db761bcc3d75a89aba9ebd497541d19f11",
+      "tx_id": "21c3fe723db4d6e8b8d76926ee1fc552782302d846448f3319961ee50df66588",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1125,7 +1126,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1134,7 +1135,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1161,15 +1162,15 @@
       },
       "passed": true,
       "height": 1934110,
-      "tx_id": "1bc62f7ccdcf0d87340189924d7613a65e19158ad6ce32a5bf8b854fed77c6b0",
+      "tx_id": "980605ff1466812385b9b7fe30c386cbcdd94562e99743b1a4c3405ec2980f31",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1177,7 +1178,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1186,7 +1187,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1213,15 +1214,15 @@
       },
       "passed": true,
       "height": 1934111,
-      "tx_id": "63acfb2e2584b96cb7019d6d7cf844e9b9c3551234ac005c8829190bd519973f",
+      "tx_id": "653971c07dcb21c99ffbb2a8c8c66a13eb09580babd3a51f5fc320a400d6b7f1",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1229,7 +1230,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1238,7 +1239,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1265,15 +1266,15 @@
       },
       "passed": true,
       "height": 1934112,
-      "tx_id": "6777d9f1f074a680a0b88889f6da83012a581381524ed69290815627ff40b834",
+      "tx_id": "98e6fcce4adbdab0a28ee94c52b4f4be0db79d0fb70d8059d3f31f054a42689d",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1281,7 +1282,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1290,7 +1291,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1317,15 +1318,15 @@
       },
       "passed": true,
       "height": 1934113,
-      "tx_id": "60a56744d37011505c5b13e46dc326b2ade31acdb4e10f122c8c368aea4bc13f",
+      "tx_id": "83870f71983614e990b4cda6b33f4119aeca868a3c4f22f72a7e19356a1c1251",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1333,7 +1334,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1342,7 +1343,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1369,15 +1370,15 @@
       },
       "passed": true,
       "height": 1934114,
-      "tx_id": "3811723048f5f1490c28a4221365ce9cfb11716dea6770c19eca3053ea21888d",
+      "tx_id": "f167f4df406e84a4e9d804f93339bccb1caaf3eef3b36a585323ad7991965db0",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1385,7 +1386,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1394,7 +1395,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1421,15 +1422,15 @@
       },
       "passed": true,
       "height": 1934115,
-      "tx_id": "0392f47c02df3dd5b914bdbd2f04723e4e3706688f49e3a911cdb8a380542c51",
+      "tx_id": "e7874b686b23cb7a417963bdfd22c502ac8f64c1108a728ecd1748b59be0ba6a",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         974
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1437,7 +1438,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1446,7 +1447,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1473,15 +1474,15 @@
       },
       "passed": true,
       "height": 1934201,
-      "tx_id": "a605f004b1bb7595208b2f1fcf54d297e269586d861a7190976b7570f963c756",
+      "tx_id": "97c0b432f7b246b66e8f5ca357fdc5b03612f4968bda09317d00cabf61743981",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1489,7 +1490,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1498,7 +1499,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1516,8 +1517,8 @@
       ],
       "verification": {
         "verified_costs": [
-          135,
-          1745,
+          136,
+          1752,
           966
         ],
         "max_tx_bytes": 98304,
@@ -1528,8 +1529,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4419,
-        "stateful_cost": 20246,
+        "transaction_bytes": 4620,
+        "stateful_cost": 20254,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -1537,8 +1538,8 @@
           215
         ],
         "reduction_costs": [
-          135,
-          1347,
+          136,
+          1354,
           966
         ]
       }
@@ -1553,15 +1554,15 @@
       },
       "passed": true,
       "height": 1934202,
-      "tx_id": "8aa934007fa9cd4cddde03fc173348a8e1ad4597783d7416207062e8ebb0609f",
+      "tx_id": "8bddf6b70a94737d3c50825404168e2f71237bed400098132e90e3034e2fc7fe",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1569,7 +1570,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1578,7 +1579,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1596,8 +1597,8 @@
       ],
       "verification": {
         "verified_costs": [
-          135,
-          1746,
+          136,
+          1753,
           964
         ],
         "max_tx_bytes": 98304,
@@ -1608,8 +1609,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4419,
-        "stateful_cost": 20245,
+        "transaction_bytes": 4620,
+        "stateful_cost": 20253,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -1617,8 +1618,8 @@
           215
         ],
         "reduction_costs": [
-          135,
-          1348,
+          136,
+          1355,
           964
         ]
       }
@@ -1633,15 +1634,15 @@
       },
       "passed": true,
       "height": 1934203,
-      "tx_id": "6e53089f9c36229d20cbabbf12c40284510582d45e31e0ff6ae2c65563424975",
+      "tx_id": "517d4c5ac34b7581cfdbc9cf7e72557783dcb64b5c70a494079b327d14161aa3",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -1649,7 +1650,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1658,7 +1659,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1676,8 +1677,8 @@
       ],
       "verification": {
         "verified_costs": [
-          135,
-          1745,
+          136,
+          1752,
           965
         ],
         "max_tx_bytes": 98304,
@@ -1688,8 +1689,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4419,
-        "stateful_cost": 20245,
+        "transaction_bytes": 4620,
+        "stateful_cost": 20253,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -1697,8 +1698,8 @@
           215
         ],
         "reduction_costs": [
-          135,
-          1347,
+          136,
+          1354,
           965
         ]
       }
@@ -1713,15 +1714,15 @@
       },
       "passed": true,
       "height": 1934204,
-      "tx_id": "cdf12b9df8371aa4dbe78fb29c77c8c646f307c0577c319b587250e29b18f7a8",
+      "tx_id": "6f26ee5324775f8bab57bae31c3eb11b3d9ace9affb801b2bd85161bf844667a",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         936
       ],
       "output_box_bytes": [
         1255,
-        2460,
+        2661,
         79,
         146
       ],
@@ -1729,7 +1730,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1738,7 +1739,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1756,8 +1757,8 @@
       ],
       "verification": {
         "verified_costs": [
-          135,
-          1746,
+          136,
+          1753,
           965
         ],
         "max_tx_bytes": 98304,
@@ -1768,8 +1769,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4421,
-        "stateful_cost": 20246,
+        "transaction_bytes": 4622,
+        "stateful_cost": 20254,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -1777,8 +1778,8 @@
           215
         ],
         "reduction_costs": [
-          135,
-          1348,
+          136,
+          1355,
           965
         ]
       }
@@ -1793,15 +1794,15 @@
       },
       "passed": true,
       "height": 1934205,
-      "tx_id": "99d2e04657be5287dd9d6717ba1eaf9ef0576ee9cecbaf268e58f6b8b089e8e5",
+      "tx_id": "c0cea6e90e4a6c8d0f467c0e69b819efa22be5ef54d1cee56529e9a9aa064819",
       "input_box_bytes": [
         1255,
-        2459,
+        2660,
         935
       ],
       "output_box_bytes": [
         1255,
-        2460,
+        2661,
         79,
         146
       ],
@@ -1809,7 +1810,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1818,7 +1819,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1355,
+          "cost": 1362,
           "result": {
             "op": -51,
             "h": "035fee9803288216a5267ed3144a22a0602722106baa688330f5a9bdc2795d98ce"
@@ -1836,8 +1837,8 @@
       ],
       "verification": {
         "verified_costs": [
-          135,
-          1753,
+          136,
+          1760,
           966
         ],
         "max_tx_bytes": 98304,
@@ -1848,8 +1849,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 4455,
-        "stateful_cost": 20254,
+        "transaction_bytes": 4656,
+        "stateful_cost": 20262,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -1857,8 +1858,8 @@
           215
         ],
         "reduction_costs": [
-          135,
-          1355,
+          136,
+          1362,
           966
         ]
       }
@@ -1873,14 +1874,15 @@
       },
       "passed": true,
       "height": 1934206,
-      "tx_id": "65de7be462d6d9f83012ef2ce1e6d378f9d0785e916d166747e74c726ba4fd18",
+      "tx_id": "1149d936ab05903f8862472f3b7e185894ca5dcda99bb4910213e3f1dd404701",
       "input_box_bytes": [
         1255,
-        2452,
-        936
+        2653,
+        937
       ],
       "output_box_bytes": [
-        1365,
+        1804,
+        2661,
         80,
         146
       ],
@@ -1888,7 +1890,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -1897,7 +1899,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1398,
+          "cost": 1548,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -1915,8 +1917,8 @@
       ],
       "verification": {
         "verified_costs": [
-          135,
-          1796,
+          136,
+          1946,
           965
         ],
         "max_tx_bytes": 98304,
@@ -1927,8 +1929,8 @@
           0
         ],
         "max_tx_cost": 4900000,
-        "transaction_bytes": 2136,
-        "stateful_cost": 20096,
+        "transaction_bytes": 5172,
+        "stateful_cost": 20447,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
@@ -1936,8 +1938,8 @@
           215
         ],
         "reduction_costs": [
-          135,
-          1398,
+          136,
+          1548,
           965
         ]
       }
@@ -1951,10 +1953,10 @@
         "condition": true
       },
       "passed": true,
-      "height": 1951200,
-      "tx_id": "620cd56d36ba154085fcfe368482e02340d1fe33f7253844e8cfa2262f52087d",
+      "height": 1953360,
+      "tx_id": "d730f483a4ac354dacba57998c8dcb67d73207cb12128216a7c29c244c788844",
       "input_box_bytes": [
-        1365,
+        1804,
         77
       ],
       "output_box_bytes": [
@@ -1966,7 +1968,7 @@
         {
           "index": 0,
           "script": "v20_prorata_liquidation_pool.es",
-          "cost": 327,
+          "cost": 342,
           "result": {
             "op": -45,
             "condition": true
@@ -1975,7 +1977,7 @@
       ],
       "verification": {
         "verified_costs": [
-          327,
+          342,
           403
         ],
         "max_tx_bytes": 98304,
@@ -1986,14 +1988,14 @@
         ],
         "max_tx_cost": 4900000,
         "transaction_bytes": 334,
-        "stateful_cost": 15430,
+        "stateful_cost": 15445,
         "max_block_bytes": 524288,
         "extension_bytes": [
           1,
           1
         ],
         "reduction_costs": [
-          327,
+          342,
           5
         ]
       }
@@ -2008,15 +2010,15 @@
       },
       "passed": true,
       "height": 1934301,
-      "tx_id": "a530c3950cc47c0511988147644be698a13bf78b8905f7e65c4aff6052291fe5",
+      "tx_id": "0141dc70a8fbb0daaaf2d69aff9e6492fc3e682b189857352bc5b14e92ac4d48",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2024,7 +2026,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2033,7 +2035,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2060,15 +2062,15 @@
       },
       "passed": true,
       "height": 1934302,
-      "tx_id": "503fbcb9f5178474c3ee3149396ef1081cb8746371afacd557ea9f27aa301888",
+      "tx_id": "7d24b25bd90a35745a9082882d78c49fa7b154e1d61c0d1e4450f0ba65361b90",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2076,7 +2078,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2085,7 +2087,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2112,15 +2114,15 @@
       },
       "passed": true,
       "height": 1934303,
-      "tx_id": "60794f1e699df860966a3e093e78d532f112a499916a51de1d9bef9db2dc52e5",
+      "tx_id": "960f904984513fa5cf3cb3c89b80ac556ab45372d3f21344ebe13d95da32b39f",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2128,7 +2130,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2137,7 +2139,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2164,15 +2166,15 @@
       },
       "passed": true,
       "height": 1934304,
-      "tx_id": "53e0d0acde29a1dc22942e34edaf680b4f2f48f3eb03d47892bfc2bfad59a548",
+      "tx_id": "40f948fbafa436622e1d3b83570a226a655990914cc2a7bd6b0349f3d250ce3c",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2180,7 +2182,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2189,7 +2191,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2216,15 +2218,15 @@
       },
       "passed": true,
       "height": 1934305,
-      "tx_id": "75edd48566e8668d3019e90cb694570fdb464fa35310d92e2088a8b2afad7ab4",
+      "tx_id": "ee491e47aef6b0e10d1a2a6bafa340c955ded2bda779006fe8dd07ee237c1186",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2232,7 +2234,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2241,7 +2243,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1349,
+          "cost": 1356,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2268,15 +2270,15 @@
       },
       "passed": true,
       "height": 1934306,
-      "tx_id": "0d3a0aadc402c47d2ece93a8fe73cc2732875afcb0c3e71107be2f2084b4cfbd",
+      "tx_id": "c60386bf9fa9772887c7d268c93704ddb5917dca0c14748fa499c89f59529761",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2284,7 +2286,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2293,7 +2295,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2320,15 +2322,15 @@
       },
       "passed": true,
       "height": 1934307,
-      "tx_id": "cf23d9be090ae5a36e82a51c9616ca0a1a03c08c3754b27dc06f04aada695f86",
+      "tx_id": "6b9665eea5ce3556fcdb757d9c5882124b62b43b32cfced58a13ecd05f65b2b0",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2336,7 +2338,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2345,7 +2347,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2372,15 +2374,15 @@
       },
       "passed": true,
       "height": 1934308,
-      "tx_id": "27f41028c2b280a05573a281c9b47874d938fcec2c10da0d7a4c0b22724d21ce",
+      "tx_id": "7dc2e8b3c91a917a5a200c227b53b9a8b6fa8a750822f8bbbf7b1a72bbde5f5b",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2388,7 +2390,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2397,7 +2399,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2425,15 +2427,15 @@
       },
       "passed": true,
       "height": 1934309,
-      "tx_id": "38bf48dbe9040a169d4edaf6594115fba3ab8b46df24b4441987ceed77438100",
+      "tx_id": "b304a5184b279edffd9bf75e4cd47b059373b4b560a81997d255b36c880ae2a7",
       "input_box_bytes": [
         1255,
-        2459,
+        2660,
         935
       ],
       "output_box_bytes": [
         1255,
-        2460,
+        2661,
         79,
         146
       ],
@@ -2441,7 +2443,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2478,15 +2480,15 @@
       },
       "passed": true,
       "height": 1934310,
-      "tx_id": "aa2c7169478ce6615e21eac9b3aea7eee72557de6c570bbe2ebb90d4fb3f5041",
+      "tx_id": "f3ce22c7f1452fc9a2453e5c8b227a96261409253df9c5adc362a790d1f3239b",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2494,7 +2496,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2503,7 +2505,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2530,15 +2532,15 @@
       },
       "passed": true,
       "height": 1934311,
-      "tx_id": "d9ea871eb233c0254d287bbb79d900843e80978543c5d1216c08fe7bb3afda36",
+      "tx_id": "23fafda4ded03f646a48b016b108c60865e4b6dd433ae77035b5d73b556b4651",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2546,7 +2548,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2555,7 +2557,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1348,
+          "cost": 1355,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2582,15 +2584,15 @@
       },
       "passed": true,
       "height": 1934312,
-      "tx_id": "618cda41e50faca1a12f170a479dddd41a1a27d15251803cf4b22456f03a5a25",
+      "tx_id": "5d0a214bd0f5e602b6b70784337dc64219c5d5821dc6dc41f3f49f2375ab36ba",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2598,7 +2600,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2607,7 +2609,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2634,15 +2636,15 @@
       },
       "passed": true,
       "height": 1934313,
-      "tx_id": "f328aec0ac72eb11656b0f79c82237e6fcb34ee78b10d24ff7abdd52300d347e",
+      "tx_id": "35c13d3ab412ccccf824553f10710d6558957add41f7dad23ca3ff4852d9fdf2",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2650,7 +2652,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2659,7 +2661,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2686,15 +2688,15 @@
       },
       "passed": true,
       "height": 1934314,
-      "tx_id": "1ddfd7909af81928a05a6065e86765e733c81d1eb5f4cfc7301210d25c2c5ac8",
+      "tx_id": "60ac78749040f005ea64d31810e8af04b8a6ea65f0b2c63a87399dae111c122c",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2702,7 +2704,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2711,7 +2713,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"
@@ -2738,15 +2740,15 @@
       },
       "passed": true,
       "height": 1934315,
-      "tx_id": "40c1d713e6a6b7d18da25b688d8c39e41fc3598c18a76f967559dcdcea325533",
+      "tx_id": "2cb892c85a395386d1310bb2230dc038e1941371053c7afbde9a0c146f4f9172",
       "input_box_bytes": [
         1255,
-        2452,
+        2653,
         935
       ],
       "output_box_bytes": [
         1255,
-        2459,
+        2660,
         79,
         146
       ],
@@ -2754,7 +2756,7 @@
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
-          "cost": 135,
+          "cost": 136,
           "result": {
             "op": -45,
             "condition": true
@@ -2763,7 +2765,7 @@
         {
           "index": 1,
           "script": "v20_mod_predicate_claim.es",
-          "cost": 1347,
+          "cost": 1354,
           "result": {
             "op": -51,
             "h": "034f641cf31482874e52d6c4384fa6559733629d19fe293b38fcc79de7a97f39ed"

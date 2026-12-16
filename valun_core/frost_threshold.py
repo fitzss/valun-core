@@ -42,6 +42,7 @@ from typing import Never, Protocol, Self
 
 from . import ergo_sigma_prover as sigma
 from .cbor import blake2b256 as H
+from .monetary_equilibrium import DEFAULT_MIN_BILL_FACE_NANOERG
 from .schnorr import (
     CryptoError,
     G,
@@ -298,6 +299,10 @@ class DKGContext:
     @property
     def digest(self) -> bytes:
         return H(self.wire())
+
+    def domain(self, i: int) -> Domain:
+        _id(i)
+        return self.roster[i - 1]
 
 
 @dataclass(frozen=True)
@@ -866,8 +871,17 @@ def verify_replay_fraud_proof(group: Group, proof: ReplayFraudProof) -> bool:
 class NonceReuse(ValueError):
     """An ID, component (either sign), or local session was already claimed."""
 
-    def __init__(self, reason: str, proof: ReplayFraudProof | None = None):
+    def __init__(
+        self,
+        reason: str,
+        proof: ReplayFraudProof | None = None,
+        *,
+        accuser_id: int | None = None,
+        accusation_signature: bytes = b"",
+    ):
         self.proof = proof
+        self.accuser_id = accuser_id
+        self.accusation_signature = accusation_signature
         super().__init__(reason)
 
 
@@ -1211,17 +1225,45 @@ class Issuance:
             _check(type(bit) is int and bit in (0, 1) and _pub(mask) == _options(point)[bit], "wrong digit witness")
 
     @classmethod
-    def prepare(cls, notes: Sequence[tuple[int, int]]) -> Issuance:
+    def prepare(
+        cls,
+        notes: Sequence[tuple[int, int]],
+        *,
+        min_face_nanoerg: int = DEFAULT_MIN_BILL_FACE_NANOERG,
+        allow_below_equilibrium_floor: bool = False,
+    ) -> Issuance:
         """Build public extension points before serializing the unsigned tx.
 
         Each input is (value, Pedersen mask). Publish digits in extension 3,
         the shared reblind point in 4 and the note commitments in output R6.
+
+        Enforces Swarm B's anti-dust equilibrium floor (`>= 0.75 * V_max` =
+        `1,258,291,200,000` nanoERG by default) fail-closed unless
+        `allow_below_equilibrium_floor=True` is explicitly passed.
         """
+        _check(type(allow_below_equilibrium_floor) is bool, "allow_below_equilibrium_floor must be a bool")
+        _check(
+            type(min_face_nanoerg) is int
+            and UNIT <= min_face_nanoerg <= MAX_VALUE
+            and min_face_nanoerg % UNIT == 0,
+            "invalid min_face_nanoerg",
+        )
+        if not allow_below_equilibrium_floor:
+            _check(
+                min_face_nanoerg >= DEFAULT_MIN_BILL_FACE_NANOERG,
+                f"min_face_nanoerg {min_face_nanoerg} is below Swarm B anti-dust equilibrium floor "
+                f"{DEFAULT_MIN_BILL_FACE_NANOERG} (set allow_below_equilibrium_floor=True to override)",
+            )
         _check(1 <= len(notes) <= 8, "batch size must be 1..8")
         rho = _scalar()
         commitments, digits, witnesses = [], [], []
         for value, mask in notes:
             bits = shifted_digits(value)
+            if not allow_below_equilibrium_floor and value < min_face_nanoerg:
+                raise ValueError(
+                    f"bill face {value} nanoERG is below Swarm B anti-dust equilibrium floor "
+                    f"{min_face_nanoerg} nanoERG (set allow_below_equilibrium_floor=True to override)"
+                )
             _check(type(mask) is int and 0 < mask < N, "invalid mask")
             commitments.append(encode(add(_mul(value, H_POINT), _mul(mask))))
             masks = [_scalar() for _ in range(23)]
@@ -1311,6 +1353,10 @@ def verify_cand(first: bytes, hot: bytes, message: bytes, proof: bytes) -> bool:
 
 
 def verify_receipt(key: bytes, message: bytes, proof: bytes) -> bool:
+    return schnorr_verify(proof, message, key)
+
+
+def verify_warrant(key: bytes, message: bytes, proof: bytes) -> bool:
     return schnorr_verify(proof, message, key)
 
 
@@ -1456,7 +1502,7 @@ class Request:
     pair: Pair
 
     def sid(self, group: Group) -> bytes:
-        return H(b"F2/session/" + group.context.digest + self.proposal.wire() + _fixed(self.salt))
+        return H(b"F2/session/" + group.context.digest + _frame(self.proposal.wire()) + _fixed(self.salt))
 
     def validate(self, group: Group) -> None:
         p = self.proposal
@@ -1477,7 +1523,6 @@ class Request:
             _check_receipt_body(p, group.key, self.message)
         elif self.profile == b"warrant":
             _check(group.context.role == ROLE_WARRANT, "wrong role")
-            _fixed(self.message, 32)
             _check(H(self.message) == p.unsigned_tx_hash, "unsigned transaction mismatch")
         elif self.profile == b"bip340":
             _check(group.context.role == ROLE_HOT, "wrong role")
@@ -1521,9 +1566,9 @@ class Session:
         aggregate = encode(agg_point)
         nonce_parity = 1
         key_parity = 1
-        if req.profile == b"receipt":
+        if req.profile in (b"receipt", b"warrant"):
             challenge_int = _num(compute_challenge(aggregate, req.message, key))
-        elif req.profile in (b"bip340", b"warrant"):
+        elif req.profile == b"bip340":
             pub_pt = decode(key)
             nonce_parity = -1 if (agg_point[1] & 1) else 1
             key_parity = -1 if (pub_pt[1] & 1) else 1
@@ -1578,7 +1623,7 @@ class Session:
         if not _is_int(total) or not (0 < int(total) < N):
             return False
         total_int = int(total)
-        if self.request.profile == b"receipt" and total_int >= _LIMIT:
+        if self.request.profile in (b"receipt", b"warrant") and total_int >= _LIMIT:
             return False
         agg_pt = decode(self.aggregate)
         pub_pt = decode(self.group.key)
@@ -1805,6 +1850,34 @@ class TraitorKind(StrEnum):
     SILENT_WITHHOLD = "SILENT_WITHHOLD"
 
 
+def _accusation_message(context_digest: bytes, sid: bytes, accused_id: int, accused_row: Commitment) -> bytes:
+    """Canonical digest signed by an accusing enclave's identity key for non-repudiable FALSE_ACCUSATION blame."""
+    return H(
+        b"FaF2/accuse/1"
+        + _fixed(context_digest)
+        + _fixed(sid)
+        + _id(accused_id)
+        + accused_row.row()
+    )
+
+
+@dataclass(frozen=True)
+class TransportFault:
+    """Local coordinator transport, timeout, or unauthenticated-wire telemetry.
+
+    Unlike `TraitorFraudCertificate`, transport/liveness noise lacks a valid cryptographic
+    signature under the accused domain's `identity_key` and never passes standalone public
+    `verify_traitor_fraud_certificate`.
+    """
+
+    kind: TraitorKind
+    domain_id: int
+    sid: bytes
+    request: Request
+    reason: str
+    stage: str = ""
+
+
 @dataclass(frozen=True)
 class TraitorFraudCertificate:
     """Self-verifying blame certificate pinning the exact Byzantine domain j."""
@@ -1824,11 +1897,18 @@ class TraitorFraudCertificate:
     replay_proof: ReplayFraudProof | None = None
     accused_id: int | None = None
     accused_row: Commitment | None = None
+    accusation_signature: bytes = b""
     stage: str = ""
 
 
 def verify_traitor_fraud_certificate(group: Group, cert: TraitorFraudCertificate) -> bool:
-    """Publicly verify a TraitorFraudCertificate using ONLY public Group keys."""
+    """Publicly verify a TraitorFraudCertificate using ONLY public Group keys.
+
+    Strictly requires a valid cryptographic signature under
+    `group.context.domain(cert.traitor_id).identity_key` for EVERY accepted certificate.
+    Unsigned transport/liveness faults (`SILENT_WITHHOLD`, `INVALID_COMMITMENT`,
+    `UNAUTHENTICATED_RESPONSE`) and unsigned `FALSE_ACCUSATION` claims strictly return `False`.
+    """
     if type(cert) is not TraitorFraudCertificate:
         return False
     try:
@@ -1888,6 +1968,15 @@ def verify_traitor_fraud_certificate(group: Group, cert: TraitorFraudCertificate
                 return False
             if cert.accused_row.id != cert.accused_id or not _authenticated(group, sid, cert.accused_row):
                 return False
+            if type(cert.accusation_signature) is not bytes or len(cert.accusation_signature) != 65:
+                return False
+            acc_msg = _accusation_message(group.context.digest, sid, cert.accused_id, cert.accused_row)
+            if not schnorr_verify(
+                cert.accusation_signature,
+                acc_msg,
+                group.context.domain(cert.traitor_id).identity_key,
+            ):
+                return False
             if cert.stage == "observer_replay_claim":
                 expected_observer = next((i for i in IDS if i not in cert.request.pair), None)
                 if cert.traitor_id not in ({expected_observer, *(i for i in cert.request.pair if i != cert.accused_id)}):
@@ -1900,27 +1989,13 @@ def verify_traitor_fraud_certificate(group: Group, cert: TraitorFraudCertificate
                 return False
             return True
 
-        if cert.kind == TraitorKind.INVALID_COMMITMENT:
-            return cert.traitor_id in cert.request.pair and (
-                cert.accused_row is None
-                or cert.accused_row.id != cert.traitor_id
-                or not _authenticated(group, sid, cert.accused_row)
-            )
-
-        if cert.kind == TraitorKind.UNAUTHENTICATED_RESPONSE:
-            return cert.traitor_id in cert.request.pair and (
-                cert.offending_share is None
-                or not verify_share_signature(
-                    group, cert.request, cert.traitor_id, cert.offending_share, cert.offending_share_sig
-                )
-            )
-
-        if cert.kind == TraitorKind.SILENT_WITHHOLD:
-            return cert.traitor_id in cert.request.pair and cert.stage in (
-                "round1_commit",
-                "round1_observe",
-                "round2_respond",
-            )
+        if cert.kind in (
+            TraitorKind.SILENT_WITHHOLD,
+            TraitorKind.INVALID_COMMITMENT,
+            TraitorKind.UNAUTHENTICATED_RESPONSE,
+        ):
+            # Unsigned / zero-key transport or wire noise can never pass standalone public verification.
+            return False
 
         return False
     except (ValueError, TypeError, CryptoError):
@@ -1989,6 +2064,12 @@ class Signer:
         sig = schnorr_sign(_ia_opening_sig_message(self.group.context.digest, opening), self._identity_secret)
         return replace(opening, signature=sig)
 
+    def sign_accusation(self, sid: bytes, accused_row: Commitment) -> bytes:
+        return schnorr_sign(
+            _accusation_message(self.group.context.digest, sid, accused_row.id, accused_row),
+            self._identity_secret,
+        )
+
     def commit(self, request: Request) -> Commitment:
         request.validate(self.group)
         _check(self.id in request.pair, "wrong signer")
@@ -2018,7 +2099,16 @@ class Signer:
                     sid in self._pending and self._pending[sid][0] == request and sid not in self._peers,
                     "unexpected peer broadcast",
                 )
-            self._journal.observe(sid, row, context=self.group.context.digest)
+            try:
+                self._journal.observe(sid, row, context=self.group.context.digest)
+            except NonceReuse as exc:
+                acc_sig = self.sign_accusation(sid, row)
+                raise NonceReuse(
+                    str(exc),
+                    exc.proof,
+                    accuser_id=self.id,
+                    accusation_signature=acc_sig,
+                ) from exc
             if self.id in request.pair:
                 self._peers[sid] = row
 
@@ -2050,7 +2140,7 @@ class Signer:
             self._recent_sessions[sid] = (original, rows)
 
         e = session.challenge
-        if original.profile in (b"bip340", b"warrant"):
+        if original.profile == b"bip340":
             if e == 0:
                 return None
         elif not (0 < e < _LIMIT):
@@ -2182,6 +2272,7 @@ class Coordinator:
         _check(all(s.group == self.group for s in endpoints), "inconsistent DKG")
         self._excluded: set[int] = set()
         self._certificates: list[TraitorFraudCertificate] = []
+        self._transport_faults: list[TransportFault] = []
         self._ia_runs = 0
         self._lock = RLock()
 
@@ -2206,17 +2297,43 @@ class Coordinator:
         with self._lock:
             return tuple(self._certificates)
 
+    @property
+    def transport_faults(self) -> tuple[TransportFault, ...]:
+        with self._lock:
+            return tuple(self._transport_faults)
+
     def _record_fault(self, cert: TraitorFraudCertificate, reason: str) -> Never:
+        _check(verify_traitor_fraud_certificate(self.group, cert), "unverifiable fraud certificate")
         with self._lock:
             self._certificates.append(cert)
             self._excluded.add(cert.traitor_id)
         raise DomainFault(cert.traitor_id, reason, cert)
+
+    def _record_transport_fault(
+        self,
+        kind: TraitorKind,
+        domain_id: int,
+        sid: bytes,
+        req: Request,
+        reason: str,
+        *,
+        stage: str = "",
+    ) -> Never:
+        fault = TransportFault(kind=kind, domain_id=domain_id, sid=sid, request=req, reason=reason, stage=stage)
+        with self._lock:
+            self._transport_faults.append(fault)
+            self._excluded.add(domain_id)
+        raise DomainFault(domain_id, reason)
 
     def sign_receipt(self, p: Proposal, message: bytes | None = None, *, pair: Pair = (1, 2)) -> SignedProof:
         """Use the raw envelope or a TEE message with H(envelope) as caller nonce."""
         if message is None:
             message = _receipt_message(p, self.group.key)
         return self._sign(p, b"receipt", message, pair)
+
+    def sign_warrant(self, p: Proposal, message: bytes, *, pair: Pair = (1, 2)) -> SignedProof:
+        """Sign a 65-byte ErgoScript-Schnorr (Blake2b-256, 0 < e, z < 2^255) ROLE_WARRANT message."""
+        return self._sign(p, b"warrant", message, pair)
 
     def sign_bip340(self, p: Proposal, message32: bytes, *, pair: Pair = (1, 2)) -> SignedProof:
         _fixed(message32, 32)
@@ -2285,19 +2402,16 @@ class Coordinator:
         try:
             row = self._members[i].commit(req)
         except TimeoutError as exc:
-            self._record_fault(
-                TraitorFraudCertificate(
-                    kind=TraitorKind.SILENT_WITHHOLD,
-                    traitor_id=i,
-                    sid=sid,
-                    request=req,
-                    stage="round1_commit",
-                ),
-                "commitment timeout",
+            self._record_transport_fault(
+                TraitorKind.SILENT_WITHHOLD, i, sid, req, "commitment timeout", stage="round1_commit"
             )
             raise AssertionError("unreachable") from exc
         except NonceReuse as exc:
-            if exc.proof is not None and verify_replay_fraud_proof(self.group, exc.proof):
+            if (
+                exc.proof is not None
+                and exc.proof.offender_id == i
+                and verify_replay_fraud_proof(self.group, exc.proof)
+            ):
                 self._record_fault(
                     TraitorFraudCertificate(
                         kind=TraitorKind.NONCE_REPLAY_SPLICE,
@@ -2309,28 +2423,17 @@ class Coordinator:
                     ),
                     "local replay detected",
                 )
-            self._record_fault(
-                TraitorFraudCertificate(
-                    kind=TraitorKind.INVALID_COMMITMENT,
-                    traitor_id=i,
-                    sid=sid,
-                    request=req,
-                    stage="round1_commit",
-                ),
+            self._record_transport_fault(
+                TraitorKind.INVALID_COMMITMENT,
+                i,
+                sid,
+                req,
                 "commitment unavailable or reused",
+                stage="round1_commit",
             )
         if type(row) is not Commitment or row.id != i or not _authenticated(self.group, sid, row):
-            bad_row = row if type(row) is Commitment else None
-            self._record_fault(
-                TraitorFraudCertificate(
-                    kind=TraitorKind.INVALID_COMMITMENT,
-                    traitor_id=i,
-                    sid=sid,
-                    request=req,
-                    accused_row=bad_row,
-                    stage="round1_commit",
-                ),
-                "invalid commitment",
+            self._record_transport_fault(
+                TraitorKind.INVALID_COMMITMENT, i, sid, req, "invalid commitment", stage="round1_commit"
             )
         return row
 
@@ -2457,45 +2560,53 @@ class Coordinator:
                             ),
                             "peer detected replay",
                         )
-                    self._record_fault(
-                        TraitorFraudCertificate(
-                            kind=TraitorKind.FALSE_ACCUSATION,
-                            traitor_id=i,
-                            sid=sid,
-                            request=req,
-                            replay_proof=exc.proof,
-                            accused_id=row.id,
-                            accused_row=row,
-                            stage="observer_replay_claim",
-                        ),
-                        "unproven replay accusation",
+                    cert = TraitorFraudCertificate(
+                        kind=TraitorKind.FALSE_ACCUSATION,
+                        traitor_id=i,
+                        sid=sid,
+                        request=req,
+                        replay_proof=exc.proof,
+                        accused_id=row.id,
+                        accused_row=row,
+                        accusation_signature=exc.accusation_signature,
+                        stage="observer_replay_claim",
+                    )
+                    if verify_traitor_fraud_certificate(self.group, cert):
+                        self._record_fault(cert, "signed false replay accusation")
+                    self._record_transport_fault(
+                        TraitorKind.FALSE_ACCUSATION,
+                        i,
+                        sid,
+                        req,
+                        "unsigned unproven replay accusation",
+                        stage="observer_replay_claim",
                     )
                 except ValueError as exc:
-                    self._record_fault(
-                        TraitorFraudCertificate(
-                            kind=TraitorKind.FALSE_ACCUSATION,
-                            traitor_id=i,
-                            sid=sid,
-                            request=req,
-                            accused_id=row.id,
-                            accused_row=row,
-                            stage="observer_replay_claim",
-                        ),
+                    self._record_transport_fault(
+                        TraitorKind.FALSE_ACCUSATION,
+                        i,
+                        sid,
+                        req,
                         f"observer rejected valid commitment: {exc}",
+                        stage="observer_replay_claim",
                     )
-                except TimeoutError as exc:
+                except TimeoutError:
                     if i in req.pair:
-                        self._record_fault(
-                            TraitorFraudCertificate(
+                        self._record_transport_fault(
+                            TraitorKind.SILENT_WITHHOLD, i, sid, req, "observer timeout", stage="round1_observe"
+                        )
+                    with self._lock:
+                        self._transport_faults.append(
+                            TransportFault(
                                 kind=TraitorKind.SILENT_WITHHOLD,
-                                traitor_id=i,
+                                domain_id=i,
                                 sid=sid,
                                 request=req,
+                                reason="observer timeout",
                                 stage="round1_observe",
-                            ),
-                            "observer timeout",
+                            )
                         )
-                    self.quarantine(i)
+                        self._excluded.add(i)
                     continue
         _check(self.quarantined.isdisjoint(req.pair), "signer quarantined during session")
         try:
@@ -2504,23 +2615,15 @@ class Coordinator:
             return None
 
         e = session.challenge
-        in_range = (e != 0) if req.profile in (b"bip340", b"warrant") else (0 < e < _LIMIT)
+        in_range = (e != 0) if req.profile == b"bip340" else (0 < e < _LIMIT)
 
         raw_resps: list[object] = []
         for i in req.pair:
             try:
                 z_resp = self._members[i].respond(req, rows)
             except TimeoutError as exc:
-                self._record_fault(
-                    TraitorFraudCertificate(
-                        kind=TraitorKind.SILENT_WITHHOLD,
-                        traitor_id=i,
-                        sid=sid,
-                        request=req,
-                        rows=rows,
-                        stage="round2_respond",
-                    ),
-                    "response timeout",
+                self._record_transport_fault(
+                    TraitorKind.SILENT_WITHHOLD, i, sid, req, "response timeout", stage="round2_respond"
                 )
                 raise AssertionError("unreachable") from exc
             raw_resps.append(z_resp)
@@ -2533,7 +2636,7 @@ class Coordinator:
             z0 = int(raw_resps[0])  # type: ignore[arg-type]
             z1 = int(raw_resps[1])  # type: ignore[arg-type]
             total = (z0 + z1) % N
-            if total == 0 or (req.profile == b"receipt" and total >= _LIMIT):
+            if total == 0 or (req.profile in (b"receipt", b"warrant") and total >= _LIMIT):
                 agg_pt = decode(session.aggregate)
                 pub_pt = decode(self.group.key)
                 if session.nonce_parity == -1:
@@ -2544,9 +2647,9 @@ class Coordinator:
                 if _mul(total) == rhs:
                     return None
             elif session.verify_aggregate_scalar(total):
-                if req.profile == b"receipt":
+                if req.profile in (b"receipt", b"warrant"):
                     proof = session.aggregate + _be(total)
-                elif req.profile in (b"bip340", b"warrant"):
+                elif req.profile == b"bip340":
                     proof = session.aggregate[1:] + _be(total)
                 else:
                     proof = _be(e, 24) + (siblings.responses(e) if siblings else b"") + _be(total)
@@ -2558,20 +2661,13 @@ class Coordinator:
             for idx, i in enumerate(req.pair):
                 r = raw_resps[idx]
                 if not _is_int(r) or not session.verify_partial(i, int(r)):  # type: ignore[arg-type]
-                    val = int(r) if _is_int(r) else None
-                    sig = getattr(r, "signature", b"")
-                    self._record_fault(
-                        TraitorFraudCertificate(
-                            kind=TraitorKind.UNAUTHENTICATED_RESPONSE,
-                            traitor_id=i,
-                            sid=sid,
-                            request=req,
-                            rows=rows,
-                            offending_share=val,
-                            offending_share_sig=sig if type(sig) is bytes else b"",
-                            stage="round2_respond",
-                        ),
+                    self._record_transport_fault(
+                        TraitorKind.UNAUTHENTICATED_RESPONSE,
+                        i,
+                        sid,
+                        req,
                         "invalid partial",
+                        stage="round2_respond",
                     )
             raise ValueError("aggregate mismatch despite valid unmasked partials")
 
@@ -2582,18 +2678,13 @@ class Coordinator:
             sig = getattr(r, "signature", b"")
             val = int(r) if _is_int(r) else None
             if val is None or not verify_share_signature(self.group, req, i, val, sig):
-                self._record_fault(
-                    TraitorFraudCertificate(
-                        kind=TraitorKind.UNAUTHENTICATED_RESPONSE,
-                        traitor_id=i,
-                        sid=sid,
-                        request=req,
-                        rows=rows,
-                        offending_share=val,
-                        offending_share_sig=sig if type(sig) is bytes else b"",
-                        stage="round2_respond",
-                    ),
+                self._record_transport_fault(
+                    TraitorKind.UNAUTHENTICATED_RESPONSE,
+                    i,
+                    sid,
+                    req,
                     "missing or unauthenticated Round-2 response",
+                    stage="round2_respond",
                 )
             auth_shares.append(AuthenticatedShare(val, signer_id=i, sid=sid, signature=sig))
 

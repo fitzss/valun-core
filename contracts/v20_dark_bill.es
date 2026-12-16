@@ -2,7 +2,7 @@
   // R4 maturity, R5 owner, R6 C, R7 ephemeral point, R8 NFT, R9 encrypted envelope.
   // Updated kernel pin for 5-slot v20_microkernel_vault.es (R7 = 160B with Sidecar Slots 3 & 4).
   val kernel = fromBase16("c0155e142728ac89bc2436fc2f44980e5160ab08b610044fe0c7c80862ae9af2")
-  val pool = fromBase16("21191f23b2acad78af155e1572e40f1b21873be4ee5dd0f916c28d2f999e5a9b")
+  val pool = fromBase16("f864a0aa685889f5fd0fc41830dd01f12f5c941e101ace83d05cc2aca21c8ca9")
   val act = getVar[Byte](0).getOrElse((-1).toByte)
   val maturity = SELF.R4[Long].get
   val pk = SELF.R5[GroupElement].get

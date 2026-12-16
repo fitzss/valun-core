@@ -700,7 +700,7 @@ def test_byzantine_tdx_failover(ceremonies, journals, monkeypatch, fault, profil
         assert len(signed.proof) == 88
         assert sigma.verify_cand_dlog_sigma([pub(1234), original_key], MSG, signed.proof)
     else:
-        batch = f.Issuance.prepare([(UNIT, 910)])
+        batch = f.Issuance.prepare([(UNIT, 910)], allow_below_equilibrium_floor=True)
         signed = coord.sign_issuance(p, MSG, batch)
         assert len(signed.proof) == 2200
         assert f.verify_issuance(batch.statement, original_key, MSG, signed.proof)
@@ -835,7 +835,7 @@ def test_native_proof_malleability_and_key_order(ceremonies, journals):
 @pytest.mark.parametrize("value", [0, -UNIT, UNIT - 1, UNIT + 1, MAX_VALUE + 1, MAX_VALUE + UNIT])
 def test_invalid_issuance_values(value):
     with pytest.raises(ValueError, match="issuance value"):
-        f.Issuance.prepare([(value, 123)])
+        f.Issuance.prepare([(value, 123)], allow_below_equilibrium_floor=True)
 
 
 def test_shifted_boundaries_and_batch_limit():
@@ -847,7 +847,7 @@ def test_shifted_boundaries_and_batch_limit():
         assert units == 1 + sum(w * b for w, b in zip(weights, bits))
     for k in (0, 9):
         with pytest.raises(ValueError):
-            f.Issuance.prepare([(UNIT, 1)] * k)
+            f.Issuance.prepare([(UNIT, 1)] * k, allow_below_equilibrium_floor=True)
 
 
 @pytest.mark.parametrize("k,size", [(1, 2200), (8, 16984)])
@@ -855,7 +855,7 @@ def test_compact_public_verification(ceremonies, journals, k, size):
     amounts = [MAX_VALUE, UNIT, 2 * UNIT, (2**23 - 1) * UNIT, 2**23 * UNIT,
                (2**23 + 1) * UNIT, MAX_VALUE - UNIT, 99 * UNIT]
     notes = [(v, secret(f"mask{i}")) for i, v in enumerate(amounts[:k])]
-    batch = f.Issuance.prepare(notes)
+    batch = f.Issuance.prepare(notes, allow_below_equilibrium_floor=True)
     st = batch.statement
     assert len(st.digits) == 24 * k
     for i, (value, mask) in enumerate(notes):
@@ -952,7 +952,7 @@ def test_infinite_aggregate_retries(ceremonies, journals, monkeypatch):
 def test_retry_refreshes_every_sibling(ceremonies, journals, monkeypatch):
     p = proposal()
     coord = f.Coordinator(members(ceremonies, ROLE_HOT, journals, p))
-    batch = f.Issuance.prepare([(UNIT * 13, 555)])
+    batch = f.Issuance.prepare([(UNIT * 13, 555)], allow_below_equilibrium_floor=True)
     attempts = []
     original = coord._attempt
 
@@ -976,7 +976,7 @@ def test_retry_refreshes_every_sibling(ceremonies, journals, monkeypatch):
 def test_invalid_private_witness_rejected_before_reservation(ceremonies, journals):
     p = proposal()
     coord = f.Coordinator(members(ceremonies, ROLE_HOT, journals, p))
-    batch = f.Issuance.prepare([(UNIT, 555)])
+    batch = f.Issuance.prepare([(UNIT, 555)], allow_below_equilibrium_floor=True)
     bit, mask = batch.witnesses[0]
     wrong = ((bit, mask + 1),) + batch.witnesses[1:]
     for bad in (replace(batch, witnesses=wrong), replace(batch, rho=batch.rho + 1)):

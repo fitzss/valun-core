@@ -278,7 +278,7 @@ def test_frost_repeated_signing_under_frozen_entropy(frozen_frost, profile):
             endpoints.append(frost.Signer(frost.KeyShare(group, i, x), db, identity_secret=i))
         coord = frost.Coordinator(endpoints)
         if profile == b"issue24":
-            batch = frost.Issuance.prepare([(13 * frost.UNIT, 555)])
+            batch = frost.Issuance.prepare([(13 * frost.UNIT, 555)], allow_below_equilibrium_floor=True)
             # Repeated masks stress per-leaf separation as well as cross-proof separation.
             assert batch.rho == 73 and all(x == 73 for _, x in batch.witnesses[:-1])
         for _ in range(2):
@@ -477,7 +477,7 @@ def test_blind_warrant_hedged_under_frozen_rng(monkeypatch, fill_byte):
 
     group, signers = bw.run_threshold_dkg(seed=b"frozen-rng-warrant-dkg")
     for s in signers.values():
-        s.configure_quota("merchant-frozen", "AP2", max_warrants=16, max_nanoerg=500_000_000)
+        s.configure_quota("merchant-frozen", "AP2", max_warrants=128, max_nanoerg=2_000_000_000)
 
     monkeypatch.setattr(os, "urandom", lambda n: bytes([fill_byte]) * n)
 
@@ -486,8 +486,10 @@ def test_blind_warrant_hedged_under_frozen_rng(monkeypatch, fill_byte):
         claimant_pk=_key(55).pubkey,
         predicate_hash=blake2b256(b"frozen-predicate"),
         amount_nanoerg=10_000_000,
+        vault_nft_id=b"\x31" * 32,
+        expiry_height=1_945_000,
     )
-    seen_rx = set()
+    seen_ax = set()
     seen_agg = set()
     for idx in range(4):
         custom_rng = (lambda n: bytes([fill_byte]) * n) if idx >= 2 else None
@@ -499,16 +501,102 @@ def test_blind_warrant_hedged_under_frozen_rng(monkeypatch, fill_byte):
             rail="AP2",
             blinding_rng=custom_rng,
         )
-        assert len(res.signature64) == 64
-        assert bw.bip340_verify(group.pubkey_xonly32, res.message, res.signature64)
-        assert bip340_verify(group.pubkey_xonly32, res.message, res.signature64)
-        rx = res.signature64[:32]
+        assert len(res.signature65) == 65
+        assert len(res.warrant_wire178) == 178
+        assert bw.ergo_schnorr_verify(group.pubkey_compressed33, res.message, res.signature65)
+        assert schnorr_verify(res.signature65, res.message, group.pubkey_compressed33)
+        ax = res.signature65[1:33]
         agg_hex = res.enclave_transcript.aggregate_nonce_hex
-        assert rx not in seen_rx
+        assert ax not in seen_ax
         assert agg_hex not in seen_agg
-        seen_rx.add(rx)
+        seen_ax.add(ax)
         seen_agg.add(agg_hex)
-    assert len(seen_rx) == 4 and len(seen_agg) == 4
+    assert len(seen_ax) == 4 and len(seen_agg) == 4
+
+
+@pytest.mark.parametrize("fill_byte", [0x00, 0x42])
+def test_v110_wa_crit02_surety_kernel_concat_and_frozen_rng_zero_key_leak(monkeypatch, fill_byte):
+    """Lane 4's exact 2-signature key-extraction reproducer (`msg_a + tag_a == msg_b + tag_b` + frozen RNG)
+    against BOTH `schnorr_sign_ergo` and `FrostQuorum.sign_threshold` proves 0-bit key leakage."""
+    from itertools import count as _count
+    from valun_core import surety_kernel as sk_mod
+
+    vault_nft = bytes.fromhex("31" * 32)
+    quorum = sk_mod.FrostQuorum.run_dkg(b"lane4-crit02-quorum", vault_nft)
+    assert not hasattr(quorum, "_secret_shares")
+    assert len(quorum.journals) == 3
+
+    victim_sk, victim_pk = sk_mod.keypair_from_seed(b"lane4-crit02-victim")
+
+    # Completely freeze OS RNG + secrets + wall-clock timers!
+    monkeypatch.setattr(os, "urandom", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(secrets, "token_bytes", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(frost.secrets, "token_bytes", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(frost, "time_ns", lambda: 0)
+    monkeypatch.setattr(sk_mod.time, "time_ns", lambda: 0)
+
+    def _assert_no_key_extraction(sig_a: bytes, msg_a: bytes, sig_b: bytes, msg_b: bytes, pk: bytes) -> None:
+        assert sk_mod.schnorr_verify_ergo(sig_a, msg_a, pk)
+        assert sk_mod.schnorr_verify_ergo(sig_b, msg_b, pk)
+        assert sig_a[:33] != sig_b[:33]
+        assert sig_a[1:33] != sig_b[1:33]
+        e_a = int.from_bytes(blake2b256(sig_a[:33] + msg_a + pk), "big")
+        e_b = int.from_bytes(blake2b256(sig_b[:33] + msg_b + pk), "big")
+        z_a = int.from_bytes(sig_a[33:65], "big")
+        z_b = int.from_bytes(sig_b[33:65], "big")
+        if e_a != e_b:
+            cand_sk = ((z_a - z_b) * pow((e_a - e_b) % N, -1, N)) % N
+            if cand_sk != 0:
+                assert encode_point(_point_mul(cand_sk, G)) != pk
+
+    # 1. `schnorr_sign_ergo`: 16 concatenation-collision pairs + VM rollback counter reset
+    seen_single_rx = set()
+    for i in range(16):
+        msg_a = f"msg-{i}-".encode()
+        tag_a = b"AB" + f"-tail-{i}".encode()
+        msg_b = msg_a + b"A"
+        tag_b = b"B" + f"-tail-{i}".encode()
+        assert msg_a != msg_b and (msg_a + tag_a == msg_b + tag_b)
+        sig_a = sk_mod.schnorr_sign_ergo(victim_sk, msg_a, aux_seed=tag_a)
+        sig_b = sk_mod.schnorr_sign_ergo(victim_sk, msg_b, aux_seed=tag_b)
+        _assert_no_key_extraction(sig_a, msg_a, sig_b, msg_b, victim_pk)
+        seen_single_rx.update((sig_a[1:33], sig_b[1:33]))
+    assert len(seen_single_rx) == 32
+
+    # Even under full VM snapshot rollback (resetting monotonic counter + frozen RNG + frozen clock),
+    # explicit 4-byte length framing on `(message, aux_seed)` still prevents nonce reuse!
+    monkeypatch.setattr(sk_mod, "_SCHNORR_NONCE_COUNTER", _count(0))
+    rb_a = sk_mod.schnorr_sign_ergo(victim_sk, b"A", aux_seed=b"BC")
+    monkeypatch.setattr(sk_mod, "_SCHNORR_NONCE_COUNTER", _count(0))
+    rb_b = sk_mod.schnorr_sign_ergo(victim_sk, b"AB", aux_seed=b"C")
+    _assert_no_key_extraction(rb_a, b"A", rb_b, b"AB", victim_pk)
+
+    # 2. `FrostQuorum.sign_threshold`: concatenation-collision pairs + repeated identical inputs
+    seen_frost_rx = set()
+    for i in range(8):
+        msg_a = f"warrant-{i}-".encode()
+        tag_a = b"XY" + f"-s-{i}".encode()
+        msg_b = msg_a + b"X"
+        tag_b = b"Y" + f"-s-{i}".encode()
+        assert msg_a != msg_b and (msg_a + tag_a == msg_b + tag_b)
+        pair = ((1, 2), (1, 3), (2, 3))[i % 3]
+        sig_a = quorum.sign_threshold(msg_a, pair=pair, session_tag=tag_a)
+        sig_b = quorum.sign_threshold(msg_b, pair=pair, session_tag=tag_b)
+        _assert_no_key_extraction(sig_a, msg_a, sig_b, msg_b, quorum.group_pk)
+        seen_frost_rx.update((sig_a[1:33], sig_b[1:33]))
+    # Identical (msg, tag) signed twice under frozen RNG must still produce distinct nonces!
+    rep_1 = quorum.sign_threshold(b"identical-msg", pair=(1, 2), session_tag=b"identical-tag")
+    rep_2 = quorum.sign_threshold(b"identical-msg", pair=(1, 2), session_tag=b"identical-tag")
+    assert sk_mod.schnorr_verify_ergo(rep_1, b"identical-msg", quorum.group_pk)
+    assert sk_mod.schnorr_verify_ergo(rep_2, b"identical-msg", quorum.group_pk)
+    assert rep_1[1:33] != rep_2[1:33]
+    seen_frost_rx.update((rep_1[1:33], rep_2[1:33]))
+    assert len(seen_frost_rx) == 18
+
+    # All 3 independent per-domain NonceJournals recorded every observed commitment x-coord!
+    assert quorum.journals[0].consumed_x_coords == quorum.journals[1].consumed_x_coords == quorum.journals[2].consumed_x_coords
+    assert len(quorum.journals[0].consumed_x_coords) >= 18 * 4
+    quorum.close()
 
 
 @pytest.mark.parametrize("fill_byte", [0x00, 0x42])

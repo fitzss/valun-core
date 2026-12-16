@@ -34,7 +34,11 @@ ROOT = HERE.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from enclave.tee_attestation import build_state_receipt_message
+from valun_core import blind_warrant as BW
+from valun_core import frost_threshold as FT
 from valun_core import surety_kernel as S
+from valun_core.schnorr import schnorr_verify as ft_schnorr_verify
 
 CONTRACTS_DIR = HERE
 SCALA_DRIVER = HERE / "WarrantySigned.scala"
@@ -104,6 +108,7 @@ def main() -> int:
         "pred_unpaid_bill.es": 1,
         "pred_l2_equivocation.es": 1,
         "v14_bitcoin_header_relay.es": 3,
+        "v14_btc_settled_real_bill.es": 3,
         "v18_constant_shape_zeroleak_v2.es": 1,
     }
 
@@ -121,6 +126,7 @@ def main() -> int:
     treas_sk, treas_pk = S.keypair_from_seed(b"treasury")
     sponsor_sk, sponsor_pk = S.keypair_from_seed(b"sponsor")
     claimant_sk, claimant_pk = S.keypair_from_seed(b"claimant-merchant")
+    bob_sk, bob_pk = S.keypair_from_seed(b"claimant-merchant-bob")
     attacker_sk, attacker_pk = S.keypair_from_seed(b"mempool-attacker")
     agent_sk, agent_pk = S.keypair_from_seed(b"ai-shopping-agent")
     bill_owner_sk, bill_owner_pk = S.keypair_from_seed(b"dark-bill-holder")
@@ -128,8 +134,69 @@ def main() -> int:
     creditor_sk, creditor_pk = S.keypair_from_seed(b"v182-creditor")
 
     warrant_quorum = S.FrostQuorum.run_dkg(b"valun-warrant-quorum", VAULT_NFT)
-    l2_quorum = S.FrostQuorum.run_dkg(b"valun-l2-receipt-quorum", VAULT_NFT)
     rogue_quorum = S.FrostQuorum.run_dkg(b"rogue-foreign-quorum", FOREIGN_NFT)
+
+    def make_real_frost_receipt_quorum(
+        vnft: bytes, seed_base: int
+    ) -> tuple[FT.Coordinator, list[FT.KeyShare], list[FT.NonceJournal], bytes]:
+        pt = lambda i: S.encode_point(S.point_mul(i, S.G))
+        roster = tuple(
+            FT.Domain(i, pt(seed_base + i), S.blake2b256(bytes([seed_base & 0xFF, i])), pt(seed_base + 10 + i))
+            for i in FT.IDS
+        )
+        ctx = FT.DKGContext(
+            bytes(32),
+            vnft,
+            S.blake2b256(b"valun-l2-receipt-policy"),
+            1,
+            FT.ROLE_RECEIPT,
+            S.blake2b256(f"l2-receipt-dkg-{seed_base}".encode()),
+            roster,
+        )
+        cer = FT.Ceremony(ctx)
+        dealers = {i: FT.FaFrostDealer(ctx, i) for i in FT.IDS}
+        for i, d in dealers.items():
+            cer.commit(i, d.seal)
+        for i, d in dealers.items():
+            cer.open(i, d.reveal(cer))
+        shares = [cer.receive(i, {j: d.evaluation(cer, i) for j, d in dealers.items()}) for i in FT.IDS]
+        journals = [FT.NonceJournal(":memory:") for _ in shares]
+        signers = [FT.Signer(s, j, identity_secret=seed_base + s.id) for s, j in zip(shares, journals, strict=True)]
+        return FT.Coordinator(signers), shares, journals, pt(seed_base + 99)
+
+    def sign_byzantine_frost_receipt(
+        shares: list[FT.KeyShare], group_pk: bytes, message: bytes, pair: tuple[int, int], tag: bytes
+    ) -> bytes:
+        lam = FT.lagrange(pair)
+        a_id, b_id = pair
+        sa = shares[a_id - 1].secret
+        sb = shares[b_id - 1].secret
+        for ctr in range(10_000):
+            ka = S.det_scalar(b"valun/byz-l2-a/" + group_pk + message + tag + ctr.to_bytes(4, "big"))
+            kb = S.det_scalar(b"valun/byz-l2-b/" + group_pk + message + tag + ctr.to_bytes(4, "big"))
+            a_pt = S.point_add(S.point_mul(ka, S.G), S.point_mul(kb, S.G))
+            if a_pt is None:
+                continue
+            a_bytes = S.encode_point(a_pt)
+            e_bytes = S.blake2b256(a_bytes + message + group_pk)
+            if e_bytes[0] >= 0x80:
+                continue
+            e_int = int.from_bytes(e_bytes, "big")
+            if e_int == 0:
+                continue
+            za = (ka + e_int * lam[a_id] * sa) % S.N
+            zb = (kb + e_int * lam[b_id] * sb) % S.N
+            z = (za + zb) % S.N
+            if not (0 < z < S.LIMIT_255):
+                continue
+            sig = a_bytes + z.to_bytes(32, "big")
+            assert ft_schnorr_verify(sig, message, group_pk)
+            return sig
+        raise RuntimeError("exhausted Byzantine FROST retry loop")
+
+    l2_coord, l2_shares, l2_journals, l2_peer_pk = make_real_frost_receipt_quorum(VAULT_NFT, 300)
+    rogue_l2_coord, rogue_l2_shares, rogue_l2_journals, _ = make_real_frost_receipt_quorum(FOREIGN_NFT, 500)
+    l2_quorum_pk = l2_coord.group.key
 
     with S.OfflineErgo6VM(api_port=19263, p2p_port=19264) as vm:
         assert vm.tmp_dir is not None
@@ -213,13 +280,13 @@ def main() -> int:
             tx_id_hex="ff" * 32,
             index=32767,
         )
-        probe_box_size("v20_mod_predicate_claim.es", wc_slot3, 2500)
+        probe_box_size("v20_mod_predicate_claim.es", wc_slot3, 3000)
 
         for pred_name, r6_len in (
             ("pred_agent_mandate_breach.es", 57),
             ("pred_btc_non_delivery.es", 88),
             ("pred_unpaid_bill.es", 105),
-            ("pred_l2_equivocation.es", 57),
+            ("pred_l2_equivocation.es", 73),
         ):
             wc_pred = S.make_ergo_box(
                 value=max_val,
@@ -419,10 +486,21 @@ def main() -> int:
                 index=0,
             )
             beacon_box = S.make_ergo_box(
-                value=2 * PAD,
-                ergo_tree_hex=S.p2pk_ergo_tree_hex(sponsor_pk),
+                value=5 * PAD,
+                ergo_tree_hex=tree_hex("v14_btc_settled_real_bill.es"),
                 creation_height=h - 20,
                 assets=[token(bnft, 1)],
+                registers={
+                    "R4": S.sigma_coll_byte(bytes.fromhex("5120") + S.sha256(b"btc-taproot-spk")),
+                    "R5": S.sigma_coll_long([100_000, min_confs, deadline_btc_h - 100, MATURITY, 0]),
+                    "R6": S.sigma_coll_byte(debtor_pk + creditor_pk),
+                    "R7": S.sigma_coll_byte(
+                        S.blake2b256(bytes.fromhex(S.p2pk_ergo_tree_hex(debtor_pk)))
+                        + S.blake2b256(bytes.fromhex(S.p2pk_ergo_tree_hex(creditor_pk)))
+                    ),
+                    "R8": S.sigma_coll_byte(rnft),
+                    "R9": S.sigma_coll_byte(S.blake2b256(b"work-pred")),
+                },
                 tx_id_hex="56" * 32,
                 index=0,
             )
@@ -498,7 +576,9 @@ def main() -> int:
             }
             return wid, pbox, pext, [blind_r], [bill_box]
 
-        # Predicate 4 builder (`pred_l2_equivocation.es`)
+        # Predicate 4 builder (`pred_l2_equivocation.es` — Canonical JSON v2 via Coordinator.sign_receipt + build_state_receipt_message)
+        l2_slot_counter = [10]
+
         def build_pred_l2(
             *,
             l2_epoch: int,
@@ -507,24 +587,109 @@ def main() -> int:
             payout: int,
             root_a: bytes,
             root_b: bytes,
-            batch_a: bytes,
-            batch_b: bytes,
             pair_a: tuple[int, int] = (1, 2),
             pair_b: tuple[int, int] = (2, 3),
-            quorum: S.FrostQuorum = l2_quorum,
             vnft: bytes = VAULT_NFT,
             h: int = BASE_H,
             tid: str = "34" * 32,
         ) -> tuple[bytes, dict[str, Any], dict[str, str], list[int]]:
-            subj = quorum.group_pk + struct.pack(">QQQ", l2_epoch, seq_height, slash_cap)
+            vnft_tag_hash = S.blake2b256(b',"l1_vault_nft_id":"' + vnft.hex().encode("ascii") + b'",')
+            subj = l2_quorum_pk + vnft_tag_hash + struct.pack(">Q", slash_cap)
+            assert len(subj) == 73
             wid = S.compute_warrant_id(vnft, claimant_pk, subj)
-            hdr = S.L2_RECEIPT_V2_PREFIX + vnft + struct.pack(">QQ", l2_epoch, seq_height)
-            msg_a = hdr + root_a + batch_a
-            msg_b = hdr + root_b + batch_b
-            sig_a = quorum.sign_threshold(msg_a, pair=pair_a, session_tag=b"A")
-            sig_b = quorum.sign_threshold(msg_b, pair=pair_b, session_tag=b"B")
-            packed = root_a + batch_a + sig_a + root_b + batch_b + sig_b
-            assert len(packed) == 260
+            slot_id = l2_slot_counter[0]
+            l2_slot_counter[0] += 1
+            issued_at = 1_765_580_000 + l2_epoch * 10_000 + seq_height
+            r8_hex = S.blake2b256(f"r8-{l2_epoch}-{seq_height}".encode()).hex()
+            bhash_hex = S.blake2b256(f"blk-{l2_epoch}-{seq_height}".encode()).hex()
+            binding = FT.ReceiptBinding(
+                schema="valun-tee-state-receipt/2",
+                peer_pubkey_hex=l2_peer_pk.hex(),
+                audience="https://enclave.valun.tech",
+                issued_at=issued_at,
+                l1_vault_r8_hex=r8_hex,
+                l1_anchor_height=h,
+                l1_anchor_block_hash=bhash_hex,
+                l1_anchor_verified=True,
+            )
+            parent_box_id = S.blake2b256(f"l2-parent-{slot_id}-{l2_epoch}-{seq_height}".encode())
+            prop_a = FT.Proposal(
+                l2_coord.group.context.network,
+                vnft,
+                l2_coord.group.context.epoch,
+                slot_id,
+                parent_box_id,
+                S.encode_point(S.point_mul(7, S.G)),
+                root_a,
+                l2_coord.group.context.policy_digest,
+                S.blake2b256(f"journal-{slot_id}".encode()),
+                S.blake2b256(f"utx-{slot_id}".encode()),
+                receipt_binding=binding,
+                profile=b"receipt",
+            )
+            tmp_journals = [FT.NonceJournal(":memory:") for _ in l2_shares]
+            tmp_signers = [FT.Signer(s, j, identity_secret=300 + s.id) for s, j in zip(l2_shares, tmp_journals, strict=True)]
+            tmp_coord = FT.Coordinator(tmp_signers)
+            for j in tmp_journals:
+                j.initialize_parent(prop_a)
+            res_a = tmp_coord.sign_receipt(prop_a, pair=pair_a)
+            for j in tmp_journals:
+                j.close()
+            sig_a = res_a.proof
+            caller_nonce_hex = S.blake2b256(prop_a.wire()).hex()
+            msg_a = build_state_receipt_message(
+                caller_nonce_hex=caller_nonce_hex,
+                peer_pubkey_hex=l2_peer_pk.hex(),
+                ephemeral_pubkey_hex=l2_quorum_pk.hex(),
+                state_root_hex=root_a.hex(),
+                audience="https://enclave.valun.tech",
+                issued_at=issued_at,
+                schema="valun-tee-state-receipt/2",
+                l1_vault_nft_id=vnft.hex(),
+                l1_vault_r8_hex=r8_hex,
+                l1_anchor_height=h,
+                l1_anchor_block_hash=bhash_hex,
+                l1_anchor_verified=True,
+            )
+            assert msg_a == FT._receipt_message(prop_a, l2_quorum_pk)
+            assert ft_schnorr_verify(sig_a, msg_a, l2_quorum_pk)
+
+            # Byzantine equivocating twin: identical canonical JSON prefix (`caller_nonce_hex`, `l1_vault_nft_id`,
+            # `l1_anchor_height`, `issued_at`, ...), conflicting `state_root_hex = root_b.hex()` signed by real 2-of-3 shares!
+            msg_b = build_state_receipt_message(
+                caller_nonce_hex=caller_nonce_hex,
+                peer_pubkey_hex=l2_peer_pk.hex(),
+                ephemeral_pubkey_hex=l2_quorum_pk.hex(),
+                state_root_hex=root_b.hex(),
+                audience="https://enclave.valun.tech",
+                issued_at=issued_at,
+                schema="valun-tee-state-receipt/2",
+                l1_vault_nft_id=vnft.hex(),
+                l1_vault_r8_hex=r8_hex,
+                l1_anchor_height=h,
+                l1_anchor_block_hash=bhash_hex,
+                l1_anchor_verified=True,
+            )
+            sig_b = sign_byzantine_frost_receipt(
+                l2_shares, l2_quorum_pk, msg_b, pair_b, f"B-{slot_id}".encode()
+            )
+            tail_marker = b',"state_root_hex":"'
+            prefix_end = msg_a.index(tail_marker) + len(tail_marker)
+            shared_prefix = msg_a[:prefix_end]
+            assert msg_b[:prefix_end] == shared_prefix
+            vnft_marker = b'"l1_vault_nft_id":"' + vnft.hex().encode("ascii") + b'"'
+            vnft_off = shared_prefix.index(vnft_marker)
+            root_hex_a = root_a.hex().encode("ascii")
+            root_hex_b = root_b.hex().encode("ascii")
+            assert len(root_hex_a) == 66 and len(root_hex_b) == 66
+            packed = (
+                struct.pack(">HH", vnft_off, len(shared_prefix))
+                + shared_prefix
+                + root_hex_a
+                + sig_a
+                + root_hex_b
+                + sig_b
+            )
             pbox = S.make_ergo_box(
                 value=2 * PAD,
                 ergo_tree_hex=tree_hex("pred_l2_equivocation.es"),
@@ -554,6 +719,7 @@ def main() -> int:
             data_boxes: list[dict[str, Any]] | None = None,
             surge: bool = False,
             live_notes: tuple[tuple[int, int, bytes], ...] = (),
+            claim_sk: int = claimant_sk,
             predicate_label: str | None = None,
         ) -> tuple[TxSpec, bytes]:
             prover_copy = deepcopy(avl_prover)
@@ -606,7 +772,7 @@ def main() -> int:
                 raw_imm = min(cap_room, free_room)
                 imm_pay = (raw_imm // UNIT) * UNIT
                 excess = payout - imm_pay
-                extra_bond = pred_in["value"] - PAD
+                extra_bond = pred_in["value"] - 3 * PAD
                 opt_coupon = (excess // 50) + m_vals[2] * BOND
                 opt_flag = 1 if (vault_in["value"] - imm_pay - m_vals[0] + extra_bond >= opt_coupon) else 0
                 open_h = (DUE + S.OPTION_DEFER_BLOCKS) if opt_flag == 1 else DUE
@@ -614,32 +780,108 @@ def main() -> int:
                     value=vault_in["value"] - imm_pay + PAD + extra_bond,
                     ergo_tree_hex=tree_hex("v20_prorata_liquidation_pool.es"),
                     creation_height=height,
-                    assets=[
-                        deepcopy(vault_in["assets"][0]),
-                        {"tokenId": vault_in["assets"][1]["tokenId"], "amount": vault_in["assets"][1]["amount"] + 1},
-                    ],
+                    assets=deepcopy(vault_in["assets"]),
                     registers={
                         "R4": S.sigma_group_element(treas_pk),
-                        "R5": S.sigma_coll_long([open_h, m_vals[2] + 1, excess, m_vals[0], opt_flag]),
+                        "R5": S.sigma_coll_long([open_h, 32, excess, m_vals[0], opt_flag]),
                         "R6": S.sigma_coll_group_element([warrant.claimant_pk]),
-                        "R7": vault_in["additionalRegisters"]["R8"],
+                        "R7": S.sigma_coll_byte(tree_hash("v20_dark_bill.es") + tree_hash("v20_mod_predicate_claim.es")),
                         "R8": S.sigma_coll_long([excess]),
+                    },
+                )
+                slot3_out = S.make_ergo_box(
+                    value=MOD_VAL,
+                    ergo_tree_hex=slot3_in["ergoTree"],
+                    creation_height=height,
+                    assets=deepcopy(slot3_in["assets"]),
+                    registers={
+                        "R4": slot3_in["additionalRegisters"]["R4"],
+                        "R5": S.sigma_avl_tree(next_digest, tree_flags=0x01, key_length=32, value_length_opt=1),
+                        "R6": S.sigma_coll_long([height, eff_paid + imm_pay, st_vals[2]]),
+                        "R7": slot3_in["additionalRegisters"]["R7"],
                     },
                 )
                 pay_out = make_pay(warrant.claimant_pk, imm_pay + PAD, height)
                 fee_out = make_fee(height)
-                outs = [pool_out, pay_out, fee_out]
+                outs = [pool_out, slot3_out, pay_out, fee_out]
 
             spec = TxSpec(
                 height=height,
                 ins=[vault_in, slot3_in, pred_in],
                 outs=outs,
                 exts=[vault_ext, slot3_ext, pred_ext],
-                keys=[[], [claimant_sk], pred_keys],
+                keys=[[], [claim_sk], pred_keys],
                 data_boxes=data_boxes,
                 predicate=predicate_label,
             )
             # Advance caller's prover only if caller wants it; return next_digest & updated copy
+            return spec, next_digest
+
+        def make_pool_warrant_reg_tx(
+            *,
+            height: int,
+            pool_in: dict[str, Any],
+            slot3_in: dict[str, Any],
+            avl_prover: S.ScorexBatchAVLProver,
+            warrant: S.ValunBearerWarrant,
+            payout: int,
+            pred_in: dict[str, Any],
+            pred_ext: dict[str, str],
+            pred_keys: list[int],
+            claim_sk: int,
+            data_boxes: list[dict[str, Any]] | None = None,
+            predicate_label: str | None = None,
+        ) -> tuple[TxSpec, bytes]:
+            """Branch C: register concurrent breached warrant onto live warrant-aware pool preserving Sidecar Slot 3."""
+            prover_copy = deepcopy(avl_prover)
+            prover_copy.insert(warrant.warrant_id, b"\x01")
+            avl_proof = prover_copy.generate_proof()
+            next_digest = prover_copy.digest()
+
+            pm = _decode_coll_long(pool_in["additionalRegisters"]["R5"])
+            owners = _decode_coll_group_element(pool_in["additionalRegisters"]["R6"])
+            faces = _decode_coll_long(pool_in["additionalRegisters"]["R8"])
+
+            pool_out = S.make_ergo_box(
+                value=pool_in["value"] + PAD,
+                ergo_tree_hex=pool_in["ergoTree"],
+                creation_height=height,
+                assets=deepcopy(pool_in["assets"]),
+                registers={
+                    "R4": pool_in["additionalRegisters"]["R4"],
+                    "R5": S.sigma_coll_long([pm[0], pm[1], pm[2] + payout, pm[3], pm[4]]),
+                    "R6": S.sigma_coll_group_element([*owners, warrant.claimant_pk]),
+                    "R7": pool_in["additionalRegisters"]["R7"],
+                    "R8": S.sigma_coll_long([*faces, payout]),
+                },
+            )
+            slot3_out = S.make_ergo_box(
+                value=MOD_VAL,
+                ergo_tree_hex=slot3_in["ergoTree"],
+                creation_height=height,
+                assets=deepcopy(slot3_in["assets"]),
+                registers={
+                    "R4": slot3_in["additionalRegisters"]["R4"],
+                    "R5": S.sigma_avl_tree(next_digest, tree_flags=0x01, key_length=32, value_length_opt=1),
+                    "R6": slot3_in["additionalRegisters"]["R6"],
+                    "R7": slot3_in["additionalRegisters"]["R7"],
+                },
+            )
+            slot3_ext = {
+                "0": S.sigma_byte(3),
+                "1": S.sigma_coll_byte(warrant.to_extension_bytes()),
+                "2": S.sigma_coll_byte(avl_proof),
+                "3": S.sigma_long(payout),
+            }
+            spec = TxSpec(
+                height=height,
+                ins=[pool_in, slot3_in, pred_in],
+                outs=[pool_out, slot3_out, make_fee(height)],
+                exts=[{}, slot3_ext, pred_ext],
+                keys=[[], [claim_sk], pred_keys],
+                data_boxes=data_boxes,
+                predicate=predicate_label,
+            )
             return spec, next_digest
 
         def verify_case(label: str, spec: TxSpec, *, negative: bool = False) -> list[dict[str, Any]]:
@@ -1005,6 +1247,76 @@ def main() -> int:
         )
         verify_case("slot3.hot_key_rotation_resilience", tx5)
 
+        # Claim 6 (V110-WA-HIGH-02): Real blind 2-of-3 `ROLE_WARRANT = 0x03` warrant from `blind_warrant.py`
+        # bound via `from_frost_keyshare` over a `FaFrostDealer` DKG, spent directly on unmodified `ergo-6.0.8.jar`!
+        bw_pt = lambda i: S.encode_point(S.point_mul(i, S.G))
+        bw_roster = tuple(
+            FT.Domain(i, bw_pt(700 + i), S.blake2b256(bytes([0xB3, i])), bw_pt(710 + i))
+            for i in FT.IDS
+        )
+        bw_ctx = FT.DKGContext(
+            bytes(32),
+            VAULT_NFT,
+            S.blake2b256(b"valun-blind-warrant-policy-v11"),
+            1,
+            FT.ROLE_WARRANT,
+            S.blake2b256(b"valun-blind-warrant-dkg-vm-proof"),
+            bw_roster,
+        )
+        bw_cer = FT.Ceremony(bw_ctx)
+        bw_dealers = {i: FT.FaFrostDealer(bw_ctx, i) for i in FT.IDS}
+        for i, d in bw_dealers.items():
+            bw_cer.commit(i, d.seal)
+        for i, d in bw_dealers.items():
+            bw_cer.open(i, d.reveal(bw_cer))
+        bw_shares = [bw_cer.receive(i, {j: d.evaluation(bw_cer, i) for j, d in bw_dealers.items()}) for i in FT.IDS]
+        bw_signers = {s.id: BW.from_frost_keyshare(s) for s in bw_shares}
+        for signer in bw_signers.values():
+            signer.configure_quota("merchant-blind-slot3", "AP2", max_warrants=8, max_nanoerg=100 * E)
+        blind_group_pk = bw_shares[0].group.key
+        wid_blind, pbox_blind, pext_blind, pkeys_blind = build_pred_agent(
+            mandate_tag=b"slot3-blind-m6",
+            spend_cap=5 * E,
+            receipts=[(1, 10 * E, b"shopA"), (2, 10 * E, b"shopB")],
+            payout=10 * E,
+            h=BASE_H + 1450,
+            tid="38" * 32,
+        )
+        wire178_blind = BW.issue_blind_warrant_for_slot3(
+            [bw_signers[1], bw_signers[3]],
+            vault_nft_id=VAULT_NFT,
+            warrant_id=wid_blind,
+            claimant_pk=claimant_pk,
+            payout_cap=15 * E,
+            expiry_height=BASE_H + 3000,
+            predicate_hash=pred1_hash,
+            session_id=S.blake2b256(b"slot3-blind-vm-session-1"),
+            merchant_id="merchant-blind-slot3",
+            rail="AP2",
+        )
+        assert len(wire178_blind) == 178
+        war_blind = S.ValunBearerWarrant(
+            VAULT_NFT, wid_blind, claimant_pk, 15 * E, BASE_H + 3000, pred1_hash, wire178_blind[113:178]
+        )
+        assert war_blind.to_extension_bytes() == wire178_blind
+        assert war_blind.verify_offchain(blind_group_pk, current_height=BASE_H + 1450)
+        v_blind = make_vault(500 * E, tid="18" * 32)
+        s3_blind = make_slot3(empty_spent_avl.digest(), q_pk=blind_group_pk, tid="28" * 32)
+        tx_blind, _ = make_claim_tx(
+            height=BASE_H + 1450,
+            vault_in=v_blind,
+            slot3_in=s3_blind,
+            avl_prover=S.ScorexBatchAVLProver(key_length=32, value_length_opt=1),
+            warrant=war_blind,
+            payout=10 * E,
+            pred_in=pbox_blind,
+            pred_ext=pext_blind,
+            pred_keys=pkeys_blind,
+        )
+        verify_case("slot3.blind_warrant_role03_spend", tx_blind)
+        for signer in bw_signers.values():
+            signer.close()
+
         # Genesis series supply & pure-surety authenticator check (rejects BILL_AUTH supply != 34!)
         v_gen = make_vault(500 * E)
         v_gen["additionalRegisters"]["R5"] = S.sigma_coll_long([FLOOR, MATURITY, 0, BASE_H - 1000, 0, 0])
@@ -1106,6 +1418,7 @@ def main() -> int:
             spend_cap=20 * E,
             receipts=[(1, 45 * E, b"shopA"), (2, 45 * E, b"shopB")],
             payout=60 * E,
+            pred_val=3 * PAD,
             h=BASE_H + 20,
         )
         war_s = S.ValunBearerWarrant.issue(
@@ -1132,7 +1445,7 @@ def main() -> int:
         )
         surge_outs = verify_case("slot3.surge_route_prorata_pool", tx_surge)
         pool_box_0 = surge_outs[0]
-        assert surge_outs[1]["value"] == 10 * E + PAD  # 10 ERG cap headroom paid immediately!
+        assert surge_outs[2]["value"] == 10 * E + PAD  # 10 ERG cap headroom paid immediately!
 
         # Also prove under-reserved surge (`reserve = 250 ERG < MAX_BILL`) forces `immPay = 0` (zero priority-jumping ahead of blinded bill!)
         tx_under_surge, _ = make_claim_tx(
@@ -1149,9 +1462,9 @@ def main() -> int:
             live_notes=(note1,),
         )
         under_outs = verify_case("slot3.surge_underreserved_zero_immpay", tx_under_surge)
-        assert under_outs[1]["value"] == PAD  # 0 immediate drain; entire 60 ERG queued pro-rata!
+        assert under_outs[2]["value"] == PAD  # 0 immediate drain; entire 60 ERG queued pro-rata!
 
-        # Register the live dark bill (100 ERG) into the surge-frozen pool at OPT_OPEN
+        # Register the live dark bill (100 ERG) into the warrant-aware surge-frozen pool at OPT_OPEN
         pool_box_1 = S.make_ergo_box(
             value=pool_box_0["value"] + PAD,
             ergo_tree_hex=pool_box_0["ergoTree"],
@@ -1162,7 +1475,7 @@ def main() -> int:
             ],
             registers={
                 "R4": pool_box_0["additionalRegisters"]["R4"],
-                "R5": S.sigma_coll_long([OPT_OPEN, 2, 50 * E + 100 * E, FLOOR, 1]),
+                "R5": S.sigma_coll_long([OPT_OPEN, 32, 50 * E + 100 * E, FLOOR, 1]),
                 "R6": S.sigma_coll_group_element([claimant_pk, bill_owner_pk]),
                 "R7": pool_box_0["additionalRegisters"]["R7"],
                 "R8": S.sigma_coll_long([50 * E, 100 * E]),
@@ -1184,30 +1497,259 @@ def main() -> int:
         )
         reg_outs = verify_case("slot3.surge_pool_register_dark_bill", reg_bill_tx)
 
-        # Settle unmodified `v20_prorata_liquidation_pool.es` pro-rata + 200 bps Scottish Option coupon!
+        # Settle warrant-aware `v20_prorata_liquidation_pool.es` at mandatory `close = OPT_OPEN + 2160`!
         pool_full = reg_outs[0]
+        close_opt_h = OPT_OPEN + S.GRACE_BLOCKS
         faces = [50 * E, 100 * E]
         total_l = sum(faces)  # 150 ERG
         interest = total_l // 50  # 3 ERG (200 bps senior coupon)
-        avail = pool_full["value"] - FLOOR - 2 * PAD - interest  # 240 - 3 = 237 ERG >= 150 ERG -> 100% principal + 2% coupon!
+        avail = pool_full["value"] - FLOOR - 2 * PAD - interest
         prin = min(avail, total_l)
         pay_claimant = PAD + (faces[0] // 50) + (prin * faces[0] // total_l)
         pay_bill = PAD + (faces[1] // 50) + (prin * faces[1] // total_l)
         treas_rem = pool_full["value"] - pay_claimant - pay_bill
         settle_tx = TxSpec(
-            height=OPT_OPEN,
-            ins=[pool_full, S.make_ergo_box(value=PAD, ergo_tree_hex=S.p2pk_ergo_tree_hex(sponsor_pk), creation_height=OPT_OPEN)],
+            height=close_opt_h,
+            ins=[pool_full, S.make_ergo_box(value=PAD, ergo_tree_hex=S.p2pk_ergo_tree_hex(sponsor_pk), creation_height=close_opt_h)],
             outs=[
-                make_pay(treas_pk, treas_rem, OPT_OPEN),
-                make_pay(claimant_pk, pay_claimant, OPT_OPEN),
-                make_pay(bill_owner_pk, pay_bill, OPT_OPEN),
-                make_fee(OPT_OPEN),
+                make_pay(treas_pk, treas_rem, close_opt_h),
+                make_pay(claimant_pk, pay_claimant, close_opt_h),
+                make_pay(bill_owner_pk, pay_bill, close_opt_h),
+                make_fee(close_opt_h),
             ],
             exts=[{}, {}],
             keys=[[], [sponsor_sk]],
             burn=True,
         )
         verify_case("slot3.surge_pool_settle_with_dark_bill", settle_tx)
+
+        # ------------------------------------------------------------------
+        # V110-WA-HIGH-01 Multi-Warrant Surge Proofs (Alice W1 + Bob W2 + Anti-Early-Sweep + Option Freeze)
+        # ------------------------------------------------------------------
+        # 1. Alice W1 (60 ERG on 500 ERG pure-surety vault, maxEpochCap = 50 ERG, m(2) = 0) -> Branch B:
+        #    pays 50 ERG immediately, creates warrant-aware pool (10 ERG excess, 64B R7), preserves Sidecar Slot 3!
+        avl_mw = S.ScorexBatchAVLProver(key_length=32, value_length_opt=1)
+        v_mw = make_vault(500 * E, tid="85" * 32)
+        s3_mw = make_slot3(avl_mw.digest(), last_h=0, epoch_paid=0, max_cap=50 * E, tid="86" * 32)
+        wid_alice, pbox_alice, pext_alice, pkeys_alice = build_pred_agent(
+            mandate_tag=b"mw-alice-w1",
+            spend_cap=10 * E,
+            receipts=[(1, 35 * E, b"shopAlice"), (2, 35 * E, b"shopAlice2")],
+            payout=60 * E,
+            claim_pk=claimant_pk,
+            pred_val=3 * PAD,
+            h=BASE_H + 30,
+        )
+        war_alice = S.ValunBearerWarrant.issue(
+            warrant_quorum,
+            vault_nft_id=VAULT_NFT,
+            warrant_id=wid_alice,
+            claimant_pk=claimant_pk,
+            payout_cap=60 * E,
+            expiry_height=BASE_H + 2000,
+            predicate_hash=pred1_hash,
+            pair=(1, 2),
+        )
+        tx_mw_alice, _ = make_claim_tx(
+            height=BASE_H + 30,
+            vault_in=v_mw,
+            slot3_in=s3_mw,
+            avl_prover=avl_mw,
+            warrant=war_alice,
+            payout=60 * E,
+            pred_in=pbox_alice,
+            pred_ext=pext_alice,
+            pred_keys=pkeys_alice,
+            surge=True,
+            claim_sk=claimant_sk,
+        )
+        mw_outs_1 = verify_case("slot3.multi_warrant_surge.alice_w1_branch_b", tx_mw_alice)
+        pool_mw_1, s3_mw_1 = mw_outs_1[0], mw_outs_1[1]
+        assert mw_outs_1[2]["value"] == 50 * E + PAD
+        avl_mw.insert(wid_alice, b"\x01")
+        avl_mw.generate_proof()
+
+        # 2. Hostile early treasury sweep at openH (now < close, n == 1) -> MUST REJECT (`script_false`)!
+        alice_only_pay = PAD + 10 * E + (10 * E // 50)
+        early_sweep_tx = TxSpec(
+            height=OPT_OPEN,
+            ins=[pool_mw_1, S.make_ergo_box(value=PAD, ergo_tree_hex=S.p2pk_ergo_tree_hex(sponsor_pk), creation_height=OPT_OPEN)],
+            outs=[
+                make_pay(treas_pk, pool_mw_1["value"] - alice_only_pay, OPT_OPEN),
+                make_pay(claimant_pk, alice_only_pay, OPT_OPEN),
+                make_fee(OPT_OPEN),
+            ],
+            exts=[{}, {}],
+            keys=[[], [sponsor_sk]],
+            burn=True,
+        )
+        verify_case("slot3.multi_warrant_surge.reject_early_treasury_sweep", early_sweep_tx, negative=True)
+
+        # 3. Bob W2 (60 ERG breached warrant) registers via Branch C `[pool, sidecar3, predIn_bob]`!
+        wid_bob, pbox_bob, pext_bob, pkeys_bob = build_pred_agent(
+            mandate_tag=b"mw-bob-w2",
+            spend_cap=10 * E,
+            receipts=[(1, 35 * E, b"shopBob"), (2, 35 * E, b"shopBob2")],
+            payout=60 * E,
+            claim_pk=bob_pk,
+            pred_val=2 * PAD,
+            h=BASE_H + 35,
+        )
+        war_bob = S.ValunBearerWarrant.issue(
+            warrant_quorum,
+            vault_nft_id=VAULT_NFT,
+            warrant_id=wid_bob,
+            claimant_pk=bob_pk,
+            payout_cap=60 * E,
+            expiry_height=BASE_H + 2000,
+            predicate_hash=pred1_hash,
+            pair=(2, 3),
+        )
+        tx_mw_bob, _ = make_pool_warrant_reg_tx(
+            height=BASE_H + 35,
+            pool_in=pool_mw_1,
+            slot3_in=s3_mw_1,
+            avl_prover=avl_mw,
+            warrant=war_bob,
+            payout=60 * E,
+            pred_in=pbox_bob,
+            pred_ext=pext_bob,
+            pred_keys=pkeys_bob,
+            claim_sk=bob_sk,
+        )
+        mw_outs_2 = verify_case("slot3.multi_warrant_surge.bob_w2_branch_c_register", tx_mw_bob)
+        pool_mw_2, s3_mw_2 = mw_outs_2[0], mw_outs_2[1]
+        avl_mw.insert(wid_bob, b"\x01")
+        avl_mw.generate_proof()
+
+        # 4. Hostile Bob replay against updated spentTree -> MUST REJECT!
+        bob_replay_tx = deepcopy(tx_mw_bob)
+        bob_replay_tx.height = BASE_H + 36
+        bob_replay_tx.ins = [pool_mw_2, s3_mw_2, pbox_bob]
+        verify_case("slot3.multi_warrant_surge.reject_bob_replay", bob_replay_tx, negative=True)
+
+        # 5. At HEIGHT == close, pool settles -> pays BOTH Alice AND Bob full pro-rata + 2% Scottish Option!
+        mw_faces = [10 * E, 60 * E]
+        mw_l = sum(mw_faces)
+        mw_int = mw_l // 50
+        mw_avail = pool_mw_2["value"] - FLOOR - 2 * PAD - mw_int
+        assert mw_avail >= mw_l
+        pay_alice_final = PAD + (mw_faces[0] // 50) + mw_faces[0]
+        pay_bob_final = PAD + (mw_faces[1] // 50) + mw_faces[1]
+        treas_mw_rem = pool_mw_2["value"] - pay_alice_final - pay_bob_final
+        settle_mw_tx = TxSpec(
+            height=close_opt_h,
+            ins=[pool_mw_2, S.make_ergo_box(value=PAD, ergo_tree_hex=S.p2pk_ergo_tree_hex(sponsor_pk), creation_height=close_opt_h)],
+            outs=[
+                make_pay(treas_pk, treas_mw_rem, close_opt_h),
+                make_pay(claimant_pk, pay_alice_final, close_opt_h),
+                make_pay(bob_pk, pay_bob_final, close_opt_h),
+                make_fee(close_opt_h),
+            ],
+            exts=[{}, {}],
+            keys=[[], [sponsor_sk]],
+            burn=True,
+        )
+        verify_case("slot3.multi_warrant_surge.settle_both_alice_and_bob", settle_mw_tx)
+
+        # 6. Extreme insolvent multi-warrant surge (`rawAvail < interest`) -> senior coupon clamps to 0L (zero deadlock!)
+        ext_faces = [10 * E, 5000 * E]  # total L = 5,010 ERG -> 2% interest = 100.2 ERG > rawAvail (40 ERG)!
+        ext_l = sum(ext_faces)
+        ext_raw_avail = 40 * E
+        pool_ext = S.make_ergo_box(
+            value=FLOOR + 2 * PAD + ext_raw_avail,
+            ergo_tree_hex=tree_hex("v20_prorata_liquidation_pool.es"),
+            creation_height=BASE_H + 40,
+            assets=[token(VAULT_NFT, 1), token(BILL_AUTH, 33)],
+            registers={
+                "R4": S.sigma_group_element(treas_pk),
+                "R5": S.sigma_coll_long([OPT_OPEN, 32, ext_l, FLOOR, 1]),
+                "R6": S.sigma_coll_group_element([claimant_pk, bob_pk]),
+                "R7": S.sigma_coll_byte(tree_hash("v20_dark_bill.es") + tree_hash("v20_mod_predicate_claim.es")),
+                "R8": S.sigma_coll_long(ext_faces),
+            },
+            tx_id_hex="87" * 32,
+            index=0,
+        )
+        # senior == 0 because rawAvail (40 ERG) < interest (100.2 ERG); 100% of rawAvail distributes pro-rata!
+        pay_ext_alice = PAD + (ext_raw_avail * ext_faces[0] // ext_l)
+        pay_ext_bob = PAD + (ext_raw_avail * ext_faces[1] // ext_l)
+        treas_ext = pool_ext["value"] - pay_ext_alice - pay_ext_bob
+        assert treas_ext >= FLOOR
+        settle_ext_tx = TxSpec(
+            height=close_opt_h,
+            ins=[pool_ext, S.make_ergo_box(value=PAD, ergo_tree_hex=S.p2pk_ergo_tree_hex(sponsor_pk), creation_height=close_opt_h)],
+            outs=[
+                make_pay(treas_pk, treas_ext, close_opt_h),
+                make_pay(claimant_pk, pay_ext_alice, close_opt_h),
+                make_pay(bob_pk, pay_ext_bob, close_opt_h),
+                make_fee(close_opt_h),
+            ],
+            exts=[{}, {}],
+            keys=[[], [sponsor_sk]],
+            burn=True,
+        )
+        verify_case("slot3.multi_warrant_surge.extreme_surge_senior_clamp_no_deadlock", settle_ext_tx)
+
+        # 7. Hybrid vault Option Freeze (`v20_mod_freeze_option.es` at HEIGHT == MATURITY) preserves warrant-aware pool
+        #    (64B R7 = billPin || slot3Pin) so Bob STILL registers his breached warrant via Branch C!
+        avl_fz = S.ScorexBatchAVLProver(key_length=32, value_length_opt=1)
+        v_fz = make_vault(500 * E, live_notes=(note1,), tid="88" * 32)
+        s3_fz = make_slot3(avl_fz.digest(), last_h=0, epoch_paid=0, max_cap=50 * E, tid="8a" * 32)
+        fz_mod_in = S.make_ergo_box(value=MOD_VAL, ergo_tree_hex=tree_hex("v20_mod_freeze_option.es"), creation_height=BASE_H, tx_id_hex="8b" * 32)
+        fz_pool_out = S.make_ergo_box(
+            value=v_fz["value"] + BOND,
+            ergo_tree_hex=tree_hex("v20_prorata_liquidation_pool.es"),
+            creation_height=MATURITY,
+            assets=deepcopy(v_fz["assets"]),
+            registers={
+                "R4": S.sigma_group_element(treas_pk),
+                "R5": S.sigma_coll_long([OPT_OPEN, 1, 0, FLOOR, 1]),
+                "R6": S.sigma_coll_group_element([]),
+                "R7": S.sigma_coll_byte(tree_hash("v20_dark_bill.es") + tree_hash("v20_mod_predicate_claim.es")),
+                "R8": S.sigma_coll_long([]),
+            },
+        )
+        fz_tx = TxSpec(
+            height=MATURITY,
+            ins=[v_fz, fz_mod_in, S.make_ergo_box(value=BOND + PAD, ergo_tree_hex=S.p2pk_ergo_tree_hex(sponsor_pk), creation_height=MATURITY)],
+            outs=[fz_pool_out, S.make_ergo_box(value=MOD_VAL, ergo_tree_hex=tree_hex("v20_mod_freeze_option.es"), creation_height=MATURITY), make_fee(MATURITY)],
+            exts=[{"0": S.sigma_byte(1)}, {"0": S.sigma_byte(1)}, {}],
+            keys=[[], [hot_sk], [sponsor_sk]],
+        )
+        fz_outs = verify_case("slot3.option_freeze.hybrid_vault_freeze", fz_tx)
+        wid_bob_fz, pbox_bob_fz, pext_bob_fz, pkeys_bob_fz = build_pred_agent(
+            mandate_tag=b"opt-freeze-bob",
+            spend_cap=10 * E,
+            receipts=[(1, 25 * E, b"shopFz1"), (2, 25 * E, b"shopFz2")],
+            payout=40 * E,
+            claim_pk=bob_pk,
+            pred_val=2 * PAD,
+            h=MATURITY + 10,
+        )
+        war_bob_fz = S.ValunBearerWarrant.issue(
+            warrant_quorum,
+            vault_nft_id=VAULT_NFT,
+            warrant_id=wid_bob_fz,
+            claimant_pk=bob_pk,
+            payout_cap=40 * E,
+            expiry_height=MATURITY + 1000,
+            predicate_hash=pred1_hash,
+            pair=(1, 3),
+        )
+        tx_fz_bob, _ = make_pool_warrant_reg_tx(
+            height=MATURITY + 10,
+            pool_in=fz_outs[0],
+            slot3_in=s3_fz,
+            avl_prover=avl_fz,
+            warrant=war_bob_fz,
+            payout=40 * E,
+            pred_in=pbox_bob_fz,
+            pred_ext=pext_bob_fz,
+            pred_keys=pkeys_bob_fz,
+            claim_sk=bob_sk,
+        )
+        verify_case("slot3.option_freeze.warrant_branch_c_on_frozen_pool", tx_fz_bob)
 
         # Hostile Slot 3 kernel rejections
         # 1. Expired warrant
@@ -1584,6 +2126,26 @@ def main() -> int:
         t_tamper_subj2.ins[2]["additionalRegisters"]["R6"] = S.sigma_coll_byte(b"\xee" * 88)
         verify_case("pred_btc_non_delivery.neg.tampered_subject_hash", t_tamper_subj2, negative=True)
 
+        # 12. V110-WA-CRIT-01 Lane 4 exact spoof: honest debtor settled v14_btc_settled_real_bill.es into
+        #     a P2PK box retaining (BEACON_NFT, 1L) -> MUST reject (`{"op": -46, "condition": False}`)!
+        t_settled_p2pk = base_p2_tx(12)
+        assert t_settled_p2pk.data_boxes is not None
+        t_settled_p2pk.data_boxes[1] = S.make_ergo_box(
+            value=5 * PAD,
+            ergo_tree_hex=S.p2pk_ergo_tree_hex(debtor_pk),
+            creation_height=BASE_H + 340,
+            assets=[token(BEACON_NFT, 1)],
+            tx_id_hex="57" * 32,
+            index=0,
+        )
+        verify_case("pred_btc_non_delivery.neg.settled_v14_debtor_p2pk_spoof", t_settled_p2pk, negative=True)
+
+        # 13. V110-WA-CRIT-01 spoofed relay script (non-V14 P2PK box holding (RELAY_NFT, 1L) + fake R5/R7/R8) -> MUST reject!
+        t_fake_relay = base_p2_tx(13)
+        assert t_fake_relay.data_boxes is not None
+        t_fake_relay.data_boxes[0]["ergoTree"] = S.p2pk_ergo_tree_hex(attacker_pk)
+        verify_case("pred_btc_non_delivery.neg.fake_relay_script_spoof", t_fake_relay, negative=True)
+
         # ------------------------------------------------------------------
         # 6. Predicate 3 End-to-End Proofs (`pred_unpaid_bill.es`: 6 pos + 11 neg)
         # ------------------------------------------------------------------
@@ -1705,22 +2267,20 @@ def main() -> int:
         verify_case("pred_unpaid_bill.neg.double_recovery_unsubtracted_collateral", base_p3_tx(12, unpaid_residual=20 * E, payout=20 * E), negative=True)
 
         # ------------------------------------------------------------------
-        # 7. Predicate 4 End-to-End Proofs (`pred_l2_equivocation.es`: 6 pos + 11 neg)
+        # 7. Predicate 4 End-to-End Proofs (`pred_l2_equivocation.es` — Canonical JSON v2 via real FaFROST Coordinator.sign_receipt!)
         # ------------------------------------------------------------------
         p4 = "pred_l2_equivocation.es"
         ra_base = S.blake2b256(b"l2-root-A") + b"\x04"
         rb_base = S.blake2b256(b"l2-root-B") + b"\x05"
-        ba_base = S.blake2b256(b"l2-batch-A")
-        bb_base = S.blake2b256(b"l2-batch-B")
 
-        for idx, (label, ep, seq_h, scap, pay_amt, p_a, p_b, b_a, b_b) in enumerate(
+        for idx, (label, ep, seq_h, scap, pay_amt, p_a, p_b) in enumerate(
             [
-                ("seq0_genesis_fork_12_vs_23", 1, 0, 30 * E, 30 * E, (1, 2), (2, 3), ba_base, bb_base),
-                ("seq42000_same_batch_diff_roots", 1, 42_000, 25 * E, 25 * E, (1, 2), (1, 3), ba_base, ba_base),
-                ("seq99_diff_roots_and_batches", 2, 99, 40 * E, 40 * E, (1, 3), (2, 3), ba_base, bb_base),
-                ("same_quorum_pair_double_sign", 3, 500, 20 * E, 20 * E, (1, 2), (1, 2), ba_base, bb_base),
-                ("partial_slash_claim", 4, 777, 35 * E, 15 * E, (1, 2), (2, 3), ba_base, bb_base),
-                ("epoch7_high_seq_equivocation", 7, 1_000_000, 22 * E, 22 * E, (2, 3), (1, 3), ba_base, bb_base),
+                ("seq0_genesis_fork_12_vs_23", 1, 0, 30 * E, 30 * E, (1, 2), (2, 3)),
+                ("seq42000_same_prefix_diff_roots", 1, 42_000, 25 * E, 25 * E, (1, 2), (1, 3)),
+                ("seq99_diff_roots_13_vs_23", 2, 99, 40 * E, 40 * E, (1, 3), (2, 3)),
+                ("same_quorum_pair_double_sign", 3, 500, 20 * E, 20 * E, (1, 2), (1, 2)),
+                ("partial_slash_claim", 4, 777, 35 * E, 15 * E, (1, 2), (2, 3)),
+                ("epoch7_high_seq_equivocation", 7, 1_000_000, 22 * E, 22 * E, (2, 3), (1, 3)),
             ]
         ):
             h_i = BASE_H + 500 + idx
@@ -1731,8 +2291,6 @@ def main() -> int:
                 payout=pay_amt,
                 root_a=ra_base,
                 root_b=rb_base,
-                batch_a=b_a,
-                batch_b=b_b,
                 pair_a=p_a,
                 pair_b=p_b,
                 h=h_i,
@@ -1769,8 +2327,6 @@ def main() -> int:
                 payout=15 * E,
                 root_a=ra_base,
                 root_b=rb_base,
-                batch_a=ba_base,
-                batch_b=bb_base,
                 h=h_i,
             )
             params.update(kw)
@@ -1798,41 +2354,85 @@ def main() -> int:
             )
             return tx_i
 
-        # 1. Identical roots (even if batch_a != batch_b -> NOT state-root equivocation!)
+        # 1. Identical roots -> NOT equivocation!
         verify_case("pred_l2_equivocation.neg.identical_state_roots", base_p4_tx(1, root_a=ra_base, root_b=ra_base), negative=True)
         # 2. Payout > slashCap
         verify_case("pred_l2_equivocation.neg.payout_exceeds_slash_cap", base_p4_tx(2, slash_cap=10 * E, payout=15 * E), negative=True)
 
-        # 3. Receipt B signed at seq_height + 1 (honest sequential progression, NOT equivocation!)
-        t_diff_seq = base_p4_tx(3, seq_height=300)
-        hdr_301 = S.L2_RECEIPT_V2_PREFIX + VAULT_NFT + struct.pack(">QQ", 1, 301)
-        sig_301 = l2_quorum.sign_threshold(hdr_301 + rb_base + bb_base)
-        raw_p4 = _decode_coll_byte(t_diff_seq.exts[2]["0"])
-        t_diff_seq.exts[2]["0"] = S.sigma_coll_byte(raw_p4[:130] + rb_base + bb_base + sig_301)
-        verify_case("pred_l2_equivocation.neg.different_sequence_heights", t_diff_seq, negative=True)
+        # 3. Two honest sequential `Coordinator.sign_receipt` receipts (slot 1 vs slot 2 at SAME timestamp) -> MUST REJECT!
+        t_seq_honest = base_p4_tx(3, seq_height=300)
+        raw_sh = _decode_coll_byte(t_seq_honest.exts[2]["0"])
+        pfx_len_sh = struct.unpack(">H", raw_sh[2:4])[0]
+        off_a_sh = 4 + pfx_len_sh
+        binding_sh = FT.ReceiptBinding(
+            schema="valun-tee-state-receipt/2",
+            peer_pubkey_hex=l2_peer_pk.hex(),
+            audience="https://enclave.valun.tech",
+            issued_at=1_765_580_000 + 10_000 + 300,
+            l1_vault_r8_hex=S.blake2b256(b"r8-1-300").hex(),
+            l1_anchor_height=BASE_H + 563,
+            l1_anchor_block_hash=S.blake2b256(b"blk-1-300").hex(),
+            l1_anchor_verified=True,
+        )
+        prop_honest_2 = FT.Proposal(
+            l2_coord.group.context.network,
+            VAULT_NFT,
+            l2_coord.group.context.epoch,
+            999,
+            S.blake2b256(b"l2-parent-honest-next"),
+            ra_base,
+            rb_base,
+            l2_coord.group.context.policy_digest,
+            S.blake2b256(b"journal-999"),
+            S.blake2b256(b"utx-999"),
+            receipt_binding=binding_sh,
+            profile=b"receipt",
+        )
+        tmp_j_sh = [FT.NonceJournal(":memory:") for _ in l2_shares]
+        tmp_s_sh = [FT.Signer(s, j, identity_secret=300 + s.id) for s, j in zip(l2_shares, tmp_j_sh, strict=True)]
+        tmp_c_sh = FT.Coordinator(tmp_s_sh)
+        for j in tmp_j_sh:
+            j.initialize_parent(prop_honest_2)
+        sig_honest_2 = tmp_c_sh.sign_receipt(prop_honest_2, pair=(2, 3)).proof
+        for j in tmp_j_sh:
+            j.close()
+        t_seq_honest.exts[2]["0"] = S.sigma_coll_byte(raw_sh[: off_a_sh + 131 + 66] + sig_honest_2)
+        verify_case("pred_l2_equivocation.neg.two_honest_sequential_frost_receipts", t_seq_honest, negative=True)
 
-        # 4. Receipt B signed for different L2 epoch
+        # 4. Receipt B signed for different issued_at / anchor height
         t_diff_ep = base_p4_tx(4, l2_epoch=1, seq_height=304)
-        hdr_ep2 = S.L2_RECEIPT_V2_PREFIX + VAULT_NFT + struct.pack(">QQ", 2, 304)
-        sig_ep2 = l2_quorum.sign_threshold(hdr_ep2 + rb_base + bb_base)
         raw_ep = _decode_coll_byte(t_diff_ep.exts[2]["0"])
-        t_diff_ep.exts[2]["0"] = S.sigma_coll_byte(raw_ep[:130] + rb_base + bb_base + sig_ep2)
+        pfx_len_ep = struct.unpack(">H", raw_ep[2:4])[0]
+        off_a_ep = 4 + pfx_len_ep
+        msg_diff_ts = raw_ep[4:off_a_ep].replace(b'"issued_at":', b'"issued_at":1') + rb_base.hex().encode() + b'"}'
+        sig_ep2 = sign_byzantine_frost_receipt(l2_shares, l2_quorum_pk, msg_diff_ts, (2, 3), b"diff-ts")
+        t_diff_ep.exts[2]["0"] = S.sigma_coll_byte(raw_ep[: off_a_ep + 131 + 66] + sig_ep2)
         verify_case("pred_l2_equivocation.neg.different_l2_epochs", t_diff_ep, negative=True)
 
-        # 5. Receipt B signed for foreign vault_nft
+        # 5. Receipt B signed for foreign vault_nft (replaces vault_nft inside sharedPrefix)
         t_diff_vnft = base_p4_tx(5, seq_height=305)
-        hdr_fnft = S.L2_RECEIPT_V2_PREFIX + FOREIGN_NFT + struct.pack(">QQ", 1, 305)
-        sig_fnft = l2_quorum.sign_threshold(hdr_fnft + rb_base + bb_base)
         raw_vn = _decode_coll_byte(t_diff_vnft.exts[2]["0"])
-        t_diff_vnft.exts[2]["0"] = S.sigma_coll_byte(raw_vn[:130] + rb_base + bb_base + sig_fnft)
+        vn_off, pfx_len_vn = struct.unpack(">HH", raw_vn[:4])
+        off_a_vn = 4 + pfx_len_vn
+        pfx_foreign = raw_vn[4:off_a_vn].replace(VAULT_NFT.hex().encode(), FOREIGN_NFT.hex().encode())
+        sig_fnft_a = sign_byzantine_frost_receipt(l2_shares, l2_quorum_pk, pfx_foreign + ra_base.hex().encode() + b'"}', (1, 2), b"fa")
+        sig_fnft_b = sign_byzantine_frost_receipt(l2_shares, l2_quorum_pk, pfx_foreign + rb_base.hex().encode() + b'"}', (2, 3), b"fb")
+        t_diff_vnft.exts[2]["0"] = S.sigma_coll_byte(
+            struct.pack(">HH", vn_off, len(pfx_foreign)) + pfx_foreign + ra_base.hex().encode() + sig_fnft_a + rb_base.hex().encode() + sig_fnft_b
+        )
         verify_case("pred_l2_equivocation.neg.foreign_vault_receipt", t_diff_vnft, negative=True)
 
-        # 6. Receipt signed under wrong schema prefix ("valun-tee-state-receipt/1:")
+        # 6. Receipt signed under wrong schema prefix ("valun-tee-state-receipt/1:{")
         t_v1_schema = base_p4_tx(6, seq_height=306)
-        hdr_v1 = b"valun-tee-state-receipt/1:" + VAULT_NFT + struct.pack(">QQ", 1, 306)
-        sig_v1 = l2_quorum.sign_threshold(hdr_v1 + rb_base + bb_base)
         raw_v1 = _decode_coll_byte(t_v1_schema.exts[2]["0"])
-        t_v1_schema.exts[2]["0"] = S.sigma_coll_byte(raw_v1[:130] + rb_base + bb_base + sig_v1)
+        vn_off_v1, pfx_len_v1 = struct.unpack(">HH", raw_v1[:4])
+        off_a_v1 = 4 + pfx_len_v1
+        pfx_v1 = b"valun-tee-state-receipt/1:{" + raw_v1[31:off_a_v1]
+        sig_v1_a = sign_byzantine_frost_receipt(l2_shares, l2_quorum_pk, pfx_v1 + ra_base.hex().encode() + b'"}', (1, 2), b"v1a")
+        sig_v1_b = sign_byzantine_frost_receipt(l2_shares, l2_quorum_pk, pfx_v1 + rb_base.hex().encode() + b'"}', (2, 3), b"v1b")
+        t_v1_schema.exts[2]["0"] = S.sigma_coll_byte(
+            struct.pack(">HH", vn_off_v1, len(pfx_v1)) + pfx_v1 + ra_base.hex().encode() + sig_v1_a + rb_base.hex().encode() + sig_v1_b
+        )
         verify_case("pred_l2_equivocation.neg.wrong_receipt_schema_v1", t_v1_schema, negative=True)
 
         # 7. Forged signature on Receipt B
@@ -1844,29 +2444,43 @@ def main() -> int:
 
         # 8. Rogue quorum signed Receipt B
         t_rogue_b = base_p4_tx(8, seq_height=308)
-        hdr_308 = S.L2_RECEIPT_V2_PREFIX + VAULT_NFT + struct.pack(">QQ", 1, 308)
-        sig_rogue = rogue_quorum.sign_threshold(hdr_308 + rb_base + bb_base)
         raw_rg = _decode_coll_byte(t_rogue_b.exts[2]["0"])
-        t_rogue_b.exts[2]["0"] = S.sigma_coll_byte(raw_rg[:130] + rb_base + bb_base + sig_rogue)
+        pfx_len_rg = struct.unpack(">H", raw_rg[2:4])[0]
+        off_a_rg = 4 + pfx_len_rg
+        msg_rg_b = raw_rg[4:off_a_rg] + rb_base.hex().encode() + b'"}'
+        sig_rogue = sign_byzantine_frost_receipt(rogue_l2_shares, rogue_l2_coord.group.key, msg_rg_b, (1, 2), b"rogue")
+        t_rogue_b.exts[2]["0"] = S.sigma_coll_byte(raw_rg[: off_a_rg + 131 + 66] + sig_rogue)
         verify_case("pred_l2_equivocation.neg.foreign_quorum_signature", t_rogue_b, negative=True)
 
-        # 9. Truncated extension payload (259B instead of 260B)
+        # 9. Truncated extension payload (1 byte short)
         t_trunc = base_p4_tx(9)
         raw_tr = _decode_coll_byte(t_trunc.exts[2]["0"])[:-1]
         t_trunc.exts[2]["0"] = S.sigma_coll_byte(raw_tr)
-        verify_case("pred_l2_equivocation.neg.truncated_259b_payload", t_trunc, negative=True)
+        verify_case("pred_l2_equivocation.neg.truncated_payload", t_trunc, negative=True)
 
         # 10. Identity 0x00*33 nonce in Receipt A signature
         t_id_sig_a = base_p4_tx(10)
         raw_ia = bytearray(_decode_coll_byte(t_id_sig_a.exts[2]["0"]))
-        raw_ia[65:98] = b"\x00" * 33
+        pfx_len_ia = struct.unpack(">H", raw_ia[2:4])[0]
+        sig_a_off = 4 + pfx_len_ia + 66
+        raw_ia[sig_a_off : sig_a_off + 33] = b"\x00" * 33
         t_id_sig_a.exts[2]["0"] = S.sigma_coll_byte(bytes(raw_ia))
         verify_case("pred_l2_equivocation.neg.identity_nonce_in_sig_a", t_id_sig_a, negative=True)
 
         # 11. Tampered R6 subject
         t_tamper_subj4 = base_p4_tx(11)
-        t_tamper_subj4.ins[2]["additionalRegisters"]["R6"] = S.sigma_coll_byte(l2_quorum.group_pk + b"\xcc" * 24)
+        t_tamper_subj4.ins[2]["additionalRegisters"]["R6"] = S.sigma_coll_byte(l2_quorum_pk + b"\xcc" * 40)
         verify_case("pred_l2_equivocation.neg.tampered_subject_hash", t_tamper_subj4, negative=True)
+
+        # 12. JSON quote/brace injection inside rootHexB (`"` = 0x22 rejected by ASCII byte bounds!)
+        t_json_inj = base_p4_tx(12)
+        raw_inj = _decode_coll_byte(t_json_inj.exts[2]["0"])
+        pfx_len_inj = struct.unpack(">H", raw_inj[2:4])[0]
+        off_a_inj = 4 + pfx_len_inj
+        evil_root = b'","x":"' + b"a" * (66 - 7)
+        sig_inj = sign_byzantine_frost_receipt(l2_shares, l2_quorum_pk, raw_inj[4:off_a_inj] + evil_root + b'"}', (2, 3), b"inj")
+        t_json_inj.exts[2]["0"] = S.sigma_coll_byte(raw_inj[: off_a_inj + 131] + evil_root + sig_inj)
+        verify_case("pred_l2_equivocation.neg.json_quote_injection_in_root", t_json_inj, negative=True)
 
         # ------------------------------------------------------------------
         # 8. Stateful Wire Round-Trip & Signature Verification on `ergo-6.0.8.jar`
@@ -1903,7 +2517,7 @@ def main() -> int:
         "jar_sha256": S.EXPECTED_JAR_SHA256,
         "module_table_160_hex": module_table_160.hex(),
         "frost_warrant_quorum_pk": warrant_quorum.group_pk.hex(),
-        "frost_l2_quorum_pk": l2_quorum.group_pk.hex(),
+        "frost_l2_quorum_pk": l2_quorum_pk.hex(),
         "contracts": contract_report,
         "cases_total": len(cases),
         "cases_passed": len(cases),
@@ -1955,6 +2569,17 @@ def _decode_coll_long(hex_str: str) -> list[int]:
     for _ in range(count):
         zz, pos = _read_vlq(raw, pos)
         out.append(_unzigzag(zz))
+    return out
+
+
+def _decode_coll_group_element(hex_str: str) -> list[bytes]:
+    raw = bytes.fromhex(hex_str)
+    assert raw[0] == 0x13
+    count, pos = _read_vlq(raw, 1)
+    out: list[bytes] = []
+    for _ in range(count):
+        out.append(raw[pos : pos + 33])
+        pos += 33
     return out
 
 

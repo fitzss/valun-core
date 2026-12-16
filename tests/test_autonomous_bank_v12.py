@@ -82,7 +82,7 @@ def test_v12_contracts_vm_proofs_and_mainnet_genesis_bundle() -> None:
     assert res["v17_dark_bank_ergotree_bytes"] == 3425
     assert res["v17_batch_bill_ergotree_bytes"] == 1948
     assert res["v17_batch_btc_vm_proofs_passed"] == "144/144"
-    assert res["total_ergo6_vm_proofs_passed"] == "1270/1270"
+    assert res["total_ergo6_vm_proofs_passed"] == "1282/1282"
     assert res["all_covenants_within_4096_bytes"] is True
     assert res["all_serialized_boxes_within_4096_bytes"] is True
     assert res["max_serialized_box_bytes"] == 3889
@@ -480,7 +480,7 @@ def test_ergo_mainnet_p2pk_decoder_genesis_builder_watchdog_and_endpoints(tmp_pa
         # 9. Schnorr-signed Public Proof-of-Reserves (`GET /bank/reserves.json`)
         st_res, por = _http_json(f"{base}/bank/reserves.json")
         assert st_res == 200 and por["ok"] is True
-        assert por["attestation"]["ergo6_vm_proofs_total"] == 1270
+        assert por["attestation"]["ergo6_vm_proofs_total"] == 1282
         assert len(por["contracts"]) == 15
         assert "v14_bitcoin_header_relay" in por["contracts"]
         assert "v17_btc_spv_batch_dark_bank" in por["contracts"]

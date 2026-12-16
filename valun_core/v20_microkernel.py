@@ -379,7 +379,7 @@ def freeze_terms(height: int, maturity: int, live: int) -> tuple[int, int, int]:
     return height, 0, 0
 
 
-def pool_register_count_offset(value: int, creation_height: int, tree_bytes: int = 1128) -> int:
+def pool_register_count_offset(value: int, creation_height: int, tree_bytes: int = 1535) -> int:
     """Zero-based offset after value, tree, height, token count and two 33-byte pairs."""
     _bounded(value, 0, 2**63 - 1, "value")
     _bounded(creation_height, 0, 2**31 - 1, "creation height")

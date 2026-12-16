@@ -367,6 +367,107 @@ def p256_ecdsa_verify(pub: tuple[int, int], data: bytes, sig64: bytes) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# 2b. RFC 5246 TLS 1.2 PRF (P_SHA256) & ECDHE-P256 Session Key Derivation
+# ---------------------------------------------------------------------------
+
+
+def tls12_prf_sha256(secret: bytes, label: bytes, seed: bytes, length: int) -> bytes:
+    """RFC 5246 Section 5 TLS 1.2 PRF using `P_SHA256` (pure-stdlib `hmac` + `hashlib.sha256`)."""
+    if type(length) is not int or length < 0:
+        raise ValueError("TLS 1.2 PRF length must be a non-negative integer")
+    full_seed = bytes(label) + bytes(seed)
+    out = bytearray()
+    a = full_seed
+    while len(out) < length:
+        a = hmac.new(secret, a, hashlib.sha256).digest()
+        out.extend(hmac.new(secret, a + full_seed, hashlib.sha256).digest())
+    return bytes(out[:length])
+
+
+def tls12_derive_ecdhe_keys(
+    *,
+    client_ecdhe_sk: int,
+    server_ecdhe_pub: tuple[int, int],
+    client_random: bytes,
+    server_random: bytes,
+) -> tuple[bytes, bytes, bytes, bytes, bytes]:
+    """Derive RFC 5246 / RFC 8422 `(master_secret48, client_write_key16, server_write_key16, client_write_iv4, server_write_iv4)`."""
+    if type(client_ecdhe_sk) is not int or not (1 <= client_ecdhe_sk < P256_N):
+        raise ValueError("client_ecdhe_sk out of NIST P-256 scalar range")
+    if not p256_on_curve(server_ecdhe_pub):
+        raise ValueError("server_ecdhe_pub is not on NIST P-256")
+    if len(client_random) != 32 or len(server_random) != 32:
+        raise ValueError("TLS 1.2 client_random and server_random must be 32 bytes each")
+    shared = p256_mul(client_ecdhe_sk, server_ecdhe_pub)
+    if shared is None or not p256_on_curve(shared):
+        raise ValueError("degenerate P-256 ECDHE shared point")
+    pre_master_secret = shared[0].to_bytes(32, "big")
+    master_secret = tls12_prf_sha256(pre_master_secret, b"master secret", client_random + server_random, 48)
+    key_block = tls12_prf_sha256(master_secret, b"key expansion", server_random + client_random, 40)
+    return (
+        master_secret,
+        key_block[0:16],
+        key_block[16:32],
+        key_block[32:36],
+        key_block[36:40],
+    )
+
+
+def _build_handshake_transcript(
+    *,
+    client_random: bytes,
+    server_random: bytes,
+    inter_cert: dict[str, Any],
+    leaf_cert: dict[str, Any],
+    ske_params: bytes,
+    ske_sig: bytes,
+    client_eph_pub_bytes: bytes,
+) -> bytes:
+    return (
+        b"tls12-hs-transcript/1:"
+        + client_random
+        + server_random
+        + _cert_tbs_bytes(inter_cert["tbs"])
+        + bytes.fromhex(inter_cert["signature_p256_hex"])
+        + _cert_tbs_bytes(leaf_cert["tbs"])
+        + bytes.fromhex(leaf_cert["signature_p256_hex"])
+        + ske_params
+        + ske_sig
+        + client_eph_pub_bytes
+    )
+
+
+def _build_proxy_obs_payload(
+    *,
+    handshake_hash: bytes,
+    client_eph_pub_bytes: bytes,
+    server_finished_explicit_nonce8: bytes,
+    server_finished_ciphertext: bytes,
+    server_finished_gcm_tag16: bytes,
+    obs_ts: int,
+    aad13: bytes,
+    iv12: bytes,
+    ciphertext: bytes,
+    gcm_tag16: bytes,
+    transcript_commit32: bytes,
+) -> bytes:
+    return (
+        b"valun-tlsn-proxy-obs/2:"
+        + handshake_hash
+        + client_eph_pub_bytes
+        + server_finished_explicit_nonce8
+        + server_finished_ciphertext
+        + server_finished_gcm_tag16
+        + struct.pack(">Q", obs_ts)
+        + aad13
+        + iv12
+        + ciphertext
+        + gcm_tag16
+        + transcript_commit32
+    )
+
+
+# ---------------------------------------------------------------------------
 # 3. TLS 1.2 Proxy-Mode Transcript, Selective-Redaction Merkle Proof & Enclave Verifier
 # ---------------------------------------------------------------------------
 
@@ -413,11 +514,15 @@ def build_proxy_web_proof(
     extra_redacted_json_secret: str = "iban:DE89370400440532013000",
     http_host_override: str | None = None,
     http_date_ts_override: int | None = None,
+    http_date_raw_override: str | None = None,
 ) -> dict[str, Any]:
     """Construct a real TLS 1.2 / P-256 / AES-128-GCM Proxy-Mode selective-redaction web proof."""
     inter_sk, inter_pub = p256_keypair(b"webpki-intermediate-ca-g2")
     leaf_sk, leaf_pub = p256_keypair(b"leaf/" + server_domain.encode("ascii"))
-    eph_sk, eph_pub = p256_keypair(b"ecdhe/" + server_domain.encode("ascii") + struct.pack(">Q", tls_timestamp_sec))
+    _server_eph_sk, eph_pub = p256_keypair(b"ecdhe/" + server_domain.encode("ascii") + struct.pack(">Q", tls_timestamp_sec))
+    client_eph_sk, client_eph_pub = p256_keypair(
+        b"client-ecdhe/" + server_domain.encode("ascii") + policy_id16 + struct.pack(">Q", tls_timestamp_sec)
+    )
 
     inter_tbs = {
         "serial": "0201",
@@ -450,19 +555,54 @@ def build_proxy_web_proof(
         "signature_p256_hex": p256_ecdsa_sign(inter_sk, _cert_tbs_bytes(leaf_tbs)).hex(),
     }
 
-    # RFC 5246 / RFC 8422 TLS 1.2 ECDHE_ECDSA ServerKeyExchange
+    # RFC 5246 / RFC 8422 TLS 1.2 ECDHE_ECDSA ServerKeyExchange + ClientKeyExchange + PRF Key Expansion
     client_random = struct.pack(">I", tls_timestamp_sec) + F.sha256(b"client-rand/" + policy_id16)[:28]
     server_random = struct.pack(">I", tls_timestamp_sec) + F.sha256(b"server-rand/" + policy_id16)[:28]
     eph_pub_bytes = p256_encode_uncompressed(eph_pub)
+    client_eph_pub_bytes = p256_encode_uncompressed(client_eph_pub)
     # ECParameters (named_curve=0x03, secp256r1=0x0017) || opaque point<1..2^8-1> (len=0x41=65)
     ske_params = b"\x03\x00\x17\x41" + eph_pub_bytes
     ske_sig = p256_ecdsa_sign(leaf_sk, client_random + server_random + ske_params)
 
+    master_secret, _client_write_key, server_write_key, _client_write_iv, server_write_iv = (
+        tls12_derive_ecdhe_keys(
+            client_ecdhe_sk=client_eph_sk,
+            server_ecdhe_pub=eph_pub,
+            client_random=client_random,
+            server_random=server_random,
+        )
+    )
+    handshake_transcript = _build_handshake_transcript(
+        client_random=client_random,
+        server_random=server_random,
+        inter_cert=inter_cert,
+        leaf_cert=leaf_cert,
+        ske_params=ske_params,
+        ske_sig=ske_sig,
+        client_eph_pub_bytes=client_eph_pub_bytes,
+    )
+    handshake_hash = F.sha256(handshake_transcript)
+
+    # RFC 5246 Section 7.4.9 encrypted Server Finished (`seq_num=0`, content_type=22=Handshake, version=0x0303)
+    server_finished_plain = b"\x14\x00\x00\x0c" + tls12_prf_sha256(
+        master_secret, b"server finished", handshake_hash, 12
+    )
+    finished_explicit_nonce8 = struct.pack(">Q", 0)
+    finished_iv12 = server_write_iv + finished_explicit_nonce8
+    finished_aad13 = struct.pack(">QBHH", 0, 22, 0x0303, len(server_finished_plain))
+    finished_ct16, finished_tag16 = aes128_gcm_encrypt(
+        server_write_key, finished_iv12, server_finished_plain, finished_aad13
+    )
+
     # Construct HTTP/1.1 200 OK response carrying sensitive headers & secret JSON fields to redact
     http_host = http_host_override if http_host_override is not None else norm_domain
-    date_hdr = formatdate(
-        timeval=float(http_date_ts_override if http_date_ts_override is not None else tls_timestamp_sec),
-        usegmt=True,
+    date_hdr = (
+        http_date_raw_override
+        if http_date_raw_override is not None
+        else formatdate(
+            timeval=float(http_date_ts_override if http_date_ts_override is not None else tls_timestamp_sec),
+            usegmt=True,
+        )
     )
     metric_key = "cumulative_spend_nanoerg" if mode == F.ZKTLS_MODE_SAAS_SPEND_CAP else "wire_settled_nanoerg"
     status_str = "CAP_EXCEEDED" if mode == F.ZKTLS_MODE_SAAS_SPEND_CAP else ("UNPAID" if observed_amount_nanoerg == 0 else "PARTIAL_OR_PAID")
@@ -484,10 +624,10 @@ def build_proxy_web_proof(
 
     full_plaintext = prefix_p1 + redacted_s1 + mid_p2 + redacted_s2 + suffix_p3
 
-    # Encrypt under TLS 1.2 AES-128-GCM record (`seq_num=1`, content_type=23=ApplicationData, version=0x0303)
+    # Encrypt under real ECDHE-derived TLS 1.2 AES-128-GCM key & implicit IV (`seq_num=1`, content_type=23)
     record_seq = 1
-    session_key16 = F.sha256(b"tls12-key/" + client_random + server_random)[:16]
-    implicit_salt4 = F.sha256(b"tls12-iv/" + client_random + server_random)[:4]
+    session_key16 = server_write_key
+    implicit_salt4 = server_write_iv
     explicit_nonce8 = struct.pack(">Q", record_seq)
     iv12 = implicit_salt4 + explicit_nonce8
     aad13 = struct.pack(">QBHH", record_seq, 23, 0x0303, len(full_plaintext))
@@ -536,22 +676,24 @@ def build_proxy_web_proof(
 
     transcript_commit32 = _merkle_root(leaves)
 
-    # TLSNotary Proxy-Mode live wire observation signature (commits ciphertext + tag + timestamp before key reveal)
-    handshake_hash = F.sha256(client_random + server_random + ske_params + ske_sig)
-    proxy_obs_payload = (
-        b"valun-tlsn-proxy-obs/1:"
-        + handshake_hash
-        + struct.pack(">Q", tls_timestamp_sec)
-        + aad13
-        + iv12
-        + ciphertext
-        + gcm_tag16
-        + transcript_commit32
+    # TLSNotary Proxy-Mode live wire observation signature (commits handshake + C_eph + Server Finished + record)
+    proxy_obs_payload = _build_proxy_obs_payload(
+        handshake_hash=handshake_hash,
+        client_eph_pub_bytes=client_eph_pub_bytes,
+        server_finished_explicit_nonce8=finished_explicit_nonce8,
+        server_finished_ciphertext=finished_ct16,
+        server_finished_gcm_tag16=finished_tag16,
+        obs_ts=tls_timestamp_sec,
+        aad13=aad13,
+        iv12=iv12,
+        ciphertext=ciphertext,
+        gcm_tag16=gcm_tag16,
+        transcript_commit32=transcript_commit32,
     )
     proxy_sig64 = p256_ecdsa_sign(proxy_notary_sk, proxy_obs_payload)
 
     return {
-        "protocol": "TLSNotary-Proxy-TLS1.2-P256-AES128GCM/1",
+        "protocol": "TLSNotary-Proxy-TLS1.2-P256-AES128GCM/2",
         "cipher_suite": TLS12_CIPHER_ECDHE_ECDSA_AES128_GCM_SHA256,
         "server_sni": norm_domain,
         "proxy_observed_ts": tls_timestamp_sec,
@@ -561,6 +703,11 @@ def build_proxy_web_proof(
             "server_random_hex": server_random.hex(),
             "server_ecdhe_pubkey_p256_hex": eph_pub_bytes.hex(),
             "server_key_exchange_sig_p256_hex": ske_sig.hex(),
+            "client_ecdhe_pubkey_p256_hex": client_eph_pub_bytes.hex(),
+            "client_ecdhe_sk_p256_hex": client_eph_sk.to_bytes(32, "big").hex(),
+            "server_finished_explicit_nonce8_hex": finished_explicit_nonce8.hex(),
+            "server_finished_ciphertext_hex": finished_ct16.hex(),
+            "server_finished_gcm_tag16_hex": finished_tag16.hex(),
         },
         "gcm_record": {
             "record_seq": record_seq,
@@ -677,19 +824,36 @@ class AttestedZkTlsQuorumVerifier:
         if pinned_fqdn not in san_names or F.normalize_fqdn(proof.get("server_sni", "")) != pinned_fqdn:
             raise ValueError(f"TLS SAN domain mismatch: cert={san_names} expected={pinned_fqdn}")
 
-        # 3. Verify TLS 1.2 ECDHE_ECDSA ServerKeyExchange signature under leaf P-256 key
+        # 3. Verify TLS 1.2 ECDHE_ECDSA ServerKeyExchange + ClientKeyExchange + RFC 5246 Key Derivation
         hs = proof["handshake"]
         client_random = bytes.fromhex(hs["client_random_hex"])
         server_random = bytes.fromhex(hs["server_random_hex"])
+        if len(client_random) != 32 or len(server_random) != 32:
+            raise ValueError("TLS 1.2 client_random and server_random must be 32 bytes each")
         eph_pub_bytes = bytes.fromhex(hs["server_ecdhe_pubkey_p256_hex"])
-        p256_decode_uncompressed(eph_pub_bytes)
+        server_eph_pub = p256_decode_uncompressed(eph_pub_bytes)
         ske_sig = bytes.fromhex(hs["server_key_exchange_sig_p256_hex"])
         ske_params = b"\x03\x00\x17\x41" + eph_pub_bytes
         leaf_pub = p256_decode_uncompressed(bytes.fromhex(leaf_tbs["subject_pubkey_p256_hex"]))
         if not p256_ecdsa_verify(leaf_pub, client_random + server_random + ske_params, ske_sig):
             raise ValueError("forged TLS 1.2 ServerKeyExchange P-256 signature")
 
-        # 4. Verify Proxy-Mode live observation receipt & AES-128-GCM authenticated decryption
+        client_eph_pub_bytes = bytes.fromhex(hs["client_ecdhe_pubkey_p256_hex"])
+        client_eph_pub = p256_decode_uncompressed(client_eph_pub_bytes)
+        client_eph_sk_bytes = bytes.fromhex(hs["client_ecdhe_sk_p256_hex"])
+        if len(client_eph_sk_bytes) != 32:
+            raise ValueError("client_ecdhe_sk_p256_hex must be 32 bytes")
+        client_eph_sk = int.from_bytes(client_eph_sk_bytes, "big")
+        if not (1 <= client_eph_sk < P256_N) or p256_mul(client_eph_sk, P256_G) != client_eph_pub:
+            raise ValueError("post-close client_ecdhe_sk does not match committed client_ecdhe_pubkey_p256")
+
+        finished_explicit_nonce8 = bytes.fromhex(hs["server_finished_explicit_nonce8_hex"])
+        finished_ct16 = bytes.fromhex(hs["server_finished_ciphertext_hex"])
+        finished_tag16 = bytes.fromhex(hs["server_finished_gcm_tag16_hex"])
+        if len(finished_explicit_nonce8) != 8 or len(finished_ct16) != 16 or len(finished_tag16) != 16:
+            raise ValueError("invalid TLS 1.2 Server Finished record slice lengths")
+
+        # 4. Verify Proxy-Mode live observation receipt, ECDHE-bound AES key/IV, Server Finished & record decrypt
         rec = proof["gcm_record"]
         aad13 = bytes.fromhex(rec["aad_hex"])
         iv12 = bytes.fromhex(rec["iv12_hex"])
@@ -698,16 +862,28 @@ class AttestedZkTlsQuorumVerifier:
         gcm_tag16 = bytes.fromhex(rec["gcm_tag16_hex"])
         claimed_commit32 = bytes.fromhex(proof["transcript_commit32_hex"])
 
-        handshake_hash = F.sha256(client_random + server_random + ske_params + ske_sig)
-        proxy_obs_payload = (
-            b"valun-tlsn-proxy-obs/1:"
-            + handshake_hash
-            + struct.pack(">Q", obs_ts)
-            + aad13
-            + iv12
-            + ciphertext
-            + gcm_tag16
-            + claimed_commit32
+        handshake_transcript = _build_handshake_transcript(
+            client_random=client_random,
+            server_random=server_random,
+            inter_cert=inter_cert,
+            leaf_cert=leaf_cert,
+            ske_params=ske_params,
+            ske_sig=ske_sig,
+            client_eph_pub_bytes=client_eph_pub_bytes,
+        )
+        handshake_hash = F.sha256(handshake_transcript)
+        proxy_obs_payload = _build_proxy_obs_payload(
+            handshake_hash=handshake_hash,
+            client_eph_pub_bytes=client_eph_pub_bytes,
+            server_finished_explicit_nonce8=finished_explicit_nonce8,
+            server_finished_ciphertext=finished_ct16,
+            server_finished_gcm_tag16=finished_tag16,
+            obs_ts=obs_ts,
+            aad13=aad13,
+            iv12=iv12,
+            ciphertext=ciphertext,
+            gcm_tag16=gcm_tag16,
+            transcript_commit32=claimed_commit32,
         )
         if not p256_ecdsa_verify(
             self.proxy_notary_pub_p256,
@@ -716,11 +892,35 @@ class AttestedZkTlsQuorumVerifier:
         ):
             raise ValueError("invalid Proxy-Mode notary transcript observation signature")
 
+        # Cryptographically bind post-close AES-128 key AND server_write_IV to ECDHE(c_eph_sk, S_eph)
+        master_secret, _c_key, server_write_key, _c_iv, server_write_iv = tls12_derive_ecdhe_keys(
+            client_ecdhe_sk=client_eph_sk,
+            server_ecdhe_pub=server_eph_pub,
+            client_random=client_random,
+            server_random=server_random,
+        )
+        if len(key16) != 16 or not hmac.compare_digest(key16, server_write_key):
+            raise ValueError("post_close_aes128_key mismatch with TLS 1.2 ECDHE server_write_key")
+        if len(iv12) != 12 or not hmac.compare_digest(iv12[:4], server_write_iv):
+            raise ValueError("AES-128-GCM IV implicit salt mismatch with TLS 1.2 ECDHE server_write_iv")
+
+        # Verify encrypted TLS 1.2 Server Finished handshake message (`0x14 0x00 0x00 0x0c || verify_data[12]`)
+        finished_iv12 = server_write_iv + finished_explicit_nonce8
+        finished_aad13 = struct.pack(">QBHH", 0, 22, 0x0303, 16)
+        finished_plain = aes128_gcm_decrypt_and_verify(
+            server_write_key, finished_iv12, finished_ct16, finished_tag16, finished_aad13
+        )
+        expected_finished = b"\x14\x00\x00\x0c" + tls12_prf_sha256(
+            master_secret, b"server finished", handshake_hash, 12
+        )
+        if not hmac.compare_digest(finished_plain, expected_finished):
+            raise ValueError("TLS 1.2 Server Finished verify_data mismatch")
+
         expected_aad = struct.pack(">QBHH", int(rec["record_seq"]), 23, 0x0303, len(ciphertext))
         if aad13 != expected_aad:
             raise ValueError("TLS 1.2 ApplicationData AAD framing mismatch")
 
-        decrypted = aes128_gcm_decrypt_and_verify(key16, iv12, ciphertext, gcm_tag16, aad13)
+        decrypted = aes128_gcm_decrypt_and_verify(server_write_key, iv12, ciphertext, gcm_tag16, aad13)
 
         # 5. Verify Selective-Redaction Span Partition, Disclosed Bytes & Merkle Commitment Root
         spans = proof.get("selective_spans") or []
@@ -781,7 +981,10 @@ class AttestedZkTlsQuorumVerifier:
         date_end = view.find(b"\r\n", date_idx + 8, hdr_sep + 2)
         if date_end < 0 or not all(is_disclosed_byte[p] for p in range(date_idx + 2, date_end + 2)):
             raise ValueError("HTTP Date header partially redacted")
-        http_dt = int(parsedate_to_datetime(view[date_idx + 8 : date_end].decode("ascii")).timestamp())
+        parsed_dt = parsedate_to_datetime(view[date_idx + 8 : date_end].decode("ascii"))
+        if parsed_dt.tzinfo is None:
+            raise ValueError("HTTP Date header missing explicit timezone (GMT/UTC required)")
+        http_dt = int(parsed_dt.timestamp())
         if abs(http_dt - obs_ts) > 300:
             raise ValueError(f"HTTP Date clock skew {abs(http_dt - obs_ts)}s exceeds 300s bound")
 
@@ -1236,11 +1439,17 @@ def run_benchmark_and_self_audit(*, out_path: Path | None = None) -> dict[str, A
     new_root = _merkle_root([bytes.fromhex(s["commitment_hex"]) for s in spliced_spans])
     hs_w = honest_wire["handshake"]
     ske_p = b"\x03\x00\x17\x41" + bytes.fromhex(hs_w["server_ecdhe_pubkey_p256_hex"])
+    client_eph_w = bytes.fromhex(hs_w["client_ecdhe_pubkey_p256_hex"])
     hh_w = F.sha256(
-        bytes.fromhex(hs_w["client_random_hex"])
-        + bytes.fromhex(hs_w["server_random_hex"])
-        + ske_p
-        + bytes.fromhex(hs_w["server_key_exchange_sig_p256_hex"])
+        _build_handshake_transcript(
+            client_random=bytes.fromhex(hs_w["client_random_hex"]),
+            server_random=bytes.fromhex(hs_w["server_random_hex"]),
+            inter_cert=honest_wire["cert_chain"][0],
+            leaf_cert=honest_wire["cert_chain"][1],
+            ske_params=ske_p,
+            ske_sig=bytes.fromhex(hs_w["server_key_exchange_sig_p256_hex"]),
+            client_eph_pub_bytes=client_eph_w,
+        )
     )
     rec_w = honest_wire["gcm_record"]
     spliced_wire = deepcopy(honest_wire)
@@ -1248,14 +1457,19 @@ def run_benchmark_and_self_audit(*, out_path: Path | None = None) -> dict[str, A
     spliced_wire["transcript_commit32_hex"] = new_root.hex()
     spliced_wire["proxy_notary_sig_p256_hex"] = p256_ecdsa_sign(
         proxy_sk,
-        b"valun-tlsn-proxy-obs/1:"
-        + hh_w
-        + struct.pack(">Q", base_ts)
-        + bytes.fromhex(rec_w["aad_hex"])
-        + bytes.fromhex(rec_w["iv12_hex"])
-        + bytes.fromhex(rec_w["ciphertext_hex"])
-        + bytes.fromhex(rec_w["gcm_tag16_hex"])
-        + new_root,
+        _build_proxy_obs_payload(
+            handshake_hash=hh_w,
+            client_eph_pub_bytes=client_eph_w,
+            server_finished_explicit_nonce8=bytes.fromhex(hs_w["server_finished_explicit_nonce8_hex"]),
+            server_finished_ciphertext=bytes.fromhex(hs_w["server_finished_ciphertext_hex"]),
+            server_finished_gcm_tag16=bytes.fromhex(hs_w["server_finished_gcm_tag16_hex"]),
+            obs_ts=base_ts,
+            aad13=bytes.fromhex(rec_w["aad_hex"]),
+            iv12=bytes.fromhex(rec_w["iv12_hex"]),
+            ciphertext=bytes.fromhex(rec_w["ciphertext_hex"]),
+            gcm_tag16=bytes.fromhex(rec_w["gcm_tag16_hex"]),
+            transcript_commit32=new_root,
+        ),
     ).hex()
     expect_reject(
         "zktls.reject.mid_number_redaction_boundary_splice",
@@ -1325,6 +1539,134 @@ def run_benchmark_and_self_audit(*, out_path: Path | None = None) -> dict[str, A
         target_override=20 * E,
         mode_override=F.ZKTLS_MODE_BANK_WIRE,
     )
+
+    # Category F: ECDHE Key-Binding, Server Finished & Timezone-Naive HTTP Date Rejections (V110-WA-MED-02)
+    # 1. Compromised proxy_notary_sk replays valid cert + ServerKeyExchange with arbitrary key16 = 0xaa * 16
+    p_unbound_key = deepcopy(p_within_cap)
+    forged_key16 = b"\xaa" * 16
+    forged_iv12 = bytes.fromhex(p_unbound_key["gcm_record"]["iv12_hex"])
+    forged_http = (
+        f"HTTP/1.1 200 OK\r\n"
+        f"Host: api.stripe.com\r\n"
+        f"Date: {formatdate(timeval=float(base_ts), usegmt=True)}\r\n"
+        f"Content-Type: application/json\r\n"
+        f"Connection: close\r\n\r\n"
+        f'{{"policy_id":"{stripe_cfg["policy_id16"].hex()}","cumulative_spend_nanoerg":{99 * E},"status":"CAP_EXCEEDED"}}'
+    ).encode("ascii")
+    forged_aad13 = struct.pack(">QBHH", 1, 23, 0x0303, len(forged_http))
+    forged_ct, forged_tag16 = aes128_gcm_encrypt(forged_key16, forged_iv12, forged_http, forged_aad13)
+    forged_salt16 = F.sha256(b"forged-span-salt")[:16]
+    forged_c0 = _span_leaf_commitment(0, 0, len(forged_http), False, forged_salt16, forged_http)
+    forged_root = _merkle_root([forged_c0])
+    hs_u = p_unbound_key["handshake"]
+    ske_u = b"\x03\x00\x17\x41" + bytes.fromhex(hs_u["server_ecdhe_pubkey_p256_hex"])
+    client_eph_u = bytes.fromhex(hs_u["client_ecdhe_pubkey_p256_hex"])
+    hh_u = F.sha256(
+        _build_handshake_transcript(
+            client_random=bytes.fromhex(hs_u["client_random_hex"]),
+            server_random=bytes.fromhex(hs_u["server_random_hex"]),
+            inter_cert=p_unbound_key["cert_chain"][0],
+            leaf_cert=p_unbound_key["cert_chain"][1],
+            ske_params=ske_u,
+            ske_sig=bytes.fromhex(hs_u["server_key_exchange_sig_p256_hex"]),
+            client_eph_pub_bytes=client_eph_u,
+        )
+    )
+    p_unbound_key["gcm_record"].update(
+        {
+            "aad_hex": forged_aad13.hex(),
+            "post_close_aes128_key_hex": forged_key16.hex(),
+            "ciphertext_hex": forged_ct.hex(),
+            "gcm_tag16_hex": forged_tag16.hex(),
+        }
+    )
+    p_unbound_key["selective_spans"] = [
+        {
+            "index": 0,
+            "start": 0,
+            "end": len(forged_http),
+            "redacted": False,
+            "salt_hex": forged_salt16.hex(),
+            "plaintext_ascii": forged_http.decode("ascii"),
+            "commitment_hex": forged_c0.hex(),
+        }
+    ]
+    p_unbound_key["transcript_commit32_hex"] = forged_root.hex()
+    p_unbound_key["proxy_notary_sig_p256_hex"] = p256_ecdsa_sign(
+        proxy_sk,
+        _build_proxy_obs_payload(
+            handshake_hash=hh_u,
+            client_eph_pub_bytes=client_eph_u,
+            server_finished_explicit_nonce8=bytes.fromhex(hs_u["server_finished_explicit_nonce8_hex"]),
+            server_finished_ciphertext=bytes.fromhex(hs_u["server_finished_ciphertext_hex"]),
+            server_finished_gcm_tag16=bytes.fromhex(hs_u["server_finished_gcm_tag16_hex"]),
+            obs_ts=base_ts,
+            aad13=forged_aad13,
+            iv12=forged_iv12,
+            ciphertext=forged_ct,
+            gcm_tag16=forged_tag16,
+            transcript_commit32=forged_root,
+        ),
+    ).hex()
+    expect_reject("zktls.reject.compromised_proxy_arbitrary_unbound_aes_key", "ecdhe_key_binding", p_unbound_key)
+
+    # 2. Tampered Server Finished ciphertext re-signed by compromised proxy
+    p_bad_fin = deepcopy(stripe_proof_template)
+    hs_f = p_bad_fin["handshake"]
+    fin_ct_mut = bytearray(bytes.fromhex(hs_f["server_finished_ciphertext_hex"]))
+    fin_ct_mut[0] ^= 0x01
+    hs_f["server_finished_ciphertext_hex"] = bytes(fin_ct_mut).hex()
+    ske_f = b"\x03\x00\x17\x41" + bytes.fromhex(hs_f["server_ecdhe_pubkey_p256_hex"])
+    client_eph_f = bytes.fromhex(hs_f["client_ecdhe_pubkey_p256_hex"])
+    hh_f = F.sha256(
+        _build_handshake_transcript(
+            client_random=bytes.fromhex(hs_f["client_random_hex"]),
+            server_random=bytes.fromhex(hs_f["server_random_hex"]),
+            inter_cert=p_bad_fin["cert_chain"][0],
+            leaf_cert=p_bad_fin["cert_chain"][1],
+            ske_params=ske_f,
+            ske_sig=bytes.fromhex(hs_f["server_key_exchange_sig_p256_hex"]),
+            client_eph_pub_bytes=client_eph_f,
+        )
+    )
+    rec_f = p_bad_fin["gcm_record"]
+    p_bad_fin["proxy_notary_sig_p256_hex"] = p256_ecdsa_sign(
+        proxy_sk,
+        _build_proxy_obs_payload(
+            handshake_hash=hh_f,
+            client_eph_pub_bytes=client_eph_f,
+            server_finished_explicit_nonce8=bytes.fromhex(hs_f["server_finished_explicit_nonce8_hex"]),
+            server_finished_ciphertext=bytes(fin_ct_mut),
+            server_finished_gcm_tag16=bytes.fromhex(hs_f["server_finished_gcm_tag16_hex"]),
+            obs_ts=base_ts,
+            aad13=bytes.fromhex(rec_f["aad_hex"]),
+            iv12=bytes.fromhex(rec_f["iv12_hex"]),
+            ciphertext=bytes.fromhex(rec_f["ciphertext_hex"]),
+            gcm_tag16=bytes.fromhex(rec_f["gcm_tag16_hex"]),
+            transcript_commit32=bytes.fromhex(p_bad_fin["transcript_commit32_hex"]),
+        ),
+    ).hex()
+    expect_reject("zktls.reject.forged_server_finished_verify_data", "ecdhe_key_binding", p_bad_fin)
+
+    # 3. Post-close client_ecdhe_sk does not match proxy-committed client_ecdhe_pubkey_p256
+    p_bad_csk = deepcopy(stripe_proof_template)
+    csk_int = (int.from_bytes(bytes.fromhex(p_bad_csk["handshake"]["client_ecdhe_sk_p256_hex"]), "big") % (P256_N - 1)) + 1
+    p_bad_csk["handshake"]["client_ecdhe_sk_p256_hex"] = (((csk_int % (P256_N - 1)) + 1)).to_bytes(32, "big").hex()
+    expect_reject("zktls.reject.client_ecdhe_sk_pubkey_mismatch", "ecdhe_key_binding", p_bad_csk)
+
+    # 4. Timezone-naive HTTP Date header (missing explicit GMT/UTC offset)
+    p_naive_date = build_proxy_web_proof(
+        root_ca_sk=root_ca_sk,
+        proxy_notary_sk=proxy_sk,
+        server_domain="api.stripe.com",
+        tls_timestamp_sec=base_ts,
+        policy_id16=stripe_cfg["policy_id16"],
+        mode=F.ZKTLS_MODE_SAAS_SPEND_CAP,
+        observed_amount_nanoerg=stripe_cfg["observed"],
+        redacted_secret_header_value="Bearer rk_live_naive_date",
+        http_date_raw_override=formatdate(timeval=float(base_ts), usegmt=True).removesuffix(" GMT"),
+    )
+    expect_reject("zktls.reject.timezone_naive_http_date_header", "stale_transcript", p_naive_date)
 
     report = {
         "protocol": "TLSNotary-Proxy-TLS1.2-P256-AES128GCM/1 -> {TDX, SEV-SNP, Nitro} 2-of-3 FROST",

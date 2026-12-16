@@ -617,3 +617,158 @@ def test_production_module_reexports():
     assert interbank_clearing.MAX_SINGLE_PEER_INTERBANK_RATIO == 0.20
     assert interbank_clearing.V20_STAGGER_MIN_BLOCKS == 9_360
     assert interbank_clearing.validate_interbank_peer_exposure is eq.validate_interbank_peer_exposure
+
+
+def test_v110_wa_med03_live_entrypoints_fail_closed_by_default():
+    """Close V110-WA-MED-03: live Issuance.prepare, validate_claim_fee_and_cutoff, and build_claim
+    enforce Swarm B monetary equilibrium floors fail-closed by default."""
+    from hashlib import sha256
+    from valun_core import frost_threshold as frost
+    from valun_core import taproot as btc
+
+    # 1. `frost_threshold.Issuance.prepare` rejects dust bills (< 1,258,291,200,000 nanoERG) by default!
+    for dust_face in (100_000, 100 * ERG, MIN_FACE - eq.V20_UNIT_NANOERG):
+        with pytest.raises(ValueError, match="anti-dust equilibrium floor"):
+            frost.Issuance.prepare([(dust_face, 7)])
+
+    # Attempting to lower min_face_nanoerg without explicit allow_below_equilibrium_floor=True fails closed!
+    with pytest.raises(ValueError, match="anti-dust equilibrium floor"):
+        frost.Issuance.prepare([(100_000, 7)], min_face_nanoerg=100_000)
+
+    # Non-bool override fails closed!
+    with pytest.raises(ValueError, match="bool"):
+        frost.Issuance.prepare([(MIN_FACE, 7)], allow_below_equilibrium_floor=1)  # type: ignore[arg-type]
+
+    # Hardened faces (>= 0.75 * V_max) PASS by default; explicit override permits low-level dust unit tests.
+    batch_ok = frost.Issuance.prepare([(MIN_FACE, 7)])
+    assert len(batch_ok.statement.commitments) == 1
+    batch_max = frost.Issuance.prepare([(V_MAX, 9)])
+    assert len(batch_max.statement.commitments) == 1
+    batch_override = frost.Issuance.prepare([(100_000, 7)], allow_below_equilibrium_floor=True)
+    assert len(batch_override.statement.commitments) == 1
+
+    # 2. `taproot_adaptor.validate_claim_fee_and_cutoff` & `build_claim` enforce TRUC v3 equilibrium by default!
+    h_fund = 900_000
+    x_sk = (11).to_bytes(32, "big")
+    y_sk = (12).to_bytes(32, "big")
+    z_sk = (13).to_bytes(32, "big")
+    fee_sk = (14).to_bytes(32, "big")
+    fee_pk = btc.bip340_pubkey(fee_sk)
+    vault = adaptor.TaprootVault(
+        btc.bip340_pubkey(x_sk),
+        btc.bip340_pubkey(y_sk),
+        btc.bip340_pubkey(z_sk),
+        sha256(b"med03-vault").digest() + b"\x00\x00\x00\x00",
+        100_000,
+    )
+    msg = vault.claim_sighash()
+    t_secret = 6
+    t_point = adaptor.encode_point(adaptor._mul(t_secret))
+    pre = adaptor.btc_pre_sign(x_sk, msg, t_point)
+    x_witness = adaptor.btc_complete(vault.x, msg, t_point, pre, t_secret)
+
+    def make_coin(sats: int) -> adaptor.FeeUTXO:
+        return adaptor.FeeUTXO(
+            sha256(f"med03-fee-{sats}".encode()).digest() + b"\x01\x00\x00\x00",
+            sats,
+            fee_pk,
+            2,
+            True,
+            3,
+        )
+
+    # Underfunded FeeUTXOs (< 135,000 sats, incl. 5,000 and 105,129) FAIL CLOSED by default in BOTH entrypoints!
+    for bad_sats in (5_000, 105_129, 105_130, 134_999):
+        bad_coin = make_coin(bad_sats)
+        watcher = adaptor.FeeEscalationWatcher(True, h_fund + 10, 10)
+        with pytest.raises(ValueError, match="105,130|135000"):
+            adaptor.validate_claim_fee_and_cutoff(
+                rate_sat_vb=10,
+                principal_sats=vault.principal_sats,
+                max_fee_sats=66_000,
+                min_net_sats=34_000,
+                btc_height=h_fund + 10,
+                funding_height=h_fund,
+                safety_margin=6,
+                fee_utxo=bad_coin,
+                watcher=watcher,
+            )
+        with pytest.raises(ValueError, match="105,130|135000"):
+            adaptor.build_claim(
+                vault,
+                x_witness,
+                y_sk,
+                bad_coin,
+                fee_sk,
+                rate_sat_vb=10,
+                btc_height=h_fund + 10,
+                funding_height=h_fund,
+                safety_margin=6,
+                max_fee_sats=66_000,
+                min_net_sats=34_000,
+                watcher=watcher,
+                network="offline",
+            )
+
+    # Late height H_fund + 25 (even with >= 135,000 sats & safety_margin=6) FAILS CLOSED by default!
+    good_coin = make_coin(135_000)
+    late_watcher = adaptor.FeeEscalationWatcher(True, h_fund + 25, 10)
+    with pytest.raises(ValueError, match="escalation cutoff"):
+        adaptor.validate_claim_fee_and_cutoff(
+            rate_sat_vb=10,
+            principal_sats=vault.principal_sats,
+            max_fee_sats=66_000,
+            min_net_sats=34_000,
+            btc_height=h_fund + 25,
+            funding_height=h_fund,
+            safety_margin=6,
+            fee_utxo=good_coin,
+            watcher=late_watcher,
+        )
+    with pytest.raises(ValueError, match="escalation cutoff"):
+        adaptor.build_claim(
+            vault,
+            x_witness,
+            y_sk,
+            good_coin,
+            fee_sk,
+            rate_sat_vb=10,
+            btc_height=h_fund + 25,
+            funding_height=h_fund,
+            safety_margin=6,
+            max_fee_sats=66_000,
+            min_net_sats=34_000,
+            watcher=late_watcher,
+            network="offline",
+        )
+
+    # Hardened 135,000-sat FeeUTXO at H_fund + 24 (cutoff = H_fund + 35 - 11 = H_fund + 24) PASSES by default!
+    ok_watcher = adaptor.FeeEscalationWatcher(True, h_fund + 24, 10)
+    fee_ok = adaptor.validate_claim_fee_and_cutoff(
+        rate_sat_vb=10,
+        principal_sats=vault.principal_sats,
+        max_fee_sats=66_000,
+        min_net_sats=34_000,
+        btc_height=h_fund + 24,
+        funding_height=h_fund,
+        safety_margin=11,
+        fee_utxo=good_coin,
+        watcher=ok_watcher,
+    )
+    assert fee_ok == 2_620
+    spend_ok = adaptor.build_claim(
+        vault,
+        x_witness,
+        y_sk,
+        good_coin,
+        fee_sk,
+        rate_sat_vb=10,
+        btc_height=h_fund + 24,
+        funding_height=h_fund,
+        safety_margin=11,
+        max_fee_sats=66_000,
+        min_net_sats=34_000,
+        watcher=ok_watcher,
+        network="offline",
+    )
+    assert spend_ok.vbytes == 262 and spend_ok.fee_sats == 2_620

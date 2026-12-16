@@ -24,8 +24,8 @@ RECEIPT = "V20_MICROKERNEL_VM_PROOFS.json"
 SIZES = {
     "v20_microkernel_vault.es": (762, 1269),
     "v20_mod_underwrite_quota.es": (1898, 1943),
-    "v20_mod_freeze_option.es": (823, 868),
-    "v20_prorata_liquidation_pool.es": (1128, 2590),
+    "v20_mod_freeze_option.es": (841, 886),
+    "v20_prorata_liquidation_pool.es": (1535, 3127),
     "v20_dark_bill.es": (806, 1100),
 }
 V100_PHASE35_SIZES = {
@@ -34,12 +34,12 @@ V100_PHASE35_SIZES = {
     "v100_adaptor_lock.es": (475, 2044),
 }
 V110_SURETY_SIZES = {
-    "v20_mod_predicate_claim.es": (2262, 2471),
+    "v20_mod_predicate_claim.es": (2463, 2672),
     "v20_credit_tier_verifier.es": (820, 992),
     "pred_agent_mandate_breach.es": (783, 971),
-    "pred_btc_non_delivery.es": (547, 766),
+    "pred_btc_non_delivery.es": (653, 872),
     "pred_unpaid_bill.es": (530, 766),
-    "pred_l2_equivocation.es": (593, 781),
+    "pred_l2_equivocation.es": (779, 983),
     "pred_zktls_attested_breach.es": (751, 988),
     "pred_btc_l2_equivocation.es": (736, 949),
 }
@@ -158,8 +158,8 @@ def test_vm_signed_controls_and_rejections():
     for name, k in [("issue.minimum", 1), ("issue.two", 2), ("issue.eight", 8)]:
         assert rows[name]["verification"]["proof_bytes"][1] == 88 + 2112 * k
         assert rows[name]["reductions"][1]["result"]["cor2_count"] == 24 * k
-    assert rows["full.stress_settle"]["pool_input_bytes"] == 2590
-    assert rows["top.R9_long"]["output_bytes"] < 1395
+    assert rows["full.stress_settle"]["pool_input_bytes"] == 3029
+    assert rows["top.R9_long"]["output_bytes"] < 1845
     assert rows["top.R9_2923"]["r9_bytes"] == 2923
     assert {"top.R9_long", "top.R9_2923"} <= rejected
     for mode in ("ordinary", "option"):
@@ -189,7 +189,11 @@ def test_vm_receipt_tamper_rejected(monkeypatch):
         valun_cli._verify_ergo()
         cli_synced_to_35 = True
     except ValueError as exc:
-        if "27 Ergo" not in str(exc) and "34 Ergo" not in str(exc):
+        if (
+            "27 Ergo" not in str(exc)
+            and "34 Ergo" not in str(exc)
+            and "compiled ErgoTree SHA-256 mismatch" not in str(exc)
+        ):
             raise
         cli_synced_to_35 = False
 

@@ -1,5 +1,5 @@
 {
-  // Dispatch 1. Both branches create a fresh, empty pool. No note is spent.
+  // Dispatch 1. Both branches create a fresh, empty warrant-aware pool preserving Sidecar Slot 3.
   if (INPUTS.size == 3 && OUTPUTS.size == 3) {
   val a = INPUTS(0)
   val mod = OUTPUTS(1)
@@ -40,8 +40,9 @@
       out.R4[GroupElement].get == keys(2) &&
       out.R5[Coll[Long]].get == Coll(start,live,0L,m(0),flag) &&
       out.R6[Coll[GroupElement]].get.size == 0 &&
-      out.R7[Coll[Byte]].get == a.R8[Coll[Byte]].get && out.R8[Coll[Long]].get.size == 0 &&
-      out.bytes.size <= 1395 && out.bytes(off) == 5.toByte
+      out.R7[Coll[Byte]].get == a.R8[Coll[Byte]].get ++ a.R7[Coll[Byte]].get.slice(96, 128) &&
+      out.R8[Coll[Long]].get.size == 0 &&
+      out.bytes.size <= 1845 && out.bytes(off) == 5.toByte
     if (option) sigmaProp(ok) && (proveDlog(keys(1)) || proveDlog(keys(0)))
     else sigmaProp(ok)
   } else sigmaProp(false)

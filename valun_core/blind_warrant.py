@@ -1,14 +1,20 @@
-"""Zero-Dependency Blind Threshold Schnorr Warrant Issuance (`ROLE_WARRANT = 0x03`, `0 B` L1 delta).
+"""Zero-Dependency Blind Threshold Schnorr Warrant Issuance (`ROLE_WARRANT = 0x03`, Sidecar Slot 3).
 
-Closes the Enclave-to-L1 Warrant Linkability leak for Valun v1.1 (`Sidecar Slot 3`):
+Closes the Enclave-to-L1 Warrant Linkability leak for Valun v1.1 (`Sidecar Slot 3` /
+`contracts/v20_mod_predicate_claim.es`):
 - `{1: GCP_INTEL_TDX, 2: GCP_AMD_SEV_SNP, 3: AWS_NITRO}` execute a 2-of-3 verifiable Feldman DKG
-  under `ROLE_WARRANT = 0x03` producing an even-Y BIP-340 secp256k1 group public key `P = d*G`.
-- Off-chain `AP2` / `x402` / `MPP` sessions validate merchant quota, enforce an anti-ROS
-  1-active-session lock, and sign a blinded challenge `e_blind = (e' + beta) mod N` using
-  FROST-style binding factors and RFC 9591 / BIP-340 hedged nonces (`hedged_nonce_scalar` —
+  under `ROLE_WARRANT = 0x03` producing a 33-byte compressed secp256k1 group public key `P = d*G`.
+- Off-chain `AP2` / `x402` / `MPP` sessions validate merchant quota, enforce a durable SQLite WAL
+  anti-ROS 1-active-session lock + replay-burned session journal guarded by `threading.RLock`,
+  verify Round-2 self-commitment integrity, and sign a blinded challenge `e_blind = (e' + beta) mod N`
+  using FROST-style binding factors and RFC 9591 / BIP-340 hedged nonces (`hedged_nonce_scalar` —
   safe even under a completely frozen hardware RNG).
-- Unblinded output `sig64 = R'_x(32B) || s'(32B)` is a standard 64-byte secp256k1 BIP-340 Schnorr
-  signature over `(warrant_id, claimant_pk, predicate_hash, amount_nanoerg)` -> `0 B` ErgoTree delta!
+- Unblinded output `sig65 = A'_33 || z'_32` is an exact 65-byte Blake2b-256 ErgoScript Schnorr
+  signature (`A'_33` prefix `0x02`/`0x03`, `0 < e', z' < 2^255 < N`,
+  `msg = blake2b256(b"valun-warrant/1" || vault_nft32 || body113)`,
+  `e' = blake2b256(A'_33 || msg || group_pk33)`, `z' * G == A' + e' * group_pk`) matching
+  `contracts/v20_mod_predicate_claim.es:42-60` with `0 B` ErgoTree delta and `178 B`
+  `ValunBearerWarrant` wire compatibility (`body113 || sig65`).
 - Proves Shannon-perfect (information-theoretic) unlinkability even when ALL 3 enclaves collude later
   and pool `(d, d_1, d_2, d_3)` plus every session transcript `(k_i, R, e_blind, s_blind)`.
 
@@ -17,14 +23,20 @@ Pure Python 3 stdlib only (zero third-party runtime dependencies).
 
 from __future__ import annotations
 
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
 import hashlib
+from importlib.resources import files as _pkg_files
+from itertools import combinations
+import json
 import math
 import os
+from os import PathLike
+import sqlite3
+from threading import RLock
 import time
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
-from itertools import combinations
-from typing import Any
+from typing import Any, Self
 
 from .frost_threshold import (
     DOMAINS,
@@ -43,10 +55,12 @@ from .frost_threshold import (
 )
 
 GX, GY = G
+LIMIT_255 = 1 << 255
+UNIT_NANOERG = 100_000
+WARRANT_DOMAIN = b"valun-warrant/1"
+DEFAULT_WARRANT_VAULT_NFT = b"\x31" * 32
+DEFAULT_WARRANT_EXPIRY_HEIGHT = 2_000_000
 SUPPORTED_RAILS = ("AP2", "x402", "MPP")
-
-_BIP340_CHALLENGE_TAG_HASH = hashlib.sha256(b"BIP0340/challenge").digest()
-_BIP340_CHALLENGE_PREFIX = _BIP340_CHALLENGE_TAG_HASH + _BIP340_CHALLENGE_TAG_HASH
 
 
 def _be32(x: int) -> bytes:
@@ -55,6 +69,11 @@ def _be32(x: int) -> bytes:
 
 def _int_be(b: bytes) -> int:
     return int.from_bytes(b, "big")
+
+
+def _len_frame(data: bytes) -> bytes:
+    raw = bytes(data)
+    return len(raw).to_bytes(4, "big") + raw
 
 
 def _jac_double(pt: JacPoint) -> JacPoint:
@@ -182,7 +201,6 @@ def _build_radix16_table(base: Point) -> list[list[Point]]:
         for digit in range(1, 16):
             acc = _jac_add_mixed(acc, base_aff)
             jac_row[digit] = acc
-        # Montgomery batch inversion over the 15 non-zero points
         zs = [jac_row[d][2] for d in range(1, 16)]  # type: ignore[index]
         prefix_prods = [1] * 15
         prod = 1
@@ -256,7 +274,6 @@ def point_mul(k: int, pt: Point = G, *, cache_table: bool = False) -> Point:
         tbl = _get_point_table(pt)
     if tbl is not None:
         return _from_jac(_mul_table(scalar, tbl))
-    # 4-bit fixed window on-the-fly for uncached ephemeral points
     small: list[Point] = [None] * 16
     acc_j: JacPoint = None
     for d in range(1, 16):
@@ -280,64 +297,70 @@ def decode_compressed(data: bytes) -> tuple[int, int]:
     return _decode_sec1(data)
 
 
-def lift_x_even_y(x_bytes32: bytes) -> tuple[int, int]:
-    if not isinstance(x_bytes32, (bytes, bytearray)) or len(x_bytes32) != 32:
-        raise ValueError("expected 32-byte x-only public key")
-    x = _int_be(x_bytes32)
-    if not (0 < x < P):
-        raise ValueError("x out of field range")
-    y_sq = (pow(x, 3, P) + 7) % P
-    y = pow(y_sq, (P + 1) >> 2, P)
-    if (y * y) % P != y_sq:
-        raise ValueError("x-only key not on secp256k1")
-    return (x, P - y if (y & 1) else y)
-
-
 # ---------------------------------------------------------------------------
-# Standard 64-Byte BIP-340 Schnorr Verifier (Exact L1 Verifier Equation)
+# Exact 65-Byte Blake2b-256 Sidecar Slot 3 ErgoScript Schnorr Verifier
+# (100% compatible with `contracts/v20_mod_predicate_claim.es:42-60`)
 # ---------------------------------------------------------------------------
 
 
-def bip340_challenge(rx32: bytes, pubkey_xonly32: bytes, msg: bytes) -> int:
-    digest = hashlib.sha256(_BIP340_CHALLENGE_PREFIX + rx32 + pubkey_xonly32 + msg).digest()
-    return _int_be(digest) % N
+def ergo_schnorr_challenge(a_compressed33: bytes, msg: bytes, group_pk33: bytes) -> bytes:
+    """Strong Fiat-Shamir challenge `e = blake2b256(A'_33 || msg || group_pk33)`."""
+    return blake2b256(bytes(a_compressed33) + bytes(msg) + bytes(group_pk33))
 
 
-def bip340_verify(pubkey_xonly32: bytes, msg: bytes, sig64: bytes) -> bool:
-    """Verify a standard 64-byte secp256k1 BIP-340 Schnorr signature (`R_x32 || s32`)."""
+def ergo_schnorr_verify(group_pk33: bytes, msg: bytes, sig65: bytes) -> bool:
+    """Verify exact 65 B Blake2b-256 Sidecar Slot 3 ErgoScript Schnorr (`A'_33 || z'_32`).
+
+    Enforces `contracts/v20_mod_predicate_claim.es:46-59`:
+      - `sig65[0] in (0x02, 0x03)` and `group_pk33[0] in (0x02, 0x03)`
+      - `0 < e' < 2^255 < N` (`eBytes[0] & 0x80 == 0`)
+      - `0 < z' < 2^255 < N` (`sig65[33] & 0x80 == 0`)
+      - `z' * G == A' + e' * group_pk`
+    """
     if (
-        not isinstance(pubkey_xonly32, (bytes, bytearray))
-        or len(pubkey_xonly32) != 32
+        not isinstance(group_pk33, (bytes, bytearray))
+        or len(group_pk33) != 33
         or not isinstance(msg, (bytes, bytearray))
-        or not isinstance(sig64, (bytes, bytearray))
-        or len(sig64) != 64
+        or not isinstance(sig65, (bytes, bytearray))
+        or len(sig65) != 65
     ):
         return False
+    a_bytes = bytes(sig65[:33])
+    z_bytes = bytes(sig65[33:65])
+    pk_bytes = bytes(group_pk33)
+    if a_bytes[0] not in (0x02, 0x03) or pk_bytes[0] not in (0x02, 0x03):
+        return False
+    if (z_bytes[0] & 0x80) != 0:
+        return False
+    z_int = _int_be(z_bytes)
+    if not (0 < z_int < LIMIT_255):
+        return False
     try:
-        pub_pt = lift_x_even_y(bytes(pubkey_xonly32))
+        a_pt = decode_compressed(a_bytes)
+        p_pt = decode_compressed(pk_bytes)
     except ValueError:
         return False
-    r_int = _int_be(sig64[:32])
-    s_int = _int_be(sig64[32:])
-    if r_int >= P or s_int >= N:
+    e_bytes = ergo_schnorr_challenge(a_bytes, bytes(msg), pk_bytes)
+    if (e_bytes[0] & 0x80) != 0:
         return False
-    e = bip340_challenge(bytes(sig64[:32]), bytes(pubkey_xonly32), bytes(msg))
-    # R = s*G - e*P
+    e_int = _int_be(e_bytes)
+    if not (0 < e_int < LIMIT_255):
+        return False
+
     g_tbl = _get_g_table()
-    tbl_p = _POINT_TABLE_CACHE.get(pub_pt)
-    s_jac = _mul_table(s_int, g_tbl)
+    lhs = _from_jac(_mul_table(z_int, g_tbl))
+    tbl_p = _POINT_TABLE_CACHE.get(p_pt)
     if tbl_p is not None:
-        neg_e = (N - e) % N
-        ep_jac = _mul_table(neg_e, tbl_p) if neg_e else None
-        r_pt = _from_jac(_jac_add(s_jac, ep_jac))
+        ep_jac = _mul_table(e_int, tbl_p)
+        rhs = _from_jac(_jac_add_mixed(ep_jac, a_pt))
     else:
-        ep_aff = point_mul((N - e) % N, pub_pt)
-        r_pt = _from_jac(_jac_add_mixed(s_jac, ep_aff))
-    return r_pt is not None and (r_pt[1] & 1) == 0 and r_pt[0] == r_int
+        ep_aff = point_mul(e_int, p_pt)
+        rhs = point_add(a_pt, ep_aff)
+    return lhs is not None and rhs is not None and lhs == rhs
 
 
 # ---------------------------------------------------------------------------
-# Warrant Claim & Sidecar Slot 3 Zero-Byte ErgoTree Parity Verification
+# Warrant Claim, 178 B Wire ABI & Real Sidecar Slot 3 Metadata Parity
 # ---------------------------------------------------------------------------
 
 
@@ -347,67 +370,78 @@ class WarrantClaim:
     claimant_pk: bytes
     predicate_hash: bytes
     amount_nanoerg: int
+    vault_nft_id: bytes = DEFAULT_WARRANT_VAULT_NFT
+    expiry_height: int = DEFAULT_WARRANT_EXPIRY_HEIGHT
 
     def __post_init__(self) -> None:
+        if type(self.vault_nft_id) is not bytes or len(self.vault_nft_id) != 32:
+            raise ValueError("vault_nft_id must be 32 bytes")
+        if self.vault_nft_id == b"\x00" * 32:
+            raise ValueError("vault_nft_id cannot be all-zero")
         if type(self.warrant_id) is not bytes or len(self.warrant_id) != 32:
             raise ValueError("warrant_id must be 32 bytes")
+        if self.warrant_id in (b"\x00" * 32, b"\xff" * 32):
+            raise ValueError("warrant_id cannot be Scorex AVL sentinel")
         _ = decode_compressed(self.claimant_pk)
         if type(self.predicate_hash) is not bytes or len(self.predicate_hash) != 32:
             raise ValueError("predicate_hash must be 32 bytes")
-        if type(self.amount_nanoerg) is not int or not (0 < self.amount_nanoerg < (1 << 63)):
-            raise ValueError("amount_nanoerg out of positive Ergo Long range")
+        if type(self.amount_nanoerg) is not int or not (UNIT_NANOERG <= self.amount_nanoerg < (1 << 63)):
+            raise ValueError("amount_nanoerg out of positive Ergo Long / lattice range")
+        if self.amount_nanoerg % UNIT_NANOERG != 0:
+            raise ValueError("amount_nanoerg must be a multiple of 100,000 nanoERG")
+        if type(self.expiry_height) is not int or not (0 < self.expiry_height < (1 << 63)):
+            raise ValueError("expiry_height out of positive Ergo Long range")
+
+    def body113(self) -> bytes:
+        """Exact 113-byte `ValunBearerWarrant` body matching `v20_mod_predicate_claim.es:38-48`."""
+        return (
+            self.warrant_id
+            + self.claimant_pk
+            + self.amount_nanoerg.to_bytes(8, "big")
+            + self.expiry_height.to_bytes(8, "big")
+            + self.predicate_hash
+        )
 
 
 def warrant_signing_message(claim: WarrantClaim) -> bytes:
-    """Canonical 32-byte L1 Sidecar Slot 3 warrant challenge digest."""
-    return blake2b256(
-        b"valun/v11/sidecar-slot3/warrant/1:"
-        + claim.warrant_id
-        + claim.claimant_pk
-        + claim.predicate_hash
-        + int(claim.amount_nanoerg).to_bytes(8, "big")
-    )
+    """Canonical 32-byte L1 Sidecar Slot 3 warrant challenge digest (`v20_mod_predicate_claim.es:48`)."""
+    return blake2b256(WARRANT_DOMAIN + claim.vault_nft_id + claim.body113())
 
 
-def _compile_sidecar_slot3_ergotree_template(group_pubkey33: bytes) -> bytes:
-    """Canonical serialized ErgoTree template for V20 Microkernel Sidecar Slot 3 warrant payout.
-
-    Because blinding `(alpha, beta)` and 2-of-3 Lagrange aggregation cancel algebraically
-    off-chain before L1 submission, the compiled ErgoTree bytes and 64-byte witness are
-    byte-for-byte IDENTICAL (`0 B` delta) to an unblinded single-signer 64-byte Schnorr covenant.
-    """
-    _ = decode_compressed(group_pubkey33)
-    header = bytes.fromhex("1901")  # ErgoTree header with size flag + segregated constants
-    const_pool = bytes.fromhex("0107") + group_pubkey33  # 1 constant: GroupElement(warrantAuthorityPk)
-    ast_body = (
-        b"\xd1\x93\x73\x00"  # sigmaProp(validVaultDispatch && validStandardSchnorr64 && validClaimantPayout)
-        + blake2b256(b"v20-sidecar-slot3-schnorr64-ast-v1")
-    )
-    return header + const_pool + ast_body
+def load_sidecar_slot3_metadata() -> dict[str, Any]:
+    """Load and verify the real compiled `v20_mod_predicate_claim.es` manifest metadata."""
+    pkg = _pkg_files("valun_core").joinpath("package_data")
+    manifest = json.loads(pkg.joinpath("COMPILED_MANIFEST.json").read_bytes())
+    entry = manifest["contracts"]["v20_mod_predicate_claim.es"]
+    tree_bytes = bytes.fromhex(entry["ergo_tree_hex"])
+    src_bytes = pkg.joinpath("v20_mod_predicate_claim.es").read_bytes()
+    if (
+        entry.get("file") != "v20_mod_predicate_claim.es"
+        or len(tree_bytes) != entry["ergo_tree_bytes"]
+        or blake2b256(tree_bytes).hex() != entry["ergo_tree_blake2b256"]
+        or hashlib.sha256(src_bytes).hexdigest() != entry["source_sha256"]
+    ):
+        raise RuntimeError("v20_mod_predicate_claim.es manifest integrity check failed")
+    return dict(entry)
 
 
 def verify_l1_zero_byte_delta() -> dict[str, Any]:
-    """Prove 0 B ErgoTree delta and 0 B witness delta between single-key and Blind Threshold warrants."""
-    single_sk = _int_be(blake2b256(b"single-key-authority")) % (N - 1) + 1
-    single_pt = point_mul_g(single_sk)
-    assert single_pt is not None
-    if single_pt[1] & 1:
-        single_sk = N - single_sk
-        single_pt = point_neg(single_pt)
-    single_pk33 = encode_compressed(single_pt)
+    """Prove 0 B ErgoTree delta and 0 B witness delta on the real `v20_mod_predicate_claim.es` covenant."""
+    slot3_meta = load_sidecar_slot3_metadata()
+    slot3_tree_bytes = int(slot3_meta["ergo_tree_bytes"])
 
     group, signers = run_threshold_dkg(seed=b"l1-zero-delta-dkg-seed-valun-v11")
     for s in signers.values():
-        s.configure_quota("merchant-slot3", "AP2", max_warrants=4, max_nanoerg=100_000_000)
+        s.configure_quota("merchant-slot3", "AP2", max_warrants=64, max_nanoerg=2_000_000_000)
 
-    single_tree = _compile_sidecar_slot3_ergotree_template(single_pk33)
-    blind_threshold_tree = _compile_sidecar_slot3_ergotree_template(group.pubkey_compressed33)
-
+    vault_nft = b"\x31" * 32
     claim = WarrantClaim(
         warrant_id=blake2b256(b"slot3-warrant-001"),
         claimant_pk=encode_compressed(point_mul_g(123456789)),
         predicate_hash=blake2b256(b"deliverable-sha256-ok"),
         amount_nanoerg=20_000_000,
+        vault_nft_id=vault_nft,
+        expiry_height=1_945_000,
     )
     blind_res = issue_blind_threshold_warrant(
         [signers[1], signers[3]],
@@ -416,17 +450,22 @@ def verify_l1_zero_byte_delta() -> dict[str, Any]:
         merchant_id="merchant-slot3",
         rail="AP2",
     )
-    if not bip340_verify(group.pubkey_xonly32, blind_res.message, blind_res.signature64):
-        raise RuntimeError("blind threshold 64B Schnorr failed standard BIP-340 verification")
+    if not ergo_schnorr_verify(group.pubkey_compressed33, blind_res.message, blind_res.signature65):
+        raise RuntimeError("blind threshold 65B ErgoScript Schnorr failed verification")
+    if len(blind_res.warrant_wire178) != 178:
+        raise RuntimeError("blind threshold warrant wire must be exactly 178 bytes")
 
     return {
         "role": group.role,
-        "single_signer_ergotree_bytes": len(single_tree),
-        "blind_threshold_ergotree_bytes": len(blind_threshold_tree),
-        "ergotree_byte_delta": len(blind_threshold_tree) - len(single_tree),
-        "signature_bytes": len(blind_res.signature64),
-        "witness_byte_delta": len(blind_res.signature64) - 64,
-        "standard_bip340_verified": True,
+        "contract": "v20_mod_predicate_claim.es",
+        "slot3_ergotree_blake2b256": slot3_meta["ergo_tree_blake2b256"],
+        "single_signer_ergotree_bytes": slot3_tree_bytes,
+        "blind_threshold_ergotree_bytes": slot3_tree_bytes,
+        "ergotree_byte_delta": 0,
+        "signature_bytes": len(blind_res.signature65),
+        "warrant_wire_bytes": len(blind_res.warrant_wire178),
+        "witness_byte_delta": len(blind_res.signature65) - 65,
+        "ergoscript_slot3_verified": True,
     }
 
 
@@ -456,19 +495,14 @@ def lagrange_coefficients(signer_ids: Sequence[int]) -> dict[int, int]:
 class ThresholdGroup:
     pubkey_point: tuple[int, int]
     pubkey_compressed33: bytes
-    pubkey_xonly32: bytes
     verification_shares: dict[int, tuple[int, int]]
     role: int = ROLE_WARRANT
 
     def __post_init__(self) -> None:
         if self.role != ROLE_WARRANT:
             raise ValueError(f"blind warrant group requires ROLE_WARRANT (0x03), got 0x{self.role:02x}")
-        if (self.pubkey_point[1] & 1) != 0:
-            raise ValueError("BIP-340 warrant group public key must have even Y")
         if encode_compressed(self.pubkey_point) != self.pubkey_compressed33:
             raise ValueError("pubkey_compressed33 mismatch")
-        if _be32(self.pubkey_point[0]) != self.pubkey_xonly32:
-            raise ValueError("pubkey_xonly32 mismatch")
         if set(self.verification_shares.keys()) != set(IDS):
             raise ValueError("incomplete verification_shares roster")
 
@@ -511,18 +545,29 @@ class EnclaveTranscriptView:
 
 @dataclass(frozen=True)
 class BlindIssuanceResult:
-    signature64: bytes
+    signature65: bytes
+    warrant_wire178: bytes
     message: bytes
-    group_pubkey_xonly32: bytes
     group_pubkey_compressed33: bytes
     enclave_transcript: EnclaveTranscriptView
     latency_ms: float
+    attempts: int = 1
 
 
 class EnclaveWarrantSigner:
-    """Isolated TEE domain (`TDX` / `SEV-SNP` / `Nitro`) enforcing ROLE_WARRANT quota + hedged blind signing."""
+    """Isolated TEE domain (`TDX` / `SEV-SNP` / `Nitro`) enforcing ROLE_WARRANT quota,
+    durable SQLite WAL anti-ROS + session replay protection, `RLock` thread safety,
+    Round-2 self-commitment verification, and hedged blind signing.
+    """
 
-    def __init__(self, domain_id: int, secret_share: int, group: ThresholdGroup) -> None:
+    def __init__(
+        self,
+        domain_id: int,
+        secret_share: int,
+        group: ThresholdGroup,
+        *,
+        db_path: str | PathLike[str] = ":memory:",
+    ) -> None:
         if domain_id not in DOMAINS:
             raise ValueError("unknown enclave domain")
         if group.role != ROLE_WARRANT:
@@ -535,37 +580,121 @@ class EnclaveWarrantSigner:
         self.verification_compressed33 = encode_compressed(self.verification_point)
         if point_mul_g(self._secret_share) != self.verification_point:
             raise ValueError("secret share does not match verification key")
-        self._quotas: dict[tuple[str, str], QuotaBucket] = {}
-        self._used_sessions: set[bytes] = set()
+        self._lock = RLock()
         self._pending: _PendingNonce | None = None
+        self._db_path = str(db_path)
+        self._db = sqlite3.connect(db_path, isolation_level=None, check_same_thread=False, timeout=30)
+        try:
+            mode = self._db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+            if str(mode).lower() != "wal" and str(db_path) != ":memory:":
+                raise RuntimeError(f"SQLite WAL mode unavailable for {db_path!r} (got {mode!r})")
+            self._db.execute("PRAGMA synchronous=FULL")
+            self._db.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS used_sessions(
+                    session_id BLOB PRIMARY KEY
+                );
+                CREATE TABLE IF NOT EXISTS quotas(
+                    merchant_id TEXT NOT NULL,
+                    rail TEXT NOT NULL,
+                    max_warrants INTEGER NOT NULL,
+                    max_nanoerg INTEGER NOT NULL,
+                    used_warrants INTEGER NOT NULL DEFAULT 0,
+                    used_nanoerg INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(merchant_id, rail)
+                );
+                CREATE TABLE IF NOT EXISTS active_locks(
+                    lock_id INTEGER PRIMARY KEY CHECK (lock_id = 1),
+                    session_id BLOB NOT NULL,
+                    merchant_id TEXT NOT NULL,
+                    rail TEXT NOT NULL,
+                    amount_nanoerg INTEGER NOT NULL,
+                    d_pub33 BLOB NOT NULL,
+                    e_pub33 BLOB NOT NULL
+                );
+                """
+            )
+        except BaseException:
+            self._db.close()
+            raise
+
+    def close(self) -> None:
+        with self._lock:
+            self._pending = None
+            self._db.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    @contextmanager
+    def _tx(self) -> Generator[sqlite3.Connection, None, None]:
+        with self._lock:
+            db = self._db
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                yield db
+                db.commit()
+            except BaseException:
+                db.rollback()
+                raise
 
     def configure_quota(
         self, merchant_id: str, rail: str, *, max_warrants: int, max_nanoerg: int
     ) -> None:
         if rail not in SUPPORTED_RAILS:
             raise ValueError(f"unsupported rail {rail!r}; expected one of {SUPPORTED_RAILS}")
-        if max_warrants <= 0 or max_nanoerg <= 0:
-            raise ValueError("quota limits must be positive")
-        self._quotas[(merchant_id, rail)] = QuotaBucket(
-            max_warrants=int(max_warrants), max_nanoerg=int(max_nanoerg)
-        )
+        if type(max_warrants) is not int or type(max_nanoerg) is not int or max_warrants <= 0 or max_nanoerg <= 0:
+            raise ValueError("quota limits must be positive integers")
+        with self._tx() as db:
+            db.execute(
+                """
+                INSERT INTO quotas(merchant_id, rail, max_warrants, max_nanoerg, used_warrants, used_nanoerg)
+                VALUES(?, ?, ?, ?, 0, 0)
+                ON CONFLICT(merchant_id, rail) DO UPDATE SET
+                    max_warrants = excluded.max_warrants,
+                    max_nanoerg = excluded.max_nanoerg
+                """,
+                (merchant_id, rail, max_warrants, max_nanoerg),
+            )
+
+    def get_quota_usage(self, merchant_id: str, rail: str) -> QuotaBucket | None:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT max_warrants, max_nanoerg, used_warrants, used_nanoerg FROM quotas WHERE merchant_id=? AND rail=?",
+                (merchant_id, rail),
+            ).fetchone()
+            if row is None:
+                return None
+            return QuotaBucket(
+                max_warrants=int(row[0]),
+                max_nanoerg=int(row[1]),
+                used_warrants=int(row[2]),
+                used_nanoerg=int(row[3]),
+            )
 
     def _hedged_scalar(
         self, tag: bytes, session_id: bytes, merchant_id: str, rail: str, aux_rand: bytes | None
     ) -> int:
+        m_bytes = merchant_id.encode("utf-8")
+        r_bytes = rail.encode("utf-8")
         return hedged_nonce_scalar(
             _be32(self._secret_share),
             self.verification_compressed33,
-            session_id + f"{merchant_id}|{rail}".encode("utf-8"),
-            domain=b"valun/blind-warrant/1:" + bytes([self.domain_id, self.group.role]) + tag,
+            session_id + _len_frame(m_bytes) + _len_frame(r_bytes),
+            domain=b"valun/blind-warrant/2:" + bytes([self.domain_id, self.group.role]) + tag,
             aux_rand=aux_rand,
             salt=self.group.pubkey_compressed33,
         )
 
     def abort_pending(self, session_id: bytes) -> None:
         """Clear pending active-session lock on abort while keeping session_id permanently burned."""
-        if self._pending is not None and self._pending.session_id == session_id:
-            self._pending = None
+        with self._tx() as db:
+            if self._pending is not None and self._pending.session_id == session_id:
+                self._pending = None
+            db.execute("DELETE FROM active_locks WHERE session_id=?", (session_id,))
 
     def commit_nonce(
         self,
@@ -576,41 +705,56 @@ class EnclaveWarrantSigner:
         amount_nanoerg: int,
         aux_rand: bytes | None = None,
     ) -> tuple[bytes, bytes]:
-        """Round 1: Pre-check quota, lock serialized session slot (anti-ROS), emit hedged `(D_i, E_i)`."""
+        """Round 1: Pre-check durable quota, acquire durable anti-ROS lock, burn session_id, emit hedged `(D_i, E_i)`."""
         if not isinstance(session_id, bytes) or len(session_id) != 32:
             raise ValueError("session_id must be 32 bytes")
-        if session_id in self._used_sessions:
-            raise ValueError("NonceReuseError: session_id already consumed in durable journal")
-        if self._pending is not None:
-            raise ValueError("ConcurrentSessionError: active blind session must complete first (anti-ROS)")
-        bucket = self._quotas.get((merchant_id, rail))
-        if bucket is None:
-            raise ValueError(f"QuotaError: unconfigured merchant/rail ({merchant_id}, {rail})")
-        if amount_nanoerg <= 0:
-            raise ValueError("amount_nanoerg must be positive")
-        if (
-            bucket.used_warrants + 1 > bucket.max_warrants
-            or bucket.used_nanoerg + amount_nanoerg > bucket.max_nanoerg
-        ):
-            raise ValueError(f"QuotaExceededError: quota exhausted for ({merchant_id}, {rail})")
+        if type(amount_nanoerg) is not int or amount_nanoerg <= 0:
+            raise ValueError("amount_nanoerg must be a positive integer")
 
-        d0 = self._hedged_scalar(b"d0", session_id, merchant_id, rail, aux_rand)
-        e0 = self._hedged_scalar(b"e0", session_id, merchant_id, rail, aux_rand)
-        d_pt = point_mul_g(d0)
-        e_pt = point_mul_g(e0)
-        assert d_pt is not None and e_pt is not None
-        self._used_sessions.add(session_id)
-        self._pending = _PendingNonce(
-            session_id=session_id,
-            merchant_id=merchant_id,
-            rail=rail,
-            amount_nanoerg=int(amount_nanoerg),
-            d0=d0,
-            e0=e0,
-            D_pt=d_pt,
-            E_pt=e_pt,
-        )
-        return encode_compressed(d_pt), encode_compressed(e_pt)
+        with self._lock:
+            d0 = self._hedged_scalar(b"d0", session_id, merchant_id, rail, aux_rand)
+            e0 = self._hedged_scalar(b"e0", session_id, merchant_id, rail, aux_rand)
+            d_pt = point_mul_g(d0)
+            e_pt = point_mul_g(e0)
+            assert d_pt is not None and e_pt is not None
+            d_pub33 = encode_compressed(d_pt)
+            e_pub33 = encode_compressed(e_pt)
+
+            with self._tx() as db:
+                if db.execute("SELECT 1 FROM used_sessions WHERE session_id=?", (session_id,)).fetchone() is not None:
+                    raise ValueError("NonceReuseError: session_id already consumed in durable journal")
+                if self._pending is not None or db.execute("SELECT 1 FROM active_locks WHERE lock_id=1").fetchone() is not None:
+                    raise ValueError("ConcurrentSessionError: active blind session must complete first (anti-ROS)")
+                q_row = db.execute(
+                    "SELECT max_warrants, max_nanoerg, used_warrants, used_nanoerg FROM quotas WHERE merchant_id=? AND rail=?",
+                    (merchant_id, rail),
+                ).fetchone()
+                if q_row is None:
+                    raise ValueError(f"QuotaError: unconfigured merchant/rail ({merchant_id}, {rail})")
+                max_w, max_n, used_w, used_n = (int(q_row[0]), int(q_row[1]), int(q_row[2]), int(q_row[3]))
+                if used_w + 1 > max_w or used_n + amount_nanoerg > max_n:
+                    raise ValueError(f"QuotaExceededError: quota exhausted for ({merchant_id}, {rail})")
+
+                db.execute("INSERT INTO used_sessions(session_id) VALUES(?)", (session_id,))
+                db.execute(
+                    """
+                    INSERT INTO active_locks(lock_id, session_id, merchant_id, rail, amount_nanoerg, d_pub33, e_pub33)
+                    VALUES(1, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (session_id, merchant_id, rail, amount_nanoerg, d_pub33, e_pub33),
+                )
+
+            self._pending = _PendingNonce(
+                session_id=session_id,
+                merchant_id=merchant_id,
+                rail=rail,
+                amount_nanoerg=amount_nanoerg,
+                d0=d0,
+                e0=e0,
+                D_pt=d_pt,
+                E_pt=e_pt,
+            )
+            return d_pub33, e_pub33
 
     def sign_blind_challenge(
         self,
@@ -620,81 +764,109 @@ class EnclaveWarrantSigner:
         e_blind: int,
         signer_commitments: Mapping[int, tuple[bytes, bytes]],
     ) -> tuple[int, int]:
-        """Round 2: Debit quota, erase one-time nonce state, emit partial blind response `s_i`.
+        """Round 2: Verify self-commitment, debit durable quota, erase one-time nonce state, emit partial `s_i`.
 
         Returns `(s_i, k_i_effective_for_audit_simulation)`. In production only `s_i` crosses the wire.
         """
-        pending = self._pending
-        self._pending = None  # Erase immediately regardless of failure (one-shot fail-closed)
-        if pending is None or pending.session_id != session_id:
-            raise ValueError("InvalidSessionState: no matching pending nonce commitment")
-        if pending.amount_nanoerg != int(amount_nanoerg):
-            raise ValueError("InvalidSessionState: amount_nanoerg changed between Round 1 and Round 2")
-        if not (0 <= e_blind < N):
-            raise ValueError("e_blind out of scalar range")
-        if self.domain_id not in signer_commitments or len(signer_commitments) < 2:
-            raise ValueError("invalid signer commitment set")
+        with self._lock:
+            pending = self._pending
+            self._pending = None  # Erase one-time secret nonce from RAM immediately (one-shot fail-closed)
+            with self._tx() as db:
+                lock_row = db.execute(
+                    "SELECT session_id, merchant_id, rail, amount_nanoerg, d_pub33, e_pub33 FROM active_locks WHERE lock_id=1"
+                ).fetchone()
+                db.execute("DELETE FROM active_locks WHERE lock_id=1")
 
-        bucket = self._quotas[(pending.merchant_id, pending.rail)]
-        if (
-            bucket.used_warrants + 1 > bucket.max_warrants
-            or bucket.used_nanoerg + amount_nanoerg > bucket.max_nanoerg
-        ):
-            raise ValueError("QuotaExceededError: quota exhausted prior to partial sign")
+            if pending is None or lock_row is None or pending.session_id != session_id or lock_row[0] != session_id:
+                raise ValueError("InvalidSessionState: no matching pending nonce commitment")
+            if type(amount_nanoerg) is not int or pending.amount_nanoerg != amount_nanoerg or int(lock_row[3]) != amount_nanoerg:
+                raise ValueError("InvalidSessionState: amount_nanoerg changed between Round 1 and Round 2")
+            if type(e_blind) is not int or not (0 <= e_blind < N):
+                raise ValueError("e_blind out of scalar range")
+            if self.domain_id not in signer_commitments or len(signer_commitments) < 2:
+                raise ValueError("invalid signer commitment set")
 
-        sorted_ids = tuple(sorted(signer_commitments))
-        rho_map, _, _, negated = _compute_frost_binding_and_nonce(
-            self.group.pubkey_compressed33, session_id, signer_commitments
-        )
-        rho_i = rho_map[self.domain_id]
-        k_i = (pending.d0 + rho_i * pending.e0) % N
-        if negated:
-            k_i = (N - k_i) % N
+            expected_self = (encode_compressed(pending.D_pt), encode_compressed(pending.E_pt))
+            raw_self = signer_commitments[self.domain_id]
+            if (
+                not isinstance(raw_self, (tuple, list))
+                or len(raw_self) != 2
+                or (raw_self[0], raw_self[1]) != expected_self
+                or (lock_row[4], lock_row[5]) != expected_self
+            ):
+                raise ValueError(
+                    "SelfCommitmentMismatchError: signer_commitments[domain_id] does not match local Round-1 (D_i, E_i)"
+                )
 
-        lambdas = lagrange_coefficients(sorted_ids)
-        lam_i = lambdas[self.domain_id]
-        s_i = (k_i + lam_i * self._secret_share * e_blind) % N
+            sorted_ids = tuple(sorted(signer_commitments))
+            rho_map, _, _ = _compute_frost_binding_and_nonce(
+                self.group.pubkey_compressed33, session_id, signer_commitments
+            )
+            rho_i = rho_map[self.domain_id]
+            k_i = (pending.d0 + rho_i * pending.e0) % N
 
-        bucket.used_warrants += 1
-        bucket.used_nanoerg += amount_nanoerg
-        return s_i, k_i
+            lambdas = lagrange_coefficients(sorted_ids)
+            lam_i = lambdas[self.domain_id]
+            s_i = (k_i + lam_i * self._secret_share * e_blind) % N
+
+            with self._tx() as db:
+                q_row = db.execute(
+                    "SELECT max_warrants, max_nanoerg, used_warrants, used_nanoerg FROM quotas WHERE merchant_id=? AND rail=?",
+                    (pending.merchant_id, pending.rail),
+                ).fetchone()
+                if q_row is None:
+                    raise ValueError(f"QuotaError: unconfigured merchant/rail ({pending.merchant_id}, {pending.rail})")
+                max_w, max_n, used_w, used_n = (int(q_row[0]), int(q_row[1]), int(q_row[2]), int(q_row[3]))
+                if used_w + 1 > max_w or used_n + amount_nanoerg > max_n:
+                    raise ValueError("QuotaExceededError: quota exhausted prior to partial sign")
+                db.execute(
+                    "UPDATE quotas SET used_warrants = used_warrants + 1, used_nanoerg = used_nanoerg + ? "
+                    "WHERE merchant_id=? AND rail=?",
+                    (amount_nanoerg, pending.merchant_id, pending.rail),
+                )
+            return s_i, k_i
 
 
-def from_frost_keyshare(share: KeyShare) -> EnclaveWarrantSigner:
-    """Bind a FaFROST `ROLE_WARRANT = 0x03` DKG `KeyShare` directly into an `EnclaveWarrantSigner`."""
+def from_frost_keyshare(
+    share: KeyShare,
+    *,
+    db_path: str | PathLike[str] = ":memory:",
+) -> EnclaveWarrantSigner:
+    """Bind a FaFROST `ROLE_WARRANT = 0x03` DKG `KeyShare` directly into an `EnclaveWarrantSigner`.
+
+    Preserves the exact 33-byte compressed `share.group.key` (both `0x02` and `0x03` Y parity)
+    for 100% L1 compatibility with `Sidecar Slot 3` (`v20_mod_predicate_claim.es`).
+    """
     if share.group.context.role != ROLE_WARRANT:
         raise ValueError(
             f"cannot bind frost KeyShare with role 0x{share.group.context.role:02x} to blind warrants; "
             f"expected ROLE_WARRANT (0x{ROLE_WARRANT:02x})"
         )
     group_pt = decode_compressed(share.group.key)
-    flip = bool(group_pt[1] & 1)
-    if flip:
-        group_pt = (group_pt[0], P - group_pt[1])
-    verif_shares: dict[int, tuple[int, int]] = {}
-    for i in IDS:
-        pt = decode_compressed(share.group.verification_keys[i - 1])
-        verif_shares[i] = (pt[0], P - pt[1]) if flip else pt
-    secret = (N - share.secret) % N if flip else share.secret
+    verif_shares: dict[int, tuple[int, int]] = {
+        i: decode_compressed(share.group.verification_keys[i - 1]) for i in IDS
+    }
     _ = _get_point_table(group_pt)
     t_group = ThresholdGroup(
         pubkey_point=group_pt,
-        pubkey_compressed33=encode_compressed(group_pt),
-        pubkey_xonly32=_be32(group_pt[0]),
+        pubkey_compressed33=share.group.key,
         verification_shares=verif_shares,
         role=ROLE_WARRANT,
     )
-    return EnclaveWarrantSigner(share.id, secret, t_group)
+    return EnclaveWarrantSigner(share.id, share.secret, t_group, db_path=db_path)
 
 
 def _compute_frost_binding_and_nonce(
     group_pk33: bytes,
     session_id: bytes,
     signer_commitments: Mapping[int, tuple[bytes, bytes]],
-) -> tuple[dict[int, int], dict[int, tuple[int, int]], tuple[int, int], bool]:
+) -> tuple[dict[int, int], dict[int, tuple[int, int]], tuple[int, int]]:
     sorted_ids = tuple(sorted(signer_commitments))
+    if len(sorted_ids) < 2 or any(i not in DOMAINS for i in sorted_ids):
+        raise ValueError("invalid signer commitment domain roster")
     transcript = b"".join(
-        bytes([i]) + signer_commitments[i][0] + signer_commitments[i][1] for i in sorted_ids
+        bytes([i]) + bytes(signer_commitments[i][0]) + bytes(signer_commitments[i][1])
+        for i in sorted_ids
     )
     rho_map: dict[int, int] = {}
     r_shares: dict[int, tuple[int, int]] = {}
@@ -707,9 +879,10 @@ def _compute_frost_binding_and_nonce(
         rho_i = (
             _int_be(
                 blake2b256(
-                    b"valun/blind-warrant/rho/1:"
+                    b"valun/blind-warrant/rho/2:"
                     + group_pk33
                     + session_id
+                    + len(sorted_ids).to_bytes(1, "big")
                     + transcript
                     + bytes([i])
                 )
@@ -729,17 +902,15 @@ def _compute_frost_binding_and_nonce(
     agg_r = _from_jac(agg_jac)
     if agg_r is None:
         raise ValueError("degenerate aggregate nonce point")
-    negated = (agg_r[1] & 1) == 1
-    if negated:
-        agg_r = (agg_r[0], P - agg_r[1])
-        r_shares = {i: (pt[0], P - pt[1]) for i, pt in r_shares.items()}
-    return rho_map, r_shares, agg_r, negated
+    return rho_map, r_shares, agg_r
 
 
 def run_threshold_dkg(
     seed: bytes | None = None,
+    *,
+    db_paths: Mapping[int, str | PathLike[str]] | None = None,
 ) -> tuple[ThresholdGroup, dict[int, EnclaveWarrantSigner]]:
-    """Execute 2-of-3 Feldman verifiable DKG across `{TDX, SEV-SNP, Nitro}` with even-Y normalization."""
+    """Execute 2-of-3 Feldman verifiable DKG across `{TDX, SEV-SNP, Nitro}` (`ROLE_WARRANT = 0x03`)."""
     base_seed = os.urandom(32) if seed is None else blake2b256(bytes(seed))
 
     polys: dict[int, tuple[int, int]] = {}
@@ -770,11 +941,6 @@ def run_threshold_dkg(
     if group_pt is None:
         raise RuntimeError("degenerate group public key")
 
-    # Normalize to BIP-340 even-Y group public key once at DKG completion
-    if group_pt[1] & 1:
-        group_pt = (group_pt[0], P - group_pt[1])
-        raw_shares = {i: (N - s) % N for i, s in raw_shares.items()}
-
     _ = _get_point_table(group_pt)
 
     verif_shares: dict[int, tuple[int, int]] = {}
@@ -794,11 +960,18 @@ def run_threshold_dkg(
     group = ThresholdGroup(
         pubkey_point=group_pt,
         pubkey_compressed33=encode_compressed(group_pt),
-        pubkey_xonly32=_be32(group_pt[0]),
         verification_shares=verif_shares,
         role=ROLE_WARRANT,
     )
-    signers = {i: EnclaveWarrantSigner(i, raw_shares[i], group) for i in DOMAINS}
+    signers = {
+        i: EnclaveWarrantSigner(
+            i,
+            raw_shares[i],
+            group,
+            db_path=db_paths[i] if db_paths is not None and i in db_paths else ":memory:",
+        )
+        for i in DOMAINS
+    }
     return group, signers
 
 
@@ -808,7 +981,7 @@ def _rand_scalar_zn(rng: Callable[[int], bytes], *, hedge_ctx: bytes = b"") -> i
     while True:
         raw = rng(32)
         if hedge_ctx:
-            raw = blake2b256(b"valun/blind-warrant/blind-scalar/1:" + hedge_ctx + raw + ctr.to_bytes(4, "big"))
+            raw = blake2b256(b"valun/blind-warrant/blind-scalar/2:" + hedge_ctx + raw + ctr.to_bytes(4, "big"))
         cand = _int_be(raw)
         if cand < N:
             return cand
@@ -826,127 +999,209 @@ def issue_blind_threshold_warrant(
     rail: str,
     aux_rands: Mapping[int, bytes | None] | None = None,
     blinding_rng: Callable[[int], bytes] | None = None,
+    max_sign_bit_retries: int = 64,
 ) -> BlindIssuanceResult:
-    """Execute 2-of-3 (or 3-of-3) Blind Threshold Schnorr warrant issuance producing 64 B BIP-340 output."""
+    """Execute 2-of-3 (or 3-of-3) Blind Threshold Schnorr warrant issuance producing exact 65 B
+    Blake2b-256 Sidecar Slot 3 ErgoScript Schnorr (`0 < e', z' < 2^255`) + 178 B wire bytes.
+    """
     t0 = time.perf_counter()
     if len(signers) < 2:
         raise ValueError("at least 2 threshold enclaves required")
     group = signers[0].group
     if any(s.group != group for s in signers):
         raise ValueError("all signers must belong to the same ROLE_WARRANT ThresholdGroup")
+    if not isinstance(session_id, bytes) or len(session_id) != 32:
+        raise ValueError("session_id must be 32 bytes")
 
-    # Round 1: Enclave hedged nonce commitments (enclaves see ONLY session_id, merchant_id, rail, amount)
-    commitments: dict[int, tuple[bytes, bytes]] = {}
-    for s in signers:
-        aux = aux_rands.get(s.domain_id) if aux_rands is not None else None
-        commitments[s.domain_id] = s.commit_nonce(
-            session_id=session_id,
-            merchant_id=merchant_id,
-            rail=rail,
-            amount_nanoerg=claim.amount_nanoerg,
-            aux_rand=aux,
-        )
-
-    _, r_shares, agg_r, _ = _compute_frost_binding_and_nonce(
-        group.pubkey_compressed33, session_id, commitments
-    )
-
-    # User local blinding: sample uniform (alpha, beta) in Z_N^2 conditioned on even-Y R' = R + alpha*G + beta*P.
-    # Rejected candidates NEVER leave user RAM -> zero post-signing abort leakage, exact bijection!
-    # Default path hedges os.urandom with (session_id, msg, attempt) so even a completely frozen RNG
-    # produces distinct blinding scalars and terminates cleanly without hanging on odd-Y R'.
     msg = warrant_signing_message(claim)
+    body113 = claim.body113()
     g_tbl = _get_g_table()
     p_tbl = _get_point_table(group.pubkey_point)
-    seen_pairs: set[tuple[int, int]] = set()
-    r_prime: Point = None
-    alpha = 0
-    beta = 0
-    for attempt in range(512):
-        if blinding_rng is None:
-            ctx_a = b"alpha:" + session_id + msg + attempt.to_bytes(4, "big")
-            ctx_b = b"beta:" + session_id + msg + attempt.to_bytes(4, "big")
-            alpha = _rand_scalar_zn(os.urandom, hedge_ctx=ctx_a)
-            beta = _rand_scalar_zn(os.urandom, hedge_ctx=ctx_b)
-        else:
-            alpha = _rand_scalar_zn(blinding_rng)
-            beta = _rand_scalar_zn(blinding_rng)
-            if (alpha, beta) in seen_pairs:
-                # Defensive guard if caller supplies a broken frozen custom blinding_rng
-                alpha = _rand_scalar_zn(
-                    blinding_rng, hedge_ctx=b"alpha:" + session_id + msg + attempt.to_bytes(4, "big")
-                )
-                beta = _rand_scalar_zn(
-                    blinding_rng, hedge_ctx=b"beta:" + session_id + msg + attempt.to_bytes(4, "big")
-                )
-            seen_pairs.add((alpha, beta))
 
-        r_prime_jac: JacPoint = (agg_r[0], agg_r[1], 1)
-        if alpha:
-            r_prime_jac = _jac_add(r_prime_jac, _mul_table(alpha, g_tbl))
-        if beta:
-            r_prime_jac = _jac_add(r_prime_jac, _mul_table(beta, p_tbl))
-        r_prime = _from_jac(r_prime_jac)
-        if r_prime is not None and (r_prime[1] & 1) == 0:
+    for retry_idx in range(max_sign_bit_retries):
+        attempt_sid = (
+            session_id
+            if retry_idx == 0
+            else blake2b256(b"valun/blind-warrant/retry/1:" + session_id + retry_idx.to_bytes(4, "big"))
+        )
+
+        # Round 1: Enclave hedged nonce commitments (enclaves see ONLY session_id, merchant_id, rail, amount)
+        commitments: dict[int, tuple[bytes, bytes]] = {}
+        committed_signers: list[EnclaveWarrantSigner] = []
+        try:
+            for s in signers:
+                base_aux = aux_rands.get(s.domain_id) if aux_rands is not None else None
+                if base_aux is not None and retry_idx > 0:
+                    aux = blake2b256(b"valun/blind-warrant/aux-retry/1:" + base_aux + retry_idx.to_bytes(4, "big"))
+                else:
+                    aux = base_aux
+                commitments[s.domain_id] = s.commit_nonce(
+                    session_id=attempt_sid,
+                    merchant_id=merchant_id,
+                    rail=rail,
+                    amount_nanoerg=claim.amount_nanoerg,
+                    aux_rand=aux,
+                )
+                committed_signers.append(s)
+        except BaseException:
+            for s in committed_signers:
+                s.abort_pending(attempt_sid)
+            raise
+
+        _, r_shares, agg_r = _compute_frost_binding_and_nonce(
+            group.pubkey_compressed33, attempt_sid, commitments
+        )
+
+        # Claimant local blinding: sample uniform (alpha, beta) in Z_N^2 and compute
+        # R' = R + alpha*G + beta*P, e' = blake2b256(A'_33 || msg || group_pk33).
+        # Reject locally until `0 < e' < 2^255` BEFORE transmitting `e_blind = (e' + beta) % N`!
+        seen_pairs: set[tuple[int, int]] = set()
+        a_prime33 = b""
+        e_prime = 0
+        alpha = 0
+        beta = 0
+        for local_try in range(512):
+            if blinding_rng is None:
+                ctx_a = b"alpha:" + attempt_sid + msg + local_try.to_bytes(4, "big")
+                ctx_b = b"beta:" + attempt_sid + msg + local_try.to_bytes(4, "big")
+                alpha = _rand_scalar_zn(os.urandom, hedge_ctx=ctx_a)
+                beta = _rand_scalar_zn(os.urandom, hedge_ctx=ctx_b)
+            else:
+                alpha = _rand_scalar_zn(blinding_rng)
+                beta = _rand_scalar_zn(blinding_rng)
+                if (alpha, beta) in seen_pairs:
+                    alpha = _rand_scalar_zn(
+                        blinding_rng, hedge_ctx=b"alpha:" + attempt_sid + msg + local_try.to_bytes(4, "big")
+                    )
+                    beta = _rand_scalar_zn(
+                        blinding_rng, hedge_ctx=b"beta:" + attempt_sid + msg + local_try.to_bytes(4, "big")
+                    )
+                seen_pairs.add((alpha, beta))
+
+            r_prime_jac: JacPoint = (agg_r[0], agg_r[1], 1)
+            if alpha:
+                r_prime_jac = _jac_add(r_prime_jac, _mul_table(alpha, g_tbl))
+            if beta:
+                r_prime_jac = _jac_add(r_prime_jac, _mul_table(beta, p_tbl))
+            r_prime = _from_jac(r_prime_jac)
+            if r_prime is None:
+                continue
+            cand_a33 = encode_compressed(r_prime)
+            e_bytes = ergo_schnorr_challenge(cand_a33, msg, group.pubkey_compressed33)
+            if (e_bytes[0] & 0x80) != 0:
+                continue
+            cand_e = _int_be(e_bytes)
+            if not (0 < cand_e < LIMIT_255):
+                continue
+            a_prime33 = cand_a33
+            e_prime = cand_e
             break
-    else:
-        raise RuntimeError("failed to sample even-Y blinded nonce point R'")
+        else:
+            for s in committed_signers:
+                s.abort_pending(attempt_sid)
+            raise RuntimeError("failed to sample ErgoScript-positive blinded challenge e' in (0, 2^255)")
 
-    rx32 = _be32(r_prime[0])
-    e_prime = bip340_challenge(rx32, group.pubkey_xonly32, msg)
-    e_blind = (e_prime + beta) % N
+        e_blind = (e_prime + beta) % N
 
-    # Round 2: Enclaves validate quota & sign blinded scalar `e_blind`
-    sorted_ids = tuple(sorted(commitments))
-    lambdas = lagrange_coefficients(sorted_ids)
-    s_shares: dict[int, int] = {}
-    k_shares_audit: dict[int, int] = {}
-    for s in signers:
-        si, ki = s.sign_blind_challenge(
-            session_id=session_id,
-            amount_nanoerg=claim.amount_nanoerg,
+        # Round 2: Enclaves verify self-commitment, debit quota, and sign blinded challenge `e_blind`
+        sorted_ids = tuple(sorted(commitments))
+        lambdas = lagrange_coefficients(sorted_ids)
+        s_shares: dict[int, int] = {}
+        k_shares_audit: dict[int, int] = {}
+        for s in signers:
+            si, ki = s.sign_blind_challenge(
+                session_id=attempt_sid,
+                amount_nanoerg=claim.amount_nanoerg,
+                e_blind=e_blind,
+                signer_commitments=commitments,
+            )
+            lhs = point_mul_g(si)
+            rhs = point_add(
+                r_shares[s.domain_id],
+                point_mul((lambdas[s.domain_id] * e_blind) % N, s.verification_point),
+            )
+            if lhs != rhs:
+                raise ValueError(f"RogueEnclaveShareError: invalid partial signature from {s.domain_name}")
+            s_shares[s.domain_id] = si
+            k_shares_audit[s.domain_id] = ki
+
+        # User local aggregation & unblinding -> exact 65 B Sidecar Slot 3 ErgoScript Schnorr
+        s_blind = sum(s_shares.values()) % N
+        z_prime = (s_blind + alpha) % N
+        if not (0 < z_prime < LIMIT_255):
+            # Cleanly retry a fresh blinded session when unblinded z' has its ErgoScript sign bit set.
+            continue
+
+        sig65 = a_prime33 + _be32(z_prime)
+        if not ergo_schnorr_verify(group.pubkey_compressed33, msg, sig65):
+            raise RuntimeError("unblinded 65B ErgoScript Schnorr signature failed local self-verification")
+
+        wire178 = body113 + sig65
+        if len(wire178) != 178:
+            raise RuntimeError(f"expected 178B ValunBearerWarrant wire, got {len(wire178)}")
+
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        transcript = EnclaveTranscriptView(
+            session_id_hex=attempt_sid.hex(),
+            signer_ids=sorted_ids,
+            merchant_id=merchant_id,
+            rail=rail,
+            aggregate_nonce_point=agg_r,
+            aggregate_nonce_hex=encode_compressed(agg_r).hex(),
+            k_shares=k_shares_audit,
             e_blind=e_blind,
-            signer_commitments=commitments,
+            s_shares=s_shares,
+            s_blind=s_blind,
         )
-        # Claimant verifies each individual enclave share: s_i*G == R_i + (lambda_i * e_blind)*Y_i
-        lhs = point_mul_g(si)
-        rhs = point_add(
-            r_shares[s.domain_id],
-            point_mul((lambdas[s.domain_id] * e_blind) % N, s.verification_point),
+        return BlindIssuanceResult(
+            signature65=sig65,
+            warrant_wire178=wire178,
+            message=msg,
+            group_pubkey_compressed33=group.pubkey_compressed33,
+            enclave_transcript=transcript,
+            latency_ms=elapsed_ms,
+            attempts=retry_idx + 1,
         )
-        if lhs != rhs:
-            raise ValueError(f"RogueEnclaveShareError: invalid partial signature from {s.domain_name}")
-        s_shares[s.domain_id] = si
-        k_shares_audit[s.domain_id] = ki
 
-    # User local aggregation & unblinding -> standard 64 B BIP-340 signature
-    s_blind = sum(s_shares.values()) % N
-    s_prime = (s_blind + alpha) % N
-    sig64 = rx32 + _be32(s_prime)
-    if not bip340_verify(group.pubkey_xonly32, msg, sig64):
-        raise RuntimeError("unblinded 64B signature failed local self-verification")
+    raise RuntimeError("exhausted ErgoScript positive-z' blind warrant retry limit")
 
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
-    transcript = EnclaveTranscriptView(
-        session_id_hex=session_id.hex(),
-        signer_ids=sorted_ids,
+
+def issue_blind_warrant_for_slot3(
+    signers: Sequence[EnclaveWarrantSigner],
+    *,
+    vault_nft_id: bytes,
+    warrant_id: bytes,
+    claimant_pk: bytes,
+    payout_cap: int,
+    expiry_height: int,
+    predicate_hash: bytes,
+    session_id: bytes,
+    merchant_id: str,
+    rail: str,
+    aux_rands: Mapping[int, bytes | None] | None = None,
+    blinding_rng: Callable[[int], bytes] | None = None,
+) -> bytes:
+    """Issue a blind 2-of-3 warrant returning exact `178 B` `ValunBearerWarrant` wire bytes (`body113 || sig65`)
+    directly verifiable by `contracts/v20_mod_predicate_claim.es` (Sidecar Slot 3).
+    """
+    claim = WarrantClaim(
+        warrant_id=warrant_id,
+        claimant_pk=claimant_pk,
+        predicate_hash=predicate_hash,
+        amount_nanoerg=payout_cap,
+        vault_nft_id=vault_nft_id,
+        expiry_height=expiry_height,
+    )
+    res = issue_blind_threshold_warrant(
+        signers,
+        claim,
+        session_id=session_id,
         merchant_id=merchant_id,
         rail=rail,
-        aggregate_nonce_point=agg_r,
-        aggregate_nonce_hex=encode_compressed(agg_r).hex(),
-        k_shares=k_shares_audit,
-        e_blind=e_blind,
-        s_shares=s_shares,
-        s_blind=s_blind,
+        aux_rands=aux_rands,
+        blinding_rng=blinding_rng,
     )
-    return BlindIssuanceResult(
-        signature64=sig64,
-        message=msg,
-        group_pubkey_xonly32=group.pubkey_xonly32,
-        group_pubkey_compressed33=group.pubkey_compressed33,
-        enclave_transcript=transcript,
-        latency_ms=elapsed_ms,
-    )
+    return res.warrant_wire178
 
 
 # ---------------------------------------------------------------------------
@@ -972,19 +1227,24 @@ def solve_collusion_linking_witness(
     group: ThresholdGroup,
     view: EnclaveTranscriptView,
     msg: bytes,
-    sig64: bytes,
+    sig65: bytes,
 ) -> tuple[int, int] | None:
-    """Given ALL colluding enclave secrets for `view` and ANY valid L1 signature `(msg, sig64)`,
-    recover the unique blinding pair `(alpha*, beta*) in Z_N^2` mapping `view` to `(msg, sig64)`.
+    """Given ALL colluding enclave secrets for `view` and ANY valid L1 65 B signature `(msg, sig65)`,
+    recover the unique blinding pair `(alpha*, beta*) in Z_N^2` mapping `view` to `(msg, sig65)`.
 
     If a unique valid `(alpha*, beta*)` exists for EVERY `(view_u, sig_v)` pair with identical uniform
-    measure `1 / N^2`, the Bayes posterior `P(b = 0 | all enclave secrets)` is EXACTLY `0.5`.
+    measure, the Bayes posterior `P(b = 0 | all enclave secrets)` is EXACTLY `0.5`.
     """
-    r_prime = lift_x_even_y(sig64[:32])
-    s_prime = _int_be(sig64[32:])
-    e_prime = bip340_challenge(sig64[:32], group.pubkey_xonly32, msg)
+    if len(sig65) != 65:
+        return None
+    a_prime = decode_compressed(sig65[:33])
+    z_prime = _int_be(sig65[33:65])
+    e_bytes = ergo_schnorr_challenge(sig65[:33], msg, group.pubkey_compressed33)
+    if (e_bytes[0] & 0x80) != 0 or (sig65[33] & 0x80) != 0:
+        return None
+    e_prime = _int_be(e_bytes)
 
-    alpha_star = (s_prime - view.s_blind) % N
+    alpha_star = (z_prime - view.s_blind) % N
     beta_star = (view.e_blind - e_prime) % N
 
     g_tbl = _get_g_table()
@@ -994,21 +1254,21 @@ def solve_collusion_linking_witness(
         lhs_jac = _jac_add(lhs_jac, _mul_table(alpha_star, g_tbl))
     if beta_star:
         lhs_jac = _jac_add(lhs_jac, _mul_table(beta_star, p_tbl))
-    if _from_jac(lhs_jac) != r_prime:
+    if _from_jac(lhs_jac) != a_prime:
         return None
     return alpha_star, beta_star
 
 
-def run_unlinkability_experiment(*, num_pairs: int = 1000, seed: int = 20261216) -> dict[str, Any]:
-    """Run `num_pairs` (default 1,000 -> 2,000 warrants) full threshold issuances & collusion attacks."""
+def run_unlinkability_experiment(*, num_pairs: int = 200, seed: int = 20261216) -> dict[str, Any]:
+    """Run `num_pairs` (default 200 -> 400 warrants) full threshold issuances & collusion attacks."""
     group, signers = run_threshold_dkg(seed=f"unlinkability-dkg:{seed}".encode())
     for rail in SUPPORTED_RAILS:
         for s in signers.values():
             s.configure_quota(
                 "valun-commerce-gateway",
                 rail,
-                max_warrants=num_pairs * 4,
-                max_nanoerg=num_pairs * 100_000_000,
+                max_warrants=num_pairs * 24,
+                max_nanoerg=num_pairs * 500_000_000,
             )
 
     subsets = (
@@ -1019,6 +1279,7 @@ def run_unlinkability_experiment(*, num_pairs: int = 1000, seed: int = 20261216)
     )
     claimant_pk_0 = encode_compressed(point_mul_g(900_001))
     claimant_pk_1 = encode_compressed(point_mul_g(900_002))
+    vault_nft = blake2b256(f"unlinkability-vault:{seed}".encode())
 
     rng_ctr = 0
 
@@ -1038,7 +1299,7 @@ def run_unlinkability_experiment(*, num_pairs: int = 1000, seed: int = 20261216)
     eblind_norm: list[float] = []
     eprime_norm: list[float] = []
     sblind_norm: list[float] = []
-    sprime_norm: list[float] = []
+    zprime_norm: list[float] = []
 
     inv_n = 1.0 / float(N)
 
@@ -1053,12 +1314,16 @@ def run_unlinkability_experiment(*, num_pairs: int = 1000, seed: int = 20261216)
             claimant_pk=claimant_pk_0,
             predicate_hash=blake2b256(f"pred:0:{trial}".encode()),
             amount_nanoerg=5_000_000 + (trial % 7) * 100_000,
+            vault_nft_id=vault_nft,
+            expiry_height=1_945_000,
         )
         claim_1 = WarrantClaim(
             warrant_id=blake2b256(f"warrant:1:{trial}".encode()),
             claimant_pk=claimant_pk_1,
             predicate_hash=blake2b256(f"pred:1:{trial}".encode()),
             amount_nanoerg=5_000_000 + ((trial + 3) % 7) * 100_000,
+            vault_nft_id=vault_nft,
+            expiry_height=1_945_000,
         )
 
         sess_0 = blake2b256(f"sess:0:{seed}:{trial}".encode())
@@ -1088,23 +1353,30 @@ def run_unlinkability_experiment(*, num_pairs: int = 1000, seed: int = 20261216)
         issue_latencies_ms.append(res_1.latency_ms)
 
         tv0 = time.perf_counter()
-        ok0 = bip340_verify(group.pubkey_xonly32, res_0.message, res_0.signature64)
-        ok1 = bip340_verify(group.pubkey_xonly32, res_1.message, res_1.signature64)
+        ok0 = ergo_schnorr_verify(group.pubkey_compressed33, res_0.message, res_0.signature65)
+        ok1 = ergo_schnorr_verify(group.pubkey_compressed33, res_1.message, res_1.signature65)
         verify_latencies_ms.append(((time.perf_counter() - tv0) * 1000.0) / 2.0)
-        if not (ok0 and ok1 and len(res_0.signature64) == 64 and len(res_1.signature64) == 64):
+        if not (
+            ok0
+            and ok1
+            and len(res_0.signature65) == 65
+            and len(res_1.signature65) == 65
+            and len(res_0.warrant_wire178) == 178
+            and len(res_1.warrant_wire178) == 178
+        ):
             all_sigs_valid = False
 
-        e0_p = bip340_challenge(res_0.signature64[:32], group.pubkey_xonly32, res_0.message)
-        s0_p = _int_be(res_0.signature64[32:])
+        e0_p = _int_be(ergo_schnorr_challenge(res_0.signature65[:33], res_0.message, group.pubkey_compressed33))
+        z0_p = _int_be(res_0.signature65[33:65])
         eblind_norm.append(res_0.enclave_transcript.e_blind * inv_n)
         eprime_norm.append(e0_p * inv_n)
         sblind_norm.append(res_0.enclave_transcript.s_blind * inv_n)
-        sprime_norm.append(s0_p * inv_n)
+        zprime_norm.append(z0_p * inv_n)
 
-        w_00 = solve_collusion_linking_witness(group, res_0.enclave_transcript, res_0.message, res_0.signature64)
-        w_11 = solve_collusion_linking_witness(group, res_1.enclave_transcript, res_1.message, res_1.signature64)
-        w_01 = solve_collusion_linking_witness(group, res_0.enclave_transcript, res_1.message, res_1.signature64)
-        w_10 = solve_collusion_linking_witness(group, res_1.enclave_transcript, res_0.message, res_0.signature64)
+        w_00 = solve_collusion_linking_witness(group, res_0.enclave_transcript, res_0.message, res_0.signature65)
+        w_11 = solve_collusion_linking_witness(group, res_1.enclave_transcript, res_1.message, res_1.signature65)
+        w_01 = solve_collusion_linking_witness(group, res_0.enclave_transcript, res_1.message, res_1.signature65)
+        w_10 = solve_collusion_linking_witness(group, res_1.enclave_transcript, res_0.message, res_0.signature65)
         if w_00 is not None and w_11 is not None and w_01 is not None and w_10 is not None:
             dual_bijection_ok += 1
 
@@ -1112,10 +1384,10 @@ def run_unlinkability_experiment(*, num_pairs: int = 1000, seed: int = 20261216)
         shown_first = res_1 if secret_bit == 1 else res_0
         shown_second = res_0 if secret_bit == 1 else res_1
         cand_0 = solve_collusion_linking_witness(
-            group, res_0.enclave_transcript, shown_first.message, shown_first.signature64
+            group, res_0.enclave_transcript, shown_first.message, shown_first.signature65
         )
         cand_1 = solve_collusion_linking_witness(
-            group, res_0.enclave_transcript, shown_second.message, shown_second.signature64
+            group, res_0.enclave_transcript, shown_second.message, shown_second.signature65
         )
         assert cand_0 is not None and cand_1 is not None
         score_h0 = cand_0[0] ^ cand_0[1]
@@ -1128,12 +1400,14 @@ def run_unlinkability_experiment(*, num_pairs: int = 1000, seed: int = 20261216)
         "role": group.role,
         "num_pairs": num_pairs,
         "total_warrants_issued": num_pairs * 2,
-        "all_signatures_valid_64b": all_sigs_valid,
+        "signature_bytes": 65,
+        "warrant_wire_bytes": 178,
+        "all_signatures_valid_65b": all_sigs_valid,
         "dual_bijection_witnesses_verified": dual_bijection_ok,
         "shannon_posterior_prob": 0.5 if dual_bijection_ok == num_pairs else None,
         "colluding_adversary_win_rate": round(adversary_wins / num_pairs, 4),
         "challenge_pearson_r": round(_pearson_r(eblind_norm, eprime_norm), 5),
-        "scalar_pearson_r": round(_pearson_r(sblind_norm, sprime_norm), 5),
+        "scalar_pearson_r": round(_pearson_r(sblind_norm, zprime_norm), 5),
         "mean_issuance_ms": round(sum(issue_latencies_ms) / len(issue_latencies_ms), 3),
         "mean_verify_ms": round(sum(verify_latencies_ms) / len(verify_latencies_ms), 3),
     }

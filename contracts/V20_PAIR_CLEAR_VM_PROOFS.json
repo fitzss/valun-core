@@ -30,14 +30,14 @@
   "cases": [
     {
       "case": "pair.a_debit",
-      "tx_id": "eaa1884a943b1fc0f3da71a21133104a8e2b3ded987425045e09847d6b2a6bcb",
+      "tx_id": "fa06f4795c280f145beb7f2c21da0b99b250485e784a35c7c044365594fb249d",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "a743aec1bb17fff08f79565a1f3fac78ce4ac414b000d1f72767df004e5af532",
+          "context_sha256": "fc5fd46bd2a50b6029ac20284ab5e010179a1e6f38a71da3bfd380ad2d9852ab",
           "result": {
             "op": -45,
             "condition": true
@@ -47,7 +47,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1705,
-          "context_sha256": "7543c48236cf20cd11ac3bc8a30ad515f5d5700e9b5df9474e4b46164e678fe8",
+          "context_sha256": "16c69581620dda0b6dc3776ee0716567f96a597fde497430500fdb3bdff82092",
           "result": {
             "op": -106,
             "args": [
@@ -84,7 +84,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "c654050f1bc20987269316e842dbc78039636bc7aa3c1027d0d97f1d08dc3638",
+          "context_sha256": "31925413db9be226d122e655eaf521a3b0b40f544d6aa58540f81d9f82cda145",
           "result": {
             "op": -45,
             "condition": true
@@ -94,7 +94,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "5d1b7d3b0a3211b9be4eee30b5ca3c2a002b2843f77707565bf55f2493815e0e",
+          "context_sha256": "d9f207c7ab63fdf546450d089fab021cc28f8278da7b61c4b7a06f6b0cf653f1",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -104,7 +104,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "2eeacc1b03791dc1416810367020d51ba3daa7caf3c734f0eca4316cca06c7a1",
+          "context_sha256": "8e0b29f2843f843e77d2da198f6cf5571b1f87b3dbee93186f1076fc7c8f1978",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -174,14 +174,14 @@
     },
     {
       "case": "pair.b_debit",
-      "tx_id": "08f388810a19a3e2dfcbc04bf1eddef945a1e299344ffd28bdcb315e6bec0d3b",
+      "tx_id": "a14e1e1c4346c7080c57070a9df2b4f59e1560dfce0baa22f9e6364e8adb7993",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "b51bd6d079f7a7839806cd69a7f02d30cf29cac8ec189e7b7c1a5b1c06cb1a96",
+          "context_sha256": "07fa4924b13d2d109709ac624d306a069da49cc4af98e62132b8d280b3c870f0",
           "result": {
             "op": -45,
             "condition": true
@@ -191,7 +191,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1705,
-          "context_sha256": "2466f08f267fba120a93c9d3280f2b6e29d4f8b6883c1a251c91391ca0ce4451",
+          "context_sha256": "8975a5fde7fcf0554646f103509a090b43f870fda87d6613313439f91badde62",
           "result": {
             "op": -106,
             "args": [
@@ -228,7 +228,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "e105d767c3ad2aceeecc92720fc1ddf5828a7cc503eb78b9e82568a71f3e1e72",
+          "context_sha256": "292c65ebff75748e0e30fb27f24662266d591ce1972526e620eb6b5566b65e96",
           "result": {
             "op": -45,
             "condition": true
@@ -238,7 +238,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "41534797859c4107203359c893f8e1608528a9d9bffcc199fb6b2967dd51edb5",
+          "context_sha256": "a39b704f1cfa7deaca1543955aff140b856ae810638450217d18423c947c43c3",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -248,7 +248,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "f86066517b95bdbbc2cbdc57434acf0cdcd797c704cfc4b86a88e1a128dc0253",
+          "context_sha256": "3b4335857139a24389ccff9f1c1ba1ef8d6cd317b963073d92664451ec87b6af",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -318,14 +318,14 @@
     },
     {
       "case": "pair.flat",
-      "tx_id": "f599aa9f50d01b4074425776a1ce32b66c34cb5c603af64a4568f9450f7fbc8d",
+      "tx_id": "35a3bef1430bfc986752ea2ebef76f24d7452c4ecc68a9f8c0fd0d8f1324cc88",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "64a1e5061438c427eae5f19f7523c3a83d49b6f24bb6e3928c4609182bd98326",
+          "context_sha256": "12c8c25b8026467e1840093337e63782dec1bd36ffbda0aab914a7a4d1c0d473",
           "result": {
             "op": -45,
             "condition": true
@@ -335,7 +335,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1690,
-          "context_sha256": "58f1dde8a2d4e9990ab779186b074d243ea8283ae7aaea2592b63617becda2c8",
+          "context_sha256": "22e900b5bb4799a667c50837bfde58374408cbf922fa489da29f3018fed98a35",
           "result": {
             "op": -106,
             "args": [
@@ -372,7 +372,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "92d534163a40393d1a35ee7db3c60284ff7d1878bf36fce85d180de2af9622e3",
+          "context_sha256": "521d5d7046db0868c82caf75a127ce810b24ba3392ee39bc70fa8610ba8a84b1",
           "result": {
             "op": -45,
             "condition": true
@@ -382,7 +382,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "500518017b895039a3f8d1a5a83eed19675091e49b03fc4b57f8f4b4f8e691cb",
+          "context_sha256": "236b2f100d5c83fc7325817f480a4384b9697fd6e42d10c89a949bee0bc7878c",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -392,7 +392,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "7666321588920e85a0b4def3db9b5d8907e518bce79f64ff9c91d7df432906e5",
+          "context_sha256": "31d13f5686ed37d9f3b7104def8e479b0e142d0818c54b72e86a978c0812be69",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -462,14 +462,14 @@
     },
     {
       "case": "pair.at_floor",
-      "tx_id": "639d5d2bb1d6e2e116645909c0a2230f141418d2a3fec3d017c0f6fa6e73da39",
+      "tx_id": "c78f3c406057b64fd291719e5fc402219baee5e5370034f10397fd8618ed2e33",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "06ba1ed9e5370fb00a1bd946366af91600779be319e766de1a6e8ef69fb782f3",
+          "context_sha256": "c9af7daedd685d037a499b584ba8263f7473231d7e0f230dfeaaf83b20c3e896",
           "result": {
             "op": -45,
             "condition": true
@@ -479,7 +479,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1705,
-          "context_sha256": "78b013051dbcdd088c2565cbf9c8c5c036c4d04f2d0d84edfb4acaf159417b9d",
+          "context_sha256": "63af84e42e4ef5598d4eb381666d5947886b0f570b03f6cc87fb6a8a7045cdf6",
           "result": {
             "op": -106,
             "args": [
@@ -516,7 +516,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "0609841ed2605e9e1bbb7509eea2517342e94215e62a3ea217d9251c33e831cf",
+          "context_sha256": "e51ae04552b6fe784550b2d700706fbf74ab380c35c9ca8172041837f2b69087",
           "result": {
             "op": -45,
             "condition": true
@@ -526,7 +526,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "e8904993a6fb72744c3df9f75a46372db044f69b6fd478af752d9b71bd489d3a",
+          "context_sha256": "696145a198d2b9210ff33b9dd450f5918cab53c8296d7bbb43bba8b772a17768",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -536,7 +536,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "c21414e251a3994bdf52df522ffad4a9d96d70c99b1e0f08ebee3e0f376e4e04",
+          "context_sha256": "c6117f63b2c6e407c15eac95be43a9450fbc6aca4e55842b140820fe10bfcac4",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -606,14 +606,14 @@
     },
     {
       "case": "pair.exact_residual",
-      "tx_id": "52393ab8dc648a4f61135be8e8358b24b2ce220c43da9b959a313bd55184b6a4",
+      "tx_id": "a2a331afda13d262e3240a9b209565f45184b0363f69927fd5746f516dae96dc",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "64e64ec87bcc43c71e5eb9cf5be2f133de3c426af697a94f855f4a347214868c",
+          "context_sha256": "1ad4c4fae23f83f37974d5d802519137df0ab1d9b8bde5eb2a21140188f605b2",
           "result": {
             "op": -45,
             "condition": true
@@ -623,7 +623,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1705,
-          "context_sha256": "e664a8a385164f01f3d338ce96a566772e5139b5d64e8171c850e208068b5d46",
+          "context_sha256": "5fda16e473822064d8c4ed674dfef212a8ba4794c06778c71d26e31cdc376215",
           "result": {
             "op": -106,
             "args": [
@@ -660,7 +660,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "7e66c65e8423c2282347164a12c7abffb0efe08bfac54435b4d8ec2509dcd531",
+          "context_sha256": "5edaec9a3ddc4d2f63ef22ccc4793d090af3d5b512b59c3454a4d2e2bc282d0d",
           "result": {
             "op": -45,
             "condition": true
@@ -670,7 +670,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "959d2a8689813a3a61c4272c9edd777e0114cd88a207d275b027d39815ccb5d4",
+          "context_sha256": "ccb28bf37101cb5a2a91567e253ccfb82c2039f9c2768ae6922f39268d3a38b9",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -680,7 +680,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "4ff60a8c3dd6258f2665658695ec17b9583acdbe671a1a2fa10f2894528addbf",
+          "context_sha256": "4953cbef62e957c5c430b3430cabc557207f2b98ae8744aed81119540eefb8ec",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -750,14 +750,14 @@
     },
     {
       "case": "pair.face_limits",
-      "tx_id": "91988a1a97607672445f53ab25ea6caaf15c80bdfdb7e93db40cdcfeaa7e2eba",
+      "tx_id": "8dde85a5e5d81a438f3912ff1a202c32d2c20f88d359bd0228500d68edbbeaba",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "6df9a9d9a47a547c228e31c0758d81755daf9bf8953c87cde5f75fbb05f38a77",
+          "context_sha256": "0d8834846b119d133e13b1e9a4d4a0422b484dac9b203e88837ff32b5bfa19b4",
           "result": {
             "op": -45,
             "condition": true
@@ -767,7 +767,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1705,
-          "context_sha256": "26f02a1a150b24fca546187bddee1eb089086769abc7a0be94862e46b94351d0",
+          "context_sha256": "22af4a151889186d224f70f5e44a5ab5c3ea7ff18b90d66af3f0552f0b9b7297",
           "result": {
             "op": -106,
             "args": [
@@ -804,7 +804,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "821475505d1c073146f65325c5e2a0060af8a0c73a23e78225ad52d0ac2989d4",
+          "context_sha256": "ae3583feef8e17440525251d44defb9851cedd4f9d336a28c6d42ce8c8d2a01a",
           "result": {
             "op": -45,
             "condition": true
@@ -814,7 +814,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "234324d391a3a87ec81758a37017d6fe84d5e4ffa928273f119f7f8dfe80a0cc",
+          "context_sha256": "6bc06e46a418a17b38454ec60cd6689684c853bc20236b45428a9deb3c666709",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -824,7 +824,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "8a3289c82030f9fa0693ea484f2039e3251a0a99019234ca33e793d8f1478506",
+          "context_sha256": "e9ad8573e1971a621c283ba9b34a8db4c55ab678ccb9f7a5803c7273a915dd4b",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -894,14 +894,14 @@
     },
     {
       "case": "pair.last_block",
-      "tx_id": "3fb79eefd3f22b6228d259f6fc93dbbd716f31d9afde043797389c88145fa60f",
+      "tx_id": "17d0f169a62c07a90123856089634f0dec07dce79eb2291a56660005c0d35b30",
       "height": 1946159,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "623ca4e559f993d02d00d6ed29671ef044a016cc687d2418e1d7c112f3d6aa39",
+          "context_sha256": "211aa2059a3d3b1c740b8752d1a0a86bfb3e5376a4752d84b3bed76dcb4eea63",
           "result": {
             "op": -45,
             "condition": true
@@ -911,7 +911,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1705,
-          "context_sha256": "ea25463b1fbaf3a15c657546dbafcd8c0bcb1d3dd46831f32a326a136d424d25",
+          "context_sha256": "13162a9eb0b2ecd9e43a8076e4bd0e892e266eae18610a3fa9d6d4d991c5b567",
           "result": {
             "op": -106,
             "args": [
@@ -948,7 +948,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "56a00a27b2b640fba9eeeebe3332ed6e7dd5c5cf6e915fd36a808dffdf6ff86d",
+          "context_sha256": "49b0bb53b45fce154fb618a9ebbe27ce7ccf651d7e1493b2652f444c3392efaf",
           "result": {
             "op": -45,
             "condition": true
@@ -958,7 +958,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "cd8a3b020fc986df3d58f179aca21fddbbcfb448d755417e51f56b32df1f00bf",
+          "context_sha256": "e3b64812c1567b0418d03c2407a655b380f0ab4b0c58934ca7c914f1c738255a",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -968,7 +968,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "1cd9a1e02ba76db82e5d6863770452cd92ceedf42f283bcda2012656969c004e",
+          "context_sha256": "f416abe2a1ef08579b524868eef457a50a0b23276334b87f4d150e74ff3a3a50",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1038,14 +1038,14 @@
     },
     {
       "case": "pair.frozen_pool",
-      "tx_id": "e0b7f9e886d570a2ecb4710ee1d7afd30083172d15d3e323c1914d25dccd427a",
+      "tx_id": "9a1080ba2468009166c5aac7ad90dd1ecb05982f586c28fb8ae83f23f96c07f1",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "cf42addcbd72dc4791d5be5332bcae4602c03e3c6fb5085ef650d207ef396d3a",
+          "context_sha256": "72051984cef0903badb50a278af27122f54ffee280f7d68f3b19031f4365661a",
           "result": {
             "op": -45,
             "condition": true
@@ -1055,7 +1055,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 23,
-          "context_sha256": "3928b415f0f01a4373bcf4cbecde61003e0fb22343a3453492ce007fac89e6b8",
+          "context_sha256": "554365d296e27d6624edb8bfd41672977dd4f9e2a9b47c1ba5cbda1193e5f4d7",
           "result": {
             "op": -46,
             "condition": false
@@ -1064,8 +1064,8 @@
         {
           "index": 2,
           "script": "v20_prorata_liquidation_pool.es",
-          "cost": 127,
-          "context_sha256": "38aa4e4a9f5c24bf4cd477d6499875a44012360fdd7a23e99d662973452d652f",
+          "cost": 135,
+          "context_sha256": "7d489dd4cd58f829b28e526f7ffcf3c6ef5f0c3db5cec81399a72365dccba426",
           "result": {
             "op": -46,
             "condition": false
@@ -1075,7 +1075,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "fbef40f70511d292b53d0b56086f16d9da2efa7762895a71d40e5bd64a620696",
+          "context_sha256": "69fd832f0f1f9549b0c2be3fa0ef5dd5ea8293afbf720256488ffc730573563f",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -1084,8 +1084,8 @@
         {
           "index": 4,
           "script": "v20_dark_bill.es",
-          "cost": 180,
-          "context_sha256": "20a4ade053693a90e96aa5697cbd50b22fbe5f777034572ea75c4adc2ffa8129",
+          "cost": 182,
+          "context_sha256": "fc13910947c1acf364a0c6176aa332be92e03bf950a4f1adc1368abffcb6a473",
           "result": {
             "op": -46,
             "condition": false
@@ -1093,7 +1093,7 @@
         }
       ],
       "unsigned_bytes": 4399,
-      "cost": 667,
+      "cost": 677,
       "expected": "reject",
       "sigma_result": {
         "op": -46,
@@ -1116,14 +1116,14 @@
     },
     {
       "case": "pair.same_nft",
-      "tx_id": "ab931d42813b04974aef7828753c3ea6a3bf84da9d8245d560a55af7dba0807f",
+      "tx_id": "618312938b83da630745a7f3906cfaf3d7cf6b28867bc5e18b5ab882b7221954",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "1a48b036a9f44d97a5049a162f22e18af9a1432dd80c2f2167aacb0f6a44a18f",
+          "context_sha256": "6d76e95029c92d49f28ec1c95fd6476c739251bc98bb5db91242fc1b615550e7",
           "result": {
             "op": -45,
             "condition": true
@@ -1133,7 +1133,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 428,
-          "context_sha256": "845138d286ab8ba6ad5b4c05bd3dbcb2f8ebcbe882346606516ee5cd5f8ddb4f",
+          "context_sha256": "6f7519d9ba92a5774c2dd00dad5f01f53ebc88d2fe5dbcc186ad0970b38f14b7",
           "result": {
             "op": -46,
             "condition": false
@@ -1143,7 +1143,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "3fc88e8fb62cd8858ebbae8126c5513e03b8b4ec981a48fdd7acb5649c4ec0b7",
+          "context_sha256": "936e7c047cf39b2324d05d316f5452325eece48ef70a4ed8514868fa9c0b9fea",
           "result": {
             "op": -45,
             "condition": true
@@ -1153,7 +1153,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "274a13f70856d1c7d4745650abb83631bfcbffb612d8d5ef6ba017c996a17dca",
+          "context_sha256": "561f81bd026669fc391521dd67698f5e962f0d4256fcbc978ac55c07e1ee9c51",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -1163,7 +1163,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "bf7e15ab55ea17991eabaa68e48427a0770547e1ffe5c9635dbfcecf04157ee1",
+          "context_sha256": "a1a0d1273e7c8fbb87ac6ff50813df1b9a726bbd8166d26793e9250cfb2fde04",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1193,14 +1193,14 @@
     },
     {
       "case": "pair.same_auth",
-      "tx_id": "cfe1d980d493f823e03756692acc25d5f54cfd55065141c47cacbcb60c2773c1",
+      "tx_id": "80d81d276bc716c74b110e1140ff69e445340f35caaf980d2891e138120eee72",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "74f0e2dc3ca5e3b8ea198370f950174056e30051191e7c7ae06ea70eacdd29d6",
+          "context_sha256": "77576541ebd8dcf62f9ff07ad03a1c49e4823b874ff5cd4429c2306a7b9dd161",
           "result": {
             "op": -45,
             "condition": true
@@ -1210,7 +1210,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 442,
-          "context_sha256": "dd00243a30847f0ef05ad9253c10a740aed901ca5d02ce58f9da2aea55c6d1d2",
+          "context_sha256": "feb0acce9d0f9e7cfaa5d6960bdc22a36b631339d7aba58591d21631a5bcd01e",
           "result": {
             "op": -46,
             "condition": false
@@ -1220,7 +1220,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "ed4f4b605b08bc5c5c6036b763e92258b2965cb4f868a8aee8568175c60e0910",
+          "context_sha256": "f3516a6e21048ecc6b83b79557e5067c20e71767e63b772afb4a9b10b9debc69",
           "result": {
             "op": -45,
             "condition": true
@@ -1230,7 +1230,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "72934478b23888b047dd0da02beb1ce48a824cab76c6409ae320baa86b1db8fd",
+          "context_sha256": "1560587a9876856c1bb3f22b7c68c1eca4c37203997e54b21f90fd44d3b71d13",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -1240,7 +1240,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "af4aa9a57f58e1f33d1cea22cede880e335e0b7eabecccbb314a259a6e31a703",
+          "context_sha256": "5b00ae2a099e77d234ddd143e13e6ebbdbfb42031c371758dfda7231ba9539e4",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1270,14 +1270,14 @@
     },
     {
       "case": "pair.a_nft_b_auth",
-      "tx_id": "20568f146f03b4a588cc5a9c7b5e5785f88190d69a2d6ae68554071d731d71e0",
+      "tx_id": "257dd67bfd2cb11b26fbdcf217f488cc65784f4c015ea71f94465a79cba5c8db",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "c850f1a3e48fd0974b972bac20c13b15948da1c7369e3590fb65eedb0a990d3c",
+          "context_sha256": "69bc21d13bae0ccea32274282d75bfbc29ef887a14f7bbaf24ea6aa385fc2e3c",
           "result": {
             "op": -45,
             "condition": true
@@ -1287,7 +1287,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 457,
-          "context_sha256": "0a7f0a41585471b00e563cffc22d1969f229e9d324faa69ee0203813c4909161",
+          "context_sha256": "ea6fdf31360a943b125eaf6d6600bbd8fb933fc72e2c566580bad310ed46dc9c",
           "result": {
             "op": -46,
             "condition": false
@@ -1297,7 +1297,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "820b1061c37124ae8c0e7ac414fa84f8cb3ca91b624ed1da947daffab93d36bc",
+          "context_sha256": "c74ca3977d2e55395feaa1b60a01dc60df2de921c17b1339a3b09397887ec2cd",
           "result": {
             "op": -45,
             "condition": true
@@ -1307,7 +1307,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "c1f589789bab2f76f66dedc51464378bfc9a0322d7f96dd09e988a64a2a638f4",
+          "context_sha256": "9d9d2b85145b51015622573e0f9d4dfb9cd3ab9bcffaacf4bc6afee3cafe32bf",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -1317,7 +1317,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "bd81af5a18a35c92a202f0affdda8c50d09cb2863adc39739c414480fe0e9ad0",
+          "context_sha256": "ab1e617f58c0b28cb7fe1b7272f7adce350536c8dcfafb012f88d6134822b15e",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1347,14 +1347,14 @@
     },
     {
       "case": "pair.b_nft_a_auth",
-      "tx_id": "cc15a582e339576d776f727173f6d71b93ad981c60654bc5117ae13ea92a7454",
+      "tx_id": "398963cdee8a5d8ce4d8ad55e04b10baaaff908a407060d62941ce4ae4050335",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "869fa38a1ecbf05aa6776b47838897a16cc04554a536bd26cc51eacaeb47f7fe",
+          "context_sha256": "79de1121e689f5fc15dd075b2f0e31c6064b33dcba0357510ed67751050b71b6",
           "result": {
             "op": -45,
             "condition": true
@@ -1364,7 +1364,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 472,
-          "context_sha256": "25aef271f7177e837091dfeb980b46d6197729c81b16664f18392d834de2ae07",
+          "context_sha256": "c7feccbbde9269d503b2a1a9d7ba5ae0323ce6da59da0b729fd4fdcbd573254c",
           "result": {
             "op": -46,
             "condition": false
@@ -1374,7 +1374,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "6d6f2530dc8633cffca109be7e6b4852869260ff283a5f6939d6d5fd946e9184",
+          "context_sha256": "e266641d9201759273db9c7c88a64807ad14926500c724f7042bfa08a248d926",
           "result": {
             "op": -45,
             "condition": true
@@ -1384,7 +1384,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "09577012b7ae94da53c85d24cda5381eda040dd57a14c3b81a2a76937c6a8da8",
+          "context_sha256": "ec7a752b5b942379eca8c837415c61a701eb04f9e777effd8fbf3d74773f7feb",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -1394,7 +1394,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "b281d74c98811522af9b84464ffd0aec9005d526bc24387efe2c16473f24fda9",
+          "context_sha256": "5b53414dbc1256730ce63e3b18f761acb2e3cf159978d3b96ddefda3c27580ce",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1424,14 +1424,14 @@
     },
     {
       "case": "pair.same_bank",
-      "tx_id": "56496b78ad3a48feddd271d6598ece9f366f65f0f829d0a91ad3f8afa648d9b4",
+      "tx_id": "97db58e8fbe21eb0fa18b5ec7b9e8cc0f5614a442b5b2082a9fb33f881e24214",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "d54f406b3e4e2e6457fb3d208cc4503ec00b011fcd88a153669eff5f6250133b",
+          "context_sha256": "1d267cf2124b0afa2fac5dd56fe0da6ad5a2df934f196bae059bcaa47e1ca67b",
           "result": {
             "op": -45,
             "condition": true
@@ -1441,7 +1441,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 428,
-          "context_sha256": "37ca494e0ca1f7f5b9d29ce1d2ec6c4361fed5b25aea35b62424d24c307d5261",
+          "context_sha256": "8652f75cde78d02aa621fd41431920069476c3650c4385ef70ac5e08f9de4149",
           "result": {
             "op": -46,
             "condition": false
@@ -1451,7 +1451,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "8f6f08c48f4a82f06b3af8484f295a67c359ba4798e6a73599486c5fddccbd52",
+          "context_sha256": "940f2935515f545c245b80c5d1d7ab0b47551a2e52b56069115aee6ded7ebd0d",
           "result": {
             "op": -45,
             "condition": true
@@ -1461,7 +1461,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "0a892f34a80dc3f00db003d1eae45a99bc7d780a577665f73aabd5672c7e72d7",
+          "context_sha256": "04affcd38a35737ab3c8e9bc58371114a7dbf12d25a1bc0eee707f18c37cf9ed",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -1471,7 +1471,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "dba4886adcce8922230b848aa4aea0b23388a7c149540613a38e127056ba62b2",
+          "context_sha256": "9bf95e2d1447b267561ac264aba70aff3da79ef8219844312ecf74f0f755c72e",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1501,14 +1501,14 @@
     },
     {
       "case": "pair.local_alias",
-      "tx_id": "12794da8a71beb456cf013aa1e0a599646249e3b0a9642ac0153feb2cec7af41",
+      "tx_id": "a2d69ba1afb8869a0b4339526fc8e24c63205093b73863662cf3b5c0e2734ce6",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "1a3d6259a1cd1ddd8c2a5444ce97d9d4d1f07d8b7448a15d86e3708cdd7b858a",
+          "context_sha256": "d9604b27b1259bbcf3ffc65ac8bcfbc740bbaed258007228b4b5d28e022bda69",
           "result": {
             "op": -45,
             "condition": true
@@ -1518,7 +1518,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1383,
-          "context_sha256": "8598a5d8cc9add40eb52e9401c15de5a24a423e9963f04e7a4c95774db4e22b4",
+          "context_sha256": "f738f65523592b9bcd175432f02705466030511b12b5fb3b0be6c6eb706d2622",
           "result": {
             "op": -46,
             "condition": false
@@ -1528,7 +1528,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "a1b06de06366455163b46556a67d17d2d29ea927838cf420525fff445b4e4ff5",
+          "context_sha256": "ccc3d1acfa954f9838a30bb29eeb20c3c824326d32bd07385a6e5ffc805c9897",
           "result": {
             "op": -45,
             "condition": true
@@ -1538,7 +1538,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "b882990bfd710dbf3377f1d5e131c60722910fa76c5fdde0b507a6458bb66860",
+          "context_sha256": "6501e93f0ba02b85a5cabb92f4f1ea9a8e2811e7f1e20c68b360d9d10ec49196",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -1548,7 +1548,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "986b82789c570426c0b0b1fff9080ebc0a32514c5c406e37a1d5c268bc167290",
+          "context_sha256": "b1d7493a378c7e088ff3f6d32c1adeaf73a381e234b974cb277053e1b1126ca0",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1578,14 +1578,14 @@
     },
     {
       "case": "pair.same_hot",
-      "tx_id": "00b8c4611b43258f1321567a8c91ace01b7576834f514e5c295b46228a26714c",
+      "tx_id": "478e922cdfd2c4a1ad4838dfb48f84c5c506f6c091bb79010c49955717fc41b8",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "4a82c9bbc17cd080e85ce23efcd873a58220f1bde9b469d42f8d29a208f4ddf8",
+          "context_sha256": "902a1b587a2ad92325684d5042e0dff589393994074b26dd7cfc9ef3de62d6b8",
           "result": {
             "op": -45,
             "condition": true
@@ -1595,7 +1595,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 490,
-          "context_sha256": "e86215cb4c9b17cdc9a5330ad1cc97d69d2ccd2b72d78d6e846318ecc753802c",
+          "context_sha256": "926375ff8e3a84270017097e8d6212f4486e06847d5521d507148a5806cba95f",
           "result": {
             "op": -46,
             "condition": false
@@ -1605,7 +1605,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "58350872d766a96bdb97a3c781d8266332a1dc15654928f5e7ba2a6e7a71381b",
+          "context_sha256": "f1e78deafb643ebf6eaa93be4234a3f6f80fa50195e1bd8488fbf8ad89c425d9",
           "result": {
             "op": -45,
             "condition": true
@@ -1615,7 +1615,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "ad774223ab6fa7f541f1103aa886062174fd09d2d20f3df5ee58f74e04b8399d",
+          "context_sha256": "775f6614ee32675658e69c6a94554d8c9220217365f5485fbd158114b047ee3f",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1625,7 +1625,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "58ca1579925b34de526893cc45be1763c08edd70f6d63f4e466c02ee3088fabf",
+          "context_sha256": "918e7695f8a0642170ab75f26a9d0d1f5306b27cd136860faf3d03bb0184c195",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1655,14 +1655,14 @@
     },
     {
       "case": "pair.below_floor",
-      "tx_id": "285a02d86c2a545c05ea66ebd5b8144a02e624d1016de0bca35b9d498c17bc4c",
+      "tx_id": "46e6b6b7c19d6dc042be76912c4cfcb1ab22bd6d42f9b7860155aac922a295b8",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "1b6bfaa17f926d5b2f53f2dee76af7e6c7ec4256cf3022b64b88195ae258a3a6",
+          "context_sha256": "1b168bf0bfb8dc029c17cdfd305a53d32ea9376627ebdd69d797361cd776d13e",
           "result": {
             "op": -45,
             "condition": true
@@ -1672,7 +1672,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1038,
-          "context_sha256": "b1fbf3c526b402f5e6a5c0cfac941548ffb5cbdde9d3e48339efd756c0fd76dd",
+          "context_sha256": "331c82b7e0f4bab4700e30fcedb7073a0f679c8398b3db294512264cbacdd96e",
           "result": {
             "op": -46,
             "condition": false
@@ -1682,7 +1682,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "79ead7cfcf3ac1540462c0d303a13d2e970c900dd7c716b64e439d379874fd0a",
+          "context_sha256": "7b112dc113102eda338e53cc08e902f310041e18ae2a5b2fe490c0a47611caa8",
           "result": {
             "op": -45,
             "condition": true
@@ -1692,7 +1692,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "2f6b0e7e88692d60a596c2e507d68251e122c1c81b6a7a7344b1bbe11d768c9e",
+          "context_sha256": "c7363c07918c356c5d0aefb9d1a706b12c0a10667965ec1c812338b598fd749d",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -1702,7 +1702,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "c1d8c77285d4dbd0ad7c620abc52d7676dd4a68a1fe7934ead3cd2f7f6b21cdc",
+          "context_sha256": "b1f377bcc24cc3b08cd1ac097a26db4e4bc384c5b4d729518d8b1c59d8488c66",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1732,14 +1732,14 @@
     },
     {
       "case": "pair.residual_short_one",
-      "tx_id": "40b1752d286e3f245b9217825b57de4c881abe2b8c56088ef46fd0dae2c3aef1",
+      "tx_id": "588c03fc114ec262a450d04ae4f6f44662fe34c9e6b74d6918dc162e122de360",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "8b06a079d3138e8c1f331748f7bf8f23e1a2f4d9794729f610a0f7a07f336cf4",
+          "context_sha256": "b263267db481b43e8a928c0b8db7ed43843594e71bb98df8c104c1fb6d2b1457",
           "result": {
             "op": -45,
             "condition": true
@@ -1749,7 +1749,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1062,
-          "context_sha256": "0e29b78a86bdec803d77346d1702f9e79183d53183565042fc26d6d87d7f712d",
+          "context_sha256": "28e210d1d02208c5661a3d66d032929cef7e76e0df11f2a955444083ec099f6d",
           "result": {
             "op": -46,
             "condition": false
@@ -1759,7 +1759,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "606329dc96ac79a39c3e63a227398e7a1dc872da84e0d8fef5da94b406081458",
+          "context_sha256": "da32bc45fd189568fbe604973ea6deb32661bab89c8fe280c6852c04c01a6e92",
           "result": {
             "op": -45,
             "condition": true
@@ -1769,7 +1769,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "48916217623c64c1f02f95383a578b073077cacdd61e9b4323638f1f7ecbd638",
+          "context_sha256": "9dced8f2a0be9bbe0a64aed01511e593843b7257dcdf17a7ceac4ccb69db2110",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -1779,7 +1779,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "1a4584bcf874ea1ef6dd8a970744385e259a8ce95109d441b2435a289c6852f6",
+          "context_sha256": "6164a16e07c4ef7aca5db875a5a50311f7fa86950e3415de59ef4897cad7b40d",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1809,14 +1809,14 @@
     },
     {
       "case": "pair.reverse_short_one",
-      "tx_id": "8d7d4f933ffa63b957c64e2f9c07781145ff6ad6ce4994cfaf696c7519cdd735",
+      "tx_id": "1517b8f3f699a01682308101410a382ead3f39f86b3217d5cde0c82e492108db",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "a56ff42c704ab2ab43ee5ac7d000da17cadda9f0a2090cf5e1228093a70c50cd",
+          "context_sha256": "7dcf120a72194c7f1df95c086452d863b5175bb8891deed9a0cab11d15420b0d",
           "result": {
             "op": -45,
             "condition": true
@@ -1826,7 +1826,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1505,
-          "context_sha256": "9ef900bb0d571670d801690fdb5a35d529dec3da50d8d30467d8b4483dfc61d6",
+          "context_sha256": "5bfb53defc2f29311fd887a79b35fe49d6a058d44676dfb5bdca07a826fbea99",
           "result": {
             "op": -46,
             "condition": false
@@ -1836,7 +1836,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "1f45d43b1dfbdc55960b600032d23f7b91d616df18cae24722adfd567ebb739f",
+          "context_sha256": "e6bd2626b264d8d34bc845660468d4ae51dbcd11c052e88560791637e0d33d4a",
           "result": {
             "op": -45,
             "condition": true
@@ -1846,7 +1846,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "e6e7ee084adbfb96fbf44e7008996bc974566dabea5b3904507ec3611346a93f",
+          "context_sha256": "a789d2ef660bad294d6d313dae383c0918f8cdcb951f1bc1f8990975fdf463f4",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -1856,7 +1856,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "363a1831b398d1b8fe29977a403ef9529c24a077dda0283981cc2844f6cc8765",
+          "context_sha256": "a573da8f52d67b1b8b124b82239dd59f20a47d9a639e326a7286c6a23c5514d8",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -1886,14 +1886,14 @@
     },
     {
       "case": "pair.early",
-      "tx_id": "7584143c7e1ce48cb42ac98f8490a9a17be8881088cc9622b4e328aa7dd150c4",
+      "tx_id": "70d50ef884ca69d0e17390ca5581f7fac6b7ff5d0259d4abf5ac60c7ca762e05",
       "height": 1943999,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "b085b171eaa40cc2dab954e0f13e76322096441338bbf710917564e965f679d9",
+          "context_sha256": "26c385032a11013053c811484e740d4d655e41cab085f7ce9913bbbba993468b",
           "result": {
             "op": -45,
             "condition": true
@@ -1903,7 +1903,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 950,
-          "context_sha256": "13485e6717a9a59542fe2b877057caee091da14a26cc6f96afdbce81cd82234a",
+          "context_sha256": "1aebad0735b236922e84d0504d7c319419b3660548a64c5416e70562c80d1447",
           "result": {
             "op": -46,
             "condition": false
@@ -1913,7 +1913,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "08096ef10c2185b3013392acfba0bbd9bddbcc2cc54e95413e8899a816e9d13f",
+          "context_sha256": "4acdf53fbc324b22e078a116ecf9896485154c62fd30a05a0302d671d082488b",
           "result": {
             "op": -45,
             "condition": true
@@ -1923,7 +1923,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 156,
-          "context_sha256": "85032c659abc77ac6cb6de06b5f9d303011f9406066206b341bbdfc4228bcdea",
+          "context_sha256": "3d4ab26f102430c4d79a5f2cb88b1b39215d639688f88a9dfd14f90bb2bd42a7",
           "result": {
             "op": -46,
             "condition": false
@@ -1933,7 +1933,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 164,
-          "context_sha256": "3c5b5574586cf741113d6682aadccc0098be5b6f84214e76dd174be0fef89453",
+          "context_sha256": "0475ee9675f2a1aa769ac9e51ebdf57b3beaac040b5cf351c4376175d615aabf",
           "result": {
             "op": -46,
             "condition": false
@@ -1963,14 +1963,14 @@
     },
     {
       "case": "pair.late",
-      "tx_id": "9774d21d51da4dad0c0111281dc04ea91a87320f702ff240ad875e3526044b14",
+      "tx_id": "b4f98cbbbb4529d9acd8ca7a3cc34bb9eeb73dd81c541094c0bb358c6fbdbafe",
       "height": 1946160,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "706cbd6a4a14d71febafda4a492154ecf8ee94b5158719c6e87875d31294d240",
+          "context_sha256": "878c08b2429685580b1b692e967ef931c069ac4dd833a9a96bc121d972f4c43a",
           "result": {
             "op": -45,
             "condition": true
@@ -1980,7 +1980,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 961,
-          "context_sha256": "65659a7d4703f794d755dcd586fdd753b202c3086958909cd6a3f3753d7ed9c3",
+          "context_sha256": "e11c1252853db763e995e963e0bf956e8f4c81cf1b14fae143846feb6f5cf9a8",
           "result": {
             "op": -46,
             "condition": false
@@ -1990,7 +1990,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "b234fb65782e5ab1a21ef550f2a5589b102ccce5b137b5bd7f293cc4ebdbc399",
+          "context_sha256": "cb98b2159f6b57b0039567961fa29baac56c7dbd6ec3c02d348dbb9d94100393",
           "result": {
             "op": -45,
             "condition": true
@@ -2000,7 +2000,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 161,
-          "context_sha256": "db36b1313833b9fe76087af36777c8a35dbc17ec00417602ec93d771a3aa156e",
+          "context_sha256": "0ac23453047d9d184ab1cf6622ddb46bf3b7dba722a677dd63b1ad0aa3cb60e0",
           "result": {
             "op": -46,
             "condition": false
@@ -2010,7 +2010,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 168,
-          "context_sha256": "93b49bbcf037b62ff717fe4e66ba86e72d6f4573a38b8f5f992feda3ee2e22ba",
+          "context_sha256": "39369282af009ea1d393544fd8dbbfb487242f6dd4033a9ff71520ba7e7068ce",
           "result": {
             "op": -46,
             "condition": false
@@ -2040,14 +2040,14 @@
     },
     {
       "case": "pair.zero",
-      "tx_id": "857706fcdac3c3b2368b4cface9f375d28835ee7934a9381a43d82950fd43c67",
+      "tx_id": "bfb41a5ea57b7903c841ce11b092e962886e8e54eb2845fb3b424860cfc09cfb",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "297542a459f2471bde3f9d2b345d7bcf8bd234e845c073af27e5eb03a41f66e9",
+          "context_sha256": "3a25edbbf6fb848b86ff789fa41484291f5a4d2336c691b5a17b2e3f2a547bef",
           "result": {
             "op": -45,
             "condition": true
@@ -2057,7 +2057,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 542,
-          "context_sha256": "f43459e2b648af4773e5e99c9434ecb4d4c0336501d66ce062a14c4a4b14dea3",
+          "context_sha256": "44bb6afdad85f94e495b267ff085108f55a3a620b655bcd3de01cf0639403114",
           "result": {
             "op": -46,
             "condition": false
@@ -2067,7 +2067,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "237157ad3c22402b58956784daed66166515695f7bb70e750a875accd923b0a7",
+          "context_sha256": "1012dff2b0b3d215bbba54a8d5c9973cca452fa3dd747ae304735bf1e586c7d6",
           "result": {
             "op": -45,
             "condition": true
@@ -2077,7 +2077,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "0fbd2b2398cf329477db49ec38ec4388539c061a79a764028fd83f7053c3f6e3",
+          "context_sha256": "aad05dfb4085dbf1fec25199112a01c9079df884fdfe3a97558db73ac0736ac2",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -2087,7 +2087,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "254e1c206a254b34c40b5741160297670d6f362696f29218ad5472825393f500",
+          "context_sha256": "9e602606cba08afab310e6cf9f5e8f09e5b3d4ebacb37caa154acf5877e93fd7",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -2117,14 +2117,14 @@
     },
     {
       "case": "pair.negative",
-      "tx_id": "6cd1fbf00a82dada2a435ba7b4742a9031d443aecf0756a2aa8f1d7a0796724e",
+      "tx_id": "a01282ecbe862ed00f53de309daceb271a215fcf5783ee35aa853a6438ca6fb6",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "57c47fcbcfbda5a4bdeb6542e860046907b30361d838018ee3ae9c31e65ed3d9",
+          "context_sha256": "b2547e473b7095d9d7461e40fc2d6f2f5505793ebc3f3c41cbc90be4b1be6a6a",
           "result": {
             "op": -45,
             "condition": true
@@ -2134,7 +2134,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 542,
-          "context_sha256": "3077572127b8effbf1dc650b405d8ef3365b7251cbf6c1c818fecf67306bcccd",
+          "context_sha256": "a059fa43e4bd04db32b4db6fe9de0371fa1eab285611b3c53a66d08eb60315dc",
           "result": {
             "op": -46,
             "condition": false
@@ -2144,7 +2144,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "640770eee0206be8b70b31d3bedba247a9755c29576f5e59fe7add672516f653",
+          "context_sha256": "e71882129f7cde904577def5e75516f5ac52f0a0a4e560b23b4a62e4095f5112",
           "result": {
             "op": -45,
             "condition": true
@@ -2154,7 +2154,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "0e66c085f26d70f26b5e798f66cab101f921aaa6f3591ad8bca1ed077eb1f1ab",
+          "context_sha256": "5d58bc555fd2cba3869e0a799d57be7d3eb6b319349814546a5fac8aa4064923",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -2164,7 +2164,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "a4b28a99693d2230938f0cc77df465d9c86d21d993a1eb9e9934cc2ddc6c3381",
+          "context_sha256": "9e6ab30750c670f34c3d92fad59c72ba0df0def5f2d70432e0ee1b19c1290f09",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -2194,14 +2194,14 @@
     },
     {
       "case": "pair.too_large",
-      "tx_id": "6bb5aff7239a0c41b9da419cf852f6d202344f2295b75b85d348d00568aeb6e1",
+      "tx_id": "934582fe39790a8963c0c145d57179a1480be45b601d36db8637e9f3fe94472f",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "cd520261d9c111ebd3951fd1eae9c13f2b2a275a7a20b62dca26402ae82f907d",
+          "context_sha256": "500b9f190ea6c5c7f2170fb1324f66cb92ccc39c4e871753f072abedb3dd8795",
           "result": {
             "op": -45,
             "condition": true
@@ -2211,7 +2211,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 547,
-          "context_sha256": "afb0130ee0c8b75c16afa4bb1dcf20fb8b6d5ccd6d104b60a66c5956be58db94",
+          "context_sha256": "d2b9c4ce88574e3545c4c6e1b552e8192d448b2b0900dd0303759fee51515f66",
           "result": {
             "op": -46,
             "condition": false
@@ -2221,7 +2221,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "2cfad13622e8883a83c255e1246e6d54d268a409523fe6622385608b8aba1492",
+          "context_sha256": "66984fca3c694e9e40121e6bb787b65ea9545ddc2639ef50ab06ef83d72f9920",
           "result": {
             "op": -45,
             "condition": true
@@ -2231,7 +2231,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "b28238e8be178840742ead5612e3e23c2d8d09b37dccfa9661c49e938b1d016e",
+          "context_sha256": "7e4174158730f31a4f06ff3bbf70f4cda41ab21148eaf952feec8325f9ce1604",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -2241,7 +2241,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "f4fe0922873b29a74c66fd4f6cde246b1dd4bf92faebad02c0472ca2e8ee50e9",
+          "context_sha256": "e63f6f392faea199ab16dd8324bd9e851ab0e6425974b7540fbfe6ed55e47c1c",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -2271,14 +2271,14 @@
     },
     {
       "case": "pair.off_grid",
-      "tx_id": "f93679d15e4d8afc75be3ab994db7da92b4522fb1c9ef8427d25cf930f579fa0",
+      "tx_id": "78453b42e3dbbdcdbbba368a5eba4160c9d547d70cc983f488992075b0d8af7d",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "5d47f5e4b0692a4a159e04d556b62e32ce8ea0244894bf1a171a48f59563e5b0",
+          "context_sha256": "266afefbe8af0ccc4b9832635dce968895693c69849b28427cd3be4083bd6509",
           "result": {
             "op": -45,
             "condition": true
@@ -2288,7 +2288,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 552,
-          "context_sha256": "596766279f1d9f2952fb1186a847f962a43628d01166a5e30d698e17628ca67b",
+          "context_sha256": "e5422d120a17e2673bc382b30ddc6f4c99acd13e359f83b8cef06255be24fc65",
           "result": {
             "op": -46,
             "condition": false
@@ -2298,7 +2298,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "daa9855fc1e7fc18c57ab4b3c959898c549d53723164e3affbd6d52ad7c61b31",
+          "context_sha256": "3efa6f82572c4af8314c4ed92611573e8b0f5a76ef9aaae81d1cf12860706d77",
           "result": {
             "op": -45,
             "condition": true
@@ -2308,7 +2308,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "8d5cd1161c2cb6b5d770e6dbd9e51fdf5be67311e5f7433014846f022623525a",
+          "context_sha256": "961d92edcb5b69c964e35504d9b603c04fda382625c64d64f6f4a17d058ece13",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -2318,7 +2318,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "0bfb69f269e10d18ec5293c13c8a85207e92dd39693cfb49a80fa9ccd7bfd4b1",
+          "context_sha256": "221d573681c5de3a269911e265e162c95aded8403674a5e36e6099802b0a7106",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -2348,14 +2348,14 @@
     },
     {
       "case": "pair.wrong_opening",
-      "tx_id": "5cd303f2f7ef00ab361ec80ad34bd77c02a1e2e08863142110ef75fc32acb86a",
+      "tx_id": "cdea25cdbe705a8def4010290a181258b73ce696f2a7f5521a0baf70816bcf1b",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "1138caa5b57fcc831a9b812792319f2efd6cd9d54bb2d0ad807d13d02e6048e4",
+          "context_sha256": "d663b4a115e7a20158b8214186f2d5041123b493d09ddaa3900197778b054f4e",
           "result": {
             "op": -45,
             "condition": true
@@ -2365,7 +2365,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 800,
-          "context_sha256": "19779a88281a435f241c039a590dd0d53a47dce70a892cd7c4a4c716b45e026e",
+          "context_sha256": "9d3ab996d6f83b77daec988a2e494637b80d35da822edca0ee399cf77d44ef52",
           "result": {
             "op": -46,
             "condition": false
@@ -2375,7 +2375,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "48db54037954138830a34a04e789942f308629ec78ac21d6b3353ae46abd0466",
+          "context_sha256": "9a358801c72f3ec0b5998521d95a38c45d2b117118aea0bd6ea86931adcd8011",
           "result": {
             "op": -45,
             "condition": true
@@ -2385,7 +2385,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "a00abb2ecf97a68a7fe3d6c4be41ec3bb481f93d4693e98dc9f8e4ae9f381129",
+          "context_sha256": "5f7570f39ab4748132dc095ff4185b447a3e307bd2296ed933d8b4ee3a53d3fa",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -2395,7 +2395,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "5a7a80c84009d99977b2015cdff78f97b1791584e4a9820e2168b18f18d7fd13",
+          "context_sha256": "c03e3434b59231d8a672acced407cab4e0ebf286b08d3ab033a0cee90c0baf2b",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -2425,14 +2425,14 @@
     },
     {
       "case": "pair.module_tag",
-      "tx_id": "0716fa72d13b75682d3aa2bf0c60c4ad97473f7a923ea79950cc4b5b130d417d",
+      "tx_id": "4c81b69e31d1f8c9a0c8886a0c12f455cbbc68fd8f44a1e5465ace46546dd422",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "ec16d811bdfe96a90fb8a6d487ce27c17cda666e8c39a5d292b30fd58a943929",
+          "context_sha256": "e88204c91ceb49c797e22f062638d18725f4132a3c3847a40a35956dd08978ea",
           "result": {
             "op": -45,
             "condition": true
@@ -2442,7 +2442,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 177,
-          "context_sha256": "468be42d74803a644a927e2f8f27733b4e10d973221458523ff4a26e794c90a9",
+          "context_sha256": "c8ff650c3d6f12a07914367e7806375669bf8defcbfd6b3921308292b8d1f3f8",
           "result": {
             "op": -46,
             "condition": false
@@ -2452,7 +2452,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "68db80ac3198bce68ed0c30f5185dcd36f2c0416e807541c9423db72c920fae4",
+          "context_sha256": "2b7d33b8838c0a1ff420575a9c539e99886b6c6526ace26237364833d9416642",
           "result": {
             "op": -45,
             "condition": true
@@ -2462,7 +2462,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "9997e6e99cb5a467484ada13fb86978b5fd8f312a76d2fcecf1bc1df90f3139b",
+          "context_sha256": "84622fc4b27dd10f37696a8022069eac4b190efeb3de0090014c163bfa524dc5",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -2472,7 +2472,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "4d5f1eb3ba7b825a2ab3322d53cc6f11206d603fa00633c8017f63152761024d",
+          "context_sha256": "9e93129bfe499bb7051cb317d69422ffedec6135dff70dd7619a2d21360dd26e",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -2502,14 +2502,14 @@
     },
     {
       "case": "pair.wrong_b_tag",
-      "tx_id": "790093c5e50524928145e8d9c4a77241277792c632b6f2d68e9e3ddfc6ae7ac4",
+      "tx_id": "df01bbe94e2700f76bbb9ad546cf4d7d5c03ed44deae9092f2322bbf6881be58",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "8d34b66b0f3ee91e8d0fd6680340a432e415830cfad1dfd1c54ce46a557e563e",
+          "context_sha256": "6dd0edabc775f23858e323f987a646ea89f58919c6652141ebb8e684d8f1aa21",
           "result": {
             "op": -45,
             "condition": true
@@ -2519,7 +2519,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1705,
-          "context_sha256": "1465e840776da7baf0dc336879d84153ce9a8a527deaba30e8530c45db483b60",
+          "context_sha256": "6bac3213e67a7c46e73048d57f5cd709d571b40be4b1e085e334fb81456b1502",
           "result": {
             "op": -106,
             "args": [
@@ -2556,7 +2556,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 104,
-          "context_sha256": "b20e74f1944cfb21257447884ed22144400f1bab5985a35c7d9ecf711399f549",
+          "context_sha256": "436cd43b48badf24dec7bc9ee0aba1dd6b01b62dabf9a5d8dd19f2d822862322",
           "result": {
             "op": -46,
             "condition": false
@@ -2566,7 +2566,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "557359302259e766c27d287a65d87a2e89d05e8cfe0f7da4680ee0fca4a2bbef",
+          "context_sha256": "ecaf1481715ff07bc8d3f76eb2a14420e73956284902de217732f687adfd4ed4",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -2576,7 +2576,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "af888e460e9d417a25f55417b9526762c14f595a49736670a909ae1a0512bd35",
+          "context_sha256": "2f2019dcc4c111103721687d5b42fc4a355e2647f5b8f1ea9669fdb8c7b7db69",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -2606,14 +2606,14 @@
     },
     {
       "case": "pair.wrong_note_tag",
-      "tx_id": "9f3e9fcbba0060420651e5a3f74f4d40ffd93baba5c96d1f1114fdb9197a5bf3",
+      "tx_id": "5ca888207a95ab57ef23ecd638c66d324900cf7b3505aba451f88b690d20871b",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "69651c62a9f8ecbd50723834788495ef0c86267d8db8fd3b8d11cf93b431e254",
+          "context_sha256": "92f49385cb326e903d3789e9b25ef718f15921887f536231e546e7fd458cbba8",
           "result": {
             "op": -45,
             "condition": true
@@ -2623,7 +2623,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1705,
-          "context_sha256": "1db654fbada5e42b5f143f1245de1bdb6ee99629e9c8cd46603f93c18babea80",
+          "context_sha256": "12b8b53fcc36f3ebed84e1fee62d2c7c08e4be18c951f4aa2f5c0a4acde11fcc",
           "result": {
             "op": -106,
             "args": [
@@ -2660,7 +2660,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "b4471e4bc906a8cef0f95a30c7a201da4ad16dfc72bd2455958d37f670d49e8b",
+          "context_sha256": "7210f9403d07b5df52de262fce2e4ffaad655597d973d8028afbe6bbb8166dc6",
           "result": {
             "op": -45,
             "condition": true
@@ -2670,7 +2670,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "e293c2a4db847db03a69f368edecd4b05638177a839dc62ea455fca745bc4cd0",
+          "context_sha256": "e289b286681d8ed47e1c1202c21475e9d2cade0ea52b8803a8be5e505140cb8e",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -2680,7 +2680,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 86,
-          "context_sha256": "ca67e42acf389d623c18ae373564dbe4e4be709f2f4f8f966ea1760fe542c53d",
+          "context_sha256": "84c411db203959c08c96ae816c9e9fafd637368432026adc05ec984f132094ae",
           "result": {
             "op": -46,
             "condition": false
@@ -2710,14 +2710,14 @@
     },
     {
       "case": "pair.x_foreign",
-      "tx_id": "8b0c52f675e381ec6de98b2ed5b56ab589572c60929fa1af6622796fc72e8277",
+      "tx_id": "297e58e3c3639fa3c5f4d66e748fcf8fcb5f490db383b180abb03588f11fe281",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "9670a43050213111fc01d0f16e2a0745001b2971e52127826ba5e0a207b6c8ed",
+          "context_sha256": "ab228b295de1b57f3dfe4ccf46dcdc4e453c0b1e94c4cdbd9fb32f389fca9fb9",
           "result": {
             "op": -45,
             "condition": true
@@ -2727,7 +2727,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 985,
-          "context_sha256": "f4d1464df23bfa164de190d3391ca7fd758f932579f07f33af97d6401f805e59",
+          "context_sha256": "3a8ac2e7b3e33da81f8cc6121951dc4aeb88bd3365223a40229342c823dcd608",
           "result": {
             "op": -46,
             "condition": false
@@ -2737,7 +2737,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "ebc91fbec785e33dec5e6fe2a28e68f039358318898a7f9e1763b90a961d34fe",
+          "context_sha256": "e788fb951cf94fe9b19bb311e649c9b3ab25387f489bfe048589597fb101de96",
           "result": {
             "op": -45,
             "condition": true
@@ -2747,7 +2747,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 110,
-          "context_sha256": "eba27c1f185a8809171e861da87fe706f72a740401312bee7ae9fcece14f289c",
+          "context_sha256": "e57b9e0314f2e30717ea30703b3db79726821276f1bb3cf9a1be57ef0d123f51",
           "result": {
             "op": -46,
             "condition": false
@@ -2757,7 +2757,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "5568f85b2b70ec12f260ec6bf5738802fe5431785976dd861a8cede9bcb25dd1",
+          "context_sha256": "065322d41b6dea6ea63978ea9a98c04c14fb6d1521357f8ad7ad5e6df7b487d5",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -2787,14 +2787,14 @@
     },
     {
       "case": "pair.y_foreign",
-      "tx_id": "5d1c0f105231cbdde0f8fffdf2cd18187868868d0e192c0bc5548e1611f2a4e6",
+      "tx_id": "b89721016b9018f643c247317b5064888234e1c8725af62806aa68e0058a4f67",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "cfe99051bdeb5abf85bc2e324e961216641b7fc48afcf4c2a47b67c50f590cb9",
+          "context_sha256": "85d2ddbf38b6f0a8c3876e06359009f686407c3c54c4050fc49985ba3723b2c3",
           "result": {
             "op": -45,
             "condition": true
@@ -2804,7 +2804,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1444,
-          "context_sha256": "bcec0dccac9f87f9e8630304f809357f1dbd3bb7694b610a5b7cc720c386e68a",
+          "context_sha256": "409079601640099b2ed8922bccd78d139f3e70b32ccf4859054007248b22caaf",
           "result": {
             "op": -46,
             "condition": false
@@ -2814,7 +2814,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "368c1d9b1194f1ac3410497913cbb3c59db8364480597e7b6efaae768109adcd",
+          "context_sha256": "8b14d45a239491ed0c44f8173a69dc92c6a6bf32e72b57293616b03f77909dd5",
           "result": {
             "op": -45,
             "condition": true
@@ -2824,7 +2824,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "b6ca64cb3c067704eef4ce1a31e9bda152401dfd10b56ae0dbf6ce76b2c1aa61",
+          "context_sha256": "f7dd5814d5c79458c91754a9ebd936e80d83a2271df355fc3b724010e8f7064d",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -2834,7 +2834,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 110,
-          "context_sha256": "d9ee0a1916f8bc0c3df7dcf7b380ee14264c6cea9cc909454c1a095894b90f33",
+          "context_sha256": "20632eadfc43a30377f3df1114ef5b1ab069a76c3b7944b9df6579ac206970e8",
           "result": {
             "op": -46,
             "condition": false
@@ -2864,14 +2864,14 @@
     },
     {
       "case": "pair.cross_holder",
-      "tx_id": "743dc1fdb9abc07949e160f68d38cad9b07c1b75feef157b37bae8a125e0376f",
+      "tx_id": "ddd987abda899176b1c22a04b4606a57c740bbfd02ed4eabf4ba22fdf08ec94e",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "cc7711a904eb5697bfef5ce09e5bba4c9ced3644431ae566513c8e2d62b8883f",
+          "context_sha256": "d338c08e739d038a8df81ce4d04c9ffce136ce850a0ed0c35255cfd09f0657fb",
           "result": {
             "op": -45,
             "condition": true
@@ -2881,7 +2881,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 515,
-          "context_sha256": "29c705dfc1c7b2285a5399a553888ce117326549a6dedbc540e378c168d7f442",
+          "context_sha256": "7144e1f0d0b287128eb8c5ae2bffb6454ff36fac9087a947ce178c46c065a8df",
           "result": {
             "op": -46,
             "condition": false
@@ -2891,7 +2891,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "a616f9ef1cd0693997d2f42c57fbc23f10d057148d00ad3303f8b5c29e8a7080",
+          "context_sha256": "d975866f51c5b62bab70e6c7cd79332f7c788408ba9cc41ab7c0aa97d436510e",
           "result": {
             "op": -45,
             "condition": true
@@ -2901,7 +2901,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "777bab511fdda60d3a6a6d7d52f9419d9056191a54316835a285a356ef657510",
+          "context_sha256": "d59e3c4e80e7e18db3c0d2cfe14bab5d3f0805c906c63650645dd2ec02d6d4cf",
           "result": {
             "op": -51,
             "h": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5"
@@ -2911,7 +2911,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "e2ec719bf21b1c95ee622b36e766f00b827131f25c30dcb6d33b31bbc493dae1",
+          "context_sha256": "083b678fa4b5c3eeeaa7baa8ff9ea4d3ecbc5a690fcad586aee095195e6b32e8",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -2941,14 +2941,14 @@
     },
     {
       "case": "pair.cross_holder_b",
-      "tx_id": "fc5f867b7f366e5d98d5084df722005c3d65caf77e562db017538cb79cb92757",
+      "tx_id": "277274437b5a1cbfd27418a3b0a682c0657080c38ec33879351ad243eb26c45f",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "e49360184c8b65e647f8342d51df3e29d2e0014652274da447ae2ae1253a0b41",
+          "context_sha256": "5466434c8b2f370162ed63435f0b9b776ba0b0ffb9fc45a3c7cf7a5819e10f1d",
           "result": {
             "op": -45,
             "condition": true
@@ -2958,7 +2958,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 540,
-          "context_sha256": "607b3e6c4f42b9b41d27fbf04284c5f8cc4e73632714ada0837464bea0e5da36",
+          "context_sha256": "79159a9bab69df6aebad3b31e9850d5fdbb13308f04afd79971b16aaea8cca0c",
           "result": {
             "op": -46,
             "condition": false
@@ -2968,7 +2968,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "c4061bcfa41428cd41971d3b01d7986d23d60542a1a9406568ce145335be10a1",
+          "context_sha256": "2b8e8a942dfbc8122d3cf60e4bcec2c12bb58bd4faae00b84d006ad2744be278",
           "result": {
             "op": -45,
             "condition": true
@@ -2978,7 +2978,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "082f4c04f78b6ef63f3e1f0c36e26df97c85d51d485550b25d0184f54fe4ebfe",
+          "context_sha256": "373ab297f0fd76cbeb86e52b0aa2ec7046d978699f7a0d9fd7dab3d35409bd23",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -2988,7 +2988,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "c3b5f1cc6b061762683aa6bd0438e50a9a461f3e450599bf20fe69f48796ca99",
+          "context_sha256": "9c5a53e9706f0cfd7bca57ed0773a58ed4d336dc00ab978c028b000f785d834f",
           "result": {
             "op": -51,
             "h": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5"
@@ -3018,14 +3018,14 @@
     },
     {
       "case": "pair.wrong_maturity",
-      "tx_id": "47c1c82de5d424baf5ed342be65521e61ae5cacecbcfe0415046c1c19f1ed721",
+      "tx_id": "d8256c049d937caa13c600226aa2ceded1cfa9a66da154260dcf4b3b026b5d2a",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "70a7c4bcce363ed0e4a6735eef70bec25124a9f611716c0aefae2af580c54d57",
+          "context_sha256": "0116bfc5bb7e214343e6cbf2c29d318f593d73824e5f79e449f77b4d02913960",
           "result": {
             "op": -45,
             "condition": true
@@ -3035,7 +3035,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 972,
-          "context_sha256": "89e122562ab9f64a7a0b0cfc3d9a5ccf41a132927a6c021f0589551db99926bd",
+          "context_sha256": "4c77a0eacba79df6b6851fbcb6d4415ee355254e582edb12b113eb8828ed64d6",
           "result": {
             "op": -46,
             "condition": false
@@ -3045,7 +3045,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "161d763582842f477dc4b53a899881546cd7313bb92fb7746d90b77fa44958df",
+          "context_sha256": "bad46a03e116ade751966f5c4593c07646466e9ca1228cf95d76da0b3c1b7dd9",
           "result": {
             "op": -45,
             "condition": true
@@ -3055,7 +3055,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 181,
-          "context_sha256": "a24e31d15324d0fc5c8f722692ce7375ac85b17f463cfd75063075fc7ddfcade",
+          "context_sha256": "0b486166b134bc6837f508c28285106566438dc1d4752561cd66f18e0e8eb2ba",
           "result": {
             "op": -46,
             "condition": false
@@ -3065,7 +3065,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "b621c4d7328d63e7b5f18053fc61339319d0b7019925bdc3650f9cadf36a1148",
+          "context_sha256": "b53d72d838132f2b7d11bf92cf3b5d9e348d019a36a1ea5c443a96cfbe114233",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -3095,14 +3095,14 @@
     },
     {
       "case": "pair.stuffed_input",
-      "tx_id": "6577e7743f47cd335c7fabf25f1bada8c110da9f9f2d38209d1ce30f6992cd08",
+      "tx_id": "5543dba4e3c7a95ebe46c12ba0adf806794cbad5ac62a596a64d50d8a41c6ace",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "d7c0bd1bbde443c6f774a42a1340f1b88a36111edd38658848a82ceeb807b8b2",
+          "context_sha256": "51a401ed4d61813891f19171e1c43a6f4f77302041dfa943ad14c78313515b80",
           "result": {
             "op": -45,
             "condition": true
@@ -3112,7 +3112,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 257,
-          "context_sha256": "51f04ca53ead39efe9f34a8cc0bd196beb30494387677d5cb46cf100e970a9c8",
+          "context_sha256": "c2e2c1f24fd0046928d6565f6456344da7cf2d1b205705e084fdff6611d1aca0",
           "result": {
             "op": -46,
             "condition": false
@@ -3122,7 +3122,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "d33bef7cf350ce4e6df89d6c7574d2ec3fa9c2e69fc8146c1634446cc8787db5",
+          "context_sha256": "c1c2998ccdd8ed49e0af212df41163141f7cfea14b1cfd1c69732c5c45135d79",
           "result": {
             "op": -45,
             "condition": true
@@ -3132,7 +3132,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "a1cda54996840aaf821e6ae3f104d30bf0710654ac3f923dd4dc545afb47b9a2",
+          "context_sha256": "71c237b1ce8c584767f4cfa1c455b2a83686bced431a0591b21dbbb85b9dbe09",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -3142,7 +3142,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "41f84b52ab0474294fe59af14e076623b7ee07532aeaa31120be2c2b61f90cb7",
+          "context_sha256": "b394e014bf24e691385491346668b3df732c94712fe3f026958e1bfa22b06a27",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -3172,14 +3172,14 @@
     },
     {
       "case": "pair.mismatch_R7",
-      "tx_id": "2d8d8f088c69d962a57271b22be55d76ac81da806d2ed45115c45b477a03bf80",
+      "tx_id": "dd4a9423d9b70848a3222bf7edd31e30e275ed5d304124ac1d8d80b80e8894f5",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "36a8b6e549d359e96901aef5b3a5b7f51fa8d43e749a9d4cdb6292ec2e3c09d8",
+          "context_sha256": "f94b2360e024d2d18f6b8b0cdc06f647f71960d0d83d058a0b5e11f8d3d985f5",
           "result": {
             "op": -45,
             "condition": true
@@ -3189,7 +3189,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 386,
-          "context_sha256": "ac76030d4e2ff0dd37d0a082c6b5fda5d389308b4d6424bc82aa47fb664fb7b4",
+          "context_sha256": "0a7a1b8ca94eae44500cc855039b07b19438567e91f2a7b69a3e7994c169273c",
           "result": {
             "op": -46,
             "condition": false
@@ -3199,7 +3199,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "693ea2244ab5a11a53d003579a470210fd14e2142e2c085ac26218d7eaa1580b",
+          "context_sha256": "78eb88734b3581e1a4f6a2bf0b5e0300d524116bbc821db682a2d96489e67b54",
           "result": {
             "op": -45,
             "condition": true
@@ -3209,7 +3209,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "c8885e33864d084f8dd471a4f2f89917eab30cf775f5a5d35490244884511530",
+          "context_sha256": "17d3da9d406bf019f6c85ef31a58535654a5c4e158c7253d6eaf82df0435c105",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -3219,7 +3219,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "8abdd3c5e7f81f813eb0a748dabe5b6f3c3d561aedb59ebec5594f49f63d0822",
+          "context_sha256": "abe608247271a5f602fc8e20390887a95e8d5ee59157a5ae86d57ca1b37d35f7",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -3249,14 +3249,14 @@
     },
     {
       "case": "pair.mismatch_R8",
-      "tx_id": "a7b2ad977981f231e071c0027721dddf6fe9e28172c083ea59acb415c04e47e2",
+      "tx_id": "444fdf9ac42cf4a28d61dad5011919c26c13ba59dae4f86dab538e17303d80ea",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "d86cb4d84cb6fff6e2dce8395fcb36b5d429212174ea11ad3dd09c542f4756d0",
+          "context_sha256": "bbd8dbf67cfe93540139779bf17aef910a93529cc11c3c08d92f3ab4849c63df",
           "result": {
             "op": -45,
             "condition": true
@@ -3266,7 +3266,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 400,
-          "context_sha256": "1db974937ae6cd834b10d6adf93de77e664502ea85058bb89fda1555ca54dfaf",
+          "context_sha256": "7f12fd237944753a5423cd61cc7b4907300591393beeeacaa9ba47510999faf6",
           "result": {
             "op": -46,
             "condition": false
@@ -3276,7 +3276,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "617eb35497c8fbdd8ed77c1839058148c2cb0d9d482f984d0922bdbe843d73b6",
+          "context_sha256": "bc67d2bb54b96a8f0f713e99a60312823b3fb05caa6e2f21a768e3eeda0e1659",
           "result": {
             "op": -45,
             "condition": true
@@ -3286,7 +3286,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "66b9fb3e63f6d901295d10c31adee30e6a5e9893552a57dd593ef59887a5297a",
+          "context_sha256": "ef0db08c4b8f61d5aa829d15849e3004aa8cd8119c9c1349b10e799d9b6f9db8",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -3296,7 +3296,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "c52627980543f3e1cce6fba9dd9911fcbec8125d8545e9ac4963f98ced57c746",
+          "context_sha256": "3657228101ce5637897108cd04c1a00d9dcc494a2c74ac10c5fbd92c7fda410a",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -3326,14 +3326,14 @@
     },
     {
       "case": "pair.mismatch_R9",
-      "tx_id": "438db79dd5e51eff7c41ce5c3a6ff3818da20c539bd447fbdc5dfb0f2f25ac3c",
+      "tx_id": "73ac1b9269667b45915c7840a36bf6ed2370813cbaeb249e827f3b3c69ec3b65",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "16c88028e7796d76dc2ff73b6d44a10273410823fb1bd47c8fd64f42bd20f7af",
+          "context_sha256": "83a28eb04128a18f01b4b2b1ee6cb8630a1d9deae6dce94d19922d6ac87104db",
           "result": {
             "op": -45,
             "condition": true
@@ -3343,7 +3343,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 413,
-          "context_sha256": "f10e8e58aaeb7b6441d24fc2896b59a14a7d4ce6cdd26568fa59ec66f087fb12",
+          "context_sha256": "1abf33fd7cbdd6324bc120294a60b6b70d6424bc29291839868fa11d46504825",
           "result": {
             "op": -46,
             "condition": false
@@ -3353,7 +3353,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "dc471843d2ec41bb554d68f5e6faaf467eefdc6a1a47694831095365059c1ba3",
+          "context_sha256": "1d36515571668d8869296f988442dd91d199d6413dc168a17a9eb084038aa2d6",
           "result": {
             "op": -45,
             "condition": true
@@ -3363,7 +3363,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "65da21a660884d825dacc228f7e8e4a62cd1575094c94986d2eab8892550fa63",
+          "context_sha256": "3799d73238387a675df3c579e9c80f803d7b9ddc7dc984121c4e8ccbed23901c",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -3373,7 +3373,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "115fff7370cb065a0ffad55e0c0a7c25e95ef0adbd647ea151ec54165f227f71",
+          "context_sha256": "16f99751a0feb585de47dea3632bed533729c8b31e25fc7c7f254aa3af4f5ff6",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -3403,14 +3403,14 @@
     },
     {
       "case": "pair.unauthorized_digest",
-      "tx_id": "d55ec83311f68726956f0d04b4d201405f4c3706b66a80f098bfdf65809f5715",
+      "tx_id": "fda5594e204f31ba23b0ea36aac2e71e198f17957afee54e1aaf5579b529dc1d",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "a322d4bb65f2cc67abde8b758baec94ed53615adddf3fe8f3421bdab0752466d",
+          "context_sha256": "4f9c3a1d07183dc3fa731c0bdf1a7841da40101efd7704dd908acf71022ca8c3",
           "result": {
             "op": -46,
             "condition": false
@@ -3420,7 +3420,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 342,
-          "context_sha256": "343fa508b953b30c5c9f6a458291a5404f93c0101f0469d9bb25b2cbafdfae5c",
+          "context_sha256": "e819d4d977870b1a91b7803f34bda324d9ad393f12a9fcc337458f60194c9d20",
           "result": {
             "op": -46,
             "condition": false
@@ -3430,7 +3430,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "033101e00071aa026f32d50b7f613d7e5ce94752fcb8066d2d7d146f14133893",
+          "context_sha256": "4f075ab4b67574e719586ab297fcd33221a0779673005a262cefa090317d4d22",
           "result": {
             "op": -46,
             "condition": false
@@ -3440,7 +3440,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "cbaa5315a1039edb6c4e2e40953e3062c7c8d6c45297ab8ee76b3d6382940737",
+          "context_sha256": "6524cca56c97345517586ac27e5949b7c855dfcbdc3d65c01862acdf22660024",
           "result": {
             "op": -46,
             "condition": false
@@ -3450,7 +3450,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "1f7ca2f34a3b580239ca113894cda022bd074c58f429e0b76ec61bb2008afe80",
+          "context_sha256": "29a4705e6f2477fa9793c26405df349f2135b46866d4fcc8ef26ee53de3b0e35",
           "result": {
             "op": -46,
             "condition": false
@@ -3480,14 +3480,14 @@
     },
     {
       "case": "pair.gross",
-      "tx_id": "c009a611569dab3134e6ad37fdac8f57c178b90e7736aedfb1db27bc2a11d885",
+      "tx_id": "caa62fc5b7410d8c0080f85c14fe2fd8a1b8860127ccf159b5d15f2547fa3737",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "7822736764e2532bad1c12092a90122c45cd6871a0f14a0ef42f648561bc228f",
+          "context_sha256": "aead35948fe397c39ffd7450ecc8d202b258889f3192107247d3368a3dec2d70",
           "result": {
             "op": -45,
             "condition": true
@@ -3497,7 +3497,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1158,
-          "context_sha256": "5607339285cf1e1c1ad960655a1ea30fd9aab9d9ad164149d5bc636e161ad4a9",
+          "context_sha256": "6e80beab175f11a884e775ee254a4ceab609f4a308f65688c4c903839704f513",
           "result": {
             "op": -46,
             "condition": false
@@ -3507,7 +3507,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "ce86ee5ef4fdf1313420c2505a0bd42f29532ec1c560c96a9fb84b20f486dfa5",
+          "context_sha256": "90e6b2bd4d9f696a9beb34c1ce4a0c5d593abc3a548d1da2811b2c3fb4903fa6",
           "result": {
             "op": -45,
             "condition": true
@@ -3517,7 +3517,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "048047b1237946039b96e36be39b4836e8b45d8d9b00d89b003d4ee8c6c7eb76",
+          "context_sha256": "8bdd90a205b9c0a9737e50e36a1cf57d00fd620aeedcc808e39bc57503ce1d19",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -3527,7 +3527,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "89e48403b70cb91ac0862f9a90b0c3ade8f921b9eb001f3400105dd0a9635901",
+          "context_sha256": "564afee3e1290e96add75e1fb59329c238ab33611672b1d5c9b991d88391967a",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -3557,14 +3557,14 @@
     },
     {
       "case": "pair.live",
-      "tx_id": "908232f3f60e66cb8b7eb076f66bb859252eb27999e9b662c504b15d17c7f56e",
+      "tx_id": "9371f74ff5a8102fc6aec08478ff1c38389fc86dfbd874a0569def2415a4ff09",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "92e7ae540375532ff7d9047db9684fc171f415df59cf5d9cf6d9adb6839b2bd6",
+          "context_sha256": "ee943038189888a0acbf1fedf05202d83504bc67698ea464f10d68de30194281",
           "result": {
             "op": -45,
             "condition": true
@@ -3574,7 +3574,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1601,
-          "context_sha256": "62b9935adac1f7a4dd731c889ac8753eb6aa3bccafa2d72be1d5faf46539804f",
+          "context_sha256": "12df4dd8afdb6f9c0eeb22b47daeb0d9e53f3dcf86ba46c3b04fa49aa460dba0",
           "result": {
             "op": -46,
             "condition": false
@@ -3584,7 +3584,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "b77af565b63b5d1df6d77fe965aa53db9afe251a9f79a4b218a5f59ea1cef496",
+          "context_sha256": "91b20774cda663ac42b956f5daab61cde370a9a91801ea992abb8ec08b1a44bc",
           "result": {
             "op": -45,
             "condition": true
@@ -3594,7 +3594,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "95a22b6ae4f79df30f21b50183b3fc006ac52d9f9b5d797a31c42bb76c78e74c",
+          "context_sha256": "4137c3b1f2fed702a0d239a4130581dc974dd013564035f6bc6b4c01fd7ea886",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -3604,7 +3604,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "35e7b01c3045af4c505df9da72a35b43efb788cfd940315f8fdc4e8b0e11acf5",
+          "context_sha256": "8c2a5fc2d8fb041f7552a7b16c558a0997521f6945f526c839b9a638164a9315",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -3634,14 +3634,14 @@
     },
     {
       "case": "pair.liability",
-      "tx_id": "aff66ceb1af47c712956c6cb37b62bad7f179e14af873dc37365f3b2954c8977",
+      "tx_id": "88c47481fee862ded2ba5d270fb09ef8294c0c5b23dce596dd67059665aca3c0",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "68a2a65e17ecd0c5cd66a53f3b4e9f187da8838f1f325b521ef032d18b1e4479",
+          "context_sha256": "d017773989a0017274bbc5ab74fbbc1cc091416062f8d78ee3c76dc724aefb1f",
           "result": {
             "op": -45,
             "condition": true
@@ -3651,7 +3651,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1643,
-          "context_sha256": "500978156479e9542063b8a86da8eeca7ead6c0b3a2de8e7bd6cb956a232bae7",
+          "context_sha256": "b08aead10b38f43c093201a9827d02deae15a43917a3c749584bf13d80c128e9",
           "result": {
             "op": -46,
             "condition": false
@@ -3661,7 +3661,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "5276b67d4979c9d75dff38d3d7adc092a1e8311dadca543bb72627b29555d436",
+          "context_sha256": "26a1b6df75532feddf5bdb503de9f1efe734792cf1994e18d6aab51f66d0fb4f",
           "result": {
             "op": -45,
             "condition": true
@@ -3671,7 +3671,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "c2e93253036e62c0c4c78f37f2e2130c7cd952cb4c7728ba41ecbb4dcdd15e34",
+          "context_sha256": "2ff854fa5e22e370c23c0e9de666d8714517294c2ab6d1acf5656837e4300b22",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -3681,7 +3681,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "d956d0d7b823891b8120ca29804f3ecf8dc81e8ec1e918ac5be77f605ce7d4f6",
+          "context_sha256": "b0c9062685d26ead1cc739fa83f06161db93d617442243066fde0cf9c9daca6a",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -3711,14 +3711,14 @@
     },
     {
       "case": "pair.changed_policy",
-      "tx_id": "e1c51516a906b357b5ac9c7a30ca41a8cd4c9ee4f21ecee8eb5f35bc6f199c92",
+      "tx_id": "eac82f50d4f82c1eecd60c73cb3166de4c31805f480f0317aaa0cd34582f9849",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "c797af5fad02fb88488b829b95d32a2ba87eaaf1878e229b1b05374b597d1dd6",
+          "context_sha256": "b689b06cf7e152be71d074c8f5009c6f9676ebe7fc86599db5724a1387c94bf6",
           "result": {
             "op": -45,
             "condition": true
@@ -3728,7 +3728,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1656,
-          "context_sha256": "c8c9f62a7f7134290c807e2a7d9b88553756206e75e9cfa93fb62d13dc5e4236",
+          "context_sha256": "de7d792559cb180bf6a711bfdc31d4b438e592d9460ab364641536b8f7495d34",
           "result": {
             "op": -46,
             "condition": false
@@ -3738,7 +3738,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "c5a5ced03e97bfdda5180e87ae40d58bdd5f2e2792516304b9514dc4d089f738",
+          "context_sha256": "4e89a86f219d2978fc10a77cce97e7c1721119f7a4becfb60c0bc1481789b0d9",
           "result": {
             "op": -45,
             "condition": true
@@ -3748,7 +3748,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "c05b802eb96a342468c0a8fa92d94dff2639f7955ca22132950e53fe30e6e753",
+          "context_sha256": "9829dfa182f85f81eadf72e24d403754064f4281cba6372262b1cb37a477353c",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -3758,7 +3758,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "2d9bfd0359f2e16e26af69e7f6d6071b8ef77c2a1953d23c7688160917e5a26a",
+          "context_sha256": "bcd0ebb42a53e5838cadc41e0cdf4c1c1f737e3cf65731375fd3984991178277",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -3788,14 +3788,14 @@
     },
     {
       "case": "pair.stuffed_continuation",
-      "tx_id": "023df6d6f55dbc42f2966376eefa8620dd0ae45a13c3765a511c71b6270470c8",
+      "tx_id": "953632d0c7e541482622960e9d111b6bbe05b28e5d496f99eb61c5eabc58f023",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "6110a0da83cd61e9b08ba6b7ebed9493e985b51ba17074d7a847fdac19858fbf",
+          "context_sha256": "d30ba58af72ed6e84757bd94d6c8dd5e756c621d2454d6b4f7df8dee792d63fc",
           "result": {
             "op": -45,
             "condition": true
@@ -3805,7 +3805,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 319,
-          "context_sha256": "45720824e364b358894d5512232911f6078ce9a8504afb1e22a9733fe756d863",
+          "context_sha256": "810a7c4ea3b2931da811f267bfbf9adf42cb6be5fc79423a40068cc53c6bbcdf",
           "result": {
             "op": -46,
             "condition": false
@@ -3815,7 +3815,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "4b1cec9a88654d5d4b9bb89d65417619049977d28febc40ae0cc625fdcc2e91e",
+          "context_sha256": "0a16a17d7528c812399a89cbc17593a8552428d0b42f68e56659922c24a1ac59",
           "result": {
             "op": -45,
             "condition": true
@@ -3825,7 +3825,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "dc58cac7e1f06987b21412d2deac2755440980c52612b0324454f5d09bd53870",
+          "context_sha256": "cf6af5ea5e8cb50e980fee118adf47610b1b6ebe2db0f8b58aa69d6a1d72a182",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -3835,7 +3835,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "f2619ce304c284d9596dd304726bfff9b149a35520b801c7ee643a26f3ecdd19",
+          "context_sha256": "8d13e2b10c401b84d1893aba8fa9e13a28cc6e8ac93f01eef767994e01e4e0ae",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -3865,14 +3865,14 @@
     },
     {
       "case": "pair.net_tilt",
-      "tx_id": "611e819be03d409be3fbefac032849c723c5ed33492bdbdd83cb94e70ba10b7d",
+      "tx_id": "ce659f878b9828e5be4b332fdca1fbe08cdefdb929eab52ee92de9b52ad1404f",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "55d16a744c6f8f0053c8b923eeef5698a1b77c14b0a793f4c761b481629047de",
+          "context_sha256": "ff62b58c2d3a1f7ec83406c16d839a189ed4f9ccdf05278c6dab9c19118b27d2",
           "result": {
             "op": -45,
             "condition": true
@@ -3882,7 +3882,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1031,
-          "context_sha256": "8b130a7ad0d85e27f6e89ef1427a1ee49886bec6ff781db055aedf727ef768d1",
+          "context_sha256": "a2286162f0ec8673c0556142561c876ec7a5acaafeb85c35f867e6c7add09542",
           "result": {
             "op": -46,
             "condition": false
@@ -3892,7 +3892,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "f1158300a497e50570443d8d1330e85cde006366d30ec3dbe24792f4f4df499a",
+          "context_sha256": "364f7ac8febb55ea3899e891e80747b862c9d6353723b7c3b693b929a4422dde",
           "result": {
             "op": -45,
             "condition": true
@@ -3902,7 +3902,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "3aab3371a8dc02e356bdca471d2f64fbe16709ecf07d1ae051f37f5efde6c03c",
+          "context_sha256": "eb50d7d2e0136bd8b740541b2577749aa9c9393cf16545a54ddceb94b7221387",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -3912,7 +3912,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "e7bc2d7a6bd3ff6ef5e03d91b5cd2ef94f26ea70b0df89d4051e813070da6186",
+          "context_sha256": "dea1610db8d9efe52718cbf33ee013c5e6ffcc84091ae877900b5788bf096d56",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -3942,14 +3942,14 @@
     },
     {
       "case": "pair.pad_value",
-      "tx_id": "73521690506e9b168fc3f07296607811645719987b5dfe067bd66056b8a2abd9",
+      "tx_id": "8c5d992037082e81b35207a45eac54f84860bdecd47a67593b323cef67c5a2d0",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "4155a884e885a895b1be51dda3e4b863584a5486b4b12427ca832daa52054cac",
+          "context_sha256": "6f597a55195e3e8102a2cbb27dc7d0d7025ee58957b26e0efe793a613772109e",
           "result": {
             "op": -45,
             "condition": true
@@ -3959,7 +3959,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1242,
-          "context_sha256": "7e50a4c349041ff34ca17d478553e02c66d9934a45710a157e2cf4f82db21c47",
+          "context_sha256": "24be3fd40be6caa5c65eda733a8c78a4832f8f85ff0448d7543e3e42c7db5f5f",
           "result": {
             "op": -46,
             "condition": false
@@ -3969,7 +3969,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "7a81a2de999e9dc76575f5ffe47a121d944ef8a6cdbcd682e4d3502f0f1aee6e",
+          "context_sha256": "04f14f235b7f36f1087a34f9beddecd7c1dfd0b423853702005d82d4402c7729",
           "result": {
             "op": -45,
             "condition": true
@@ -3979,7 +3979,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "2a6a8f198c1096b491bbda9ec307bb80a51529bf0fc24ffb55899000e20ec5db",
+          "context_sha256": "4c04b5525486a395270a4e4c86ae400717a2c549d3fc8d103cc5b2da900c3374",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -3989,7 +3989,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "bdeb5d3be51361534b331d8c5055add51b8851e629326b0c09804f45d75fdd1a",
+          "context_sha256": "1bd03df8ef35b8b14eba75a65bbf4cdfab9fa811330ca2b85d3fbad54e4b9f88",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -4019,14 +4019,14 @@
     },
     {
       "case": "pair.module_value",
-      "tx_id": "56adeff1e3c59d0b5b2703b44674b1094d1c9e752c0072ab89cad480375408e7",
+      "tx_id": "b90a640a8f367d72a6dc1de91e4ef3cc8323914da67680b3b48e4a1600412e8a",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "9de1c19081e440d01155bf7eda0912c7a4c1c8353e040d925df0e8b1b79f3a2c",
+          "context_sha256": "e6838b5ad3852db17b3ce0d4b35af3dcddc18a7d7e4e404f802dc033f7daa610",
           "result": {
             "op": -45,
             "condition": true
@@ -4036,7 +4036,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 265,
-          "context_sha256": "dc09f7fc91e3ab6059c27beb86599da7d6bdbbfcc9ccbbf73b8bc8e328a1cd60",
+          "context_sha256": "1c1cad23a323a930abdc66c2685dd43711d83fe0863c5578073d1f0aab693853",
           "result": {
             "op": -46,
             "condition": false
@@ -4046,7 +4046,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "8d71d2426f2be7626cb144d453fb58571ec90882a6fafcc5b4ad89ff2864cb8b",
+          "context_sha256": "a0052cface848719f68f904fb5615582e430c96725fa5de82ad929edd7f1eae9",
           "result": {
             "op": -45,
             "condition": true
@@ -4056,7 +4056,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "ce39fbcc5b5c611de6dbf23b232dd17f008e8c5a6ae50fb6068b6226c75c822b",
+          "context_sha256": "4eb6fbaea2e4fca7e14488ea20f99f2f052f4c63850741cab7f68f8ec3c828d1",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -4066,7 +4066,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "538aaf6e04c465c487aff76f26ca22e76e11c4b0bb35f6c007410746d8b45a73",
+          "context_sha256": "021894103ee3e53c40ceb290c2816b2b6f96d0fe3bb50ecc8a7c4d41d9e29af5",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -4096,14 +4096,14 @@
     },
     {
       "case": "pair.fee",
-      "tx_id": "15e1ca56123bf56fdcb306643ed5278a3d1713dcb0791ad668766d47dab378a1",
+      "tx_id": "4373963c1e8e40f63322f1c457d80691a937d04251778b40166368039ae089fd",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "52b240d2fb92a69843f14ffbd6f18935fad8e32cabd75885dc8813c1020aa21a",
+          "context_sha256": "e62100e34108bec59b43c405a10217ede398d7ab2d9da16bfdb897ef8eb34ad6",
           "result": {
             "op": -45,
             "condition": true
@@ -4113,7 +4113,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 348,
-          "context_sha256": "92827cd3bab0a9993dd1c6a50a40910d2d0ce5acd044a6267664031abf16d8c9",
+          "context_sha256": "c8a2d6986672363028a47d822b72075a842d23f8a265d9e9c68e584d8b949abf",
           "result": {
             "op": -46,
             "condition": false
@@ -4123,7 +4123,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "9f90c48445ceca01a4f40628c492e39734d65ae8ed30c1ff0950f6d23fde14c8",
+          "context_sha256": "8158b5dcf3201e9d179a149fe44e58d0da244e2a6a7e0052984eae6d20c2f40b",
           "result": {
             "op": -45,
             "condition": true
@@ -4133,7 +4133,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "590c185165f2aadb40f75cd08338f15ddca3cf6cb61b55ee34b9ba1b5cbd48d1",
+          "context_sha256": "099c605d09ed4430cb2ce15bf871b94685b7d2b5c3d3dfa8870f4823499a30c3",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -4143,7 +4143,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "78dca36e9b4f48e2a09206ded47bccc9dbdfb22aa1865d139898e1ce8502f3a9",
+          "context_sha256": "932789ce316a4e747272876b6be6e1f2c53c66ac772b75d94a269ea86456f0f9",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -4173,14 +4173,14 @@
     },
     {
       "case": "pair.pad_owner",
-      "tx_id": "6840f31729cfdd014ce154c913a3d01838e55cee3103acc9b6a0dc5ec9219d76",
+      "tx_id": "e372f11f1eeb333e59a994fed147bc7c7192a4b86e02fd199b7d90d6deda4c98",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "3d511542c58611be6f57bca63be797ab2f2b625650de464f7d1caa75e7a9ad0c",
+          "context_sha256": "8b45c6792a7cf40a6b1e65dc6eb54e5bd57486c86f0ead30607e2cb52eafaabb",
           "result": {
             "op": -45,
             "condition": true
@@ -4190,7 +4190,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1705,
-          "context_sha256": "d3ce54c956194206a405cc13a463b9cff333b05f051ead055ef910f84ad6180b",
+          "context_sha256": "7791c71d71cbb9273d41b76348bf48dbd6487ea317c09fb6c011ae5d69362a3c",
           "result": {
             "op": -46,
             "condition": false
@@ -4200,7 +4200,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "b8040b7f691aa4756a27b56c1e6df5e5e0b40869fd2fced575dc9b771e924ca1",
+          "context_sha256": "596aac6213c1e24cc0fed1b8157f4980f39c7d218ba9c0f51a11b8d5e440114d",
           "result": {
             "op": -45,
             "condition": true
@@ -4210,7 +4210,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "e5ba66af7bd3e25d65de23956c3d0a92da0c6320a8b1438700c911eff37927ca",
+          "context_sha256": "a0f86a6a3be0a2ec19a8e8fea9ba82bd46792c80342bb68445fcf68d22bc6df6",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -4220,7 +4220,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "f4971806b46560808aad54e9db09c31154cb51daf3448cd8d580ae3673e809d7",
+          "context_sha256": "a5721371ceb0ea7558202a490c3d5d506a88a4b36b806f7db6c4dccc6deb33fd",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -4250,14 +4250,14 @@
     },
     {
       "case": "pair.module_code",
-      "tx_id": "612612e2203393ea98d20a821b4a562c2ad415bd218ba2d2d6ca38e18a56912e",
+      "tx_id": "38f075235547b8576e9da12c2edcea6b73de5f284ea2b8da5d2f7a2f14971882",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "fd0f71e6f33a0ffa043f385281236224197fbe6016903e877e83bf5819f95f2b",
+          "context_sha256": "bae820e1c21b9402efe96ee1ab10f6539fd40e24d868d73eb3579677c96622f4",
           "result": {
             "op": -45,
             "condition": true
@@ -4267,7 +4267,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 273,
-          "context_sha256": "59e1e51337f9054b924b43b65e96cb30727bdc0fbf1cedef77462e5beefc5c77",
+          "context_sha256": "df70a03e7b17474d4c4020352bdc2ea618eb084acc0aa74735bbf7eaea5b3841",
           "result": {
             "op": -46,
             "condition": false
@@ -4277,7 +4277,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "5eb41ef1b15d679bc286f9a9f820cdddfd1b511376c26ac62d7c1c9ab18735a9",
+          "context_sha256": "faa3edecaa4582792676d81a900f1e334e2a48ba909da43ffb93212c38bb9f7b",
           "result": {
             "op": -45,
             "condition": true
@@ -4287,7 +4287,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "cf07aaa818ea16ee4349ca3acd5efcfe2cd5af227ab17be01fc9d7f393cdd29a",
+          "context_sha256": "0fc85ccd119d04a0db4bd44d2f44bec560ac674723213672898e7816941a5d1b",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -4297,7 +4297,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "b98cd55b0c4c7173de1a228d9ace1950bb101af0086a210c42a38a3008c187c9",
+          "context_sha256": "ec44c50711e08aafd1afa54e2a953ab49d6b0597347e2fdb562c234f10d06540",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -4327,14 +4327,14 @@
     },
     {
       "case": "pair.fee_code",
-      "tx_id": "d2672904977ff7588caedda0eccd33cacf58a9a27ad4a6d0cc2486ae7b01b1ef",
+      "tx_id": "dd61e098444e519bea2acb702b40b06c759db9ff34c07e2748eb1d370d1b0be1",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "b722dd492022e67b525a7484a1e14ff8df37258b0d7a26ade33515b478b1edad",
+          "context_sha256": "de20fc6781eb035b3c5e076d1521821c0a02d58635521773239aaa69d3158a95",
           "result": {
             "op": -45,
             "condition": true
@@ -4344,7 +4344,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 354,
-          "context_sha256": "d9785b396e3b9cf1886590f1b88860e3e72ae98a557dddd3c2b03f43394b45ca",
+          "context_sha256": "ad3f05268d323f49eeda7078596a903ec907e1c47cdcc270e1b5496601aaa39e",
           "result": {
             "op": -46,
             "condition": false
@@ -4354,7 +4354,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "d109ed5e573646b78084b8f4820c0ac0604004e5e113609a45846f2143dd6171",
+          "context_sha256": "8a6b8ee7b7b76b6ba03aa965464c5c0a9476d535be162f95d3a810e5fbf7a66a",
           "result": {
             "op": -45,
             "condition": true
@@ -4364,7 +4364,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "0d5a347f12bf5961c440acab42be7c23d8a5af8511927305e0190becd7a16d0d",
+          "context_sha256": "4a7c1a78726c0383947b3c65e3b9b7a776a0ce8f49bb2b759799881db57751ea",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -4374,7 +4374,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "59a56d2b0010c10f8f396383eee905ea89770cea5e7ccd21b0b44fb2ae21a870",
+          "context_sha256": "89bc3bf901582501dd0d2ad3c671c7d9d58fbd8c761ba567e865bb125a7b425f",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -4404,14 +4404,14 @@
     },
     {
       "case": "pair.sponsor_script",
-      "tx_id": "7eca7213b149e73d66c4c48a53fd6ae2ede97289dac32cad77ebf75386f9fa85",
+      "tx_id": "d047209d681a4a93dce575a6c5d4d12bb84218e1b549b572ba49f83d5c52ed7e",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "a1be9184c655392c5b9d20b9ee008ee7f083cef2fb8f3cb25397a7d96012c049",
+          "context_sha256": "85c3537fe0cdf32e15bf337b77c1678357057f796618a18461ca5931736a8a97",
           "result": {
             "op": -45,
             "condition": true
@@ -4421,7 +4421,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 365,
-          "context_sha256": "60bd5b25ef7f9977b19142a27aca5252e64264e2053663eb856533ec63aac7b6",
+          "context_sha256": "45aa555768da1e44e6efdeb1aa07469a7583162f33bb7ea0a2e92581a53d1950",
           "result": {
             "op": -46,
             "condition": false
@@ -4431,7 +4431,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "dcfc73bb2902a055fd4f3f951fc428529926a33decbc0dd3765ff75cd3e961a7",
+          "context_sha256": "42fe581fcd2e447145f3062b6ab1e96bf74d3bfc70aa081ba6336306ad5b424c",
           "result": {
             "op": -45,
             "condition": true
@@ -4441,7 +4441,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "b0944e208071881b63aedeafb9a0fa4ec400a5cf986636547df1584cf895f4c6",
+          "context_sha256": "54b7ea9c1073de4a8ad292af7493f82031371dee8cfdc3692140cdd5c9fda16a",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -4451,7 +4451,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "b8c00f69b76b7cb05a674970e296066e3efc1ea6f906cf29404d10d667ed81a9",
+          "context_sha256": "0bcc45c5ab2374807e26d02d42e84d7d68893bf7a48cc8d0a8fbc99cfa0369f2",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -4481,14 +4481,14 @@
     },
     {
       "case": "pair.wrong_auth_count",
-      "tx_id": "bd52ecda540b7019aa9bd201be6da796bc32c7b427fef8b67da684aa95da3426",
+      "tx_id": "0f6eadae531c8e50ced47cd7acb7e43462664e89f28d0c7ea6c9e523202034de",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "290c67bf9bff47a85f22962010beb83b6938b22b4ca208e0fbced7a5a7f949ea",
+          "context_sha256": "3b27f797c7870587e3310a87b9694609038ef70eb7a1ee73fa97c4a6d0b02aa0",
           "result": {
             "op": -45,
             "condition": true
@@ -4498,7 +4498,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1552,
-          "context_sha256": "092fb168f1f200d2c5da1254f6b89ea5b6d966465bc08ced17929e6ca08c44bc",
+          "context_sha256": "27ee6c60d5c0f25574b51e9c66fccd7d8aaa3517c77b0dd20e11ad499540edd3",
           "result": {
             "op": -46,
             "condition": false
@@ -4508,7 +4508,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "3e90f601200b6355837c015af09e2bc3f54c3e7bfb954258f41c8594aa0665e0",
+          "context_sha256": "ed38e29892b3ece5c6c188761af7034531fd334bf595fab421e12ba7bc32534b",
           "result": {
             "op": -45,
             "condition": true
@@ -4518,7 +4518,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "feb477913513c034795909d5aab909852beed27c3fb54a55dd7c50b92fcf8ed0",
+          "context_sha256": "8494188fe9f9399afda7542ca18b9911b8fd7ec011e1c0cef6612760521eb360",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -4528,7 +4528,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "9b5090329d3d3776cfe53a8b31b37af6774a8926b0b54afcf650295e04f4fbfa",
+          "context_sha256": "9fe8c7e7ac12dee08618447af520b54570a9884e9e6123207f2b1f6e268c6a18",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -4558,14 +4558,14 @@
     },
     {
       "case": "pair.change_nft",
-      "tx_id": "57dba9a58407cb8cae680e4004d961f8e708aa0b5db977d345f56455798a8464",
+      "tx_id": "4d9fc00224cb8def4682a11e40fe8c218a31a7b18e90b41330062d39f7347002",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "922d5e8f078ac6539b7f62f1fc7b3682595253b8d1bea49dc1ead7bcf987c1bf",
+          "context_sha256": "33521db5f862d01002243d2bcad409dc5f0ffcd079198711e595d05906ef1229",
           "result": {
             "op": -45,
             "condition": true
@@ -4575,7 +4575,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 1526,
-          "context_sha256": "7cfc8889bc66520adb911e1ef39a5d98acd2744391fc4ea5fdda8ec5a212828d",
+          "context_sha256": "e7b91076e085df3f75dc36c868504da53e596d97ef5bc80d71786fc76c853101",
           "result": {
             "op": -46,
             "condition": false
@@ -4585,7 +4585,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "22f3c202cfc134a680bf3a1b9e20330cf01d74b6978c15e1f28a98f34ede2b8e",
+          "context_sha256": "c55a4ac5463bd70419ba2ebfb30df0879b808e7fbcc14bb14df3d5e01edfac2a",
           "result": {
             "op": -45,
             "condition": true
@@ -4595,7 +4595,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 207,
-          "context_sha256": "528a9c595edba2553c97eec5b7dbc72ff86594e1d5f846e6baf13b6d39d7207a",
+          "context_sha256": "23f50f8c1481f58488e5ff1618d2bf700a0b557d9c0c1e7924652ce676251531",
           "result": {
             "op": -51,
             "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
@@ -4605,7 +4605,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 215,
-          "context_sha256": "0c410f4d2bbc493bc919f888c180e3aed87ff0e832457205ad845725153ae439",
+          "context_sha256": "dbd4d75c5fe6d9905ed1c764840bda0bb234bed5b19767ff14d7c1fe5a9825c4",
           "result": {
             "op": -51,
             "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
@@ -4635,14 +4635,14 @@
     },
     {
       "case": "pair.extra_input",
-      "tx_id": "633a75202c7ce82fc8d4dd2714104e6ea1724790d863871e8c0b06e8cdbaad82",
+      "tx_id": "8136875073c8886359ae472fa1d0fbdee12578ec951ab8c530d6eb34021a3a0f",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "b77412d7d5061c8a9b0e8e018fea1b748d91f29f4de86e2e172d1f2b14155c8f",
+          "context_sha256": "18ad455bce9d8299fcd660e7471975648e1dc65656eef5f07e15b15762300dc3",
           "result": {
             "op": -45,
             "condition": true
@@ -4652,7 +4652,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 7,
-          "context_sha256": "40255a7b5d890a47c31afd971d59cc771eda47edc8497bf811b7a989b1f53beb",
+          "context_sha256": "23ce189333d3715a9ba53b6d37c99aaecd88f07f685c256b5c12e5ad7d8aeb66",
           "result": {
             "op": -46,
             "condition": false
@@ -4662,7 +4662,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "fd81653ec2baa52242fd6b427a3dbedae46891002d626bf8af203e5d194b5ded",
+          "context_sha256": "35bc3154c2f1d329a0ebff8b76a824c4b2146fe7150048ca6e1518ef8a0fe877",
           "result": {
             "op": -45,
             "condition": true
@@ -4672,7 +4672,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 138,
-          "context_sha256": "091ca7d168538b4fd263ea6ca614fceab86cf929ddd2b33c0c413bcf0589f107",
+          "context_sha256": "4cad95deaf054cea1150f00a280f9712459d42777d11987610ec082bc1633f2a",
           "result": {
             "op": -46,
             "condition": false
@@ -4682,7 +4682,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 138,
-          "context_sha256": "9ec047b48a4756b2a61a305c72bfe271648b33ac6ba9eef4ac1ab742e2f343a9",
+          "context_sha256": "f89176a004cd9ee399bedd5b6161f66f9202d06e74f6c307caf1404b9e8e39e0",
           "result": {
             "op": -46,
             "condition": false
@@ -4712,14 +4712,14 @@
     },
     {
       "case": "pair.extra_output",
-      "tx_id": "94168b1fc76acdf477b1b277ba6bc4d3036952ae4193a1ff3e3a9c3cb404a68a",
+      "tx_id": "a8666ac62667cc9d719c2763698d7c764d6950480dd1543e172b6a9f7eb4d91a",
       "height": 1944000,
       "reductions": [
         {
           "index": 0,
           "script": "v20_microkernel_vault.es",
           "cost": 130,
-          "context_sha256": "a2aeead8610e74fe84a8a31f86c88255fa8fc78c6c241b02092984f3b083dc00",
+          "context_sha256": "a230a1902733fa066829a8a3e7ff7a4299b059a53d58437eee5539503a06383b",
           "result": {
             "op": -45,
             "condition": true
@@ -4729,7 +4729,7 @@
           "index": 1,
           "script": "v20_pair_clear.es",
           "cost": 10,
-          "context_sha256": "3037bd2032438b218c1a7e8b9f1b56ad64413da80b5aa5270dbfae11b43f92dd",
+          "context_sha256": "6a6695829db558e5cbaf030bf31ba03eb23ce3cabe5ccec79755595c3551226c",
           "result": {
             "op": -46,
             "condition": false
@@ -4739,7 +4739,7 @@
           "index": 2,
           "script": "v20_microkernel_vault.es",
           "cost": 141,
-          "context_sha256": "dbe3a8ac5c65cf1e5fa232fe3c7a225364040c4adf351a4badce2da4a7e09c9d",
+          "context_sha256": "538aab3844d0e57423ab19763d79c38e645ca3a698b61f81647afab0de894595",
           "result": {
             "op": -45,
             "condition": true
@@ -4749,7 +4749,7 @@
           "index": 3,
           "script": "v20_dark_bill.es",
           "cost": 140,
-          "context_sha256": "6879dbb475ec70e4e481d349f56f2b53729eef7e9bb20b278e0366a11c9dd5d3",
+          "context_sha256": "6d0dc75099fe9b0e760cf295da42db36f51ea3b653a48f08c26b17abd8bb3013",
           "result": {
             "op": -46,
             "condition": false
@@ -4759,7 +4759,7 @@
           "index": 4,
           "script": "v20_dark_bill.es",
           "cost": 140,
-          "context_sha256": "b0004d1e4897029b25cfb0f76f5e437b6d7eb71678c56e1bd35d6213f7dbc8ff",
+          "context_sha256": "e59ee589a2895dac661c5da81bcb503bf32996b92a465cd5c8f379cce0cf3d78",
           "result": {
             "op": -46,
             "condition": false

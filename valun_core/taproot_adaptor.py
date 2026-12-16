@@ -420,6 +420,12 @@ class FaFrostCandSigner:
         )
         return replace(opening, signature=sig)
 
+    def sign_accusation(self, sid: bytes, accused_row: frost.Commitment) -> bytes:
+        return schnorr_sign(
+            frost._accusation_message(self.group.context.digest, sid, accused_row.id, accused_row),
+            self._identity_secret,
+        )
+
     def commit(self, request: frost.Request) -> frost.Commitment:
         """Reserve/publish a hedged, identity-signed Round-1 commitment."""
         group, i = self.group, self.id
@@ -455,7 +461,16 @@ class FaFrostCandSigner:
             if self.id in request.pair:
                 _require(sid in self._pending and self._pending[sid][0] == request
                          and sid not in self._peers, "unexpected peer broadcast")
-            self.journal.observe(sid, row, context=group.context.digest)
+            try:
+                self.journal.observe(sid, row, context=group.context.digest)
+            except frost.NonceReuse as exc:
+                acc_sig = self.sign_accusation(sid, row)
+                raise frost.NonceReuse(
+                    str(exc),
+                    exc.proof,
+                    accuser_id=self.id,
+                    accusation_signature=acc_sig,
+                ) from exc
             if self.id in request.pair:
                 self._peers[sid] = row
 
@@ -611,6 +626,7 @@ class FaFrostCandCoordinator:
         _require(all(s.group == self.group for s in endpoints), "inconsistent DKG")
         self._excluded: set[int] = set()
         self._certificates: list[frost.TraitorFraudCertificate] = []
+        self._transport_faults: list[frost.TransportFault] = []
         self._ia_runs = 0
         self._lock = RLock()
 
@@ -634,30 +650,51 @@ class FaFrostCandCoordinator:
         with self._lock:
             return tuple(self._certificates)
 
+    @property
+    def transport_faults(self) -> tuple[frost.TransportFault, ...]:
+        with self._lock:
+            return tuple(self._transport_faults)
+
     def _record_fault(self, cert: frost.TraitorFraudCertificate, reason: str) -> None:
+        _require(frost.verify_traitor_fraud_certificate(self.group, cert), "unverifiable fraud certificate")
         with self._lock:
             self._certificates.append(cert)
             self._excluded.add(cert.traitor_id)
         raise frost.DomainFault(cert.traitor_id, reason, cert)
+
+    def _record_transport_fault(
+        self,
+        kind: frost.TraitorKind,
+        domain_id: int,
+        sid: bytes,
+        req: frost.Request,
+        reason: str,
+        *,
+        stage: str = "",
+    ) -> None:
+        fault = frost.TransportFault(
+            kind=kind, domain_id=domain_id, sid=sid, request=req, reason=reason, stage=stage
+        )
+        with self._lock:
+            self._transport_faults.append(fault)
+            self._excluded.add(domain_id)
+        raise frost.DomainFault(domain_id, reason)
 
     def _commit(self, i: int, req: frost.Request) -> frost.Commitment:
         sid = req.sid(self.group)
         try:
             row = self._members[i].commit(req)
         except TimeoutError as exc:
-            self._record_fault(
-                frost.TraitorFraudCertificate(
-                    kind=frost.TraitorKind.SILENT_WITHHOLD,
-                    traitor_id=i,
-                    sid=sid,
-                    request=req,
-                    stage="round1_commit",
-                ),
-                "commitment timeout",
+            self._record_transport_fault(
+                frost.TraitorKind.SILENT_WITHHOLD, i, sid, req, "commitment timeout", stage="round1_commit"
             )
             raise AssertionError("unreachable") from exc
         except frost.NonceReuse as exc:
-            if exc.proof is not None and frost.verify_replay_fraud_proof(self.group, exc.proof):
+            if (
+                exc.proof is not None
+                and exc.proof.offender_id == i
+                and frost.verify_replay_fraud_proof(self.group, exc.proof)
+            ):
                 self._record_fault(
                     frost.TraitorFraudCertificate(
                         kind=frost.TraitorKind.NONCE_REPLAY_SPLICE,
@@ -669,29 +706,18 @@ class FaFrostCandCoordinator:
                     ),
                     "local replay detected",
                 )
-            self._record_fault(
-                frost.TraitorFraudCertificate(
-                    kind=frost.TraitorKind.INVALID_COMMITMENT,
-                    traitor_id=i,
-                    sid=sid,
-                    request=req,
-                    stage="round1_commit",
-                ),
+            self._record_transport_fault(
+                frost.TraitorKind.INVALID_COMMITMENT,
+                i,
+                sid,
+                req,
                 "commitment unavailable or reused",
+                stage="round1_commit",
             )
         if (type(row) is not frost.Commitment or row.id != i
                 or not frost._authenticated(self.group, sid, row)):
-            bad_row = row if type(row) is frost.Commitment else None
-            self._record_fault(
-                frost.TraitorFraudCertificate(
-                    kind=frost.TraitorKind.INVALID_COMMITMENT,
-                    traitor_id=i,
-                    sid=sid,
-                    request=req,
-                    accused_row=bad_row,
-                    stage="round1_commit",
-                ),
-                "invalid commitment",
+            self._record_transport_fault(
+                frost.TraitorKind.INVALID_COMMITMENT, i, sid, req, "invalid commitment", stage="round1_commit"
             )
         return row
 
@@ -855,45 +881,53 @@ class FaFrostCandCoordinator:
                             ),
                             "peer detected replay",
                         )
-                    self._record_fault(
-                        frost.TraitorFraudCertificate(
-                            kind=frost.TraitorKind.FALSE_ACCUSATION,
-                            traitor_id=i,
-                            sid=sid,
-                            request=req,
-                            replay_proof=exc.proof,
-                            accused_id=row.id,
-                            accused_row=row,
-                            stage="observer_replay_claim",
-                        ),
-                        "unproven replay accusation",
+                    cert = frost.TraitorFraudCertificate(
+                        kind=frost.TraitorKind.FALSE_ACCUSATION,
+                        traitor_id=i,
+                        sid=sid,
+                        request=req,
+                        replay_proof=exc.proof,
+                        accused_id=row.id,
+                        accused_row=row,
+                        accusation_signature=exc.accusation_signature,
+                        stage="observer_replay_claim",
+                    )
+                    if frost.verify_traitor_fraud_certificate(self.group, cert):
+                        self._record_fault(cert, "signed false replay accusation")
+                    self._record_transport_fault(
+                        frost.TraitorKind.FALSE_ACCUSATION,
+                        i,
+                        sid,
+                        req,
+                        "unsigned unproven replay accusation",
+                        stage="observer_replay_claim",
                     )
                 except ValueError as exc:
-                    self._record_fault(
-                        frost.TraitorFraudCertificate(
-                            kind=frost.TraitorKind.FALSE_ACCUSATION,
-                            traitor_id=i,
-                            sid=sid,
-                            request=req,
-                            accused_id=row.id,
-                            accused_row=row,
-                            stage="observer_replay_claim",
-                        ),
+                    self._record_transport_fault(
+                        frost.TraitorKind.FALSE_ACCUSATION,
+                        i,
+                        sid,
+                        req,
                         f"observer rejected valid commitment: {exc}",
+                        stage="observer_replay_claim",
                     )
-                except TimeoutError as exc:
+                except TimeoutError:
                     if i in req.pair:
-                        self._record_fault(
-                            frost.TraitorFraudCertificate(
+                        self._record_transport_fault(
+                            frost.TraitorKind.SILENT_WITHHOLD, i, sid, req, "observer timeout", stage="round1_observe"
+                        )
+                    with self._lock:
+                        self._transport_faults.append(
+                            frost.TransportFault(
                                 kind=frost.TraitorKind.SILENT_WITHHOLD,
-                                traitor_id=i,
+                                domain_id=i,
                                 sid=sid,
                                 request=req,
+                                reason="observer timeout",
                                 stage="round1_observe",
-                            ),
-                            "observer timeout",
+                            )
                         )
-                    self.quarantine(i)
+                        self._excluded.add(i)
                     continue
         _require(self.quarantined.isdisjoint(req.pair), "signer quarantined during session")
         try:
@@ -910,16 +944,8 @@ class FaFrostCandCoordinator:
             try:
                 partial = self._members[i].respond(req, rows)
             except TimeoutError as exc:
-                self._record_fault(
-                    frost.TraitorFraudCertificate(
-                        kind=frost.TraitorKind.SILENT_WITHHOLD,
-                        traitor_id=i,
-                        sid=sid,
-                        request=req,
-                        rows=rows,
-                        stage="round2_respond",
-                    ),
-                    "response timeout",
+                self._record_transport_fault(
+                    frost.TraitorKind.SILENT_WITHHOLD, i, sid, req, "response timeout", stage="round2_respond"
                 )
                 raise AssertionError("unreachable") from exc
             raw_resps.append(partial)
@@ -943,20 +969,13 @@ class FaFrostCandCoordinator:
             for idx, i in enumerate(req.pair):
                 r = raw_resps[idx]
                 if not frost._is_int(r) or not session.verify_partial(i, int(r)):  # type: ignore[arg-type]
-                    val = int(r) if frost._is_int(r) else None
-                    sig = getattr(r, "signature", b"")
-                    self._record_fault(
-                        frost.TraitorFraudCertificate(
-                            kind=frost.TraitorKind.UNAUTHENTICATED_RESPONSE,
-                            traitor_id=i,
-                            sid=sid,
-                            request=req,
-                            rows=rows,
-                            offending_share=val,
-                            offending_share_sig=sig if type(sig) is bytes else b"",
-                            stage="round2_respond",
-                        ),
+                    self._record_transport_fault(
+                        frost.TraitorKind.UNAUTHENTICATED_RESPONSE,
+                        i,
+                        sid,
+                        req,
                         "bad FROST partial",
+                        stage="round2_respond",
                     )
             raise ValueError("CAND aggregate mismatch despite valid unmasked partials")
 
@@ -966,18 +985,13 @@ class FaFrostCandCoordinator:
             sig = getattr(r, "signature", b"")
             val = int(r) if frost._is_int(r) else None
             if val is None or not frost.verify_share_signature(self.group, req, i, val, sig):
-                self._record_fault(
-                    frost.TraitorFraudCertificate(
-                        kind=frost.TraitorKind.UNAUTHENTICATED_RESPONSE,
-                        traitor_id=i,
-                        sid=sid,
-                        request=req,
-                        rows=rows,
-                        offending_share=val,
-                        offending_share_sig=sig if type(sig) is bytes else b"",
-                        stage="round2_respond",
-                    ),
+                self._record_transport_fault(
+                    frost.TraitorKind.UNAUTHENTICATED_RESPONSE,
+                    i,
+                    sid,
+                    req,
                     "missing or unauthenticated Round-2 CAND response",
+                    stage="round2_respond",
                 )
             auth_shares.append(frost.AuthenticatedShare(val, signer_id=i, sid=sid, signature=sig))
 
@@ -1078,12 +1092,17 @@ def validate_claim_fee_and_cutoff(*, fee_sats: int | None = None, rate_sat_vb: i
                                   principal_sats: int, max_fee_sats: int,
                                   min_net_sats: int, btc_height: int, funding_height: int,
                                   safety_margin: int, fee_utxo: FeeUTXO,
-                                  watcher: FeeEscalationWatcher) -> int:
+                                  watcher: FeeEscalationWatcher,
+                                  allow_below_equilibrium_floor: bool = False) -> int:
     """Return the effective fee. Specify a target rate or validate an exact fee.
 
     At a target rate, omit uneconomic change and charge the entire fee coin.
     An exact fee must already account for any such omitted change.
+    By default enforces Swarm B's TRUC v3 equilibrium policy (`>= 135,000` sats
+    standalone FeeUTXO above the 105,130-sat 400 sat/vB cliff and `btc_height <= funding_height + 24`)
+    unless `allow_below_equilibrium_floor=True` is explicitly passed.
     """
+    _require(type(allow_below_equilibrium_floor) is bool, "allow_below_equilibrium_floor must be a bool")
     for value in (principal_sats, max_fee_sats, min_net_sats):
         _int(value, 0, MAX_MONEY)
     _int(safety_margin, 1, CSV_MEMPOOL_ELIGIBLE_DELTA)
@@ -1098,6 +1117,12 @@ def validate_claim_fee_and_cutoff(*, fee_sats: int | None = None, rate_sat_vb: i
     _fixed(fee_utxo.outpoint, 36)
     btc._lift_x(_fixed(fee_utxo.output_key, 32))
     amount = _int(fee_utxo.amount_sats, 0, MAX_MONEY - principal_sats)
+    if not allow_below_equilibrium_floor:
+        validate_truc_v3_fee_utxo_policy(
+            fee_utxo_sats=amount,
+            funding_height=funding_height,
+            current_btc_height=btc_height,
+        )
     if rate_sat_vb is not None:
         _require(fee_sats is None, "specify a rate or an exact fee")
         two_out_fee = _int(rate_sat_vb, 1, MAX_MONEY) * CLAIM_VBYTES_2OUT
@@ -1238,7 +1263,8 @@ def _serialize(inputs, outputs, stacks, fee_sats):
 def build_claim(vault: TaprootVault, x_witness: bytes, y_secret: bytes, fee_utxo: FeeUTXO,
                 fee_secret: bytes, *, rate_sat_vb: int, btc_height: int, funding_height: int,
                 safety_margin: int, max_fee_sats: int, min_net_sats: int, watcher: FeeEscalationWatcher,
-                input_index=0, output_index=0, network="offline", readiness_attestation=None) -> SignedSpend:
+                input_index=0, output_index=0, network="offline", readiness_attestation=None,
+                allow_below_equilibrium_floor: bool = False) -> SignedSpend:
     """Sign Y and fee input at market rate. Return non-dust change to the same key.
 
     With less than 330 sats of change, the fee coin becomes the entire fee.
@@ -1251,6 +1277,7 @@ def build_claim(vault: TaprootVault, x_witness: bytes, y_secret: bytes, fee_utxo
         rate_sat_vb=rate_sat_vb, principal_sats=vault.principal_sats, max_fee_sats=max_fee_sats,
         min_net_sats=min_net_sats, btc_height=btc_height, funding_height=funding_height,
         safety_margin=safety_margin, fee_utxo=fee_utxo, watcher=watcher,
+        allow_below_equilibrium_floor=allow_below_equilibrium_floor,
     )
     _require(fee_utxo.outpoint != vault.outpoint, "duplicate input")
     sponsor = _Input(fee_utxo.outpoint, fee_utxo.amount_sats, btc.p2tr_scriptpubkey(fee_utxo.output_key))

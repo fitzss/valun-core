@@ -141,7 +141,8 @@ def policy(rate=5, previous=0):
     return dict(btc_height=900029, funding_height=900000, safety_margin=6,
                 max_fee_sats=66000, min_net_sats=34000,
                 watcher=a.FeeEscalationWatcher(True, 900029, rate, previous,
-                                                previous_fee_sats=previous * 262))
+                                                previous_fee_sats=previous * 262),
+                allow_below_equilibrium_floor=True)
 
 
 def le(i, width=4):

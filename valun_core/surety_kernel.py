@@ -18,6 +18,7 @@ import base64
 from dataclasses import dataclass
 import hashlib
 from importlib.resources import files as _pkg_files
+from itertools import count as _iter_count
 import json
 import os
 from pathlib import Path
@@ -25,10 +26,14 @@ import socket
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 from typing import Any
 import urllib.error
 import urllib.request
+
+from . import frost_threshold as _frost
+from .schnorr import hedged_nonce_scalar as _hedged_nonce_scalar
 
 EXPECTED_JAR_SHA256 = "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346"
 SCALA_21220_SHA256 = {
@@ -255,15 +260,50 @@ def frontier_keypair_from_seed(label: bytes) -> tuple[int, bytes]:
 # 2. Native ErgoScript Schnorr & `{TDX, SEV-SNP, Nitro}` 2-of-3 FROST Quorum
 # ---------------------------------------------------------------------------
 
+_SCHNORR_NONCE_COUNTER = _iter_count()
+
+
+def _len_frame(data: bytes) -> bytes:
+    """Explicit 4-byte big-endian length-prefix framing (prevents unframed concatenation collisions)."""
+    raw = bytes(data)
+    return len(raw).to_bytes(4, "big") + raw
+
+
 def schnorr_sign_ergo(sk: int, message: bytes, *, aux_seed: bytes = b"") -> bytes:
-    """Sign `message` with 65B `A_33 || z_32` satisfying `0 < e, z < 2^255 < N` for ErgoScript `BigInt`."""
+    """Sign `message` with 65B `A_33 || z_32` satisfying `0 < e, z < 2^255 < N` for ErgoScript `BigInt`.
+
+    Derives nonces exclusively via `valun_core.schnorr.hedged_nonce_scalar` with explicit
+    4-byte length framing on `(message, aux_seed)`, mandatory `os.urandom(32)` hedging,
+    `time.time_ns()`, and a monotonic call counter.
+    """
+    if not isinstance(sk, int) or isinstance(sk, bool) or not (1 <= sk < N):
+        raise ValueError("secret scalar sk out of range [1, N-1]")
+    sk_bytes = sk.to_bytes(32, "big")
     pk_bytes = encode_point(point_mul(sk, G))
-    attempt = 0
-    while True:
-        k = det_scalar(b"valun/ergo-schnorr/" + sk.to_bytes(32, "big") + message + aux_seed + attempt.to_bytes(4, "big"))
-        attempt += 1
+    msg_bytes = bytes(message)
+    aux_bytes = bytes(aux_seed)
+    call_seq = next(_SCHNORR_NONCE_COUNTER)
+    call_ts = time.time_ns()
+    fresh_rand = os.urandom(32)
+    framed_msg = _len_frame(msg_bytes) + _len_frame(aux_bytes)
+    framed_aux = _len_frame(aux_bytes)
+    for attempt in range(10_000):
+        salt = (
+            call_ts.to_bytes(8, "big")
+            + call_seq.to_bytes(8, "big")
+            + attempt.to_bytes(4, "big")
+            + framed_aux
+        )
+        k = _hedged_nonce_scalar(
+            sk_bytes,
+            pk_bytes,
+            framed_msg,
+            domain=b"valun/surety/ergo-schnorr/2",
+            aux_rand=fresh_rand,
+            salt=salt,
+        )
         a_bytes = encode_point(point_mul(k, G))
-        e_bytes = blake2b256(a_bytes + message + pk_bytes)
+        e_bytes = blake2b256(a_bytes + msg_bytes + pk_bytes)
         e = int.from_bytes(e_bytes, "big")
         if not (0 < e < LIMIT_255):
             continue
@@ -271,6 +311,7 @@ def schnorr_sign_ergo(sk: int, message: bytes, *, aux_seed: bytes = b"") -> byte
         if not (0 < z < LIMIT_255):
             continue
         return a_bytes + z.to_bytes(32, "big")
+    raise RuntimeError("failed to derive ErgoScript-compatible Schnorr nonce")
 
 
 def schnorr_verify_ergo(sig65: bytes, message: bytes, pk_bytes: bytes) -> bool:
@@ -312,116 +353,214 @@ def lagrange_at_zero(pair: tuple[int, int]) -> dict[int, int]:
     }
 
 
-@dataclass(frozen=True)
 class FrostQuorum:
-    """Real 3-domain `{TDX, SEV-SNP, Nitro}` 2-of-3 Feldman-DKG FROST Threshold Signer."""
+    """Real 3-domain `{TDX, SEV-SNP, Nitro}` 2-of-3 FaFROST Threshold Signer (`ROLE_WARRANT`).
 
-    context_digest: bytes
-    group_pk: bytes
-    verification_shares: dict[int, bytes]
-    _secret_shares: dict[int, int]
+    Routes all threshold ErgoScript-Schnorr (`0 < e, z < 2^255`) signing through
+    `valun_core.frost_threshold` (`FaFrostDealer` + 3 isolated `Signer`s + 3 independent
+    SQLite WAL `NonceJournal`s + `Coordinator.sign_warrant`) with hedged nonces and
+    explicit 4-byte length framing — zero single-RAM `_secret_shares` dictionary.
+    """
+
+    def __init__(
+        self,
+        *,
+        group: _frost.Group,
+        signers: tuple[_frost.Signer, ...],
+        journals: tuple[_frost.NonceJournal, ...],
+        coordinator: _frost.Coordinator,
+        head_box_id: bytes,
+        head_root: bytes,
+    ) -> None:
+        if group.context.role != _frost.ROLE_WARRANT:
+            raise ValueError("FrostQuorum requires ROLE_WARRANT (0x03)")
+        self._group = group
+        self._signers = signers
+        self._journals = journals
+        self._coordinator = coordinator
+        self._head_box_id = head_box_id
+        self._head_root = head_root
+        self._slot = 0
+        self._lock = threading.RLock()
+
+    @property
+    def context_digest(self) -> bytes:
+        return self._group.context.digest
+
+    @property
+    def group_pk(self) -> bytes:
+        return self._group.key
+
+    @property
+    def verification_shares(self) -> dict[int, bytes]:
+        return {i: self._group.verification_keys[i - 1] for i in _frost.IDS}
+
+    @property
+    def group(self) -> _frost.Group:
+        return self._group
+
+    @property
+    def coordinator(self) -> _frost.Coordinator:
+        return self._coordinator
+
+    @property
+    def journals(self) -> tuple[_frost.NonceJournal, ...]:
+        return self._journals
+
+    def close(self) -> None:
+        with self._lock:
+            for journal in self._journals:
+                journal.close()
+
+    def __enter__(self) -> FrostQuorum:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
     @classmethod
-    def run_dkg(cls, seed: bytes, vault_nft: bytes) -> FrostQuorum:
-        ctx = blake2b256(b"valun/frost/dkg/v1/" + seed + vault_nft)
-        polys: dict[int, tuple[int, int]] = {}
-        commitments: dict[int, tuple[Point, Point]] = {}
-        for j in (1, 2, 3):
-            a_j = det_scalar(ctx + bytes([j, 0]))
-            b_j = det_scalar(ctx + bytes([j, 1]))
-            polys[j] = (a_j, b_j)
-            commitments[j] = (point_mul(a_j, G), point_mul(b_j, G))
+    def run_dkg(
+        cls,
+        seed: bytes,
+        vault_nft: bytes,
+        *,
+        journal_dir: Path | str | None = None,
+    ) -> FrostQuorum:
+        seed_bytes = bytes(seed)
+        vnft_bytes = bytes(vault_nft)
+        vault_nft32 = vnft_bytes if len(vnft_bytes) == 32 else blake2b256(b"valun/vault-nft/" + vnft_bytes)
+        ctx_seed = blake2b256(b"valun/frost/dkg/v2/" + _len_frame(seed_bytes) + _len_frame(vnft_bytes))
 
-        shares: dict[int, int] = {}
-        vkeys: dict[int, bytes] = {}
-        for i in (1, 2, 3):
-            s_i = 0
-            for j in (1, 2, 3):
-                a_j, b_j = polys[j]
-                eval_ji = (a_j + i * b_j) % N
-                lhs = point_mul(eval_ji, G)
-                rhs = point_add(commitments[j][0], point_mul(i, commitments[j][1]))
-                if lhs != rhs:
-                    raise RuntimeError("Feldman DKG verification failed")
-                s_i = (s_i + eval_ji) % N
-            shares[i] = s_i
-            vkeys[i] = encode_point(point_mul(s_i, G))
+        id_secrets: dict[int, bytes] = {}
+        roster_list: list[_frost.Domain] = []
+        for i in _frost.IDS:
+            id_sk = det_scalar(b"valun/frost/id/" + ctx_seed + bytes([i]))
+            ch_sk = det_scalar(b"valun/frost/ch/" + ctx_seed + bytes([i]))
+            id_secrets[i] = id_sk.to_bytes(32, "big")
+            roster_list.append(
+                _frost.Domain(
+                    id=i,
+                    identity_key=_frost._pub(id_sk),
+                    evidence_digest=blake2b256(b"valun/frost/evidence/" + ctx_seed + bytes([i])),
+                    channel_key=_frost._pub(ch_sk),
+                )
+            )
 
-        group_pt: Point = None
-        for j in (1, 2, 3):
-            group_pt = point_add(group_pt, commitments[j][0])
-        group_pk = encode_point(group_pt)
+        dkg_ctx = _frost.DKGContext(
+            network=blake2b256(b"valun/surety/network/v1"),
+            vault_nft=vault_nft32,
+            policy_digest=blake2b256(b"valun/surety/policy/v1/" + ctx_seed),
+            epoch=1,
+            role=_frost.ROLE_WARRANT,
+            ceremony_nonce=blake2b256(b"valun/surety/ceremony/v1/" + ctx_seed + os.urandom(32)),
+            roster=tuple(roster_list),
+        )
+        ceremony = _frost.Ceremony(dkg_ctx)
+        dealers = {i: _frost.FaFrostDealer(dkg_ctx, i) for i in _frost.IDS}
+        for i, dealer in dealers.items():
+            ceremony.commit(i, dealer.seal)
+        for i, dealer in dealers.items():
+            ceremony.open(i, dealer.reveal(ceremony))
+        key_shares = [
+            ceremony.receive(i, {j: dealers[j].evaluation(ceremony, i) for j in _frost.IDS})
+            for i in _frost.IDS
+        ]
+        group = key_shares[0].group
 
-        for pair in ((1, 2), (1, 3), (2, 3)):
-            w = lagrange_at_zero(pair)
-            recon: Point = None
-            for idx in pair:
-                recon = point_add(recon, point_mul(w[idx], decode_point(vkeys[idx])))
-            if encode_point(recon) != group_pk:
-                raise RuntimeError("FROST 2-of-3 Lagrange reconstruction mismatch")
-
-        return cls(
-            context_digest=ctx,
-            group_pk=group_pk,
-            verification_shares=vkeys,
-            _secret_shares=shares,
+        head_box_id = blake2b256(b"valun/surety/genesis-head/" + group.context.digest)
+        head_root = _frost._pub(det_scalar(b"valun/surety/genesis-root/" + group.context.digest))
+        init_prop = _frost.Proposal(
+            network=dkg_ctx.network,
+            vault_nft=dkg_ctx.vault_nft,
+            epoch=dkg_ctx.epoch,
+            slot=0,
+            parent_box_id=head_box_id,
+            parent_root=head_root,
+            next_root=head_root,
+            policy_hash=dkg_ctx.policy_digest,
+            journal_hash=blake2b256(b"valun/surety/genesis-journal/" + group.context.digest),
+            unsigned_tx_hash=blake2b256(b""),
+            profile=b"warrant",
         )
 
-    def sign_threshold(self, message: bytes, *, pair: tuple[int, int] = (1, 2), session_tag: bytes = b"") -> bytes:
-        weights = lagrange_at_zero(pair)
-        attempt = 0
-        while True:
-            sid = blake2b256(
-                b"valun/frost/sign/"
-                + self.context_digest
+        journals: list[_frost.NonceJournal] = []
+        try:
+            for i in _frost.IDS:
+                j_path: str | Path = (
+                    Path(journal_dir) / f"domain_{i}_warrant.sqlite"
+                    if journal_dir is not None
+                    else ":memory:"
+                )
+                journal = _frost.NonceJournal(j_path)
+                journal.initialize_parent(init_prop)
+                journals.append(journal)
+        except BaseException:
+            for journal in journals:
+                journal.close()
+            raise
+
+        signers = tuple(
+            _frost.Signer(key_shares[i - 1], journals[i - 1], id_secrets[i])
+            for i in _frost.IDS
+        )
+        coordinator = _frost.Coordinator(signers)
+        return cls(
+            group=group,
+            signers=signers,
+            journals=tuple(journals),
+            coordinator=coordinator,
+            head_box_id=head_box_id,
+            head_root=head_root,
+        )
+
+    def sign_threshold(
+        self,
+        message: bytes,
+        *,
+        pair: tuple[int, int] = (1, 2),
+        session_tag: bytes = b"",
+    ) -> bytes:
+        lagrange_at_zero(pair)
+        msg_bytes = bytes(message)
+        tag_bytes = bytes(session_tag)
+        with self._lock:
+            dkg_ctx = self._group.context
+            framed_binding = blake2b256(
+                b"valun/frost/warrant-session/2:"
+                + _len_frame(msg_bytes)
+                + _len_frame(tag_bytes)
                 + bytes(pair)
-                + message
-                + session_tag
-                + attempt.to_bytes(4, "big")
+                + self._slot.to_bytes(8, "big")
             )
-            attempt += 1
-            nonces: dict[int, tuple[int, int]] = {}
-            commit_wire = bytearray()
-            for i in pair:
-                d_i = det_scalar(sid + bytes([i, 0xD0]) + self._secret_shares[i].to_bytes(32, "big"))
-                e_i = det_scalar(sid + bytes([i, 0xE0]) + self._secret_shares[i].to_bytes(32, "big"))
-                nonces[i] = (d_i, e_i)
-                commit_wire.extend(bytes([i]) + encode_point(point_mul(d_i, G)) + encode_point(point_mul(e_i, G)))
-
-            r_agg: Point = None
-            rhos: dict[int, int] = {}
-            for i in pair:
-                rho_i = int.from_bytes(blake2b256(b"FROST/rho/" + sid + bytes([i]) + bytes(commit_wire)), "big") % N
-                if rho_i == 0:
-                    rho_i = 1
-                rhos[i] = rho_i
-                d_i, e_i = nonces[i]
-                r_i = point_add(point_mul(d_i, G), point_mul((rho_i * e_i) % N, G))
-                r_agg = point_add(r_agg, r_i)
-
-            if r_agg is None:
-                continue
-            a_bytes = encode_point(r_agg)
-            e_bytes = blake2b256(a_bytes + message + self.group_pk)
-            e_chal = int.from_bytes(e_bytes, "big")
-            if not (0 < e_chal < LIMIT_255):
-                continue
-
-            z_total = 0
-            for i in pair:
-                d_i, e_i = nonces[i]
-                z_i = (d_i + rhos[i] * e_i + weights[i] * self._secret_shares[i] * e_chal) % N
-                r_i = point_add(point_mul(d_i, G), point_mul((rhos[i] * e_i) % N, G))
-                rhs_i = point_add(r_i, point_mul((weights[i] * e_chal) % N, decode_point(self.verification_shares[i])))
-                if point_mul(z_i, G) != rhs_i:
-                    raise RuntimeError(f"FROST partial share verification failed for enclave {i}")
-                z_total = (z_total + z_i) % N
-
-            if not (0 < z_total < LIMIT_255):
-                continue
-            sig = a_bytes + z_total.to_bytes(32, "big")
-            if not schnorr_verify_ergo(sig, message, self.group_pk):
+            next_root = b"\x02" + blake2b256(b"valun/frost/warrant-root/2:" + framed_binding)
+            prop = _frost.Proposal(
+                network=dkg_ctx.network,
+                vault_nft=dkg_ctx.vault_nft,
+                epoch=dkg_ctx.epoch,
+                slot=self._slot,
+                parent_box_id=self._head_box_id,
+                parent_root=self._head_root,
+                next_root=next_root,
+                policy_hash=dkg_ctx.policy_digest,
+                journal_hash=framed_binding,
+                unsigned_tx_hash=blake2b256(msg_bytes),
+                profile=b"warrant",
+            )
+            signed = self._coordinator.sign_warrant(prop, msg_bytes, pair=pair)
+            sig = signed.proof
+            if not schnorr_verify_ergo(sig, msg_bytes, self.group_pk):
                 raise RuntimeError("FROST aggregate signature failed verification")
+            succ_box_id = blake2b256(
+                b"valun/frost/warrant-head/2:"
+                + signed.session.request.sid(self._group)
+                + sig
+            )
+            confirmed = _frost.ConfirmedSpend(prop, succ_box_id)
+            for journal in self._journals:
+                journal.reconcile_l1_confirmed_parent(prop, lambda *_, sp=confirmed: sp)
+            self._slot += 1
+            self._head_box_id = succ_box_id
+            self._head_root = next_root
             return sig
 
 

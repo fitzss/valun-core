@@ -741,10 +741,10 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
             })
         elif contract_name == "v20_prorata_liquidation_pool.es":
             value = 10**17 + 32_000_000
-            faces = [V20_MAX_FACE_NANOERG] * 32
+            faces = [limit] * 32
             profiles[contract_name] = (two, {
                 "R4": point, "R5": sigma_coll_long([high + 7200, 32, sum(faces), limit, 1]),
-                "R6": sigma_coll_group_element([pk33] * 32), "R7": digest,
+                "R6": sigma_coll_group_element([pk33] * 32), "R7": sigma_coll_byte(bytes(64)),
                 "R8": sigma_coll_long(faces),
             })
         elif contract_name == "v20_dark_bill.es":
@@ -757,7 +757,7 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
                 "pred_agent_mandate_breach.es": 57,
                 "pred_btc_non_delivery.es": 88,
                 "pred_unpaid_bill.es": 105,
-                "pred_l2_equivocation.es": 57,
+                "pred_l2_equivocation.es": 73,
                 "pred_zktls_attested_breach.es": 106,
                 "pred_btc_l2_equivocation.es": 82,
             }

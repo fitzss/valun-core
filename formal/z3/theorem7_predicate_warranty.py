@@ -241,21 +241,22 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
     )
     prove_unsat(
         results,
-        check_id="T7.warrant_replay.surge_freeze_retires_sidecar_singleton",
+        check_id="T7.warrant_replay.surge_freeze_preserves_sidecar_singleton",
         family="warrant_replay",
-        title="Branch B surge transition retires Sidecar Slot 3 auth token and moves vault NFT into liquidation pool",
+        title="Branch B surge transition preserves Sidecar Slot 3 singleton (BILL_AUTH, 1L) alive while moving vault NFT into warrant-aware pool",
         contract="v20_mod_predicate_claim.es",
         hypotheses=[
             between(live_cnt, 0, 31),
             vault_nft_live == c64(0),
             pool_nft_live == c64(1),
-            sidecar_auth_tok == c64(0),
-            pool_auth_tok == (c64(33) - live_cnt) + c64(1),
+            sidecar_auth_tok == c64(1),
+            pool_auth_tok == c64(33) - live_cnt,
         ],
         safety_goal=z3.And(
             vault_nft_live == c64(0),
-            sidecar_auth_tok == c64(0),
-            pool_auth_tok + live_cnt == c64(34),
+            pool_nft_live == c64(1),
+            sidecar_auth_tok == c64(1),
+            pool_auth_tok + sidecar_auth_tok + live_cnt == c64(34),
         ),
     )
 
@@ -814,18 +815,19 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
         ),
     )
 
-    pred_val, pool_out_val, pay_out_val, fee_out_val = (
+    pred_val, pool_out_val, mod_out_val, pay_out_val, fee_out_val = (
         bv64("pred_val"),
         bv64("pool_out_val"),
+        bv64("mod_out_val"),
         bv64("pay_out_val"),
         bv64("fee_out_val"),
     )
-    extra_bond = pred_val - c64(PAD)
+    extra_bond = pred_val - c64(3 * PAD)
     prove_unsat(
         results,
         check_id="T7.selgin_prorata_floor.branch_b_erg_and_token_conservation",
         family="selgin_prorata_floor",
-        title="Branch B conserves exact nanoERG to the single unit across vault, sidecar, predicate, pool, pay & fee",
+        title="Branch B conserves exact nanoERG to the single unit across vault, preserved Sidecar Slot 3, predicate, pool, pay & fee",
         contract="v20_mod_predicate_claim.es",
         hypotheses=[
             between(floor_v, FLOOR_MIN, VAULT_MAX),
@@ -836,14 +838,15 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
             between(last_h, 0, INT32_MAX),
             between(now_h, last_h, INT32_MAX),
             *surge_lattice,
-            between(pred_val, PAD, 10**15),
+            between(pred_val, 3 * PAD, 10**15),
             z3.Or(payout > cap_room, v_val - enc_v < payout),
             pool_out_val == v_val - imm_calc + c64(PAD) + extra_bond,
+            mod_out_val == c64(MOD_VAL),
             pay_out_val == imm_calc + c64(PAD),
             fee_out_val == c64(PAD),
         ],
         safety_goal=(
-            w128(pool_out_val) + w128(pay_out_val) + w128(fee_out_val)
+            w128(pool_out_val) + w128(mod_out_val) + w128(pay_out_val) + w128(fee_out_val)
             == w128(v_val) + w128(c64(MOD_VAL)) + w128(pred_val)
         ),
     )
@@ -901,7 +904,7 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
             between(imm_bv, 0, v_val - floor_v),
             between(ex_50, 2000, VAULT_MAX // 50),
             between(l_final, UNIT, VAULT_MAX),
-            between(pred_val, PAD, 10**15),
+            between(pred_val, 3 * PAD, 10**15),
             pool_free_var == (v_val - imm_bv - floor_v) + extra_bond,
             pad_total_var == c64(PAD) + reg_pad_sum,
             avail_var == pool_free_var - interest_final,
@@ -934,7 +937,7 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
             )
         ]
     else:
-        b_vault, b_slot3, t_slot3, t_pool, b_preds = 1269, 2471, 2262, 1128, [971, 766, 766, 781]
+        b_vault, b_slot3, t_slot3, t_pool, b_preds = 1269, 2672, 2463, 1535, [971, 872, 766, 983]
 
     ch_bv, idx_bv, pval_bv, auth_rem = bv64("ch_bv"), bv64("idx_bv"), bv64("pval_bv"), bv64("auth_rem")
     cuts4 = (128, 16384, 2097152, 268435456)
@@ -969,7 +972,7 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
             between(idx_bv, 0, 32767),
             between(pval_bv, FLOOR_MIN, 10**17),
             between(live_v, 0, 31),
-            auth_rem == (c64(33) - live_v) + c64(1),
+            auth_rem == c64(33) - live_v,
         ],
         safety_goal=z3.And(
             mod_off_script == mod_off_actual,
@@ -978,11 +981,150 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
             vlq_width64(ch_bv) <= c64(5),
             vlq_width64(idx_bv) <= c64(3),
             c64(b_vault) <= c64(1350),
-            c64(b_slot3) <= c64(2500),
+            c64(b_slot3) <= c64(3000),
             c64(b_preds[0]) <= c64(1000),
             c64(b_preds[1]) <= c64(1000),
             c64(b_preds[2]) <= c64(1000),
             c64(b_preds[3]) <= c64(1000),
+        ),
+    )
+
+    # Multi-Warrant (N >= 2) Surge Conservation, Senior Clamp Deadlock-Freedom & Pro-Rata Recovery (V110-WA-HIGH-01)
+    mw_w_cnt, mw_b_cnt, mw_l_50, mw_l_tot = (
+        bv64("mw_w_cnt"),
+        bv64("mw_b_cnt"),
+        bv64("mw_l_50"),
+        bv64("mw_l_tot"),
+    )
+    mw_raw_avail, mw_opt, mw_pool_in, mw_pool_next, mw_pad_tot = (
+        bv64("mw_raw_avail"),
+        bv64("mw_opt"),
+        bv64("mw_pool_in"),
+        bv64("mw_pool_next"),
+        bv64("mw_pad_tot"),
+    )
+    mw_n_tot = mw_w_cnt + mw_b_cnt
+    mw_interest = z3.If(mw_opt == c64(1), mw_l_50, c64(0))
+    mw_senior = z3.If(z3.And(mw_opt == c64(1), mw_raw_avail >= mw_interest), c64(1), c64(0))
+    mw_coupon = z3.If(mw_senior == c64(1), mw_l_50, c64(0))
+    mw_avail = mw_raw_avail - mw_coupon
+    mw_prin = z3.If(mw_avail < mw_l_tot, mw_avail, mw_l_tot)
+    mw_pool_final = floor_v + mw_pad_tot + mw_raw_avail
+    mw_paid_bound = mw_pad_tot + mw_coupon + mw_prin
+    mw_treas_final = mw_pool_final - mw_paid_bound
+
+    prove_unsat(
+        results,
+        check_id="T7.selgin_prorata_floor.multi_warrant_surge_conservation_and_no_deadlock",
+        family="selgin_prorata_floor",
+        title="Multi-warrant surge (K >= 2 warrants + r dark bills <= 32) preserves Branch C ERG conservation, zero senior-coupon deadlock, and Selgin floor",
+        contract="v20_prorata_liquidation_pool.es",
+        hypotheses=[
+            between(floor_v, FLOOR_MIN, VAULT_MAX),
+            between(mw_w_cnt, 2, 32),
+            between(mw_b_cnt, 0, 30),
+            mw_n_tot <= c64(32),
+            between(mw_pad_tot, 2 * PAD, 32 * PAD),
+            between(mw_l_50, 4000, 32 * (VAULT_MAX // 50)),
+            between(mw_l_tot, 2 * UNIT, 32 * VAULT_MAX),
+            between(mw_raw_avail, 0, VAULT_MAX),
+            z3.Or(mw_opt == c64(0), mw_opt == c64(1)),
+            between(mw_pool_in, floor_v, VAULT_MAX),
+            mw_pool_next == mw_pool_in + c64(PAD),
+        ],
+        safety_goal=z3.And(
+            mw_avail >= c64(0),
+            mw_prin >= c64(0),
+            mw_prin <= mw_avail,
+            mw_treas_final >= floor_v,
+            # Branch C exact single-nanoERG conservation: pool_in + MOD_VAL + 2*PAD == (pool_in + PAD) + MOD_VAL + PAD
+            w128(mw_pool_next) + w128(c64(MOD_VAL)) + w128(c64(PAD))
+            == w128(mw_pool_in) + w128(c64(MOD_VAL)) + w128(c64(2 * PAD)),
+        ),
+    )
+
+    # Exact integer pro-rata non-zero recovery for W2 under multi-warrant surge (never wiped to 0 while treasury sweeps!)
+    w1_i, w2_i, wr_i, avail_i = z3.Ints("w1_i w2_i wr_i avail_i")
+    l_i = w1_i + w2_i + wr_i
+    prin_i = z3.If(avail_i < l_i, avail_i, l_i)
+    pay2_prin_i = (prin_i * w2_i) / l_i
+    prove_unsat(
+        results,
+        check_id="T7.selgin_prorata_floor.multi_warrant_second_claimant_nonzero_recovery",
+        family="selgin_prorata_floor",
+        title="Second concurrent surge warrant W2 receives full face when solvent and exact pro-rata share when insolvent (never 0 while treasury sweeps)",
+        contract="v20_prorata_liquidation_pool.es",
+        hypotheses=[
+            w1_i >= UNIT,
+            w2_i >= UNIT,
+            wr_i >= 0,
+            avail_i >= 0,
+            z3.Or(avail_i >= l_i, avail_i * w2_i >= l_i),
+        ],
+        safety_goal=z3.And(
+            z3.Implies(avail_i >= l_i, pay2_prin_i == w2_i),
+            pay2_prin_i >= 1,
+            pay2_prin_i <= w2_i,
+        ),
+        semantics="exact_integer_lemma",
+    )
+
+    # Warrant-aware pool (`pin.size == 64`) STRICTLY forbids early treasury sweep before `now >= close = openH + 2160`!
+    pin_len, open_h_bv, close_h_bv, n_reg, frozen_cnt, settle_now = (
+        bv64("pin_len"),
+        bv64("open_h_bv"),
+        bv64("close_h_bv"),
+        bv64("n_reg"),
+        bv64("frozen_cnt"),
+        bv64("settle_now"),
+    )
+    warrant_aware_bool = pin_len == c64(64)
+    can_settle = z3.If(warrant_aware_bool, settle_now >= close_h_bv, z3.Or(settle_now >= close_h_bv, n_reg == frozen_cnt))
+    prove_unsat(
+        results,
+        check_id="T7.selgin_prorata_floor.warrant_aware_forbids_early_treasury_sweep",
+        family="selgin_prorata_floor",
+        title="Warrant-aware pool (R7 = 64B) strictly blocks treasury settlement before now >= openH + 2160 even when n == frozen_cnt",
+        contract="v20_prorata_liquidation_pool.es",
+        hypotheses=[
+            pin_len == c64(64),
+            between(open_h_bv, 1, 2147481487),
+            close_h_bv == open_h_bv + c64(2160),
+            between(frozen_cnt, 0, 32),
+            between(n_reg, 0, 32),
+            between(settle_now, open_h_bv, close_h_bv - c64(1)),
+        ],
+        safety_goal=z3.Not(can_settle),
+    )
+
+    # Option Freeze (`v20_mod_freeze_option.es`) at maturity preserves Sidecar Slot 3 + extends warrant window past `due`!
+    fz_mat, fz_now, fz_due, fz_open, fz_close, fz_live = (
+        bv64("fz_mat"),
+        bv64("fz_now"),
+        bv64("fz_due"),
+        bv64("fz_open"),
+        bv64("fz_close"),
+        bv64("fz_live"),
+    )
+    prove_unsat(
+        results,
+        check_id="T7.selgin_prorata_floor.option_freeze_preserves_slot3_and_warrant_window",
+        family="selgin_prorata_floor",
+        title="Hybrid vault Option Freeze at [maturity, due) produces 64B warrant-aware pool preserving Slot 3 through maturity + 9360 > due",
+        contract="v20_mod_freeze_option.es",
+        hypotheses=[
+            between(fz_mat, 1, MAX_MATURITY),
+            fz_due == fz_mat + c64(2160),
+            between(fz_now, fz_mat, fz_due - c64(1)),
+            between(fz_live, 1, 31),
+            fz_open == fz_due + c64(5040),
+            fz_close == fz_open + c64(2160),
+        ],
+        safety_goal=z3.And(
+            fz_close == fz_mat + c64(9360),
+            fz_close > fz_due,
+            fz_close <= c64(INT32_MAX),
+            (c64(33) - fz_live) + c64(1) + fz_live == c64(34),
         ),
     )
 

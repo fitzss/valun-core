@@ -205,15 +205,24 @@ def test_role_warrant_strict_separation():
         with pytest.raises(ValueError, match="ROLE_WARRANT"):
             bw.from_frost_keyshare(shares_r[0])
 
-        # Valid ROLE_WARRANT KeyShares bind directly into blind_warrant.EnclaveWarrantSigner!
+        # ROLE_WARRANT signs 65 B Blake2b-256 ErgoScript-Schnorr warrants cleanly via Coordinator.sign_warrant!
+        sp_w = cw.sign_warrant(pw, msg32, pair=(1, 2))
+        assert len(sp_w.proof) == 65
+        assert f.verify_warrant(cw.group.key, msg32, sp_w.proof)
+        assert schnorr.schnorr_verify(sp_w.proof, msg32, cw.group.key)
+
+        # Valid ROLE_WARRANT KeyShares bind directly into blind_warrant.EnclaveWarrantSigner preserving exact key!
         w_signers = [bw.from_frost_keyshare(s) for s in shares_w]
+        assert w_signers[0].group.pubkey_compressed33 == shares_w[0].group.key
         for s in w_signers:
-            s.configure_quota("merchant-w", "AP2", max_warrants=2, max_nanoerg=50_000_000)
+            s.configure_quota("merchant-w", "AP2", max_warrants=64, max_nanoerg=2_000_000_000)
         claim = bw.WarrantClaim(
             warrant_id=H(b"w-id-1"),
             claimant_pk=f._pub(991),
             predicate_hash=H(b"pred-1"),
             amount_nanoerg=10_000_000,
+            vault_nft_id=ctx_w.vault_nft,
+            expiry_height=1_945_000,
         )
         res = bw.issue_blind_threshold_warrant(
             [w_signers[0], w_signers[2]],
@@ -222,9 +231,10 @@ def test_role_warrant_strict_separation():
             merchant_id="merchant-w",
             rail="AP2",
         )
-        assert len(res.signature64) == 64
-        assert bw.bip340_verify(res.group_pubkey_xonly32, res.message, res.signature64)
-        assert btc.bip340_verify(res.group_pubkey_xonly32, res.message, res.signature64)
+        assert len(res.signature65) == 65
+        assert len(res.warrant_wire178) == 178
+        assert bw.ergo_schnorr_verify(res.group_pubkey_compressed33, res.message, res.signature65)
+        assert schnorr.schnorr_verify(res.signature65, res.message, res.group_pubkey_compressed33)
 
 
 # ---------------------------------------------------------------------------
@@ -304,7 +314,7 @@ def test_fafrost_pairwise_masked_all_profiles_zero_byte_parity_and_ia_guard():
         assert not sp_cand.session.verify_partial(3, int(sp_cand.partials[1]))
 
         # Profile 5: issue24 (2200 B for k=1)
-        batch = f.Issuance.prepare([(f.UNIT * 7, 555)])
+        batch = f.Issuance.prepare([(f.UNIT * 7, 555)], allow_below_equilibrium_floor=True)
         msg_v20 = b"ergo-v20-issue24-bytes"
         p3 = _advance_slot(j_hot, p2, ctx_hot, msg_v20, slot=3)
         sp_v20 = c_hot.sign_issuance(p3, msg_v20, batch, pair=(1, 2))
@@ -399,14 +409,21 @@ def test_fafrost_all_5_byzantine_vectors_pin_traitor_and_recover(vector, saboteu
 
         elif vector == "fake_accusation_frame_up":
             def lying_observe(req, row):
+                sid = req.sid(group)
                 fake_proof = f.ReplayFraudProof(
                     offender_id=row.id,
                     sid_a=H(b"fake-prior-sid"),
                     row_a=row,
-                    sid_b=req.sid(group),
+                    sid_b=sid,
                     row_b=row,
                 )
-                raise f.NonceReuse("forged accusation", fake_proof)
+                acc_sig = target.sign_accusation(sid, row)
+                raise f.NonceReuse(
+                    "forged accusation",
+                    fake_proof,
+                    accuser_id=target.id,
+                    accusation_signature=acc_sig,
+                )
 
             target.observe = lying_observe
 
@@ -437,28 +454,139 @@ def test_fafrost_all_5_byzantine_vectors_pin_traitor_and_recover(vector, saboteu
         assert not (coord.quarantined & set(honest))
         assert signed.signers == honest
         assert f.verify_dlog(group.key, msg, signed.proof)
-        assert len(coord.fraud_certificates) >= 1
-        cert = coord.fraud_certificates[-1]
-        assert cert.traitor_id == saboteur
-        assert f.verify_traitor_fraud_certificate(group, cert)
-        if cert.kind in (
-            f.TraitorKind.BAD_MASKED_SHARE,
-            f.TraitorKind.FORGED_PAIRWISE_MASK,
-            f.TraitorKind.NONCE_REPLAY_SPLICE,
-        ):
-            # Non-repudiable cryptographic blame certificates reject ANY honest domain substitution!
-            for honest_id in honest:
-                assert not f.verify_traitor_fraud_certificate(group, replace(cert, traitor_id=honest_id))
-        elif cert.kind == f.TraitorKind.FALSE_ACCUSATION:
-            assert cert.accused_id is not None and cert.accused_row is not None
-            assert not f.verify_traitor_fraud_certificate(group, replace(cert, traitor_id=cert.accused_id))
-            assert not f.verify_traitor_fraud_certificate(
-                group, replace(cert, accused_row=replace(cert.accused_row, signature=bytes(65)))
+
+        if vector == "silent_withhold":
+            # Transport/liveness timeouts record local telemetry, never a public TraitorFraudCertificate.
+            assert len(coord.fraud_certificates) == 0
+            assert len(coord.transport_faults) >= 1
+            tf = coord.transport_faults[-1]
+            assert tf.kind == f.TraitorKind.SILENT_WITHHOLD
+            assert tf.domain_id == saboteur
+            assert tf.stage == "round2_respond"
+        else:
+            assert len(coord.fraud_certificates) >= 1
+            cert = coord.fraud_certificates[-1]
+            assert cert.traitor_id == saboteur
+            assert f.verify_traitor_fraud_certificate(group, cert)
+            if cert.kind in (
+                f.TraitorKind.BAD_MASKED_SHARE,
+                f.TraitorKind.FORGED_PAIRWISE_MASK,
+                f.TraitorKind.NONCE_REPLAY_SPLICE,
+            ):
+                # Non-repudiable cryptographic blame certificates reject ANY honest domain substitution!
+                for honest_id in honest:
+                    assert not f.verify_traitor_fraud_certificate(group, replace(cert, traitor_id=honest_id))
+            elif cert.kind == f.TraitorKind.FALSE_ACCUSATION:
+                assert cert.accused_id is not None and cert.accused_row is not None
+                assert len(cert.accusation_signature) == 65
+                assert not f.verify_traitor_fraud_certificate(group, replace(cert, traitor_id=cert.accused_id))
+                for honest_id in honest:
+                    assert not f.verify_traitor_fraud_certificate(group, replace(cert, traitor_id=honest_id))
+                assert not f.verify_traitor_fraud_certificate(group, replace(cert, accusation_signature=b""))
+                assert not f.verify_traitor_fraud_certificate(group, replace(cert, accusation_signature=bytes(65)))
+                assert not f.verify_traitor_fraud_certificate(
+                    group, replace(cert, accused_row=replace(cert.accused_row, signature=bytes(65)))
+                )
+
+
+def test_v110_wa_med01_public_verify_traitor_fraud_certificate_rejects_unsigned_blame():
+    """Close V110-WA-MED-01: standalone verify_traitor_fraud_certificate strictly requires a valid
+    cryptographic signature under group.context.domain(cert.traitor_id).identity_key for EVERY cert."""
+    ctx, id_sk, shares = _build_fafrost_cluster(f.ROLE_HOT, "med01-unsigned-blame")
+    group = shares[0].group
+    msg = b"med01-tx"
+    prop = _make_proposal(ctx, msg, slot=0)
+    req = f.Request(prop, b"dlog", msg, b"", H(b"med01-salt"), (1, 2))
+    sid = req.sid(group)
+
+    with ExitStack() as stack:
+        journals = [stack.enter_context(f.NonceJournal(":memory:")) for _ in f.IDS]
+        for j in journals:
+            j.initialize_parent(prop)
+        s1, s2, s3 = [f.Signer(shares[i - 1], journals[i - 1], id_sk[i]) for i in f.IDS]
+        row1 = s1.commit(req)
+        row2 = s2.commit(req)
+        s1.abort(req)
+        s2.abort(req)
+
+        # 1. Fabricated SILENT_WITHHOLD against Honest Domain 2 MUST FAIL CLOSED!
+        for stage in ("round1_commit", "round1_observe", "round2_respond"):
+            fake_withhold = f.TraitorFraudCertificate(
+                kind=f.TraitorKind.SILENT_WITHHOLD,
+                traitor_id=2,
+                sid=sid,
+                request=req,
+                stage=stage,
             )
-        elif cert.kind == f.TraitorKind.SILENT_WITHHOLD:
-            non_signer = next(i for i in f.IDS if i not in cert.request.pair)
-            assert not f.verify_traitor_fraud_certificate(group, replace(cert, traitor_id=non_signer))
-            assert not f.verify_traitor_fraud_certificate(group, replace(cert, stage="bogus_stage"))
+            assert f.verify_traitor_fraud_certificate(group, fake_withhold) is False
+
+        # 2. Fabricated INVALID_COMMITMENT against Honest Domain 2 (None or forged unsigned row) MUST FAIL CLOSED!
+        for bad_row in (None, f.Commitment(2, f._pub(111), f._pub(222), bytes(65))):
+            fake_invalid_comm = f.TraitorFraudCertificate(
+                kind=f.TraitorKind.INVALID_COMMITMENT,
+                traitor_id=2,
+                sid=sid,
+                request=req,
+                accused_row=bad_row,
+                stage="round1_commit",
+            )
+            assert f.verify_traitor_fraud_certificate(group, fake_invalid_comm) is False
+
+        # 3. Fabricated UNAUTHENTICATED_RESPONSE against Honest Domain 2 MUST FAIL CLOSED!
+        for bad_share, bad_sig in ((None, b""), (12345, b""), (12345, bytes(65))):
+            fake_unauth = f.TraitorFraudCertificate(
+                kind=f.TraitorKind.UNAUTHENTICATED_RESPONSE,
+                traitor_id=2,
+                sid=sid,
+                request=req,
+                rows=(row1, row2),
+                offending_share=bad_share,
+                offending_share_sig=bad_sig,
+                stage="round2_respond",
+            )
+            assert f.verify_traitor_fraud_certificate(group, fake_unauth) is False
+
+        # 4. Byzantine Domain 1 attempting to fabricate FALSE_ACCUSATION blaming Honest Domain 2
+        # using ONLY id_sk_1 (unsigned, zero sig, or signed by Domain 1 instead of Domain 2) MUST FAIL CLOSED!
+        sig_by_domain1 = s1.sign_accusation(sid, row1)
+        for bad_acc_sig in (b"", bytes(65), sig_by_domain1):
+            forged_false_acc = f.TraitorFraudCertificate(
+                kind=f.TraitorKind.FALSE_ACCUSATION,
+                traitor_id=2,
+                sid=sid,
+                request=req,
+                accused_id=1,
+                accused_row=row1,
+                accusation_signature=bad_acc_sig,
+                stage="observer_replay_claim",
+            )
+            assert f.verify_traitor_fraud_certificate(group, forged_false_acc) is False
+
+        # 5. Unsigned lying observer in-protocol STILL gets quarantined as transport_fault & cluster recovers!
+        class UnsignedLyingObserver:
+            def __init__(self, inner: f.Signer):
+                self._inner, self.group, self.id = inner, inner.group, inner.id
+
+            def commit(self, r):
+                return self._inner.commit(r)
+
+            def observe(self, r, row):
+                raise f.NonceReuse("unsigned bogus accusation")
+
+            def respond(self, r, rows):
+                return self._inner.respond(r, rows)
+
+            def abort(self, r):
+                return self._inner.abort(r)
+
+        coord = f.Coordinator([s1, s2, UnsignedLyingObserver(s3)])
+        sp = coord.sign_dlog(prop, msg, pair=(1, 2))
+        assert coord.quarantined == frozenset({3})
+        assert len(coord.fraud_certificates) == 0
+        assert len(coord.transport_faults) == 1
+        assert coord.transport_faults[0].kind == f.TraitorKind.FALSE_ACCUSATION
+        assert coord.transport_faults[0].domain_id == 3
+        assert f.verify_dlog(group.key, msg, sp.proof)
 
 
 # ---------------------------------------------------------------------------
@@ -638,19 +766,25 @@ def test_fafrost_jacobian_speedup_over_affine_schnorr_baseline(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_blind_warrant_zero_delta_anti_ros_and_unlinkability():
+def test_blind_warrant_zero_delta_anti_ros_and_unlinkability(tmp_path):
+    from valun_core import surety_kernel as sk_mod
+
+    assert not hasattr(bw, "_compile_sidecar_slot3_ergotree_template")
     l1 = bw.verify_l1_zero_byte_delta()
     assert l1["role"] == f.ROLE_WARRANT == 0x03
+    assert l1["contract"] == "v20_mod_predicate_claim.es"
+    assert l1["single_signer_ergotree_bytes"] == 2463
     assert l1["ergotree_byte_delta"] == 0
     assert l1["witness_byte_delta"] == 0
-    assert l1["signature_bytes"] == 64
-    assert l1["standard_bip340_verified"] is True
+    assert l1["signature_bytes"] == 65
+    assert l1["warrant_wire_bytes"] == 178
+    assert l1["ergoscript_slot3_verified"] is True
 
     group, signers = bw.run_threshold_dkg(seed=b"test-anti-ros-seed")
     assert group.role == f.ROLE_WARRANT
     for rail in bw.SUPPORTED_RAILS:
         for s in signers.values():
-            s.configure_quota("merchant-alpha", rail, max_warrants=5, max_nanoerg=100_000_000)
+            s.configure_quota("merchant-alpha", rail, max_warrants=128, max_nanoerg=5_000_000_000)
 
     # Anti-ROS 1-active-session lock: opening a second concurrent session must fail closed!
     s1 = signers[1]
@@ -676,30 +810,116 @@ def test_blind_warrant_zero_delta_anti_ros_and_unlinkability():
         )
     signers[2].abort_pending(sess_b)
 
-    # 2-of-3 across all 3 pairs & rails -> standard 64 B BIP-340 verified by BOTH verifiers!
-    for idx, (pair, rail) in enumerate([((1, 2), "AP2"), ((1, 3), "x402"), ((2, 3), "MPP")]):
-        claim = bw.WarrantClaim(
-            warrant_id=H(f"warrant-{idx}".encode()),
-            claimant_pk=f._pub(500 + idx),
-            predicate_hash=H(f"pred-{idx}".encode()),
-            amount_nanoerg=15_000_000,
+    # Round-2 self-commitment tampering MUST fail closed (closing V110-WA-HIGH-02 self-commitment bug)!
+    sess_tamper = H(b"ros-session-self-tamper")
+    td1, te1 = s1.commit_nonce(session_id=sess_tamper, merchant_id="merchant-alpha", rail="x402", amount_nanoerg=10_000_000)
+    td2, te2 = signers[2].commit_nonce(session_id=sess_tamper, merchant_id="merchant-alpha", rail="x402", amount_nanoerg=10_000_000)
+    forged_d1 = f._pub(999911)
+    assert forged_d1 != td1
+    with pytest.raises(ValueError, match="SelfCommitmentMismatchError"):
+        s1.sign_blind_challenge(
+            session_id=sess_tamper,
+            amount_nanoerg=10_000_000,
+            e_blind=12345,
+            signer_commitments={1: (forged_d1, te1), 2: (td2, te2)},
         )
-        res = bw.issue_blind_threshold_warrant(
+    signers[2].abort_pending(sess_tamper)
+
+    # 2-of-3 across all 3 pairs & rails -> exact 65 B Blake2b-256 Sidecar Slot 3 + 178 B wire!
+    vault_nft = b"\x31" * 32
+    for idx, (pair, rail) in enumerate([((1, 2), "AP2"), ((1, 3), "x402"), ((2, 3), "MPP")]):
+        claimant_pk = f._pub(500 + idx)
+        w_id = H(f"warrant-{idx}".encode())
+        p_hash = H(f"pred-{idx}".encode())
+        wire178 = bw.issue_blind_warrant_for_slot3(
             [signers[pair[0]], signers[pair[1]]],
-            claim,
+            vault_nft_id=vault_nft,
+            warrant_id=w_id,
+            claimant_pk=claimant_pk,
+            payout_cap=15_000_000,
+            expiry_height=1_945_000,
+            predicate_hash=p_hash,
             session_id=H(f"iss-sess-{idx}".encode()),
             merchant_id="merchant-alpha",
             rail=rail,
         )
-        assert len(res.signature64) == 64
-        assert bw.bip340_verify(group.pubkey_xonly32, res.message, res.signature64)
-        assert btc.bip340_verify(group.pubkey_xonly32, res.message, res.signature64)
+        assert len(wire178) == 178
+        sig65 = wire178[113:178]
+        assert sig65[0] in (0x02, 0x03) and (sig65[33] & 0x80) == 0
+        warrant = sk_mod.ValunBearerWarrant(
+            vault_nft_id=vault_nft,
+            warrant_id=w_id,
+            claimant_pk=claimant_pk,
+            payout_cap=15_000_000,
+            expiry_height=1_945_000,
+            predicate_hash=p_hash,
+            frost_signature=sig65,
+        )
+        assert warrant.to_extension_bytes() == wire178
+        assert warrant.verify_offchain(group.pubkey_compressed33, current_height=1_944_000)
+        assert bw.ergo_schnorr_verify(group.pubkey_compressed33, warrant.signing_message(), sig65)
+        assert schnorr.schnorr_verify(sig65, warrant.signing_message(), group.pubkey_compressed33)
 
-    # Dual-bijection unlinkability proof (100 pairs = 200 warrants in unit test)
-    exp = bw.run_unlinkability_experiment(num_pairs=100, seed=20261216)
+    # SQLite WAL durability across simulated enclave restart (sessions, anti-ROS lock, and quotas persist!)
+    db_paths = {i: tmp_path / f"warrant_enclave_{i}.sqlite" for i in f.IDS}
+    p_group, p_signers = bw.run_threshold_dkg(seed=b"sqlite-restart-dkg", db_paths=db_paths)
+    secret_1 = p_signers[1]._secret_share
+    secret_2 = p_signers[2]._secret_share
+    for s in (p_signers[1], p_signers[2]):
+        s.configure_quota("merchant-wal", "AP2", max_warrants=1, max_nanoerg=20_000_000)
+
+    # Start Round 1 on sess_crash, then simulate crash/restart before Round 2!
+    sess_crash = H(b"wal-crash-session")
+    p_signers[1].commit_nonce(session_id=sess_crash, merchant_id="merchant-wal", rail="AP2", amount_nanoerg=10_000_000)
+    for s in p_signers.values():
+        s.close()
+
+    # Reopen domain 1 after simulated restart on the SAME SQLite file:
+    restarted_1 = bw.EnclaveWarrantSigner(1, secret_1, p_group, db_path=db_paths[1])
+    restarted_2 = bw.EnclaveWarrantSigner(2, secret_2, p_group, db_path=db_paths[2])
+    try:
+        # 1. Durable anti-ROS lock STILL blocks concurrent sessions after restart!
+        with pytest.raises(ValueError, match="ConcurrentSessionError"):
+            restarted_1.commit_nonce(
+                session_id=H(b"wal-other-sess"), merchant_id="merchant-wal", rail="AP2", amount_nanoerg=10_000_000
+            )
+        # 2. Aborting clears lock, while sess_crash remains permanently burned across restarts!
+        restarted_1.abort_pending(sess_crash)
+        with pytest.raises(ValueError, match="NonceReuseError"):
+            restarted_1.commit_nonce(
+                session_id=sess_crash, merchant_id="merchant-wal", rail="AP2", amount_nanoerg=10_000_000
+            )
+        # 3. Complete Round 1 + Round 2 (exhausting max_warrants=1), restart AGAIN -> quota stays exhausted!
+        sess_ok = H(b"wal-debit-session")
+        rd1, re1 = restarted_1.commit_nonce(session_id=sess_ok, merchant_id="merchant-wal", rail="AP2", amount_nanoerg=10_000_000)
+        rd2, re2 = restarted_2.commit_nonce(session_id=sess_ok, merchant_id="merchant-wal", rail="AP2", amount_nanoerg=10_000_000)
+        restarted_1.sign_blind_challenge(
+            session_id=sess_ok, amount_nanoerg=10_000_000, e_blind=777, signer_commitments={1: (rd1, re1), 2: (rd2, re2)}
+        )
+        restarted_2.sign_blind_challenge(
+            session_id=sess_ok, amount_nanoerg=10_000_000, e_blind=777, signer_commitments={1: (rd1, re1), 2: (rd2, re2)}
+        )
+    finally:
+        restarted_1.close()
+        restarted_2.close()
+
+    with bw.EnclaveWarrantSigner(1, secret_1, p_group, db_path=db_paths[1]) as restarted_1_again:
+        usage = restarted_1_again.get_quota_usage("merchant-wal", "AP2")
+        assert usage is not None and usage.used_warrants == 1 and usage.used_nanoerg == 10_000_000
+        # Even re-calling configure_quota with the same cap must NOT reset durable used_warrants!
+        restarted_1_again.configure_quota("merchant-wal", "AP2", max_warrants=1, max_nanoerg=20_000_000)
+        with pytest.raises(ValueError, match="QuotaExceededError"):
+            restarted_1_again.commit_nonce(
+                session_id=H(b"wal-over-quota"), merchant_id="merchant-wal", rail="AP2", amount_nanoerg=10_000_000
+            )
+
+    # Dual-bijection unlinkability proof (200 pairs = 400 65 B Slot 3 warrants)
+    exp = bw.run_unlinkability_experiment(num_pairs=200, seed=20261216)
     assert exp["role"] == f.ROLE_WARRANT
-    assert exp["all_signatures_valid_64b"] is True
-    assert exp["dual_bijection_witnesses_verified"] == 100
+    assert exp["signature_bytes"] == 65
+    assert exp["warrant_wire_bytes"] == 178
+    assert exp["all_signatures_valid_65b"] is True
+    assert exp["dual_bijection_witnesses_verified"] == 200
     assert exp["shannon_posterior_prob"] == 0.5
 
 

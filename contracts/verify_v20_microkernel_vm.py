@@ -297,7 +297,7 @@ def pool(xs=(), cap=500 * E, live=2, opt=0, start=None):
         "R4": ge(TREAS),
         "R5": cl(m),
         "R6": cg([x.owner for x in xs]),
-        "R7": cb(pin(B)),
+        "R7": cb(pin(B) + pin(SLOT3)),
         "R8": cl([x.v for x in xs]),
     }
     return box(POO, cap + FLOOR + live * opt * BOND + len(xs) * PAD, regs, assets(AID, live - len(xs)))
@@ -506,7 +506,7 @@ def close(xs=(A, Z), cap=500 * E, live=2, opt=0):
     pays = [box(pk(x.owner), amount) for x, amount in zip(xs, amounts, strict=True)]
     t = box(pk(TREAS), src["value"] - sum(p["value"] for p in pays))
     return Tx(
-        (S if opt else D) + (W if len(xs) < live else 0), [src, fund()], [t, *pays, fee()], [{}], [YES], True
+        (S if opt else D) + W, [src, fund()], [t, *pays, fee()], [{}], [YES], True
     )
 
 
@@ -700,7 +700,7 @@ def stress():
         r = reg(xs31[:i], x, 1, LIMIT - FLOOR, 31)
         r.ins = [p, notes[i]]
         p = check("full.append" + str(i + 1), r)[0]
-        assert size(p) <= 1350 + (i + 1) * 45
+        assert size(p) <= 1800 + (i + 1) * 45
     c = close(xs31, LIMIT - FLOOR, 31, 1)
     c.ins[0] = p
     check("full.settle", c)
@@ -714,13 +714,20 @@ def stress():
     note[R]["R4"] = sl(high)
     for name, b in [(K, v), (U, mod(U)), (FZ, mod(FZ)), (B, note)]:
         assert probe(name, stamp(b, i=32767, h=high)) <= 4096
+    # True worst-case warrant-aware pool box (32 max-size 99M-ERG warrant faces + 64B R7)
+    wc_pool = pool(xs, LIMIT - FLOOR, 32, 1, high + 7200)
+    wc_pool["value"] = 10**17 + 32 * PAD
+    wc_pool["assets"] = assets(AID, 0)
+    wc_pool[R]["R5"] = cl([high + 7200, 32, 32 * LIMIT, LIMIT, 1])
+    wc_pool[R]["R8"] = cl([LIMIT] * 32)
+    wc_pool = stamp(wc_pool, i=32767, h=high + 7200)
+    assert probe(POO, wc_pool) <= 1800 + 32 * 45
+    # Spend the actual maximum-width 32-dark-bill pool input with the entire reserve at floor.
     b = pool(xs, LIMIT - FLOOR, 32, 1, high + 7200)
     b[R]["R5"] = cl([high + 7200, 32, 32 * MAX, LIMIT, 1])
     b = stamp(b, i=32767, h=high + 7200)
-    assert probe(POO, b) <= 1350 + 32 * 45
-    # Spend the actual maximum-width 32-claim pool input with the entire reserve at floor.
     settlement = close(xs, 0, 32, 1)
-    settlement.h = high + 7200
+    settlement.h = high + 7200 + W
     settlement.ins[0] = b
     settlement.outs[0] = box(pk(TREAS), LIMIT)
     check("full.stress_settle", settlement)
@@ -839,7 +846,7 @@ def negatives():
     bad("top.one_nano", top(1))
     bad("top.just_short", top(STEP - 1))
     bad("top.at_open", t, time(S))
-    bad("top.fat_R9", t, regfield(0, 9, cb(bytes(2600))))
+    bad("top.fat_R9", t, regfield(0, 9, cb(bytes(2200))))
     bad("top.tiny_bytes_R9", t, regfield(0, 9, cb(b"a")))
     bad("top.shift_floor", t, regfield(0, 5, cl([S, 2, 0, FLOOR + 1, 1])))
     bad("top.auth", t, tokenfield(0, 1, 30))
@@ -867,7 +874,7 @@ def negatives():
     bad("reg.previous_face", t, regfield(0, 8, cl([A.v + 1, Z.v])))
     bad("reg.no_append", t, regfield(0, 8, cl([A.v])))
     bad("reg.pad", t, *shift(t, 0, 1, -1))
-    bad("reg.fat_R9", t, regfield(0, 9, cb(bytes(2600))))
+    bad("reg.fat_R9", t, regfield(0, 9, cb(bytes(2200))))
     bad("reg.tiny_group_R9", t, regfield(0, 9, ge(HOT)))
     bad("reg.wrong_action", t, ext(1, 0, sb(5)))
     extra("reg", t)

@@ -42,7 +42,7 @@ def run_theorem() -> TheoremReport:
     pins = [
         z.BitVecVal(int(metadata[name]["ergo_tree_blake2b256"], 16), 256) for name in (underwrite, freeze)
     ] + [z.BitVec("pairPin", 256), z.BitVec("slot3Pin", 256), z.BitVec("slot4Pin", 256)]
-    base_bytes = worst_case_covenant_box_bytes(pool, metadata[pool]["ergo_tree_hex"]) - 32 * 39
+    base_bytes = worst_case_covenant_box_bytes(pool, metadata[pool]["ergo_tree_hex"]) - 32 * 42
 
     def query(name, hyp, goal):
         # An impossible transition must never pass a safety check vacuously.
@@ -106,21 +106,21 @@ def run_theorem() -> TheoremReport:
         z.And(extra == 0, width(33 - live) == 1, width(T) <= 9, width(ht) <= 5),
     )
     count = [between(n, 0, 32)]
-    # 1342 at tree=1128. The floor, sum and clock use maximal VLQs independently.
-    if not 0 < base_bytes <= 1350:
+    # 1783 at tree=1535 with 64B warrant-aware R7 and 9B max warrant faces. The floor, sum and clock use maximal VLQs independently.
+    if not 0 < base_bytes <= 1800:
         raise ValueError("pool base exceeds budget")
     query(
         "pool.all_widths",
         count,
         z.And(
-            base_bytes + 39 * n <= 1350 + n * 45,
-            1350 + (n + 1) * 45 <= 4096,
-            base_bytes + 39 * n <= 4096,
+            base_bytes + 42 * n <= 1800 + n * 45,
+            1800 + (n + 1) * 45 <= 4096,
+            base_bytes + 42 * n <= 4096,
         ),
     )
     query(
         "pool.accepted_bytes",
-        count + [actual > 0, actual <= 1350 + (n + 1) * 45],
+        count + [actual > 0, actual <= 1800 + (n + 1) * 45],
         actual <= 4096,
     )
     query(

@@ -212,7 +212,7 @@ def main() -> int:
             tx_id_hex="ff" * 32,
             index=32767,
         )
-        probe_box_size("v20_mod_predicate_claim.es", wc_slot3, 2500)
+        probe_box_size("v20_mod_predicate_claim.es", wc_slot3, 3000)
 
         for pred_name, r6_len in (
             ("pred_zktls_attested_breach.es", 106),
@@ -352,7 +352,7 @@ def main() -> int:
                 raw_imm = min(cap_room, free_room)
                 imm_pay = (raw_imm // UNIT) * UNIT
                 excess = payout - imm_pay
-                extra_bond = pred_in["value"] - PAD
+                extra_bond = pred_in["value"] - 3 * PAD
                 opt_coupon = (excess // 50) + m_vals[2] * BOND
                 opt_flag = 1 if (vault_in["value"] - imm_pay - m_vals[0] + extra_bond >= opt_coupon) else 0
                 open_h = (DUE + F.OPTION_DEFER_BLOCKS) if opt_flag == 1 else DUE
@@ -360,21 +360,30 @@ def main() -> int:
                     value=vault_in["value"] - imm_pay + PAD + extra_bond,
                     ergo_tree_hex=tree_hex("v20_prorata_liquidation_pool.es"),
                     creation_height=height,
-                    assets=[
-                        deepcopy(vault_in["assets"][0]),
-                        {"tokenId": vault_in["assets"][1]["tokenId"], "amount": vault_in["assets"][1]["amount"] + 1},
-                    ],
+                    assets=deepcopy(vault_in["assets"]),
                     registers={
                         "R4": F.sigma_group_element(treas_pk),
-                        "R5": F.sigma_coll_long([open_h, m_vals[2] + 1, excess, m_vals[0], opt_flag]),
+                        "R5": F.sigma_coll_long([open_h, 32, excess, m_vals[0], opt_flag]),
                         "R6": F.sigma_coll_group_element([warrant.claimant_pk]),
-                        "R7": vault_in["additionalRegisters"]["R8"],
+                        "R7": F.sigma_coll_byte(tree_hash("v20_dark_bill.es") + tree_hash("v20_mod_predicate_claim.es")),
                         "R8": F.sigma_coll_long([excess]),
+                    },
+                )
+                slot3_out = F.make_ergo_box(
+                    value=MOD_VAL,
+                    ergo_tree_hex=slot3_in["ergoTree"],
+                    creation_height=height,
+                    assets=deepcopy(slot3_in["assets"]),
+                    registers={
+                        "R4": slot3_in["additionalRegisters"]["R4"],
+                        "R5": F.sigma_avl_tree(next_digest, tree_flags=0x01, key_length=32, value_length_opt=1),
+                        "R6": F.sigma_coll_long([height, eff_paid + imm_pay, st_vals[2]]),
+                        "R7": slot3_in["additionalRegisters"]["R7"],
                     },
                 )
                 pay_out = make_pay(warrant.claimant_pk, imm_pay + PAD, height)
                 fee_out = make_fee(height)
-                outs = [pool_out, pay_out, fee_out]
+                outs = [pool_out, slot3_out, pay_out, fee_out]
 
             spec = TxSpec(
                 height=height,
@@ -537,6 +546,7 @@ def main() -> int:
             vnft: bytes = VAULT_NFT,
             sign_vnft: bytes | None = None,
             sign_wid: bytes | None = None,
+            pred_val: int = 2 * PAD,
             h: int = BASE_H,
         ) -> tuple[F.ValunBearerWarrant, dict[str, Any], dict[str, str]]:
             d_pin = domain_pin_override32 if domain_pin_override32 is not None else F.compute_domain_pin(domain)
@@ -579,7 +589,7 @@ def main() -> int:
             )
             sig65 = zktls_quorum.sign_threshold(msg, pair=frost_pair, session_tag=wid)
             pbox = F.make_ergo_box(
-                value=2 * PAD,
+                value=pred_val,
                 ergo_tree_hex=tree_hex(PRED_ZKTLS),
                 creation_height=h,
                 registers={
@@ -749,6 +759,7 @@ def main() -> int:
             obs_amt=0,
             payout=60 * E,
             payout_cap=60 * E,
+            pred_val=3 * PAD,
             h=BASE_H + 7,
         )
         tx_z7, _ = make_claim_tx(
@@ -1096,6 +1107,7 @@ def main() -> int:
             raw_override: bytes | None = None,
             claim_pk: bytes = claimant_pk,
             warrant_pair: tuple[int, int] = (1, 2),
+            pred_val: int = 2 * PAD,
             h: int = BASE_H + 200,
         ) -> tuple[F.ValunBearerWarrant, dict[str, Any], dict[str, str], bytes]:
             op_pk33 = op_pk_override33 if op_pk_override33 is not None else F.encode_point(F.point_mul(op_sk, F.G))
@@ -1141,7 +1153,7 @@ def main() -> int:
                 )
                 raw_bytes = rec_a + rec_b
             pbox = F.make_ergo_box(
-                value=2 * PAD,
+                value=pred_val,
                 ergo_tree_hex=tree_hex(PRED_BTCL2),
                 creation_height=h,
                 registers={
@@ -1283,6 +1295,7 @@ def main() -> int:
             slash_cap=65 * E,
             payout_cap=65 * E,
             payout=65 * E,
+            pred_val=3 * PAD,
             h=BASE_H + 206,
         )
         tx_b6, _ = make_claim_tx(
@@ -1299,30 +1312,29 @@ def main() -> int:
         )
         outs_b6 = verify_case("pred_btc_l2_equivocation.pos.ark_surge_route_prorata_pool", tx_b6)
 
-        # Positive BTC-L2 7: Settle the surge-routed `v20_prorata_liquidation_pool.es` at `OPT_OPEN` (Selgin + 200 bps option!)
+        # Positive BTC-L2 7: Settle the surge-routed warrant-aware `v20_prorata_liquidation_pool.es` at `close = OPT_OPEN + 2160`!
         pool_box = outs_b6[0]
         pool_r5 = F.decode_sigma_coll_long(pool_box["additionalRegisters"]["R5"])
         open_h, total_cnt, excess_face, floor_val, opt_flag = pool_r5
-        assert total_cnt == 1 and excess_face == 15 * E and opt_flag == 1 and open_h == OPT_OPEN
-        # Single pre-registered surge claimant (`total == 1, reg == 1`): settle directly at `open_h`!
-        # `v20_prorata_liquidation_pool.es` settlement branch (`INPUTS.size == 1`, `now >= m(0)`):
-        # claimant gets `base + opt` (`15 ERG + 0.3 ERG = 15.3 ERG`), treasury gets residual - 1M fee, tokens burned!
+        assert total_cnt == 32 and excess_face == 15 * E and opt_flag == 1 and open_h == OPT_OPEN
+        close_h = open_h + F.GRACE_BLOCKS
+        # Warrant-aware pool enforces `now >= close` before treasury sweep!
         claimant_share = PAD + excess_face + (excess_face // 50)
         treas_resid = pool_box["value"] - claimant_share
         sponsor_fee_in = F.make_ergo_box(
             value=PAD,
             ergo_tree_hex=F.p2pk_ergo_tree_hex(sponsor_pk),
-            creation_height=open_h - 10,
+            creation_height=close_h - 10,
             tx_id_hex="77" * 32,
             index=0,
         )
         pool_settle_spec = TxSpec(
-            height=open_h,
+            height=close_h,
             ins=[pool_box, sponsor_fee_in],
             outs=[
-                make_pay(treas_pk, treas_resid, open_h),
-                make_pay(claimant_pk, claimant_share, open_h),
-                make_fee(open_h),
+                make_pay(treas_pk, treas_resid, close_h),
+                make_pay(claimant_pk, claimant_share, close_h),
+                make_fee(close_h),
             ],
             exts=[{}, {}],
             keys=[[], [sponsor_sk]],

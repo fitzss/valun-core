@@ -202,7 +202,8 @@ def _claim(node, vault, height, witness, coin, rate, previous=0):
     watcher = a.FeeEscalationWatcher(True, tip, rate, previous_fee_sats=previous)
     return a.build_claim(vault, witness, Y, coin, FEE, rate_sat_vb=rate, btc_height=tip,
                          funding_height=height, safety_margin=6, max_fee_sats=66_000,
-                         min_net_sats=34_000, watcher=watcher, network="regtest")
+                         min_net_sats=34_000, watcher=watcher, network="regtest",
+                         allow_below_equilibrium_floor=True)
 
 
 def _input(coin):
