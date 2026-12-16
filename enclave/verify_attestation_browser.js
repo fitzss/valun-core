@@ -1,4 +1,9 @@
 // ES module for secure contexts. All trust inputs come from the calling application.
+import {
+  toBrowserAttestationLiveVault,
+  verifyNipopowAndL1BootAnchor,
+} from "./nipopow_verifier.mjs";
+
 export const EXPECTED_ISSUER = "https://confidentialcomputing.googleapis.com";
 export const OIDC_DISCOVERY_URL = EXPECTED_ISSUER + "/.well-known/openid-configuration";
 export const GOOGLE_JWKS_URL =
@@ -8,10 +13,12 @@ export const DEFAULT_HWMODEL = "GCP_INTEL_TDX";
 export const EMPTY_AVL_DIGEST_HEX32 = "4ec61f485b98eb87153f7c57db4f5ecd75556fddbc403b41acf8441fde8e1609";
 export const STATE_RECEIPT_SCHEMA = "valun-tee-state-receipt/1";
 export const STATE_RECEIPT_SCHEMA_V2 = "valun-tee-state-receipt/2";
+export const PQ_HYBRID_PUBKEY_BYTES = 1216;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const domain = encoder.encode("valun-tee-bind/1:");
 const domainV2 = encoder.encode("valun-tee-bind/2:");
+const domainV3 = encoder.encode("valun-tee-bind/3:");
 const stateReceiptDomain = encoder.encode("valun-tee-state-receipt/1:");
 const stateReceiptDomainV2 = encoder.encode("valun-tee-state-receipt/2:");
 const SECP_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
@@ -87,6 +94,24 @@ export async function computeBindingHash(callerNonce, peerPubkey) {
   return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
 }
 
+function assertPqHybridPubkey(key) {
+  if (!(key instanceof Uint8Array) || key.length !== PQ_HYBRID_PUBKEY_BYTES) {
+    fail("E_BINDING_INPUT", "Composite X25519 + ML-KEM-768 public key must be 1,216 bytes");
+  }
+  // FIPS 203 Section 7.2 modulus check on trailing 1,184-byte ML-KEM-768 ek (first 1,152 bytes = 768 12-bit coeffs < 3329)
+  const ekStart = 32;
+  for (let off = 0; off < 1152; off += 3) {
+    const b0 = key[ekStart + off];
+    const b1 = key[ekStart + off + 1];
+    const b2 = key[ekStart + off + 2];
+    const c0 = b0 | ((b1 & 0x0f) << 8);
+    const c1 = (b1 >>> 4) | (b2 << 4);
+    if (c0 >= 3329 || c1 >= 3329) {
+      fail("E_BINDING_INPUT", "Non-canonical ML-KEM-768 ek coefficient >= 3329");
+    }
+  }
+}
+
 export async function computeEphemeralBindingHash(callerNonce, peerPubkey, ephemeralPubkey) {
   const [nonce, key] = bindingInputs(callerNonce, peerPubkey);
   const [, eph] = bindingInputs(callerNonce, ephemeralPubkey);
@@ -94,6 +119,19 @@ export async function computeEphemeralBindingHash(callerNonce, peerPubkey, ephem
   if (!globalThis.crypto?.subtle) fail("E_CRYPTO", "WebCrypto unavailable");
   const ephFp = new Uint8Array(await crypto.subtle.digest("SHA-256", eph));
   const bytes = new Uint8Array([...domainV2, ...nonce, ...key, ...ephFp]);
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+}
+
+export async function computePqHybridBindingHash(callerNonce, peerPubkey, ephemeralPubkey, pqHybridPubkey) {
+  const [nonce, key] = bindingInputs(callerNonce, peerPubkey);
+  const [, eph] = bindingInputs(callerNonce, ephemeralPubkey);
+  if (hex(eph) === hex(key)) fail("E_BINDING_INPUT", "Ephemeral key must differ from peer key");
+  const pqBytes = inputBytes(pqHybridPubkey, PQ_HYBRID_PUBKEY_BYTES, PQ_HYBRID_PUBKEY_BYTES);
+  assertPqHybridPubkey(pqBytes);
+  if (!globalThis.crypto?.subtle) fail("E_CRYPTO", "WebCrypto unavailable");
+  const ephFp = new Uint8Array(await crypto.subtle.digest("SHA-256", eph));
+  const pqFp = new Uint8Array(await crypto.subtle.digest("SHA-256", pqBytes));
+  const bytes = new Uint8Array([...domainV3, ...nonce, ...key, ...ephFp, ...pqFp]);
   return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
 }
 
@@ -287,9 +325,27 @@ export async function verifyAttestationToken(token, options = {}) {
   const ephKey = options.ephemeralPubkey;
   const hasEph = ephKey !== undefined && ephKey !== null;
   const ephBytes = hasEph ? bindingInputs(callerNonce, ephKey)[1] : null;
-  const binding = ephBytes
-    ? await computeEphemeralBindingHash(nonce, key, ephBytes)
-    : await computeBindingHash(nonce, key);
+  const pqKey = options.pqHybridPubkey;
+  const hasPq = pqKey !== undefined && pqKey !== null;
+  let pqBytes = null;
+  let pqFpHex = null;
+  let binding;
+  let bindingFormula;
+  if (hasPq) {
+    if (!ephBytes) fail("E_BINDING_INPUT", "valun-tee-bind/3 requires ephemeralPubkey");
+    pqBytes = inputBytes(pqKey, PQ_HYBRID_PUBKEY_BYTES, PQ_HYBRID_PUBKEY_BYTES);
+    assertPqHybridPubkey(pqBytes);
+    if (!globalThis.crypto?.subtle) fail("E_CRYPTO", "WebCrypto unavailable");
+    pqFpHex = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", pqBytes)));
+    binding = await computePqHybridBindingHash(nonce, key, ephBytes, pqBytes);
+    bindingFormula = "valun-tee-bind/3";
+  } else if (ephBytes) {
+    binding = await computeEphemeralBindingHash(nonce, key, ephBytes);
+    bindingFormula = "valun-tee-bind/2";
+  } else {
+    binding = await computeBindingHash(nonce, key);
+    bindingFormula = "valun-tee-bind/1";
+  }
   const { claims: c, kid } = await authenticate(token, options);
   const now = nowTs ?? Math.floor(Date.now() / 1000);
   if (c.iss !== EXPECTED_ISSUER) fail("E_ISSUER", "Unexpected issuer");
@@ -317,7 +373,8 @@ export async function verifyAttestationToken(token, options = {}) {
     verified_at: now, hwmodel: c.hwmodel, swname: c.swname, secboot: true, dbgstat: c.dbgstat,
     image_digest: expectedDigest, caller_nonce_hex: hex(nonce), peer_pubkey_hex: hex(key),
     ephemeral_pubkey_hex: ephBytes ? hex(ephBytes) : null,
-    binding_formula: ephBytes ? "valun-tee-bind/2" : "valun-tee-bind/1",
+    pq_hybrid_pubkey_sha256: pqFpHex,
+    binding_formula: bindingFormula,
     binding_hash: binding,
   };
 }
@@ -333,6 +390,10 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     liveVault = null,
     liveChainHeight = null,
     liveBlockHash = null,
+    nipopowBundle = null,
+    nipopowPolicy = null,
+    verifyNipopow = null,
+    pqHybridPubkey = null,
     maxAnchorAgeBlocks = 30,
     clockSkewSec = 60,
     nowTs,
@@ -348,6 +409,41 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || /[?#]/.test(url.href)) {
     fail("E_URL", "Expected HTTP(S) base URL without credentials, query or fragment");
   }
+
+  let resolvedLiveVault = liveVault;
+  let resolvedLiveChainHeight = liveChainHeight;
+  let resolvedLiveBlockHash = liveBlockHash;
+  let nipopowVerified = false;
+  let nipopowReceipt = null;
+  if (nipopowBundle != null) {
+    const policyOverride = {
+      ...(nipopowPolicy || {}),
+      ...(expectedVaultNftId != null && nipopowPolicy?.expected_vault_nft_id === undefined
+        ? { expected_vault_nft_id: String(expectedVaultNftId).toLowerCase() }
+        : {}),
+      ...(expectedPubkey != null && nipopowPolicy?.expected_bank_pubkey_hex === undefined
+        ? { expected_bank_pubkey_hex: String(expectedPubkey).toLowerCase() }
+        : {}),
+      ...(options.maxAnchorAgeBlocks !== undefined && nipopowPolicy?.max_anchor_age_blocks === undefined
+        ? { max_anchor_age_blocks: options.maxAnchorAgeBlocks }
+        : {}),
+    };
+    const verifierFn = typeof verifyNipopow === "function"
+      ? verifyNipopow
+      : verifyNipopowAndL1BootAnchor;
+    try {
+      nipopowReceipt = verifierFn(nipopowBundle, policyOverride);
+      const adapted = toBrowserAttestationLiveVault(nipopowReceipt);
+      resolvedLiveVault = adapted.liveVault;
+      resolvedLiveChainHeight = adapted.liveChainHeight;
+      resolvedLiveBlockHash = adapted.liveBlockHash;
+      nipopowVerified = true;
+    } catch (err) {
+      if (err instanceof AttestationVerificationError) throw err;
+      fail(err?.code || "E_NIPOPOW_INVALID", err?.message || "NiPoPoW verification failed");
+    }
+  }
+
   const base = url.href.replace(/\/+$/, "");
   const nonce = hex(crypto.getRandomValues(new Uint8Array(32)));
   const evidence = await getObject(base + "/bank/attestation?nonce=" + nonce, timeoutMs);
@@ -358,15 +454,30 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
   if (typeof key !== "string" || (expectedPubkey != null && key !== expectedPubkey)) {
     fail("E_PUBKEY", "Missing or unexpected peer key");
   }
+  let cardPqPubkey = null;
   if (crossCheckCard) {
     const card = await getObject(base + "/valun/p2p/card.json", timeoutMs);
     if (card.bank_pubkey !== key) fail("E_CARD", "PeerCard bank_pubkey mismatch");
+    if (typeof card.pq_hybrid_pubkey === "string" && card.pq_hybrid_pubkey) {
+      cardPqPubkey = card.pq_hybrid_pubkey.toLowerCase();
+    }
+  }
+  const effectivePqPubkey =
+    pqHybridPubkey != null
+      ? pqHybridPubkey
+      : evidence.schema === "valun-tee-attestation/3"
+        ? evidence.pq_hybrid_pubkey_hex
+        : null;
+  if (effectivePqPubkey != null && cardPqPubkey != null && typeof effectivePqPubkey === "string" &&
+      effectivePqPubkey.toLowerCase() !== cardPqPubkey) {
+    fail("E_CARD", "PeerCard pq_hybrid_pubkey mismatch");
   }
   const verified = await verifyAttestationToken(evidence.token, {
     ...options,
     callerNonce: nonce,
     peerPubkey: key,
     ephemeralPubkey: evidence.ephemeral_pubkey_hex,
+    pqHybridPubkey: effectivePqPubkey,
   });
   let stateReceiptVerified = false;
   let stateRootHex = null;
@@ -415,26 +526,26 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
       l1AnchorBlockHash = sr.l1_anchor_block_hash ? sr.l1_anchor_block_hash.toLowerCase() : null;
     }
   }
-  if (requireL1Anchor || expectedVaultNftId != null || liveVault != null) {
+  if (requireL1Anchor || expectedVaultNftId != null || resolvedLiveVault != null) {
     if (evidence.state_receipt?.schema !== STATE_RECEIPT_SCHEMA_V2 || !l1AnchorVerified || !l1VaultNftId || !l1VaultR8Hex || l1AnchorHeight === null || !l1AnchorBlockHash) {
       fail("E_L1_ANCHOR_UNVERIFIED", "Verified Ergo L1 boot anchor (state_receipt/2) required");
     }
     if (expectedVaultNftId != null && l1VaultNftId !== String(expectedVaultNftId).toLowerCase()) {
       fail("E_L1_VAULT_MISMATCH", "Attested l1_vault_nft_id mismatch");
     }
-    if (liveVault == null) {
+    if (resolvedLiveVault == null) {
       if (requireL1Anchor) {
         fail("E_L1_ANCHOR_UNVERIFIED", "Independent liveVault Ergo L1 cross-check required when requireL1Anchor is true");
       }
     } else {
-      const liveNft = String(liveVault.vault_nft_id || "").toLowerCase();
-      const liveHot = String(liveVault.bank_hot_pubkey || "").toLowerCase();
-      const liveR8 = String(liveVault.avl_digest_r8 || "").toLowerCase();
+      const liveNft = String(resolvedLiveVault.vault_nft_id || "").toLowerCase();
+      const liveHot = String(resolvedLiveVault.bank_hot_pubkey || "").toLowerCase();
+      const liveR8 = String(resolvedLiveVault.avl_digest_r8 || "").toLowerCase();
       if (liveNft !== l1VaultNftId) fail("E_L1_VAULT_MISMATCH", "Live Ergo L1 vault NFT mismatch");
       if (liveHot !== key.toLowerCase()) fail("E_HOTKEY_ROTATED_OR_MISMATCH", "Live L1 bankHotPk mismatch");
       if (liveR8 !== l1VaultR8Hex) fail("E_L1_STATE_ROLLBACK", "Live L1 V17_Vault.R8 diverges from attested anchor");
       if (liveR8 === "00".repeat(32)) {
-        if (Number(liveVault.active_bill_count ?? 0) !== 0) {
+        if (Number(resolvedLiveVault.active_bill_count ?? 0) !== 0) {
           fail("E_L1_STATE_ROLLBACK", "Genesis zero R8 invalid with non-zero active_bill_count");
         }
         if (stateRootHex && stateRootHex.slice(0, 64) !== EMPTY_AVL_DIGEST_HEX32) {
@@ -443,16 +554,16 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
       } else if (stateRootHex && stateRootHex.slice(0, 64) !== liveR8) {
         fail("E_L1_STATE_ROLLBACK", "Attested state_root_hex diverges from live L1 V17_Vault.R8");
       }
-      if (liveChainHeight != null) {
-        if (Number(l1AnchorHeight) > Number(liveChainHeight)) {
+      if (resolvedLiveChainHeight != null) {
+        if (Number(l1AnchorHeight) > Number(resolvedLiveChainHeight)) {
           fail("E_L1_ANCHOR_FUTURE", "Attested l1_anchor_height exceeds live Ergo L1 chain height");
         }
-        if (Number(maxAnchorAgeBlocks) >= 0 && Number(liveChainHeight) - Number(l1AnchorHeight) > Number(maxAnchorAgeBlocks)) {
+        if (Number(maxAnchorAgeBlocks) >= 0 && Number(resolvedLiveChainHeight) - Number(l1AnchorHeight) > Number(maxAnchorAgeBlocks)) {
           fail("E_L1_ANCHOR_STALE", "Attested l1_anchor_height is stale vs live Ergo L1 chain height");
         }
       }
-      const expectedBh = liveBlockHash ?? liveVault.anchor_block_hash ??
-        (liveChainHeight != null && Number(l1AnchorHeight) === Number(liveChainHeight) ? liveVault.best_block_id : null);
+      const expectedBh = resolvedLiveBlockHash ?? resolvedLiveVault.anchor_block_hash ??
+        (resolvedLiveChainHeight != null && Number(l1AnchorHeight) === Number(resolvedLiveChainHeight) ? resolvedLiveVault.best_block_id : null);
       if (expectedBh != null && l1AnchorBlockHash !== String(expectedBh).toLowerCase()) {
         fail("E_L1_BLOCK_HASH_MISMATCH", "Attested l1_anchor_block_hash does not match confirmed Ergo L1 block hash");
       }
@@ -471,5 +582,8 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     l1_anchor_height: l1AnchorHeight,
     l1_anchor_block_hash: l1AnchorBlockHash,
     l1_client_crosscheck_verified: l1ClientCrosscheckVerified,
+    l1_nipopow_verified: nipopowVerified,
+    l1_zero_rpc: nipopowVerified,
+    l1_nipopow_receipt: nipopowReceipt,
   };
 }

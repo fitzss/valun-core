@@ -37,10 +37,13 @@ if __package__:
         _json_object,
         _opt_hex32,
         _peer_bytes,
+        _pq_hybrid_pubkey_bytes,
         build_state_receipt_message,
         compute_binding_hash,
         compute_ephemeral_binding_hash,
         compute_ephemeral_pubkey_hash,
+        compute_pq_binding_hash,
+        compute_pq_hybrid_pubkey_hash,
         decode_jwt_unverified,
     )
 else:
@@ -52,10 +55,13 @@ else:
         _json_object,
         _opt_hex32,
         _peer_bytes,
+        _pq_hybrid_pubkey_bytes,
         build_state_receipt_message,
         compute_binding_hash,
         compute_ephemeral_binding_hash,
         compute_ephemeral_pubkey_hash,
+        compute_pq_binding_hash,
+        compute_pq_hybrid_pubkey_hash,
         decode_jwt_unverified,
     )
 
@@ -105,6 +111,7 @@ class AttestationVerificationResult:
     digest_pinned: bool = True
     ephemeral_pubkey_hex: str | None = None
     ephemeral_pubkey_sha256: str | None = None
+    pq_hybrid_pubkey_sha256: str | None = None
     state_root_hex: str | None = None
     state_signature_verified: bool = False
     state_receipt_schema: str | None = None
@@ -736,6 +743,7 @@ def verify_attestation_token(
     now_ts: int | None = None,
     clock_skew_sec: int = 60,
     ephemeral_pubkey: bytes | str | None = None,
+    pq_hybrid_pubkey: bytes | str | None = None,
     state_receipt: dict[str, Any] | None = None,
     expected_state_root: str | None = None,
     expected_vault_nft_id: str | None = None,
@@ -761,7 +769,25 @@ def verify_attestation_token(
         nonce_hex = caller_nonce.hex() if isinstance(caller_nonce, bytes) else caller_nonce.lower()
         eph_hex: str | None = None
         eph_sha: str | None = None
-        if ephemeral_pubkey is not None:
+        pq_sha: str | None = None
+        if pq_hybrid_pubkey is not None:
+            if ephemeral_pubkey is None:
+                raise AttestationVerificationError(
+                    "E_BINDING_INPUT",
+                    "pq_hybrid_pubkey binding (valun-tee-bind/3) requires ephemeral_pubkey",
+                )
+            eph_bytes = _peer_bytes(ephemeral_pubkey)
+            eph_hex = eph_bytes.hex()
+            if hmac.compare_digest(eph_hex, peer_hex):
+                raise AttestationVerificationError(
+                    "E_EPHEMERAL_REUSE",
+                    "ephemeral RAM-only pubkey must be distinct from persistent bank peer_pubkey",
+                )
+            eph_sha = compute_ephemeral_pubkey_hash(eph_bytes).hex()
+            pq_bytes = _pq_hybrid_pubkey_bytes(pq_hybrid_pubkey)
+            pq_sha = compute_pq_hybrid_pubkey_hash(pq_bytes).hex()
+            binding = compute_pq_binding_hash(caller_nonce, peer_pubkey, eph_bytes, pq_bytes)
+        elif ephemeral_pubkey is not None:
             eph_bytes = _peer_bytes(ephemeral_pubkey)
             eph_hex = eph_bytes.hex()
             if hmac.compare_digest(eph_hex, peer_hex):
@@ -858,6 +884,7 @@ def verify_attestation_token(
         binding_hash=binding,
         ephemeral_pubkey_hex=eph_hex,
         ephemeral_pubkey_sha256=eph_sha,
+        pq_hybrid_pubkey_sha256=pq_sha,
         state_root_hex=verified_state_root,
         state_signature_verified=state_sig_ok,
         state_receipt_schema=l1_meta["schema"],
@@ -926,6 +953,7 @@ def verify_remote_enclave(
     allow_unpinned_digest: bool = False,
     verify_pki_if_present: bool = True,
     require_ephemeral: bool = True,
+    pq_hybrid_pubkey: bytes | str | None = None,
 ) -> AttestationVerificationResult:
     _check_url(base_url, https_only=False)
     if "?" in base_url or "#" in base_url:
@@ -940,18 +968,31 @@ def verify_remote_enclave(
     key = evidence.get("peer_pubkey_hex")
     if not isinstance(key, str) or (expected_pubkey is not None and expected_pubkey != key):
         raise AttestationVerificationError("E_PUBKEY", "missing or unexpected peer key")
+    card_pq_key: str | None = None
     if cross_check_card:
         card = _get_json(f"{base}/valun/p2p/card.json", timeout)
         if card.get("bank_pubkey") != key:
             raise AttestationVerificationError("E_CARD", "PeerCard bank_pubkey mismatch")
+        if isinstance(card.get("pq_hybrid_pubkey"), str) and card["pq_hybrid_pubkey"]:
+            card_pq_key = card["pq_hybrid_pubkey"].lower()
 
     eph_key = evidence.get("ephemeral_pubkey_hex")
     state_receipt = evidence.get("state_receipt")
-    if require_ephemeral or evidence.get("schema") == "valun-tee-attestation/2":
+    if require_ephemeral or evidence.get("schema") in ("valun-tee-attestation/2", "valun-tee-attestation/3"):
         if not isinstance(eph_key, str) or not eph_key:
             raise AttestationVerificationError("E_EPHEMERAL", "ephemeral_pubkey_hex required (anti-downgrade)")
         if not isinstance(state_receipt, dict):
             raise AttestationVerificationError("E_STATE_SIG", "signed state_receipt required (anti-downgrade)")
+
+    effective_pq_key = (
+        pq_hybrid_pubkey
+        if pq_hybrid_pubkey is not None
+        else (evidence.get("pq_hybrid_pubkey_hex") if evidence.get("schema") == "valun-tee-attestation/3" else None)
+    )
+    if effective_pq_key is not None and card_pq_key is not None:
+        eff_pq_hex = effective_pq_key.hex() if isinstance(effective_pq_key, (bytes, bytearray)) else str(effective_pq_key).lower()
+        if not _equal_text(eff_pq_hex, card_pq_key):
+            raise AttestationVerificationError("E_CARD", "PeerCard pq_hybrid_pubkey mismatch")
 
     expected_state_root: str | None = None
     if cross_check_health and eph_key is not None:
@@ -988,6 +1029,7 @@ def verify_remote_enclave(
         jwks=jwks,
         expected_audience=aud,
         ephemeral_pubkey=eph_key,
+        pq_hybrid_pubkey=effective_pq_key,
         state_receipt=state_receipt,
         expected_state_root=expected_state_root,
         expected_vault_nft_id=expected_vault_nft_id,
@@ -1011,6 +1053,7 @@ def verify_remote_enclave(
             peer_pubkey=key,
             expected_audience=aud,
             ephemeral_pubkey=eph_key,
+            pq_hybrid_pubkey=effective_pq_key,
             state_receipt=state_receipt,
             expected_state_root=expected_state_root,
             expected_vault_nft_id=expected_vault_nft_id,

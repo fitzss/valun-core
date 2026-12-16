@@ -22,7 +22,7 @@ CONTRACTS = ROOT / "contracts"
 DATA = ROOT / "valun_core" / "package_data"
 RECEIPT = "V20_MICROKERNEL_VM_PROOFS.json"
 SIZES = {
-    "v20_microkernel_vault.es": (762, 1237),
+    "v20_microkernel_vault.es": (762, 1269),
     "v20_mod_underwrite_quota.es": (1898, 1943),
     "v20_mod_freeze_option.es": (823, 868),
     "v20_prorata_liquidation_pool.es": (1128, 2590),
@@ -35,6 +35,7 @@ V100_PHASE35_SIZES = {
 }
 V110_SURETY_SIZES = {
     "v20_mod_predicate_claim.es": (2262, 2471),
+    "v20_credit_tier_verifier.es": (820, 992),
     "pred_agent_mandate_breach.es": (783, 971),
     "pred_btc_non_delivery.es": (547, 766),
     "pred_unpaid_bill.es": (530, 766),
@@ -54,7 +55,7 @@ def test_all_sources_receipts_and_legacy_tree_pin():
         for source in CONTRACTS.glob(suffix):
             assert (DATA / source.name).read_bytes() == source.read_bytes(), source.name
     entries = json.loads((DATA / "COMPILED_MANIFEST.json").read_bytes())["contracts"]
-    assert len(entries) == 34
+    assert len(entries) == 35
     legacy = hashlib.sha256()
     for name, entry in sorted(entries.items()):
         if name not in SIZES and name not in V100_PHASE35_SIZES and name not in V110_SURETY_SIZES:
@@ -183,16 +184,16 @@ def test_vm_receipt_tamper_rejected(monkeypatch):
     ).hexdigest()
     assert orig_digest != tampered_digest
 
-    # Once valun_cli._verify_ergo() is synced to 34 covenants, tampered receipt MUST fail on ledger SHA-256.
+    # Once valun_cli._verify_ergo() is synced to 35 covenants, tampered receipt MUST fail on ledger SHA-256.
     try:
         valun_cli._verify_ergo()
-        cli_synced_to_34 = True
+        cli_synced_to_35 = True
     except ValueError as exc:
-        if "27 Ergo" not in str(exc):
+        if "27 Ergo" not in str(exc) and "34 Ergo" not in str(exc):
             raise
-        cli_synced_to_34 = False
+        cli_synced_to_35 = False
 
-    if cli_synced_to_34:
+    if cli_synced_to_35:
         monkeypatch.setattr(valun_cli, "_load_package_json", altered)
         with pytest.raises(ValueError, match="ledger SHA-256"):
             valun_cli._verify_ergo()
@@ -291,10 +292,10 @@ def test_small_vault_solvency_witness_sponsor_and_genesis_validator():
     assert v20.required_v20_sponsor_nanoerg("freeze_option", live=4) == 4 * v20.V20_OPTION_BOND_PER_BILL + PAD
     assert v20.required_v20_sponsor_nanoerg("pair_clear") == PAD
 
-    # Strict 4-slot series-genesis validator (128B R7, m(2) <= 31).
+    # Strict 5-slot series-genesis validator (160B R7, m(2) <= 31).
     cold, hot, treas = (encode_point(_point_mul(i)) for i in (11, 12, 13))
     r0 = 99
-    mods = (b"\x11" * 32, b"\x22" * 32, b"\x33" * 32, b"\x66" * 32)
+    mods = (b"\x11" * 32, b"\x22" * 32, b"\x33" * 32, b"\x66" * 32, b"\x77" * 32)
     bill_h, pool_h = b"\x44" * 32, b"\x55" * 32
     genesis = {
         "value": 1000 * 10**9 + FLOOR,
@@ -313,16 +314,16 @@ def test_small_vault_solvency_witness_sponsor_and_genesis_validator():
         expected_pool_hash=pool_h, genesis_blinding=r0,
     )
     assert res["ok"] is True and res["quota"] == 16 and res["max_live_bills"] == 31
-    # Cold == hot, duplicate module slot, 96B legacy R7, wrong r0, and wrong billAuth supply must fail closed.
+    # Cold == hot, duplicate module slot, 128B legacy R7, wrong r0, and wrong billAuth supply must fail closed.
     bad_hot = {**genesis, "additionalRegisters": {**genesis["additionalRegisters"], "R4": sigma_coll_group_element([cold, cold, treas])}}
     with pytest.raises(ValueError, match="distinct"):
         v20.validate_v20_genesis(bad_hot)
-    bad_r7 = {**genesis, "additionalRegisters": {**genesis["additionalRegisters"], "R7": sigma_coll_byte(mods[0] * 4)}}
+    bad_r7 = {**genesis, "additionalRegisters": {**genesis["additionalRegisters"], "R7": sigma_coll_byte(mods[0] * 5)}}
     with pytest.raises(ValueError, match="distinct"):
         v20.validate_v20_genesis(bad_r7)
-    bad_r7_96 = {**genesis, "additionalRegisters": {**genesis["additionalRegisters"], "R7": sigma_coll_byte(b"".join(mods[:3]))}}
-    with pytest.raises(ValueError, match="128"):
-        v20.validate_v20_genesis(bad_r7_96)
+    bad_r7_128 = {**genesis, "additionalRegisters": {**genesis["additionalRegisters"], "R7": sigma_coll_byte(b"".join(mods[:4]))}}
+    with pytest.raises(ValueError, match="160"):
+        v20.validate_v20_genesis(bad_r7_128)
     with pytest.raises(ValueError, match="r0"):
         v20.validate_v20_genesis(genesis, genesis_blinding=r0 + 1)
     bad_tok = {**genesis, "assets": [{"tokenId": "aa" * 32, "amount": 1}, {"tokenId": "bb" * 32, "amount": 32}]}

@@ -63,6 +63,22 @@ def logical_lines(path):
     require(not pending, f"Unfinished continuation in {path}")
 
 
+def _split_shell_commands(script):
+    """Split a RUN shell string on unquoted ;, &, &&, |, || operators."""
+    lexer = shlex.shlex(script, posix=True, punctuation_chars=";&|")
+    lexer.whitespace_split = True
+    current = []
+    for token in lexer:
+        if set(token) <= set(";&|"):
+            if current:
+                yield current
+                current = []
+        else:
+            current.append(token)
+    if current:
+        yield current
+
+
 def audit_reproducibility_static(repo_root):
     """Check the supported Dockerfile instruction forms and wheel lock offline."""
     root = Path(repo_root)
@@ -99,10 +115,7 @@ def audit_reproducibility_static(repo_root):
         elif instruction == "RUN":
             require(not re.search(r"\b(?:apt-get|apt|apk)\b", line, re.I),
                     "Unpinned system package manager in RUN")
-            for command in re.split(r"[;&|]+", line.split(None, 1)[1]):
-                words = shlex.split(command)
-                if not words:
-                    continue
+            for words in _split_shell_commands(line.split(None, 1)[1]):
                 if words[:2] == ["pip", "install"]:
                     flags = {"--require-hashes", "--only-binary=:all:", "--no-deps",
                              "--no-compile", "--no-cache-dir"}
@@ -110,7 +123,7 @@ def audit_reproducibility_static(repo_root):
                             "Expected hash-locked binary-only pip install")
                     installed = True
                 else:
-                    require(not re.search(r"\bpip[0-9.]*\b.*\binstall\b", command),
+                    require(not re.search(r"\bpip[0-9.]*\b.*\binstall\b", " ".join(words)),
                             "Unsupported pip install command")
 
     require(bases, "Missing FROM")

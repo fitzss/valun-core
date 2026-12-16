@@ -429,6 +429,29 @@ class FrostQuorum:
 # 3. `ValunBearerWarrant` & Predicate Subject Codecs (`Slot 3` Exact ABI)
 # ---------------------------------------------------------------------------
 
+V20_R7_SLOT_CONTRACTS = (
+    "v20_mod_underwrite_quota.es",
+    "v20_mod_freeze_option.es",
+    "v20_pair_clear.es",
+    "v20_mod_predicate_claim.es",
+    "v20_credit_tier_verifier.es",
+)
+
+
+def build_v20_r7_table_160(compiled_or_hashes: dict[str, Any] | tuple[bytes, ...] | list[bytes]) -> bytes:
+    """Build and validate the 5-slot 160-byte V20 microkernel `R7` dispatch table (Slots 0..4)."""
+    if isinstance(compiled_or_hashes, dict):
+        slots = tuple(
+            bytes.fromhex(compiled_or_hashes[name]["ergo_tree_blake2b256"])
+            for name in V20_R7_SLOT_CONTRACTS
+        )
+    else:
+        slots = tuple(bytes(h) for h in compiled_or_hashes)
+    if len(slots) != 5 or any(len(s) != 32 or s == b"\x00" * 32 for s in slots) or len(set(slots)) != 5:
+        raise ValueError("5-slot V20 R7 table requires 5 distinct non-zero 32-byte digests (160B)")
+    return b"".join(slots)
+
+
 def compute_warrant_id(vault_nft_id: bytes, claimant_pk: bytes, subject_bytes: bytes) -> bytes:
     if len(vault_nft_id) != 32 or len(claimant_pk) != 33:
         raise ValueError("compute_warrant_id requires 32B vault_nft_id and 33B claimant_pk")
@@ -465,11 +488,19 @@ def validate_surety_series_genesis(
     avl_hex = s_regs.get("R5", "")
     if not avl_hex.startswith("64") or bytes.fromhex(avl_hex)[34] != 0x01:
         raise ValueError("Sidecar Slot 3 R5 must be insert-only AvlTree (treeFlags == 0x01)")
-    v_r5_raw = bytes.fromhex((vault_box.get("additionalRegisters") or {})["R5"])
+    v_regs = vault_box.get("additionalRegisters") or {}
+    v_r5_raw = bytes.fromhex(v_regs["R5"])
     if v_r5_raw[0] != 0x11:
         raise ValueError("invalid vault R5")
     if pure_surety and v_r5_raw[-1] != 0:
         raise ValueError("pure surety vault requires genesis quota m(5) == 0")
+    if "R7" in v_regs:
+        r7_raw = bytes.fromhex(v_regs["R7"])
+        if len(r7_raw) < 3 or r7_raw[0] != 0x0E:
+            raise ValueError("invalid vault R7")
+        r7_len, r7_off = vlq_decode(r7_raw, 1)
+        if r7_len != 160 or len(r7_raw) - r7_off != 160:
+            raise ValueError("vault R7 must be 160 bytes (5-slot dispatch table)")
     return True
 
 

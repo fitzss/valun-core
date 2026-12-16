@@ -1,4 +1,6 @@
 {
+	https_port 8443
+	auto_https off
 	admin off
 	persist_config off
 	log {
@@ -6,11 +8,8 @@
 	}
 }
 
-{$VALUN_TLS_DOMAIN:enclave.valun.tech} {
-	# For Cloudflare Full (strict), provision an Origin CA certificate and
-	# private key into tmpfs inside the enclave, then enable this directive.
-	# Never put an origin key in VM metadata or in the container image.
-	# tls /dev/shm/valun/origin.pem /dev/shm/valun/origin.key
+https://{$VALUN_TLS_DOMAIN:enclave.valun.tech}:8443 {
+	tls {$VALUN_ORIGIN_CERT} {$VALUN_ORIGIN_KEY}
 	log {
 		output discard
 	}

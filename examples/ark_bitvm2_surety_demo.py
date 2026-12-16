@@ -223,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
             "v20_mod_freeze_option.es",
             "v20_pair_clear.es",
             "v20_mod_predicate_claim.es",
+            "v20_credit_tier_verifier.es",
             "v20_prorata_liquidation_pool.es",
             "v20_dark_bill.es",
         )
@@ -241,12 +242,7 @@ def main(argv: list[str] | None = None) -> int:
         pred_tree_hex = compiled[pred_name]["ergo_tree_hex"]
         pred_tree_hash = bytes.fromhex(compiled[pred_name]["ergo_tree_blake2b256"])
 
-        module_table_128 = (
-            bytes.fromhex(compiled["v20_mod_underwrite_quota.es"]["ergo_tree_blake2b256"])
-            + bytes.fromhex(compiled["v20_mod_freeze_option.es"]["ergo_tree_blake2b256"])
-            + bytes.fromhex(compiled["v20_pair_clear.es"]["ergo_tree_blake2b256"])
-            + bytes.fromhex(compiled["v20_mod_predicate_claim.es"]["ergo_tree_blake2b256"])
-        )
+        module_table_160 = F.build_v20_r7_table_160(compiled)
 
         # ------------------------------------------------------------------
         # 1. Issue Off-Chain `X-Valun-Warranty` for Ark 0-Conf VTXO Payment
@@ -332,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
                 "R4": F.sigma_coll_group_element([cold_pk, hot_pk, treas_pk]),
                 "R5": F.sigma_coll_long([FLOOR, MATURITY, 0, DEMO_HEIGHT - 900, 0, 0]),
                 "R6": F.sigma_group_element(c_pt),
-                "R7": F.sigma_coll_byte(module_table_128),
+                "R7": F.sigma_coll_byte(module_table_160),
                 "R8": F.sigma_coll_byte(bytes.fromhex(compiled["v20_dark_bill.es"]["ergo_tree_blake2b256"])),
                 "R9": F.sigma_coll_byte(bytes.fromhex(compiled["v20_prorata_liquidation_pool.es"]["ergo_tree_blake2b256"])),
             },

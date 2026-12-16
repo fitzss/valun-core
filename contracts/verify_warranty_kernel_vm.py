@@ -1,7 +1,7 @@
 """Offline Unmodified `ergo-6.0.8.jar` VM Compiler, Box-Size Prober & Stateful Proof Suite.
 
 Compiles & verifies:
-  - `v20_microkernel_vault.es` (4-slot 128B R7 table, full worst-case box <= 1,250 B)
+  - `v20_microkernel_vault.es` (5-slot 160B R7 table, full worst-case box <= 1,350 B)
   - `v20_mod_predicate_claim.es` (`Sidecar Slot 3`, full worst-case box <= 2,500 B)
   - `pred_agent_mandate_breach.es` (full worst-case box <= 1,000 B)
   - `pred_btc_non_delivery.es` (full worst-case box <= 1,000 B)
@@ -96,6 +96,7 @@ def main() -> int:
         "v20_mod_freeze_option.es": 1,
         "v20_pair_clear.es": 1,
         "v20_mod_predicate_claim.es": 1,
+        "v20_credit_tier_verifier.es": 1,
         "v20_prorata_liquidation_pool.es": 1,
         "v20_dark_bill.es": 1,
         "pred_agent_mandate_breach.es": 1,
@@ -148,13 +149,8 @@ def main() -> int:
         assert compiled["v20_microkernel_vault.es"]["ergo_tree_blake2b256"] in srcs["v20_dark_bill.es"]
         assert compiled["v20_prorata_liquidation_pool.es"]["ergo_tree_blake2b256"] in srcs["v20_dark_bill.es"]
 
-        module_table_128 = (
-            tree_hash("v20_mod_underwrite_quota.es")
-            + tree_hash("v20_mod_freeze_option.es")
-            + tree_hash("v20_pair_clear.es")
-            + tree_hash("v20_mod_predicate_claim.es")
-        )
-        assert len(module_table_128) == 128
+        module_table_160 = S.build_v20_r7_table_160(compiled)
+        assert len(module_table_160) == 160
 
         def probe_box_size(name: str, box_obj: dict[str, Any], limit: int) -> None:
             n = S.box_byte_size(box_obj)
@@ -194,14 +190,14 @@ def main() -> int:
                 "R4": S.sigma_coll_group_element([cold_pk, hot_pk, treas_pk]),
                 "R5": S.sigma_coll_long([max_val, max_h, 31, max_h - 1, 31, 31]),
                 "R6": S.sigma_group_element(cold_pk),
-                "R7": S.sigma_coll_byte(module_table_128),
+                "R7": S.sigma_coll_byte(module_table_160),
                 "R8": S.sigma_coll_byte(tree_hash("v20_dark_bill.es")),
                 "R9": S.sigma_coll_byte(tree_hash("v20_prorata_liquidation_pool.es")),
             },
             tx_id_hex="ff" * 32,
             index=32767,
         )
-        probe_box_size("v20_microkernel_vault.es", wc_vault, 1250)
+        probe_box_size("v20_microkernel_vault.es", wc_vault, 1350)
 
         wc_slot3 = S.make_ergo_box(
             value=MOD_VAL,
@@ -268,7 +264,7 @@ def main() -> int:
                     "R4": S.sigma_coll_group_element([cold_pk, hot, treas_pk]),
                     "R5": S.sigma_coll_long([FLOOR, MATURITY, live, BASE_H - 1000, live, 32]),
                     "R6": S.sigma_group_element(S.encode_point(c_pt)),
-                    "R7": S.sigma_coll_byte(module_table_128),
+                    "R7": S.sigma_coll_byte(module_table_160),
                     "R8": S.sigma_coll_byte(tree_hash("v20_dark_bill.es")),
                     "R9": S.sigma_coll_byte(tree_hash("v20_prorata_liquidation_pool.es")),
                 },
@@ -1905,7 +1901,7 @@ def main() -> int:
     receipt = {
         "engine": f"ergo-{version_str} offline /script/executeWithContext + WarrantySigned statefulValidity",
         "jar_sha256": S.EXPECTED_JAR_SHA256,
-        "module_table_128_hex": module_table_128.hex(),
+        "module_table_160_hex": module_table_160.hex(),
         "frost_warrant_quorum_pk": warrant_quorum.group_pk.hex(),
         "frost_l2_quorum_pk": l2_quorum.group_pk.hex(),
         "contracts": contract_report,

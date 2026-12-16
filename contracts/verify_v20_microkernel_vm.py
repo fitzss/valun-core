@@ -74,6 +74,7 @@ D, S, WIN = M + W, M + W + 5040, M - 1
 EP = WIN
 PAIR = "v20_pair_clear.es"
 SLOT3 = "v20_mod_predicate_claim.es"
+SLOT4 = "v20_credit_tier_verifier.es"
 E, PAD, FLOOR, MAX, STEP, BOND = 10**9, 10**6, 2 * 10**6, 1677721500000, 10**8, 33554430000
 LIMIT = 99000000000000000
 YES, NO = {"op": -45, "condition": True}, {"op": -46, "condition": False}
@@ -196,7 +197,7 @@ def pin(n):
 
 
 def table():
-    return pin(U) + pin(FZ) + pin(PAIR) + pin(SLOT3)
+    return pin(U) + pin(FZ) + pin(PAIR) + pin(SLOT3) + pin(SLOT4)
 
 
 def size(b):
@@ -779,7 +780,7 @@ def negatives():
         bad(name + ".module_value", t, *shift(t, 1, 0, 1))
         bad(name + ".module_code", t, script(1, pk(COLD)))
         bad(name + ".module_register", t, regfield(1, 4, sl(0)))
-        bad(name + ".bad_table", t, sf(0, 7, cb(bytes(128))))
+        bad(name + ".bad_table", t, sf(0, 7, cb(bytes(160))))
         bad(name + ".fee_script", t, script(-1, pk(COLD)))
         bad(name + ".sponsor_script", t, script(-1, FEE, "ins"))
     t = issue()
@@ -916,7 +917,7 @@ def main():
     assert sha(ERGO_JAR.read_bytes()) == JAR_SHA256
     manifest = json.loads((HERE / "COMPILED_MANIFEST.json").read_bytes())["contracts"]
     with patch.object(driver, "ROOT", Path(tempfile.gettempdir())), offline_node() as (version, tmp):
-        for name in (*V20_CONTRACTS, PAIR, SLOT3):
+        for name in (*V20_CONTRACTS, PAIR, SLOT3, SLOT4):
             src[name] = (HERE / name).read_text("ascii")
             compiled[name] = compile_script(src[name])
             assert (ROOT / "valun_core" / "package_data" / name).read_bytes() == src[name].encode()

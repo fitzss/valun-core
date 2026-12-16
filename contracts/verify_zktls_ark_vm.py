@@ -1,12 +1,12 @@
 """Offline Unmodified `ergo-6.0.8.jar` VM Compiler, Box-Size Prober & Stateful Proof Suite.
 
 Verifies `pred_zktls_attested_breach.es` and `pred_btc_l2_equivocation.es` end-to-end against
-Swarm C's UNMODIFIED `v20_mod_predicate_claim.es` (`Sidecar Slot 3`) + `v20_microkernel_vault.es`
-+ `v20_prorata_liquidation_pool.es` (loaded strictly read-only from `C:\\tmp\\valun-warranty-kernel`):
+`v20_mod_predicate_claim.es` (`Sidecar Slot 3`) + 5-slot `v20_microkernel_vault.es`
++ `v20_prorata_liquidation_pool.es`:
 
   - Worst-case full serialized `ErgoBox` probes inside `ergo-6.0.8.jar` (`SELF.bytes.size`):
-      * `v20_microkernel_vault.es`     == 1,237 B (<= 1,250 B, unmodified Swarm C)
-      * `v20_mod_predicate_claim.es`   == 2,471 B (<= 2,500 B, unmodified Swarm C)
+      * `v20_microkernel_vault.es`     == 1,269 B (<= 1,350 B, 5-slot 160B R7)
+      * `v20_mod_predicate_claim.es`   == 2,471 B (<= 2,500 B, Sidecar Slot 3)
       * `pred_zktls_attested_breach.es` <= 1,000 B
       * `pred_btc_l2_equivocation.es`   <= 1,000 B
   - 14 positive stateful wire-verified transactions (7 zkTLS + 7 Ark/BitVM2) proven via BOTH
@@ -96,6 +96,7 @@ def main() -> int:
         "v20_mod_freeze_option.es",
         "v20_pair_clear.es",
         "v20_mod_predicate_claim.es",
+        "v20_credit_tier_verifier.es",
         "v20_prorata_liquidation_pool.es",
         "v20_dark_bill.es",
     )
@@ -147,13 +148,8 @@ def main() -> int:
         def tree_hash(name: str) -> bytes:
             return bytes.fromhex(compiled[name]["ergo_tree_blake2b256"])
 
-        module_table_128 = (
-            tree_hash("v20_mod_underwrite_quota.es")
-            + tree_hash("v20_mod_freeze_option.es")
-            + tree_hash("v20_pair_clear.es")
-            + tree_hash("v20_mod_predicate_claim.es")
-        )
-        assert len(module_table_128) == 128
+        module_table_160 = F.build_v20_r7_table_160(compiled)
+        assert len(module_table_160) == 160
 
         def probe_box_size(name: str, box_obj: dict[str, Any], limit: int) -> None:
             n = F.box_byte_size(box_obj)
@@ -193,14 +189,14 @@ def main() -> int:
                 "R4": F.sigma_coll_group_element([cold_pk, hot_pk, treas_pk]),
                 "R5": F.sigma_coll_long([max_val, max_h, 31, max_h - 1, 31, 31]),
                 "R6": F.sigma_group_element(cold_pk),
-                "R7": F.sigma_coll_byte(module_table_128),
+                "R7": F.sigma_coll_byte(module_table_160),
                 "R8": F.sigma_coll_byte(tree_hash("v20_dark_bill.es")),
                 "R9": F.sigma_coll_byte(tree_hash("v20_prorata_liquidation_pool.es")),
             },
             tx_id_hex="ff" * 32,
             index=32767,
         )
-        probe_box_size("v20_microkernel_vault.es", wc_vault, 1250)
+        probe_box_size("v20_microkernel_vault.es", wc_vault, 1350)
 
         wc_slot3 = F.make_ergo_box(
             value=MOD_VAL,
@@ -252,7 +248,7 @@ def main() -> int:
                     "R4": F.sigma_coll_group_element([cold_pk, hot_pk, treas_pk]),
                     "R5": F.sigma_coll_long([FLOOR, MATURITY, 0, BASE_H - 1000, 0, 0]),
                     "R6": F.sigma_group_element(c_pt),
-                    "R7": F.sigma_coll_byte(module_table_128),
+                    "R7": F.sigma_coll_byte(module_table_160),
                     "R8": F.sigma_coll_byte(tree_hash("v20_dark_bill.es")),
                     "R9": F.sigma_coll_byte(tree_hash("v20_prorata_liquidation_pool.es")),
                 },
@@ -1674,7 +1670,7 @@ def main() -> int:
     out_payload = {
         "engine": "ergo-6.0.8 offline /script/executeWithContext + WarrantySigned statefulValidity",
         "jar_sha256": F.EXPECTED_JAR_SHA256,
-        "module_table_128_hex": module_table_128.hex(),
+        "module_table_160_hex": module_table_160.hex(),
         "contracts": contracts_manifest,
         "cases_total": len(cases),
         "cases_passed": len(cases),

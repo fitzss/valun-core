@@ -2,13 +2,13 @@
 
 Proves 100% UNSAT (0 SAT, 0 UNKNOWN) with mandatory non-vacuity (`premise == SAT`) checks across
 all 7 security invariant families of `Sidecar Slot 3` (`v20_mod_predicate_claim.es`),
-4-slot `v20_microkernel_vault.es`, unmodified `v20_prorata_liquidation_pool.es`, and the
+5-slot `v20_microkernel_vault.es`, unmodified `v20_prorata_liquidation_pool.es`, and the
 4 pluggable failure predicates (`pred_agent_mandate_breach.es`, `pred_btc_non_delivery.es`,
 `pred_unpaid_bill.es`, `pred_l2_equivocation.es`):
 
   1. `warrant_replay`              — Scorex AVL+ insert-only (`0x01`) non-replay & singleton retirement
   2. `cross_warrant_reuse`         — Two-way `(warrantId, vaultNft)` pin + deterministic subject hash
-  3. `predicate_hash_substitution` — Exact 256-bit `predicateHash` & 128B 4-slot `R7[96..128]` dispatch
+  3. `predicate_hash_substitution` — Exact 256-bit `predicateHash` & 160B 5-slot `R7[96..128]` dispatch
   4. `payout_cap_inflation`        — Warrant cap, 4-predicate loss bounds, & anti-partial-drain griefing
   5. `expired_claim`               — Warrant expiry, vault grace `due`, BTC finality & V18.2 maturity clocks
   6. `epoch_720_dispute_cap`       — Rolling 720-block blast-radius cap, same-block race & edge-burst immunity
@@ -356,7 +356,7 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
     )
 
     # =========================================================================
-    # FAMILY 3: `predicate_hash_substitution` (Script Pin & 4-Slot R7[96..128] Dispatch)
+    # FAMILY 3: `predicate_hash_substitution` (Script Pin & 5-Slot R7[0..160] Dispatch)
     # =========================================================================
     if VM_PROOFS_PATH.exists():
         vm_meta = json.loads(VM_PROOFS_PATH.read_text(encoding="utf-8"))["contracts"]
@@ -367,6 +367,7 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
                 "v20_mod_freeze_option.es",
                 "v20_pair_clear.es",
                 "v20_mod_predicate_claim.es",
+                "v20_credit_tier_verifier.es",
             )
         ]
         pred_hashes = [
@@ -379,7 +380,7 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
             )
         ]
     else:
-        slot_hashes = [c256(101 + i) for i in range(4)]
+        slot_hashes = [c256(101 + i) for i in range(5)]
         pred_hashes = [c256(201 + i) for i in range(4)]
 
     war_phash, actual_phash = bv256("war_phash"), bv256("actual_phash")
@@ -404,17 +405,21 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
     slot_lookup = lambda idx: z3.If(
         idx == c64(0),
         slot_hashes[0],
-        z3.If(idx == c64(1), slot_hashes[1], z3.If(idx == c64(2), slot_hashes[2], slot_hashes[3])),
+        z3.If(
+            idx == c64(1),
+            slot_hashes[1],
+            z3.If(idx == c64(2), slot_hashes[2], z3.If(idx == c64(3), slot_hashes[3], slot_hashes[4])),
+        ),
     )
     prove_unsat(
         results,
         check_id="T7.predicate_hash_substitution.dispatch_slot3_table_pin",
         family="predicate_hash_substitution",
-        title="4-slot R7[0..128] dispatch uniquely isolates Sidecar Slot 3 at R7[96..128] (a == 3)",
+        title="5-slot R7[0..160] dispatch uniquely isolates Sidecar Slot 3 at R7[96..128] (a == 3)",
         contract="v20_microkernel_vault.es",
         hypotheses=[
-            between(act_vault, 0, 3),
-            between(act_mod, 0, 3),
+            between(act_vault, 0, 4),
+            between(act_mod, 0, 4),
             in1_hash == slot_lookup(act_vault),
             in1_hash == slot_lookup(act_mod),
             act_mod == c64(3),
@@ -929,7 +934,7 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
             )
         ]
     else:
-        b_vault, b_slot3, t_slot3, t_pool, b_preds = 1237, 2478, 2262, 1128, [971, 766, 766, 781]
+        b_vault, b_slot3, t_slot3, t_pool, b_preds = 1269, 2471, 2262, 1128, [971, 766, 766, 781]
 
     ch_bv, idx_bv, pval_bv, auth_rem = bv64("ch_bv"), bv64("idx_bv"), bv64("pval_bv"), bv64("auth_rem")
     cuts4 = (128, 16384, 2097152, 268435456)
@@ -972,7 +977,7 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
             vlq_width64(auth_rem) == c64(1),
             vlq_width64(ch_bv) <= c64(5),
             vlq_width64(idx_bv) <= c64(3),
-            c64(b_vault) <= c64(1250),
+            c64(b_vault) <= c64(1350),
             c64(b_slot3) <= c64(2500),
             c64(b_preds[0]) <= c64(1000),
             c64(b_preds[1]) <= c64(1000),

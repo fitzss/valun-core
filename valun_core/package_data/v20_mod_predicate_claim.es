@@ -23,7 +23,7 @@
       warrantOpt.isDefined && avlOpt.isDefined &&
       INPUTS(1).id == SELF.id && a.tokens.size == 2 && a.tokens(0)._2 == 1L &&
       SELF.tokens == Coll((a.tokens(1)._1, 1L)) && SELF.value == 2000000L &&
-      table.size == 128 && blake2b256(SELF.propositionBytes) == table.slice(96, 128) &&
+      table.size == 160 && blake2b256(SELF.propositionBytes) == table.slice(96, 128) &&
       SELF.R4[Coll[Byte]].get == vaultNft && quorumPk.getEncoded(0) != 0.toByte &&
       spentTree.enabledOperations == 1.toByte && spentTree.keyLength == 32 &&
       spentTree.valueLengthOpt.getOrElse(0) == 1 &&

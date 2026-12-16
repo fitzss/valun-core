@@ -30,7 +30,7 @@ locals {
     VALUN_SEALED_STATE_GCS_BUCKET = google_storage_bucket.state.name
     VALUN_SEALED_STATE_OBJECT     = "valun.db.enc"
     VALUN_TLS_DOMAIN              = var.tls_domain
-    VALUN_TLS_MODE                = "acme"
+    VALUN_TLS_MODE                = "origin"
   }, var.public_env)
   cloudflare = [
     "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
@@ -111,7 +111,7 @@ resource "google_iam_workload_identity_pool_provider" "attestation" {
     "attribute.swname"       = "assertion.swname"
     "attribute.image_digest" = "assertion.submods.container.image_digest"
   }
-  attribute_condition = "assertion.hwmodel == 'GCP_INTEL_TDX' && assertion.swname == 'CONFIDENTIAL_SPACE' && assertion.dbgstat == 'disabled-since-boot' && assertion.secboot == true && int(assertion.swversion[0]) >= 261001 && assertion.submods.container.image_digest == '${var.pinned_image_digest}'"
+  attribute_condition = "assertion.hwmodel == 'GCP_INTEL_TDX' && assertion.swname == 'CONFIDENTIAL_SPACE' && assertion.dbgstat == 'disabled-since-boot' && assertion.secboot == true && int(assertion.swversion[0]) >= 261200 && assertion.submods.container.image_digest == '${var.pinned_image_digest}'"
   oidc {
     issuer_uri        = "https://confidentialcomputing.googleapis.com"
     allowed_audiences = ["https://sts.googleapis.com"]
@@ -171,7 +171,7 @@ resource "google_compute_firewall" "https" {
   source_ranges = var.cloudflare_only ? local.cloudflare : ["0.0.0.0/0"]
   allow {
     protocol = "tcp"
-    ports    = ["443"]
+    ports    = ["8443"]
   }
 }
 

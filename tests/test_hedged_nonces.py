@@ -509,3 +509,94 @@ def test_blind_warrant_hedged_under_frozen_rng(monkeypatch, fill_byte):
         seen_rx.add(rx)
         seen_agg.add(agg_hex)
     assert len(seen_rx) == 4 and len(seen_agg) == 4
+
+
+@pytest.mark.parametrize("fill_byte", [0x00, 0x42])
+def test_zk_credit_bureau_hedged_under_frozen_rng(monkeypatch, fill_byte):
+    """Sidecar Slot 4 ZK Blind Credit Bureau hedges all FROST, rerandomization, and NIZK nonces under frozen RNG."""
+    from valun_core import zk_credit_bureau as zk
+
+    bureau = zk.FrostCreditBureau.setup_2of3(b"frozen-rng-credit-bureau")
+    registry = zk.SlashRevocationRegistry()
+    expiry_h = 2_100_000
+    firms_sk = [
+        zk.hedged_nonce_scalar(b"frozen-firm", i.to_bytes(4, "big"), aux_rand=blake2b256(f"ff-{i}".encode()))
+        for i in range(4)
+    ]
+    reqs = [
+        bureau.create_blind_request(
+            firms_sk[i],
+            tier_bucket=1,
+            clean_settlement_count=12 + i * 3,
+            default_epoch_bitmap=0,
+            expiry_height=expiry_h,
+            aux_rand=blake2b256(f"freq-{i}".encode()),
+        )
+        for i in range(4)
+    ]
+    creds, cohort = bureau.issue_blind_batch_cohort(
+        reqs, signer_ids=(1, 2), aux_rand=blake2b256(b"fcoh")
+    )
+    y_slash_sk = zk.hedged_nonce_scalar(b"frozen-slash", b"y", aux_rand=blake2b256(b"fys"))
+    y_slash_pk = zk.encode_point(zk.point_mul(y_slash_sk, zk.G))
+
+    # Freeze OS entropy completely!
+    monkeypatch.setattr(os, "urandom", lambda n: bytes([fill_byte]) * n)
+
+    # 1. FROST 2-of-3 signing produces distinct aggregate nonces across messages AND across quorums
+    seen_frost_r = set()
+    for msg in (b"credit-msg-1", b"credit-msg-2"):
+        for quorum in ((1, 2), (1, 3), (2, 3)):
+            sig65 = bureau.sign_2of3(msg, quorum)
+            assert zk.verify_frost_schnorr(bureau.group_pubkey_bytes, msg, sig65)
+            rx = sig65[1:33]
+            assert rx not in seen_frost_r
+            seen_frost_r.add(rx)
+    assert len(seen_frost_r) == 6
+
+    # 2. Credit presentations across distinct verifier contexts & firms share 0 curve points or NIZK nonces
+    seen_pts = set()
+    seen_chals = set()
+    for bank_ctx in (b"BankA/slot4", b"BankB/slot4", b"BankC/slot4"):
+        for idx in (0, 1):
+            pres = zk.present_credit_credential(
+                creds[idx],
+                firms_sk[idx],
+                cohort,
+                registry,
+                verifier_context=bank_ctx,
+                current_height=2_050_000,
+                required_max_tier=1,
+                min_clean_cycles=12,
+                y_slash_pubkey33=y_slash_pk,
+            )
+            assert zk.verify_credit_presentation(
+                pres,
+                bureau.group_pubkey_bytes,
+                cohort,
+                registry,
+                expected_verifier_context=bank_ctx,
+                current_height=2_050_000,
+                required_max_tier=1,
+                required_min_clean_cycles=12,
+                y_slash_pubkey33=y_slash_pk,
+            )
+            pres_pts = [
+                pres.c_cred_bytes, pres.c_count_bytes, pres.c_bmp_bytes, pres.d_prime_bytes,
+                pres.u_bytes, pres.v_bytes, pres.e_bytes, pres.delta_bytes,
+                pres.j_ctx_bytes, pres.w_ctx_bytes,
+                pres.slash_escrow.c1_bytes, pres.slash_escrow.c2_bytes,
+            ]
+            for pt in pres_pts:
+                assert pt not in seen_pts
+                seen_pts.add(pt)
+            for chal in (
+                pres.zero_bitmap_proof.e,
+                pres.sk_ownership_dht.e,
+                pres.linkage_dht.e,
+                pres.binding_delta_dlog.e,
+            ):
+                assert chal not in seen_chals
+                seen_chals.add(chal)
+    assert len(seen_pts) == 6 * 12
+    assert len(seen_chals) == 6 * 4

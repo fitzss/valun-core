@@ -458,6 +458,7 @@ def main(argv: list[str] | None = None) -> int:
                 "v20_mod_freeze_option.es",
                 "v20_pair_clear.es",
                 "v20_mod_predicate_claim.es",
+                "v20_credit_tier_verifier.es",
                 "v20_prorata_liquidation_pool.es",
                 "v20_dark_bill.es",
                 "pred_agent_mandate_breach.es",
@@ -519,15 +520,7 @@ def main(argv: list[str] | None = None) -> int:
         assert m_state.breach_detected and m_state.breach_loss == 5 * E
 
         # 3. Merchant automatically builds ephemeral `pred_agent_mandate_breach.es` + Sidecar Slot 3 L1 Slashing TX
-        table128 = b"".join(
-            bytes.fromhex(compiled[n]["ergo_tree_blake2b256"])
-            for n in (
-                "v20_mod_underwrite_quota.es",
-                "v20_mod_freeze_option.es",
-                "v20_pair_clear.es",
-                "v20_mod_predicate_claim.es",
-            )
-        )
+        table160 = S.build_v20_r7_table_160(compiled)
         avl = S.ScorexBatchAVLProver(key_length=32, value_length_opt=1)
         init_digest = avl.digest()
         avl.insert(warrant.warrant_id, b"\x01")
@@ -543,7 +536,7 @@ def main(argv: list[str] | None = None) -> int:
                 "R4": S.sigma_coll_group_element([cold_pk, hot_pk, treas_pk]),
                 "R5": S.sigma_coll_long([FLOOR, MATURITY, 0, DEMO_HEIGHT - 200, 0, 32]),
                 "R6": S.sigma_group_element(S.encode_point(S.point_mul(73, S.G))),
-                "R7": S.sigma_coll_byte(table128),
+                "R7": S.sigma_coll_byte(table160),
                 "R8": S.sigma_coll_byte(bytes.fromhex(compiled["v20_dark_bill.es"]["ergo_tree_blake2b256"])),
                 "R9": S.sigma_coll_byte(bytes.fromhex(compiled["v20_prorata_liquidation_pool.es"]["ergo_tree_blake2b256"])),
             },

@@ -30,7 +30,7 @@ DATA = ROOT / "valun_core" / "package_data"
 RECEIPT = "WARRANTY_KERNEL_VM_PROOFS.json"
 
 SURETY_P1_P4_SIZES = {
-    "v20_microkernel_vault.es": (762, 1237, 1250),
+    "v20_microkernel_vault.es": (762, 1269, 1350),
     "v20_mod_predicate_claim.es": (2262, 2471, 2500),
     "pred_agent_mandate_breach.es": (783, 971, 1000),
     "pred_btc_non_delivery.es": (547, 766, 1000),
@@ -194,6 +194,7 @@ def test_scorex_avl_insert_and_surety_series_genesis_validator() -> None:
             "v20_mod_freeze_option.es",
             "v20_pair_clear.es",
             "v20_mod_predicate_claim.es",
+            "v20_credit_tier_verifier.es",
         )
     )
     bill_h = bytes.fromhex(meta["v20_dark_bill.es"]["ergo_tree_blake2b256"])

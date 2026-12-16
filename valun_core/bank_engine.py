@@ -396,6 +396,10 @@ class AutonomousBankEngine:
         except Exception:
             self._zktls_ark_vm_proofs = {}
         try:
+            self._v20_credit_bureau_vm_proofs = _load_bundled_json("V20_CREDIT_BUREAU_VM_PROOFS.json")
+        except Exception:
+            self._v20_credit_bureau_vm_proofs = {}
+        try:
             self._testnet_proofs = _load_bundled_json("ERGO_TESTNET_LIVE_PROOFS.json")
         except Exception:
             self._testnet_proofs = {}
@@ -1001,6 +1005,7 @@ class AutonomousBankEngine:
             self._v17_vm_proofs, self._v18_vm_proofs, self._v20_vm_proofs,
             self._v20_pair_clear_vm_proofs, self._v182_vm_proofs, self._v100_adaptor_vm_proofs,
             self._warranty_kernel_vm_proofs, self._zktls_ark_vm_proofs,
+            self._v20_credit_bureau_vm_proofs,
         ):
             # V14 aggregates extensions in all_cases. V18's combined_vm
             # includes scaling and hardening. Recovery is a separate suite.
@@ -1250,6 +1255,11 @@ class AutonomousBankEngine:
                     if self._zktls_ark_vm_proofs else "pending"
                 ),
                 "zktls_ark_adversarial_rejections": int(self._zktls_ark_vm_proofs.get("adversarial_rejections", 0)),
+                "v20_credit_bureau_vm_proofs_passed": (
+                    f"{self._v20_credit_bureau_vm_proofs['cases_passed']}/{self._v20_credit_bureau_vm_proofs['cases_total']}"
+                    if self._v20_credit_bureau_vm_proofs else "pending"
+                ),
+                "v20_credit_bureau_adversarial_rejections": int(self._v20_credit_bureau_vm_proofs.get("adversarial_rejections", 0)),
                 "v15_nums_pedersen_h_hex": NUMS_H_HEX,
                 "total_ergo6_vm_proofs": f"{self._vm_count('cases_passed')}/{self._vm_count('cases_total')}",
                 "public_testnet_confirmed_txs": int(

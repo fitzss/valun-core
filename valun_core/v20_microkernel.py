@@ -60,6 +60,7 @@ V20_SURETY_PREDICATE_CONTRACTS = (
     "pred_btc_l2_equivocation.es",
 )
 V20_SURETY_CONTRACTS = (V20_SURETY_SLOT3_CONTRACT, *V20_SURETY_PREDICATE_CONTRACTS)
+V20_CREDIT_SLOT4_CONTRACT = "v20_credit_tier_verifier.es"
 _HIGH_WEIGHT = (1 << 23) - 1
 
 
@@ -201,10 +202,10 @@ def validate_v20_genesis(
     genesis_blinding: int | None = None,
     allow_zero_quota: bool = False,
 ) -> dict[str, object]:
-    """Fail-closed 4-slot V20 series-genesis validator (R7 = 128B, m(2) <= 31).
+    """Fail-closed 5-slot V20 series-genesis validator (R7 = 160B, m(2) <= 31).
 
     Enforces every genesis invariant relied upon by `v20_microkernel_vault.es`:
-    4 distinct 32-byte module digests in 128B R7 (Slots 0..3), valid floor/maturity/quota/live=0/gross=0,
+    5 distinct 32-byte module digests in 160B R7 (Slots 0..4), valid floor/maturity/quota/live=0/gross=0,
     cold != hot with valid non-identity R4 points, 2 distinct tokens (1 NFT + 33 billAuth in vault;
     34th billAuth sits in Sidecar Slot 3 for surety series), and valid non-identity R6 = r0 * G.
     """
@@ -252,15 +253,15 @@ def validate_v20_genesis(
     r7 = _decode_sigma_coll_byte(regs["R7"])
     r8 = _decode_sigma_coll_byte(regs["R8"])
     r9 = _decode_sigma_coll_byte(regs["R9"])
-    if len(r7) != 128 or len(r8) != 32 or len(r9) != 32:
-        raise ValueError("V20 genesis R7/R8/R9 must be 128/32/32 bytes")
-    slots = (r7[:32], r7[32:64], r7[64:96], r7[96:128])
-    if len(set(slots)) != 4 or any(slot == bytes(32) for slot in slots):
-        raise ValueError("V20 genesis R7 must pin 4 distinct non-zero 32-byte module hashes")
+    if len(r7) != 160 or len(r8) != 32 or len(r9) != 32:
+        raise ValueError("V20 genesis R7/R8/R9 must be 160/32/32 bytes")
+    slots = (r7[:32], r7[32:64], r7[64:96], r7[96:128], r7[128:160])
+    if len(set(slots)) != 5 or any(slot == bytes(32) for slot in slots):
+        raise ValueError("V20 genesis R7 must pin 5 distinct non-zero 32-byte module hashes")
     if r8 == bytes(32) or r9 == bytes(32) or r8 == r9 or r8 in slots or r9 in slots:
         raise ValueError("V20 genesis R8/R9 digests must be distinct non-zero script hashes")
     if expected_module_hashes is not None:
-        if len(expected_module_hashes) != 4 or tuple(expected_module_hashes) != slots:
+        if len(expected_module_hashes) != 5 or tuple(expected_module_hashes) != slots:
             raise ValueError("V20 genesis R7 module hashes mismatch expected manifest pins")
     if expected_bill_hash is not None and r8 != expected_bill_hash:
         raise ValueError("V20 genesis R8 bill hash mismatch")
@@ -292,7 +293,7 @@ def validate_surety_series_genesis(
     genesis_blinding: int | None = None,
     pure_surety: bool = False,
 ) -> dict[str, object]:
-    """Fail-closed series-genesis verifier for 4-slot V20 + Sidecar Slot 3 surety vaults.
+    """Fail-closed series-genesis verifier for 5-slot V20 + Sidecar Slot 3 surety vaults.
 
     Seals EIP-4 `BILL_AUTH` over-minting (must be strictly 34 total: 33 in vault, 1 in Slot 3),
     shadow Slot 3 injection, insert-only `AvlTree` flags (`0x01`), immutable `quorumPk` pinning,
@@ -438,8 +439,8 @@ def load_v20_surety_metadata() -> dict[str, dict]:
 
 
 def load_v20_all_covenant_metadata() -> dict[str, dict]:
-    """Read core V20 + Sidecar Slot 2 + Sidecar Slot 3 + all 6 predicates and verify digests."""
+    """Read core V20 + Sidecar Slot 2 + Sidecar Slot 3 + all 6 predicates + Sidecar Slot 4 and verify digests."""
     return _load_verified_manifest_subset(
-        (*V20_CONTRACTS, "v20_pair_clear.es", *V20_SURETY_CONTRACTS),
+        (*V20_CONTRACTS, "v20_pair_clear.es", *V20_SURETY_CONTRACTS, V20_CREDIT_SLOT4_CONTRACT),
         "V20 full",
     )

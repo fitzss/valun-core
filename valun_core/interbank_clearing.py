@@ -42,6 +42,7 @@ from .monetary_equilibrium import (
 from .schnorr import _point_add, _point_mul, decode_point, encode_point
 from .v20_microkernel import (
     V20_CONTRACTS,
+    V20_CREDIT_SLOT4_CONTRACT,
     V20_GRACE_BLOCKS,
     V20_MAX_FACE_NANOERG,
     V20_MAX_MATURITY,
@@ -293,6 +294,7 @@ def plan_bilateral_clearing(inputs: Sequence[dict], opening: PairOpening, height
         + pin(FREEZE)
         + bytes.fromhex(meta["ergo_tree_blake2b256"])
         + pin(V20_SURETY_SLOT3_CONTRACT)
+        + pin(V20_CREDIT_SLOT4_CONTRACT)
     )
 
     def read_bank(bank):

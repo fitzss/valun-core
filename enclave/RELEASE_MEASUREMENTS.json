@@ -1,0 +1,56 @@
+{
+  "release": {
+    "profile": "OFFLINE_FIXTURE_ONLY/v1",
+    "commit": "774b4c2eed0d932bcfac85b85c15c45a3d2a59c2",
+    "git_sources": {
+      "enclave/Dockerfile.enclave": {
+        "git_blob": "9d13e799ef04cf50b4f353d283186814ccf7168d",
+        "sha256": "a378068782110e5c0e2f24058babd92b6bf059a28f00b56c86218e4fe8bb6847"
+      },
+      "enclave/build_reproducible.sh": {
+        "git_blob": "8f807422d4b3c86b596b2c3a99ce94b15635c8cd",
+        "sha256": "98f8b2355b7d1570fb98ab0e118997a18533cfc7d9d44688b5e7037913a097a6"
+      },
+      "enclave/enclave_entrypoint.py": {
+        "git_blob": "216093ff351743a1bc1e0b18824a045b6dcde2b4",
+        "sha256": "73496de7375a6733997576412e33d64aef94435297aa1dfe61f7142ce61b9cfc"
+      },
+      "enclave/kms_seal.py": {
+        "git_blob": "15fcc78cde00e3993aa7478930cc28a308f664bb",
+        "sha256": "232d7c676bdc42f12a962f98a7eb173d3d4912e3d92ba87a95d41a91395368a9"
+      },
+      "enclave/tee_attestation.py": {
+        "git_blob": "af233fb542c2058be8c95ef37fae0dc5bf07c2f6",
+        "sha256": "ae3ca68db88cdb5e835380a87c3aded880759fcc04f1b88bf26635c230209906"
+      },
+      "enclave/verify_attestation.py": {
+        "git_blob": "cfb916a0865bb86a5c62d34c32ec011bd7f96947",
+        "sha256": "5b1d29a91ec03c96706d7d24721f47f79d1cac801c1c5949a871192782b91a14"
+      },
+      "infra/gcp-enclave/Caddyfile": {
+        "git_blob": "429f88d427ddc164e702e8bdb9a8d322c4367b3d",
+        "sha256": "a530b2fbe8b32ff654254478d8b8f68149fdf01496cdd3ddabc3a4881f893916"
+      }
+    },
+    "source_sha256": "5d5a0934a696ee1bbdb47bb48a1a45f5b238385ee5d19c6eb67054d9e27473e3",
+    "measurements": {
+      "tdx_oci_sha256": "sha256:2d627e324c1b77bd87a06aa40e0f9b9e60113b82476b9076593ae5788fb9340d",
+      "sev_snp_oci_sha256": "sha256:8542872e5a444866cd8b49432d3cd35677754bc127a9f4556ad5e462cf9effa7",
+      "tdx_mrtd": "20d205c8851bd95935589a4cccdea0b9897767ef120bce7a114bb517369f6f02826587e17f4540e0c1f1ab55f9a9b22b",
+      "snp_measurement": "f399eee81eadc276b83935ca897ac34cc1d019fa5f494aaa6600637c76ac23c35920a48abe8469bee81f484e319c9a77",
+      "nitro_eif_pcr0_sha384": "8222d365d19d39b008996b7ed9fe35a56cbc432c7216ca0ee725c1559a7bdefd04705a7182ec8fee06a9f6e28d4f4619",
+      "pcr1": "f5929dcb50e4d11436f8144fcf22f63e7993084f23a61cd0c31aca02b02396d42a74fca88dbbb6e7302cf6090de15c78",
+      "pcr2": "b675fd7b6a1cdb6d8490c90b657f39b01f1b7053b356d6eeb04b181acea40ea576fb32b4c7244a13c6acc14af45ae387",
+      "pcr8": "738f17bca5465002ef70646c53723c7d5656a67bab1b0985e95d82e185d5dbe66cbe369089df3759cfcb209d5e90327f",
+      "rtmr0": "83d5d1febde2c31ab91e065a7aa0e6660e11808f369206a5b1b3965eb5c64b22acd9a2dc9c962c1d64ef1d408f3ba9ed",
+      "rtmr1": "bf03222775d7b5004b9b9680b49fd8e895732ef40365326324ed9389d77e073b6d3f1c5d8bbb92f38de33f074b2bbb88",
+      "rtmr2": "79fcd89eac012a1b521445f62fa512bd4b3d1b415a7881ebfa75bca41c77b8611d2149afac2a458f13b9863c8863a4bc",
+      "rtmr3": "9ccc333d056b7d9bf57bbe0efe054bb9efc11da44e3db8595c0fe410d74d452f5e7a4d59168b931c4bdb14e15848e746"
+    },
+    "minimum_swversion": 261200,
+    "network": "841e5eccd6540b0be57cb80af247919da01b1275a6c938dbeb598850f274fbc6",
+    "vault": "998a96ed908d71544b05ecaf2a26b31cd3341441f300ac69b3b2a242dae5c72e",
+    "epoch": 1
+  },
+  "ed25519_signature": "c2bf95cbf6584145a09bd896ef154cb1a7ebd4b6566401c14b8c3d9954e93fdd57f25131d42f7d8b997f712ad219269b1d9f4c6cb3a01c5aab35a0a5470ea70d"
+}

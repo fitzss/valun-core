@@ -244,14 +244,12 @@ def test_seam_b_stagger_and_actual_liquidity():
 HOT_A, HOT_B = point(22), point(24)
 
 
-def boxes(receipt, ha=HOT_A, hb=HOT_B, *, four_slot=True):
+def boxes(receipt, ha=HOT_A, hb=HOT_B, *, five_slot=True):
     """Construct the signed a_debit vector independently of the VM harness."""
-    meta = kernel.load_v20_covenant_metadata()
-    surety_meta = kernel.load_v20_surety_metadata()
+    all_meta = kernel.load_v20_all_covenant_metadata()
 
     def pin(name):
-        src = surety_meta if name in surety_meta else meta
-        return bytes.fromhex(src[name]["ergo_tree_blake2b256"])
+        return bytes.fromhex(all_meta[name]["ergo_tree_blake2b256"])
 
     def box(script, value, regs=None, tokens=None, tid=None):
         return make_ergo_box(
@@ -268,9 +266,9 @@ def boxes(receipt, ha=HOT_A, hb=HOT_B, *, four_slot=True):
         auth = {"tokenId": f"{int(tag) + 1}" * 32, "amount": 32}
         c, _ = pedersen_commit(face, mask)
         total = encode_point(_point_add(_point_mul(73), decode_point(c)))
-        table = pin(pair.UNDERWRITE) + pin(pair.FREEZE) + bytes.fromhex(TREE_HASH)
-        if four_slot:
-            table += pin(kernel.V20_SURETY_SLOT3_CONTRACT)
+        table = pin(pair.UNDERWRITE) + pin(pair.FREEZE) + bytes.fromhex(TREE_HASH) + pin(kernel.V20_SURETY_SLOT3_CONTRACT)
+        if five_slot:
+            table += pin(kernel.V20_CREDIT_SLOT4_CONTRACT)
         regs = {
             "R4": sigma_coll_group_element([point(21), hot, point(23)]),
             "R5": sigma_coll_long([FLOOR, M, 1, M - 1, 1, 32]),
@@ -288,8 +286,8 @@ def boxes(receipt, ha=HOT_A, hb=HOT_B, *, four_slot=True):
             "R9": sigma_coll_byte(bytes(72)),
         }
         return (
-            box(meta[pair.KERNEL]["ergo_tree_hex"], 350 * E + FLOOR, regs, [nft, auth]),
-            box(meta[pair.BILL]["ergo_tree_hex"], 2 * PAD, note, [dict(auth, amount=1)]),
+            box(all_meta[pair.KERNEL]["ergo_tree_hex"], 350 * E + FLOOR, regs, [nft, auth]),
+            box(all_meta[pair.BILL]["ergo_tree_hex"], 2 * PAD, note, [dict(auth, amount=1)]),
         )
 
     a, x = leg(ha, hb, "31", OPEN.u, 901)
@@ -304,18 +302,8 @@ def boxes(receipt, ha=HOT_A, hb=HOT_B, *, four_slot=True):
 
 def test_planner_matches_signed_transaction(receipt):
     row = next(r for r in receipt["cases"] if r["case"] == "pair.a_debit")
-    inputs_128 = boxes(receipt, four_slot=True)
-    try:
-        tx = pair.plan_bilateral_clearing(inputs_128, OPEN, M)
-        inputs = inputs_128
-        planner_four_slot = True
-    except ValueError as exc:
-        if "unexpected V20 policy pins" not in str(exc):
-            raise
-        # Pre-merge worktree: interbank_clearing.py still builds a 96B 3-slot R7 table.
-        inputs = boxes(receipt, four_slot=False)
-        tx = pair.plan_bilateral_clearing(inputs, OPEN, M)
-        planner_four_slot = False
+    inputs = boxes(receipt, five_slot=True)
+    tx = pair.plan_bilateral_clearing(inputs, OPEN, M)
 
     original = deepcopy(inputs)
     tx_again = pair.plan_bilateral_clearing(inputs, OPEN, M)
@@ -323,18 +311,8 @@ def test_planner_matches_signed_transaction(receipt):
     assert tx["inputs"][1]["extension"] == row["sidecar_extension"]
     assert len(tx["inputs"]) == len(tx["outputs"]) == 6
     assert sum(b["value"] for b in inputs) == sum(b["value"] for b in tx["outputs"])
-
-    if planner_four_slot:
-        assert compute_tx_id(tx) == row["tx_id"]
-        assert len(tx_bytes_to_sign(tx)) == row["unsigned_bytes"]
-    else:
-        # Independently verify the exact 4-slot 128B R7 unsigned TX matches the live VM receipt.
-        tx_128 = deepcopy(tx)
-        for idx in (0, 2):
-            tx_128["inputs"][idx]["boxId"] = inputs_128[idx]["boxId"]
-            tx_128["outputs"][idx]["additionalRegisters"]["R7"] = inputs_128[idx]["additionalRegisters"]["R7"]
-        assert compute_tx_id(tx_128) == row["tx_id"]
-        assert len(tx_bytes_to_sign(tx_128)) == row["unsigned_bytes"]
+    assert compute_tx_id(tx) == row["tx_id"]
+    assert len(tx_bytes_to_sign(tx)) == row["unsigned_bytes"]
 
     for idx, reserve in [(0, 50), (2, 650)]:
         out = tx["outputs"][idx]
@@ -359,6 +337,7 @@ def test_planner_matches_signed_transaction(receipt):
     [
         (2, "R9", sigma_coll_byte(bytes(32)), "policy"),
         (0, "R7", sigma_coll_byte(bytes(96)), "policy"),
+        (0, "R7", sigma_coll_byte(bytes(128)), "policy"),
         (2, "R8", sigma_coll_byte(bytes(32)), "policy"),
         (1, "R4", sigma_long(1), "registerless"),
         (3, "R5", sigma_group_element(point(22)), "cross-holder"),

@@ -718,7 +718,7 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
             profiles[contract_name] = (two, {
                 "R4": sigma_coll_group_element([pk33] * 3),
                 "R5": sigma_coll_long([limit, high, 31, high - 1, 31, 31]),
-                "R6": point, "R7": sigma_coll_byte(bytes(128)), "R8": digest, "R9": digest,
+                "R6": point, "R7": sigma_coll_byte(bytes(160)), "R8": digest, "R9": digest,
             })
         elif contract_name in ("v20_mod_underwrite_quota.es", "v20_mod_freeze_option.es", "v20_pair_clear.es"):
             profiles[contract_name] = ([], {})
@@ -728,6 +728,16 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
                 "R5": sigma_avl_tree(bytes(33), tree_flags=0x01, key_length=32, value_length_opt=1),
                 "R6": sigma_coll_long([high, limit, limit]),
                 "R7": point,
+            })
+        elif contract_name == "v20_credit_tier_verifier.es":
+            value = max_long
+            # Max positive 5-byte ZigZag SInt in sigmastate (2^30 - 1; >=2^30 sign-extends to 10B in Scala);
+            # protocol bounds are maxTier<=3, minCycles<=1e6, slashCnt<=127.
+            max_cfg_int = (1 << 30) - 1
+            profiles[contract_name] = (tok1, {
+                "R4": sigma_avl_tree(bytes(33), tree_flags=0x07, key_length=32, value_length_opt=None),
+                "R5": sigma_coll_int([max_cfg_int, max_cfg_int, max_cfg_int]),
+                "R6": point,
             })
         elif contract_name == "v20_prorata_liquidation_pool.es":
             value = 10**17 + 32_000_000

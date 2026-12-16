@@ -49,6 +49,8 @@ def test_predicates_5_and_6_manifest_and_box_bounds() -> None:
     assert (CONTRACTS / RECEIPT).read_bytes() == (DATA / RECEIPT).read_bytes()
     assert receipt["jar_sha256"] == F.EXPECTED_JAR_SHA256
     assert "ergo-6.0.8" in receipt["engine"]
+    assert len(bytes.fromhex(receipt["module_table_160_hex"])) == 160
+    assert receipt["contracts"]["v20_microkernel_vault.es"]["full_box_bytes"] == 1269
 
     for name, (tree_b, full_b, ceiling_b) in FRONTIER_SIZES.items():
         assert (CONTRACTS / name).read_bytes() == (DATA / name).read_bytes()

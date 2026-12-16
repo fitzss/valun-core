@@ -235,8 +235,8 @@ def test_state_restores_then_uses_matching_generation(monkeypatch):
 
 
 @pytest.mark.parametrize("sig", [entry.signal.SIGTERM, entry.signal.SIGINT])
-def test_shutdown_flushes_and_isolates_seed(sig, monkeypatch):
-    state = Mock(seed=SEED)
+def test_shutdown_flushes_and_isolates_seed(sig, monkeypatch, tmp_path):
+    state = Mock(seed=SEED, audience=WIF, bucket="store")
     handlers, children = {}, []
 
     def spawn(command, env, **kwargs):
@@ -248,11 +248,35 @@ def test_shutdown_flushes_and_isolates_seed(sig, monkeypatch):
     monkeypatch.setattr(entry.signal, "signal", handlers.__setitem__)
     monkeypatch.setattr(entry.subprocess, "Popen", spawn)
     monkeypatch.setenv("VALUN_NODE_SEED", "unexpected")
-    assert entry.supervise(state, ["python"], ROOT, "acme") == 0
+    monkeypatch.setenv("VALUN_TLS_DOMAIN", "enclave.valun.tech")
+    monkeypatch.setenv("VALUN_KMS_KEY_RESOURCE", KEY)
+    with patch.object(seal, "access_token", return_value="tok"), \
+            patch.object(seal, "gcs_read", side_effect=[(b"dek-kms", 1), (b"cert-enc", 2), (b"key-enc", 3)]), \
+            patch.object(seal, "kms_decrypt_seed", return_value=DEK), \
+            patch.object(seal, "unseal_bytes_aesgcm", side_effect=[b"CERT-PEM", b"KEY-PEM"]):
+        assert entry.supervise(state, ["python"], tmp_path, "origin") == 0
     assert children[0][0] == ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
     assert "VALUN_NODE_SEED" not in children[0][1]
+    assert children[0][1]["VALUN_ORIGIN_CERT"] == str(tmp_path / "origin.cert")
+    assert children[0][1]["VALUN_ORIGIN_KEY"] == str(tmp_path / "origin.key")
+    assert (tmp_path / "origin.cert").read_bytes() == b"CERT-PEM"
+    assert (tmp_path / "origin.key").read_bytes() == b"KEY-PEM"
     assert children[1][1]["VALUN_NODE_SEED"] == SEED.hex()
     state.checkpoint.assert_called_once()
+
+
+def test_nonroot_origin_tls_and_state_path_guards(monkeypatch, tmp_path):
+    state = Mock(seed=SEED, audience=WIF, bucket="store")
+    with pytest.raises(RuntimeError, match="Origin TLS is required"):
+        entry.supervise(state, ["python"], tmp_path, "acme")
+    with pytest.raises(RuntimeError, match="Origin TLS is required"):
+        entry.supervise(state, ["python"], tmp_path, "off")
+    with pytest.raises(RuntimeError, match="Origin TLS requires sealed storage"):
+        entry.prepare_origin(None, tmp_path, {"VALUN_TLS_DOMAIN": "enclave.valun.tech"})
+    monkeypatch.setenv("VALUN_SEALED_STATE_GCS_BUCKET", "store")
+    monkeypatch.setenv("VALUN_SEALED_STATE_OBJECT", "origin/key.enc")
+    with pytest.raises(ValueError, match="Invalid state location"):
+        entry.State(tmp_path / "valun.db", URL, WIF, KEY)
 
 
 @pytest.fixture
@@ -321,5 +345,7 @@ def test_production_guardrails(filename):
         compile(source.split("<<'PY'\n")[1].split("\nPY\n")[0], filename, "exec")
     else:
         assert "valun-core@${var.pinned_image_digest}" in source
-        assert re.search(r'ports\s*=\s*\["443"\]', source)
+        assert re.search(r'ports\s*=\s*\["8443"\]', source)
+        assert "int(assertion.swversion[0]) >= 261200" in source
+        assert re.search(r'VALUN_TLS_MODE\s*=\s*"origin"', source)
         assert re.search(r"enable_secure_boot\s*=\s*true", source)

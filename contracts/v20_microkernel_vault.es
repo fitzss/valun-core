@@ -1,13 +1,13 @@
 {
   // R4 cold, hot, treasury. R5 floor, maturity, live (<=31), epoch, gross, quota.
-  // R6 liability, R7 module digests (4 x 32B = 128B; Slot 3 in R7[96..128]), R8 bill digest, R9 pool digest.
+  // R6 liability, R7 module digests (5 x 32B = 160B; Slot 3 in R7[96..128], Slot 4 in R7[128..160]), R8 bill digest, R9 pool digest.
   val a = getVar[Byte](0).getOrElse((-1).toByte).toInt
   val keys = SELF.R4[Coll[GroupElement]].get
   val m = SELF.R5[Coll[Long]].get
   val table = SELF.R7[Coll[Byte]].get
   val first = INPUTS(0).id == SELF.id
   val base = SELF.tokens(0)._2 == 1L && m(2) <= 31L && SELF.tokens(1)._2 == 33L - m(2) &&
-    table.size == 128 && SELF.value >= m(0)
+    table.size == 160 && SELF.value >= m(0)
   if (a == 8 || a == 9) {
     val out = OUTPUTS(0)
     val fee = OUTPUTS(1)
@@ -36,7 +36,7 @@
     } else sigmaProp(valid && custody) && proveDlog(keys(0))
   } else {
     val pos = first || (a == 2 && INPUTS(2).id == SELF.id)
-    sigmaProp(base && pos && a >= 0 && a <= 3 &&
+    sigmaProp(base && pos && a >= 0 && a <= 4 &&
       blake2b256(INPUTS(1).propositionBytes) == table.slice(a * 32, a * 32 + 32))
   }
 }

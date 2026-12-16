@@ -38,10 +38,10 @@ def run_theorem() -> TheoremReport:
         [*V20_CONTRACTS, sidecar],
     )
     metadata = load_v20_covenant_metadata()
-    # Keep the 4-slot dispatch proof universal over distinct Slot 2 (pairPin) and Slot 3 (slot3Pin).
+    # Keep the 5-slot dispatch proof universal over distinct Slot 2 (pairPin), Slot 3 (slot3Pin), and Slot 4 (slot4Pin).
     pins = [
         z.BitVecVal(int(metadata[name]["ergo_tree_blake2b256"], 16), 256) for name in (underwrite, freeze)
-    ] + [z.BitVec("pairPin", 256), z.BitVec("slot3Pin", 256)]
+    ] + [z.BitVec("pairPin", 256), z.BitVec("slot3Pin", 256), z.BitVec("slot4Pin", 256)]
     base_bytes = worst_case_covenant_box_bytes(pool, metadata[pool]["ergo_tree_hex"]) - 32 * 39
 
     def query(name, hyp, goal):
@@ -148,26 +148,31 @@ def run_theorem() -> TheoremReport:
         z.And(actual >= M + 2160, actual < ht + 2160, ht + 2160 <= 2147483647),
     )
 
-    # Pins are immutable after authenticated genesis. Use the actual 256-bit digests across 4 slots (128B R7).
+    # Pins are immutable after authenticated genesis. Use the actual 256-bit digests across 5 slots (160B R7).
     d = z.BitVec("moduleDigest", 256)
-    idx = lambda i: z.If(i == 0, pins[0], z.If(i == 1, pins[1], z.If(i == 2, pins[2], pins[3])))
+    idx = lambda i: z.If(
+        i == 0,
+        pins[0],
+        z.If(i == 1, pins[1], z.If(i == 2, pins[2], z.If(i == 3, pins[3], pins[4]))),
+    )
     selected = [
         z.Distinct(*pins),
-        between(action, 0, 3),
-        between(local, 0, 3),
+        between(action, 0, 4),
+        between(local, 0, 4),
         d == idx(action),
         d == idx(local),
     ]
     query(
         "dispatch.unique_digest",
         selected,
-        z.And(local == action, z.Distinct(*pins), action * 32 >= 0, action * 32 + 32 <= 128),
+        z.And(local == action, z.Distinct(*pins), action * 32 >= 0, action * 32 + 32 <= 160),
     )
     shapes = z.Or(
         z.And(local == 0, inp == 3, between(k, 1, 8), out == 3 + k),
         z.And(local == 1, inp == 3, out == 3),
         z.And(local == 2, inp == 6, out == 6),
         z.And(local == 3, inp == 3, z.Or(out == 3, out == 4)),
+        z.And(local == 4, inp == 2, out == 2),
     )
     query(
         "dispatch.cardinality",
@@ -177,11 +182,12 @@ def run_theorem() -> TheoremReport:
             z.Implies(action == 1, z.And(inp == 3, out == 3)),
             z.Implies(action == 2, z.And(inp == 6, out == 6)),
             z.Implies(action == 3, z.And(inp == 3, z.Or(out == 3, out == 4))),
+            z.Implies(action == 4, z.And(inp == 2, out == 2)),
         ),
     )
     query(
         "dispatch.other_bank",
-        selected + [action == 2, between(b, 0, 3), d == idx(b)],
+        selected + [action == 2, between(b, 0, 4), d == idx(b)],
         b == 2,
     )
     query(

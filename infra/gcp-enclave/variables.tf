@@ -26,7 +26,11 @@ variable "tls_domain" {
 
 variable "cloudflare_only" {
   type    = bool
-  default = false
+  default = true
+  validation {
+    condition     = var.cloudflare_only
+    error_message = "This origin profile requires Cloudflare IPv4 ingress."
+  }
 }
 
 variable "bucket_name" {
@@ -52,8 +56,8 @@ variable "public_env" {
   validation {
     condition = (
       lookup(var.public_env, "VALUN_SEALED_STATE_OBJECT", "") != "seed.kms.bin" &&
-      contains(["acme", "origin", "off"], lookup(var.public_env, "VALUN_TLS_MODE", "acme"))
+      lookup(var.public_env, "VALUN_TLS_MODE", "origin") == "origin"
     )
-    error_message = "Use a separate SQLite object and a valid TLS mode."
+    error_message = "Use a separate SQLite object and origin TLS mode."
   }
 }

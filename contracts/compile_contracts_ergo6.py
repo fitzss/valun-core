@@ -66,6 +66,7 @@ REQUIRED_CONTRACTS = (
     "v20_mod_underwrite_quota.es",
     "v20_mod_freeze_option.es",
     "v20_mod_predicate_claim.es",
+    "v20_credit_tier_verifier.es",
     "v20_dark_bill.es",
     "v20_pair_clear.es",
     "v100_adaptor_lock.es",

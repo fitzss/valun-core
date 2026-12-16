@@ -1,6 +1,6 @@
 """Unified Z3 SMT Formal Verification Suite for Valun Core L1 Covenants.
 
-Executes Theorems 1-6 directly against exact Ergo 6.0.8 bit-vector models of:
+Executes Theorems 1-9 directly against exact Ergo 6.0.8 bit-vector & AGM models of:
   - Theorem 1: Reserve Conservation & Cold-Sweep Invariant
                (`v15_zk_solvency_vault.es`, `v15_zk_dark_pool_bill.es`,
                 `v16_dark_pool_clearing_bank.es`, `v17_btc_spv_batch_dark_bank.es`,
@@ -14,6 +14,7 @@ Executes Theorems 1-6 directly against exact Ergo 6.0.8 bit-vector models of:
   - Theorem 5: V20 micro-kernel, gross quota, bilateral adverse clearing and pro-rata settlement
   - Theorem 6: V18.2 constant-shape K=8 base-16 ZK-shuffle, cover-lot padding & escrow subordination
   - Theorem 7: Universal Cryptographic Surety Kernel (Sidecar Slot 3 + 4 Pluggable Failure Predicates)
+  - Theorem 8: V20 Zero-Knowledge Blind Credit Bureau, Non-Transferability & AVL+ Slash Revocation (Sidecar Slot 4)
   - Theorem 9: zkTLS Proxy-Mode Web2/Wire Bridge & Bitcoin Ark/BitVM2 Equivocation Surety
 
 Optional `--vm` flag invokes the VM replay (`vm_counterexample_runner.py`), compiling every
@@ -52,6 +53,7 @@ from formal.z3 import (
     theorem5_v20_microkernel,
     theorem6_v182_zk_shuffle,
     theorem7_predicate_warranty,
+    theorem8_credit_revocation,
     theorem9_zktls_and_ark,
 )
 
@@ -92,6 +94,7 @@ def run_all_theorems() -> tuple[list[TheoremReport], float]:
         theorem5_v20_microkernel.run_theorem(),
         theorem6_v182_zk_shuffle.run_theorem(),
         theorem7_predicate_warranty.run_theorem(),
+        theorem8_credit_revocation.run_theorem(),
         theorem9_zktls_and_ark.run_theorem(),
     ]
     total_ms = (time.perf_counter() - t0) * 1000.0
@@ -115,7 +118,7 @@ def summarize_theorem(rep: TheoremReport) -> dict[str, Any]:
     unknowns = [c.check_id for c in rep.checks if c.status == "UNKNOWN"]
     if unknowns:
         verdict = "UNKNOWN"
-    elif zero_days or secondary or (rep.theorem_id in ("T5", "T6", "T7", "T9") and rep.sat_count):
+    elif zero_days or secondary or (rep.theorem_id in ("T5", "T6", "T7", "T8", "T9") and rep.sat_count):
         verdict = "SAT (CONCRETE EXPLOIT)"
     else:
         verdict = "UNSAT (PROVEN)"
