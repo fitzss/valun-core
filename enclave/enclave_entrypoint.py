@@ -10,6 +10,7 @@ import threading
 
 sys.path.insert(0, "/app")
 from enclave import kms_seal as seal  # noqa: E402
+from valun_core.pq_hybrid_envelope import derive_hybrid_keypair_from_seed  # noqa: E402
 
 
 def ram_directory(production):
@@ -45,14 +46,30 @@ class State:
         self.seed = seal.unseal_or_initialize_master_seed(
             token, key, url, bucket=self.bucket, allow_create=blob is None)
         self.dek = seal.derive_state_dek(self.seed)
-        # Check the dependency before accepting traffic, including on first boot.
+        self.pq_keypair = derive_hybrid_keypair_from_seed(self.seed)
+        # Check dependencies before accepting traffic, including on first boot.
+        seal.seal_bytes_pq(b"", self.dek, self.pq_keypair, aad=self.aad)
         seal.seal_bytes_aesgcm(b"", self.dek, aad=self.aad)
         if blob is not None:
-            seal.restore_sqlite_snapshot(blob, db, self.dek, self.aad)
+            allow_legacy = os.getenv("VALUN_ALLOW_LEGACY_VALUNENC1", "").strip().lower() in ("1", "true", "yes")
+            seal.restore_sqlite_snapshot(
+                blob,
+                db,
+                self.dek,
+                self.aad,
+                pq_keypair=self.pq_keypair,
+                require_pq=not allow_legacy,
+                allow_legacy_valunenc1=allow_legacy,
+            )
 
     def checkpoint(self):
         if self.db.is_file():
-            blob = seal.sqlite_snapshot(self.db, self.dek, self.aad)
+            blob = seal.sqlite_snapshot(
+                self.db,
+                self.dek,
+                self.aad,
+                pq_public_key=self.pq_keypair,
+            )
             self.generation = seal.gcs_write(
                 seal.access_token(self.audience), self.bucket, self.name, blob, self.generation)
 
@@ -172,7 +189,9 @@ def main():
                "--port", "8080", "--public-url", url, "--acceptance-house", "--db", str(db)]
     if owner_cold_pk:
         command.extend(["--owner-pubkey", owner_cold_pk])
-    return supervise(state, command, ram, os.getenv("VALUN_TLS_MODE", "acme"))
+    default_tls_mode = "origin" if production else "off"
+    tls_mode = os.getenv("VALUN_TLS_MODE") or default_tls_mode
+    return supervise(state, command, ram, tls_mode)
 
 
 if __name__ == "__main__":

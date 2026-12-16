@@ -688,3 +688,142 @@ def test_zk_credit_bureau_hedged_under_frozen_rng(monkeypatch, fill_byte):
                 seen_chals.add(chal)
     assert len(seen_pts) == 6 * 12
     assert len(seen_chals) == 6 * 4
+
+
+@pytest.mark.parametrize("fill_byte", [0x00, 0x42])
+def test_v110_wb_high02_three_vendor_dkg_frozen_rng_zero_key_leak(monkeypatch, fill_byte):
+    """V110-WB-HIGH-02: Under completely frozen RNG (`secrets.randbelow -> 40`, `os.urandom -> const`),
+    `three_vendor_dkg` ECDSA (`SECP256K1`/`P256`/`P384`), Feldman DKG openings, and 2-of-3 FROST
+    receipts leak 0 bits of `identity_sk` or the 2-of-3 DKG master key."""
+    from datetime import datetime, timezone
+    from valun_core import three_vendor_dkg as dkg
+
+    clock = datetime(2026, 12, 16, 19, 0, 0, tzinfo=timezone.utc)
+    manifest = dkg.default_release_manifest_path().read_bytes()
+    release = dkg.authenticate_manifest(manifest)
+
+    # Generate distinct real identities/channels BEFORE freezing RNG
+    channel = {i: dkg.ECPrivateKey.from_scalar(dkg.SECP256K1, 100 + i * 37) for i in dkg.IDS}
+    identity = {i: dkg.ECPrivateKey.from_scalar(dkg.SECP256K1, 500 + i * 97) for i in dkg.IDS}
+    roster = {
+        i: dkg.Hello(
+            channel[i].public_key().compressed(),
+            blake2b256(f"eta-{fill_byte}-{i}".encode()),
+            identity[i].public_key().compressed(),
+        )
+        for i in dkg.IDS
+    }
+    digests = tuple(blake2b256(f"ev-{fill_byte}-{i}".encode()) for i in dkg.IDS)
+
+    # Completely freeze OS RNG + secrets.randbelow (Lane 4's exact `40` reproducer!) + secrets.token_bytes
+    monkeypatch.setattr(os, "urandom", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(secrets, "token_bytes", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(secrets, "randbelow", lambda n: 40 % max(n, 1))
+    monkeypatch.setattr(dkg.secrets, "token_bytes", lambda n: bytes([fill_byte]) * n)
+    monkeypatch.setattr(dkg.secrets, "randbelow", lambda n: 40 % max(n, 1))
+
+    # 1. ECDSA identity signing across SECP256K1, P-256, and P-384 leaks 0 bits across F2/R1/ vs F2/R2/
+    for curve, sk_val in (
+        (dkg.SECP256K1, identity[1].d),
+        (dkg.P256, 0x123456789ABCDEF0123456789ABCDEF),
+        (dkg.P384, 0x123456789ABCDEF0123456789ABCDEF0123456789ABCDEF),
+    ):
+        ec_sk = dkg.ECPrivateKey.from_scalar(curve, sk_val)
+        ec_pk = ec_sk.public_key()
+        m1 = b"F2/R1/round-1-seal-message"
+        m2 = b"F2/R2/round-2-opening-message"
+        sig1 = ec_sk.sign_ecdsa_raw(m1)
+        sig2 = ec_sk.sign_ecdsa_raw(m2)
+        ec_pk.verify_ecdsa_raw(sig1, m1)
+        ec_pk.verify_ecdsa_raw(sig2, m2)
+        r1 = int.from_bytes(sig1[: curve.size], "big")
+        r2 = int.from_bytes(sig2[: curve.size], "big")
+        # Distinct messages MUST produce distinct r values (zero repeated-k ECDSA key extraction!)
+        assert r1 != r2
+
+    # 2. 2-Round Feldman DKG ceremony under frozen RNG:
+    #    - Distinct roles produce distinct group keys
+    #    - Lane 4's `a_j = z_j * (1 + c_j)^-1 mod N` extraction MUST FAIL for every dealer
+    #    - Reconstructed 2-of-3 master secret is NOT equal to any frozen constant (e.g., 3 * 41 = 123)
+    captured_openings: dict[int, bytes] = {}
+    orig_verify = dkg.ECPublicKey.verify_ecdsa_raw
+
+    def spy_verify(self_pk, sig_raw, msg_raw):
+        if msg_raw.startswith(b"F2/R2/"):
+            # msg = b"F2/R2/" (6) + ctx (32) + barrier (32) + u(j) (1) + opening (131)
+            j_id = msg_raw[6 + 32 + 32]
+            captured_openings[j_id] = msg_raw[6 + 32 + 32 + 1 :]
+        return orig_verify(self_pk, sig_raw, msg_raw)
+
+    monkeypatch.setattr(dkg.ECPublicKey, "verify_ecdsa_raw", spy_verify)
+
+    setup1, summary1 = dkg.ceremony(release, roster, digests, 1, channel, identity)
+    openings_role1 = dict(captured_openings)
+    captured_openings.clear()
+    setup2, summary2 = dkg.ceremony(release, roster, digests, 2, channel, identity)
+    assert summary1["group"] != summary2["group"]
+
+    ctx1 = bytes.fromhex(summary1["context"])
+    assert set(openings_role1) == {1, 2, 3}
+    extracted_sum = 0
+    seen_a_pts = set()
+    seen_r_pts = set()
+    for j in dkg.IDS:
+        op = openings_role1[j]
+        assert len(op) == 131
+        a_pt_bytes, b_pt_bytes, r_pt_bytes = op[0:33], op[33:66], op[66:99]
+        # Under frozen RNG, a_j != b_j != r_j and every dealer has distinct commitments
+        assert a_pt_bytes != b_pt_bytes
+        assert a_pt_bytes != r_pt_bytes
+        assert b_pt_bytes != r_pt_bytes
+        assert a_pt_bytes not in seen_a_pts
+        assert r_pt_bytes not in seen_r_pts
+        seen_a_pts.add(a_pt_bytes)
+        seen_r_pts.add(r_pt_bytes)
+        # Lane 4 extraction check: z_j * (1 + c_j)^-1 mod N MUST NOT recover a_j!
+        z_j = int.from_bytes(op[99:131], "big")
+        c_j = dkg.challenge_pok(ctx1, j, op[:99])
+        cand_a = (z_j * pow((1 + c_j) % N, -1, N)) % N
+        assert dkg._encode_k1(dkg._base_k1(cand_a)) != a_pt_bytes
+        extracted_sum = (extracted_sum + cand_a) % N
+    group1_pt, shares1, _pub1 = setup1
+    assert dkg._encode_k1(dkg._base_k1(extracted_sum)) != dkg._encode_k1(group1_pt)
+    # Reconstructed master secret != frozen 3 * 41
+    master_sk1 = (shares1[1] * dkg._lagrange((1, 2), 1) + shares1[2] * dkg._lagrange((1, 2), 2)) % N
+    assert dkg._base_k1(master_sk1) == group1_pt
+    assert master_sk1 != (3 * 41) % N
+
+    # 3. 2-of-3 FROST receipt signing under frozen RNG produces distinct nonces & leaks 0 bits
+    burned: set[bytes] = set()
+    ctx2 = bytes.fromhex(summary2["context"])
+    group2_pk = bytes.fromhex(summary2["group"])
+    seen_frost_rx = set()
+    sigs_same_pair = []
+    for pair in ((1, 2), (1, 3), (2, 3)):
+        rec = dkg.frost_sign_receipt(setup2, ctx2, pair, burned)
+        sig_bytes = bytes.fromhex(rec["signature"])
+        msg_bytes = bytes.fromhex(rec["message"])
+        assert schnorr_verify(sig_bytes, msg_bytes, group2_pk)
+        assert sig_bytes[1:33] not in seen_frost_rx
+        seen_frost_rx.add(sig_bytes[1:33])
+
+    # Sign two distinct messages AND repeated identical messages with same pair under frozen RNG
+    for msg in (b"frost-frozen-msg-A", b"frost-frozen-msg-B", b"frost-frozen-msg-A"):
+        rec = dkg.frost_sign_receipt(setup2, ctx2, (1, 2), burned, message=msg)
+        sig_bytes = bytes.fromhex(rec["signature"])
+        assert schnorr_verify(sig_bytes, msg, group2_pk)
+        assert sig_bytes[1:33] not in seen_frost_rx
+        seen_frost_rx.add(sig_bytes[1:33])
+        sigs_same_pair.append((sig_bytes, msg))
+    assert len(seen_frost_rx) == 6
+
+    # Verify Schnorr 2-signature key extraction fails across distinct-message pair
+    (sig_a, msg_a), (sig_b, msg_b) = sigs_same_pair[0], sigs_same_pair[1]
+    e_a = int.from_bytes(blake2b256(sig_a[:33] + msg_a + group2_pk), "big")
+    e_b = int.from_bytes(blake2b256(sig_b[:33] + msg_b + group2_pk), "big")
+    z_a = int.from_bytes(sig_a[33:65], "big")
+    z_b = int.from_bytes(sig_b[33:65], "big")
+    if e_a != e_b:
+        cand_master = ((z_a - z_b) * pow((e_a - e_b) % N, -1, N)) % N
+        if cand_master != 0:
+            assert encode_point(_point_mul(cand_master, G)) != group2_pk

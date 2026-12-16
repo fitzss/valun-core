@@ -38,6 +38,7 @@ from .ergo_sigma_prover import (
 )
 from .keeper import AutonomousBankKeeper
 from .nipopow_builder import (
+    DEFAULT_ERGO_TREE_HASH_HEX,
     DEFAULT_VAULT_NFT_HEX,
     EMPTY_AVL_DIGEST_HEX32,
     build_synthetic_nipopow_fixture,
@@ -568,13 +569,34 @@ class ValunNode:
         return open_ingress_payload(envelope, self._pq_keypair, route=route)
 
     def get_l1_nipopow_bundle(self) -> dict[str, Any]:
-        """Return a cached, zero-network, cryptographically verifiable NiPoPoW + Scorex AVL+ Vault bundle."""
+        """Return a zero-network NiPoPoW + Scorex AVL+ Vault bundle (refuses synthetic fixtures in production/strict mode)."""
         anchor = self.l1_boot_anchor if isinstance(self.l1_boot_anchor, dict) else {}
+        l1_verified = bool(anchor.get("verified", False))
+        is_production = (
+            os.environ.get("VALUN_ENCLAVE_MODE", "").strip() == "1"
+            or str(anchor.get("mode") or "").strip().lower() == "strict"
+        )
+        allow_synthetic = os.environ.get("VALUN_ALLOW_SYNTHETIC_NIPOPOW", "").strip() == "1"
+        if is_production and not allow_synthetic:
+            return {
+                "ok": False,
+                "error": "E_LIVE_L1_NIPOPOW_UNAVAILABLE",
+                "schema": "valun-ergo-nipopow-bundle/1",
+                "mode": "unavailable",
+                "live_l1_chain_backed": False,
+                "l1_boot_anchor_verified": l1_verified,
+                "zero_rpc_verifiable": False,
+                "production_verifiable": False,
+                "notice": (
+                    "Live Ergo Mainnet NiPoPoW header prover is not configured on this enclave; "
+                    "synthetic self-contained bundles are refused fail-closed in production/strict mode."
+                ),
+            }
+
         vault_nft_id = str(anchor.get("vault_nft_id") or DEFAULT_VAULT_NFT_HEX).lower()
         vault_r8_hex = str(anchor.get("vault_r8_hex") or self.avl_digest_hex[:64]).lower()
         bank_pk_hex = self.bank_pubkey33.hex()
         eph_pk_hex = self._tee_ephemeral_pubkey33.hex()
-        l1_verified = bool(anchor.get("verified", False))
         audience = (
             self._public_url
             or os.environ.get("VALUN_ATTESTATION_AUDIENCE", "").strip()
@@ -597,6 +619,8 @@ class ValunNode:
             ephemeral_pubkey_hex=eph_pk_hex,
             audience=audience,
         )
+        bundle["policy"]["expected_ergo_tree_hash"] = DEFAULT_ERGO_TREE_HASH_HEX
+        bundle["policy"]["max_target_nbits_hex"] = bundle["proof"]["prefix"][0]["nbits_hex"]
         sr_root = (
             (EMPTY_AVL_DIGEST_HEX32 + "00")
             if vault_r8_hex == ("00" * 32)
@@ -610,9 +634,10 @@ class ValunNode:
             "live_l1_chain_backed": False,
             "l1_boot_anchor_verified": l1_verified,
             "zero_rpc_verifiable": True,
+            "production_verifiable": False,
             "notice": (
-                "Deterministic self-contained Autolykos2 NiPoPoW + Scorex AVL+ proof bundle "
-                "(not live Ergo mainnet headers); verify locally via /assets/nipopow_verifier.mjs."
+                "Offline synthetic Autolykos2 NiPoPoW + Scorex AVL+ fixture (NOT live Ergo mainnet headers; "
+                "rejected fail-closed in production verification unless allow_synthetic_bundle is explicitly set)."
             ),
         }
         with self._nipopow_cache_lock:

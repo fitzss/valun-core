@@ -299,22 +299,54 @@ def seal_sqlite_db(src_db_path, dst_enc_path, dek32, aad, *, pq_public_key=None,
     _write_private(dst_enc_path, blob)
 
 
-def restore_sqlite_snapshot(blob, dst_db_path, dek32, aad, *, pq_keypair=None, backend="auto"):
+def restore_sqlite_snapshot(
+    blob,
+    dst_db_path,
+    dek32,
+    aad,
+    *,
+    pq_keypair=None,
+    require_pq: bool = True,
+    allow_legacy_valunenc1: bool = False,
+    backend="auto",
+):
+    from valun_core.pq_hybrid_envelope import EnvelopeAuthenticationError
+
     if isinstance(blob, (bytes, bytearray)) and bytes(blob).startswith(PQ_MAGIC):
         if pq_keypair is None:
-            from valun_core.pq_hybrid_envelope import EnvelopeAuthenticationError
             raise EnvelopeAuthenticationError("VALUNPQ1 snapshot requires pq_keypair to unseal")
         data = unseal_bytes_pq(bytes(blob), dek32, pq_keypair, aad=aad, expected_mode=0x02, backend=backend)
     else:
+        if require_pq and not allow_legacy_valunenc1:
+            raise EnvelopeAuthenticationError(
+                "Silent downgrade to legacy VALUNENC1 snapshot rejected (require_pq=True); "
+                "pass allow_legacy_valunenc1=True explicitly for legacy migration only"
+            )
         data = unseal_bytes_aesgcm(blob, dek32, aad=aad)
     if not data.startswith(b"SQLite format 3\x00"):
         raise ValueError("Invalid SQLite snapshot")
     _write_private(dst_db_path, data)
 
 
-def unseal_sqlite_db(src_enc_path, dst_db_path, dek32, aad, *, pq_keypair=None, backend="auto"):
+def unseal_sqlite_db(
+    src_enc_path,
+    dst_db_path,
+    dek32,
+    aad,
+    *,
+    pq_keypair=None,
+    require_pq: bool = True,
+    allow_legacy_valunenc1: bool = False,
+    backend="auto",
+):
     raw = Path(src_enc_path).read_bytes()
-    if pq_keypair is not None:
-        restore_sqlite_snapshot(raw, dst_db_path, dek32, aad, pq_keypair=pq_keypair, backend=backend)
-    else:
-        restore_sqlite_snapshot(raw, dst_db_path, dek32, aad)
+    restore_sqlite_snapshot(
+        raw,
+        dst_db_path,
+        dek32,
+        aad,
+        pq_keypair=pq_keypair,
+        require_pq=require_pq,
+        allow_legacy_valunenc1=allow_legacy_valunenc1,
+        backend=backend,
+    )

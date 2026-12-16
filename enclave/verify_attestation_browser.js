@@ -1,5 +1,6 @@
 // ES module for secure contexts. All trust inputs come from the calling application.
 import {
+  blake2b256,
   toBrowserAttestationLiveVault,
   verifyNipopowAndL1BootAnchor,
 } from "./nipopow_verifier.mjs";
@@ -379,6 +380,133 @@ export async function verifyAttestationToken(token, options = {}) {
   };
 }
 
+function concatBytes(...chunks) {
+  let total = 0;
+  for (const c of chunks) total += c.length;
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.length;
+  }
+  return out;
+}
+
+function cborEncodeUint(major, value) {
+  const v = BigInt(value);
+  if (v < 0n || v > 0xffffffffffffffffn) fail("E_CARD_SIGNATURE", "PeerCard integer out of uint64 range");
+  const prefix = major << 5;
+  if (v < 24n) return Uint8Array.of(prefix | Number(v));
+  if (v <= 0xffn) return Uint8Array.of(prefix | 24, Number(v));
+  if (v <= 0xffffn) return Uint8Array.of(prefix | 25, Number((v >> 8n) & 0xffn), Number(v & 0xffn));
+  if (v <= 0xffffffffn) {
+    return Uint8Array.of(
+      prefix | 26,
+      Number((v >> 24n) & 0xffn),
+      Number((v >> 16n) & 0xffn),
+      Number((v >> 8n) & 0xffn),
+      Number(v & 0xffn),
+    );
+  }
+  const out = new Uint8Array(9);
+  out[0] = prefix | 27;
+  let tmp = v;
+  for (let i = 8; i >= 1; i--) {
+    out[i] = Number(tmp & 0xffn);
+    tmp >>= 8n;
+  }
+  return out;
+}
+
+function cborEncodeBytes(bytes) {
+  return concatBytes(cborEncodeUint(2, bytes.length), bytes);
+}
+
+function cborEncodeText(text) {
+  const raw = encoder.encode(text);
+  return concatBytes(cborEncodeUint(3, raw.length), raw);
+}
+
+export function buildPeerCardSigningDigest(card) {
+  if (!object(card)) fail("E_CARD_SIGNATURE", "PeerCard JSON object required");
+  if (typeof card.peer_id !== "string" || card.peer_id.length < 1 || card.peer_id.length > 128) {
+    fail("E_CARD_SIGNATURE", "PeerCard peer_id missing or invalid");
+  }
+  const bankPubkey = inputBytes(card.bank_pubkey, 33, 33);
+  assertSecp256k1Compressed(bankPubkey);
+  if (typeof card.endpoint_url !== "string" || !card.endpoint_url) {
+    fail("E_CARD_SIGNATURE", "PeerCard endpoint_url missing or invalid");
+  }
+  if (!Array.isArray(card.capabilities) || !card.capabilities.every(c => typeof c === "string" && c.length >= 1 && c.length <= 64)) {
+    fail("E_CARD_SIGNATURE", "PeerCard capabilities missing or invalid");
+  }
+  for (let i = 1; i < card.capabilities.length; i++) {
+    if (card.capabilities[i - 1] >= card.capabilities[i]) {
+      fail("E_CARD_SIGNATURE", "PeerCard capabilities must be strictly sorted and unique");
+    }
+  }
+  if (typeof card.created_at !== "number" || !Number.isSafeInteger(card.created_at) || card.created_at < 0) {
+    fail("E_CARD_SIGNATURE", "PeerCard created_at missing or invalid");
+  }
+  let pqBytes = null;
+  if (card.pq_hybrid_pubkey !== undefined && card.pq_hybrid_pubkey !== null && card.pq_hybrid_pubkey !== "") {
+    pqBytes = inputBytes(card.pq_hybrid_pubkey, PQ_HYBRID_PUBKEY_BYTES, PQ_HYBRID_PUBKEY_BYTES);
+    assertPqHybridPubkey(pqBytes);
+  }
+
+  const capsCbor = concatBytes(
+    cborEncodeUint(4, card.capabilities.length),
+    ...card.capabilities.map(cborEncodeText),
+  );
+  const headPairs = [
+    Uint8Array.of(0x00, 0x01),
+    Uint8Array.of(0x01), cborEncodeText(card.peer_id),
+    Uint8Array.of(0x02), cborEncodeBytes(bankPubkey),
+    Uint8Array.of(0x03), cborEncodeText(card.endpoint_url),
+    Uint8Array.of(0x04), capsCbor,
+    Uint8Array.of(0x05), cborEncodeUint(0, card.created_at),
+  ];
+  const unsignedChunks = [
+    cborEncodeUint(5, pqBytes ? 7 : 6),
+    ...headPairs,
+    ...(pqBytes ? [Uint8Array.of(0x07), cborEncodeBytes(pqBytes)] : []),
+  ];
+  const unsignedCbor = concatBytes(...unsignedChunks);
+  const digest = blake2b256(concatBytes(encoder.encode("valun/p2p/peer-card/1"), Uint8Array.of(0x00), unsignedCbor));
+  return { digest, headPairs, bankPubkey, pqBytes };
+}
+
+function verifyPeerCardJson(card, expectedBankPubkeyHex, verifySchnorr) {
+  const { digest, headPairs, bankPubkey, pqBytes } = buildPeerCardSigningDigest(card);
+  if (hex(bankPubkey) !== expectedBankPubkeyHex.toLowerCase()) {
+    fail("E_CARD", "PeerCard bank_pubkey mismatch");
+  }
+  let sigBytes;
+  try {
+    sigBytes = inputBytes(card.signature_hex, 65, 65);
+  } catch {
+    fail("E_CARD_SIGNATURE", "PeerCard signature_hex missing or invalid");
+  }
+  if (card.card_cbor_hex !== undefined && card.card_cbor_hex !== null) {
+    const signedCbor = concatBytes(
+      cborEncodeUint(5, pqBytes ? 8 : 7),
+      ...headPairs,
+      Uint8Array.of(0x06), cborEncodeBytes(sigBytes),
+      ...(pqBytes ? [Uint8Array.of(0x07), cborEncodeBytes(pqBytes)] : []),
+    );
+    if (typeof card.card_cbor_hex !== "string" || card.card_cbor_hex.toLowerCase() !== hex(signedCbor)) {
+      fail("E_CARD_SIGNATURE", "PeerCard card_cbor_hex does not match signed JSON fields");
+    }
+  }
+  if (typeof verifySchnorr !== "function") {
+    fail("E_CARD_SIGNATURE", "verifySchnorr callback required to verify signed PeerCard");
+  }
+  if (verifySchnorr(sigBytes, digest, bankPubkey) !== true) {
+    fail("E_CARD_SIGNATURE", "Invalid PeerCard Schnorr signature");
+  }
+  return { pqHex: pqBytes ? hex(pqBytes) : null };
+}
+
 export async function verifyRemoteEnclave(baseUrl, options = {}) {
   const {
     expectedPubkey,
@@ -392,8 +520,10 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     liveBlockHash = null,
     nipopowBundle = null,
     nipopowPolicy = null,
+    allowSyntheticNipopow = false,
     verifyNipopow = null,
     pqHybridPubkey = null,
+    requirePqBinding = null,
     maxAnchorAgeBlocks = 30,
     clockSkewSec = 60,
     nowTs,
@@ -416,15 +546,31 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
   let nipopowVerified = false;
   let nipopowReceipt = null;
   if (nipopowBundle != null) {
+    if (!object(nipopowBundle)) {
+      fail("E_BUNDLE_FORMAT", "nipopowBundle must be a JSON object");
+    }
+    if (
+      allowSyntheticNipopow !== true &&
+      (nipopowBundle.live_l1_chain_backed !== true || nipopowBundle.mode === "synthetic_self_contained")
+    ) {
+      fail(
+        "E_SYNTHETIC_BUNDLE",
+        "Synthetic / non-live-L1 NiPoPoW bundle rejected in production verification (live_l1_chain_backed !== true)",
+      );
+    }
+    if (!object(nipopowPolicy)) {
+      fail("E_POLICY_REQUIRED", "Pinned nipopowPolicy object required (untrusted bundle.policy is never trusted)");
+    }
     const policyOverride = {
-      ...(nipopowPolicy || {}),
-      ...(expectedVaultNftId != null && nipopowPolicy?.expected_vault_nft_id === undefined
+      ...nipopowPolicy,
+      ...(allowSyntheticNipopow === true ? { allow_synthetic_bundle: true } : {}),
+      ...(expectedVaultNftId != null && nipopowPolicy.expected_vault_nft_id === undefined
         ? { expected_vault_nft_id: String(expectedVaultNftId).toLowerCase() }
         : {}),
-      ...(expectedPubkey != null && nipopowPolicy?.expected_bank_pubkey_hex === undefined
+      ...(expectedPubkey != null && nipopowPolicy.expected_bank_pubkey_hex === undefined
         ? { expected_bank_pubkey_hex: String(expectedPubkey).toLowerCase() }
         : {}),
-      ...(options.maxAnchorAgeBlocks !== undefined && nipopowPolicy?.max_anchor_age_blocks === undefined
+      ...(options.maxAnchorAgeBlocks !== undefined && nipopowPolicy.max_anchor_age_blocks === undefined
         ? { max_anchor_age_blocks: options.maxAnchorAgeBlocks }
         : {}),
     };
@@ -446,7 +592,12 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
 
   const base = url.href.replace(/\/+$/, "");
   const nonce = hex(crypto.getRandomValues(new Uint8Array(32)));
-  const evidence = await getObject(base + "/bank/attestation?nonce=" + nonce, timeoutMs);
+  const sendBindPq =
+    requirePqBinding === true ||
+    pqHybridPubkey != null ||
+    (requirePqBinding !== false && requireStateReceipt);
+  const querySuffix = sendBindPq ? "&bind_pq=1" : "";
+  const evidence = await getObject(base + "/bank/attestation?nonce=" + nonce + querySuffix, timeoutMs);
   if (evidence.enclave_mode !== true || typeof evidence.token !== "string" || !evidence.token) {
     fail("E_UNAVAILABLE", "Live enclave token required");
   }
@@ -455,23 +606,65 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     fail("E_PUBKEY", "Missing or unexpected peer key");
   }
   let cardPqPubkey = null;
+  let cardSignatureVerified = false;
   if (crossCheckCard) {
     const card = await getObject(base + "/valun/p2p/card.json", timeoutMs);
     if (card.bank_pubkey !== key) fail("E_CARD", "PeerCard bank_pubkey mismatch");
-    if (typeof card.pq_hybrid_pubkey === "string" && card.pq_hybrid_pubkey) {
-      cardPqPubkey = card.pq_hybrid_pubkey.toLowerCase();
+    const hasCardPq =
+      card.pq_hybrid_pubkey !== undefined &&
+      card.pq_hybrid_pubkey !== null &&
+      card.pq_hybrid_pubkey !== "";
+    const hasSignedCard =
+      hasCardPq ||
+      "signature_hex" in card ||
+      "card_cbor_hex" in card;
+    if (hasSignedCard) {
+      const checked = verifyPeerCardJson(card, key, verifySchnorr);
+      cardPqPubkey = checked.pqHex;
+      cardSignatureVerified = true;
     }
   }
-  const effectivePqPubkey =
+
+  const pqBindingRequired =
+    requirePqBinding === true ||
+    pqHybridPubkey != null ||
+    cardPqPubkey != null;
+  if (pqBindingRequired) {
+    if (
+      evidence.schema !== "valun-tee-attestation/3" ||
+      typeof evidence.pq_hybrid_pubkey_hex !== "string" ||
+      !evidence.pq_hybrid_pubkey_hex
+    ) {
+      fail(
+        "E_PQ_DOWNGRADE",
+        "Enclave downgraded below valun-tee-attestation/3 while PQ binding is required",
+      );
+    }
+  }
+
+  const evidencePqHex =
+    evidence.schema === "valun-tee-attestation/3"
+      ? (typeof evidence.pq_hybrid_pubkey_hex === "string" && evidence.pq_hybrid_pubkey_hex
+          ? evidence.pq_hybrid_pubkey_hex.toLowerCase()
+          : fail("E_PQ_DOWNGRADE", "valun-tee-attestation/3 missing pq_hybrid_pubkey_hex"))
+      : null;
+
+  const pinnedPqHex =
     pqHybridPubkey != null
-      ? pqHybridPubkey
-      : evidence.schema === "valun-tee-attestation/3"
-        ? evidence.pq_hybrid_pubkey_hex
-        : null;
-  if (effectivePqPubkey != null && cardPqPubkey != null && typeof effectivePqPubkey === "string" &&
-      effectivePqPubkey.toLowerCase() !== cardPqPubkey) {
+      ? hex(inputBytes(pqHybridPubkey, PQ_HYBRID_PUBKEY_BYTES, PQ_HYBRID_PUBKEY_BYTES))
+      : null;
+
+  if (pinnedPqHex != null && evidencePqHex != null && pinnedPqHex !== evidencePqHex) {
+    fail("E_CARD", "Pinned pq_hybrid_pubkey diverges from attested pq_hybrid_pubkey_hex");
+  }
+  if (evidencePqHex != null && cardPqPubkey != null && evidencePqHex !== cardPqPubkey) {
     fail("E_CARD", "PeerCard pq_hybrid_pubkey mismatch");
   }
+  if (evidencePqHex != null && cardSignatureVerified && cardPqPubkey == null) {
+    fail("E_CARD", "Signed PeerCard omitted pq_hybrid_pubkey attested by enclave");
+  }
+  const effectivePqPubkey = pinnedPqHex ?? evidencePqHex ?? null;
+
   const verified = await verifyAttestationToken(evidence.token, {
     ...options,
     callerNonce: nonce,
@@ -585,5 +778,6 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     l1_nipopow_verified: nipopowVerified,
     l1_zero_rpc: nipopowVerified,
     l1_nipopow_receipt: nipopowReceipt,
+    card_signature_verified: cardSignatureVerified,
   };
 }
