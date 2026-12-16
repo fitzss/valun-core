@@ -51,9 +51,9 @@ def test_verify_ascii_receipt() -> None:
     assert all(len(line) == len(lines[0]) <= 78 for line in lines)
     assert all(line.startswith("| ") and line.endswith(" |") for line in lines[1:-1])
     for value in (
-        "OFFLINE", "3/3 PASS", "19/19 SHA-256 (all <= 4,096 B)", "648/648 unmodified ergo-6.0.8.jar",
-        "420 hostile rejections", "410 script-false + 9 gated-sig + 1 parse-error",
-        "5 base rejections", "1,087 B  47ebe5afdb51ed35", "1,761 B  ae40797bf7bb7c85",
+        "OFFLINE", "3/3 PASS", "19/19 SHA-256 (all <= 4,096 B)", "696/696 unmodified ergo-6.0.8.jar",
+        "453 hostile rejections", "443 script-false + 9 gated-sig + 1 parse-error",
+        "5 base rejections", "1,166 B  8bd4bd92073d0747", "1,761 B  ae40797bf7bb7c85",
         "Bitcoin Mainnet Taproot SPV", "5,671 sats", "double-SHA256 PoW #978,288..#978,290",
         "SegWit Merkle depth 12", "CVE-2017-12842 coinbase", "Scorex AVL+",
         "$10,000,000 -> $200,000", "98.0% compression", "$0 base money moved", "1 atomic L1 TX",
@@ -84,11 +84,12 @@ def test_verify_json_offline(monkeypatch, capsys) -> None:
         assert check["ok"] is True and 0 <= check["elapsed_ms"] <= report["elapsed_ms"]
 
     ergo = checks["ergo"]
-    assert ergo["covenants_verified"] == 19 and ergo["vm_proofs_passed"] == "648/648"
-    assert ergo["all_within_4096_bytes"] is True and ergo["max_covenant_bytes"] == 3857
-    assert ergo["hostile_rejections"] == 420 and ergo["base_rejections"] == 5
-    assert ergo["rejection_breakdown"] == {"script_false": 410, "gated_sig": 9, "parse_error": 1}
-    assert ergo["v14b"]["ergo_tree_blake2b256"].startswith("47ebe5afdb51ed35")
+    assert ergo["covenants_verified"] == 19 and ergo["vm_proofs_passed"] == "696/696"
+    assert ergo["all_within_4096_bytes"] is True and ergo["max_covenant_bytes"] == 3425
+    assert ergo["max_serialized_box_bytes"] == 3889
+    assert ergo["hostile_rejections"] == 453 and ergo["base_rejections"] == 5
+    assert ergo["rejection_breakdown"] == {"script_false": 443, "gated_sig": 9, "parse_error": 1}
+    assert ergo["v14b"]["ergo_tree_blake2b256"].startswith("8bd4bd92073d0747")
     assert ergo["v18"]["ergo_tree_blake2b256"].startswith("ae40797bf7bb7c85")
 
     btc = checks["bitcoin_spv"]

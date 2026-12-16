@@ -508,7 +508,7 @@ def _equal_text(actual: Any, expected: str) -> bool:
     return isinstance(actual, str) and actual.isascii() and hmac.compare_digest(actual, expected)
 
 
-def _verify_state_receipt(
+def _verify_state_receipt_detailed(
     state_receipt: dict[str, Any],
     *,
     caller_nonce_hex: str,
@@ -601,6 +601,30 @@ def _verify_state_receipt(
     if not verify_schnorr_signature(bytes.fromhex(sig_hex), msg, eph_bytes):
         raise AttestationVerificationError("E_STATE_SIG", "invalid in-enclave ephemeral Schnorr state signature")
     return state_root_norm, l1_meta
+
+
+def _verify_state_receipt(
+    state_receipt: dict[str, Any],
+    *,
+    caller_nonce_hex: str,
+    peer_pubkey_hex: str,
+    ephemeral_pubkey_hex: str,
+    expected_audience: str,
+    expected_state_root: str | None,
+    now: int,
+    clock_skew_sec: int,
+) -> str:
+    state_root_norm, _ = _verify_state_receipt_detailed(
+        state_receipt,
+        caller_nonce_hex=caller_nonce_hex,
+        peer_pubkey_hex=peer_pubkey_hex,
+        ephemeral_pubkey_hex=ephemeral_pubkey_hex,
+        expected_audience=expected_audience,
+        expected_state_root=expected_state_root,
+        now=now,
+        clock_skew_sec=clock_skew_sec,
+    )
+    return state_root_norm
 
 
 def _crosscheck_l1_anchor(
@@ -755,7 +779,7 @@ def verify_attestation_token(
     if state_receipt is not None:
         if eph_hex is None:
             raise AttestationVerificationError("E_STATE_SIG", "state_receipt requires ephemeral_pubkey")
-        verified_state_root, l1_meta = _verify_state_receipt(
+        verified_state_root, l1_meta = _verify_state_receipt_detailed(
             state_receipt,
             caller_nonce_hex=nonce_hex,
             peer_pubkey_hex=peer_hex,

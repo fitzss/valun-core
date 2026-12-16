@@ -9,7 +9,7 @@ Subcommands:
   valun node card --url <URL>      Fetch & cryptographically verify a peer's signed PeerCard.
   valun mcp [--db <PATH>]          Run the canonical 6-tool `valun-bank/1` stdio MCP server.
   valun verify [--json]            Check Ergo, Bitcoin SPV and V18 cycle netting offline.
-  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 648 VM records,
+  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 696 VM records,
                                    and side-by-side upstream `basis.es` vs Valun `V03R` proof.
   valun audit <DB_PATH>            Read-only forensic audit of a node's SQLite WAL ledger.
   valun manifest                   Display denomination staging status (USE disabled by default).
@@ -371,15 +371,17 @@ def run_live_demo() -> dict[str, Any]:
 
 # SHA-256 of the 19 binary ErgoTree SHA-256 digests, in filename order.
 # Pin the compiled set independently of the manifest shipped beside the sources.
-_COMPILED_TREES_SHA256 = "d8ab741de187b5313c0b3c96c9a1a746326762e127c6065cfd7234d849c5b93f"
+_COMPILED_TREES_SHA256 = "28e55a731465666af00ec2b3952ca1fdbcdfae9ccbeb3323d45923b0afa9b500"
 # Compact, key-sorted JSON of the reference VM reports in _VM_SUITES order.
-_VM_LEDGER_SHA256 = "e1c31d5753980a424248ab108a602f59682314d2f5ae1ad9a2fa6f8d1481c89a"
+_VM_LEDGER_SHA256 = "78b47c182ddebbb5d33930bba2e225d05b4ad233492581bc64bf8b013492abbb"
 _TAPROOT_TXID = "8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41"
 _V14B_MAINNET_TXID = "bac88f554103b9209f3d6c8c1d3ffd1b41dfa8544aaa2b120fae964f42a63c0b"
 _MAX_PROPOSITION_BYTES = 4096
 
 
 def _verify_manifest() -> dict[str, Any]:
+    from .ergo_tx import ERGO_MAX_BOX_BYTES, worst_case_covenant_box_bytes
+
     manifest = _load_package_json("COMPILED_MANIFEST.json")
     contracts = manifest["contracts"]
     if not (
@@ -389,6 +391,7 @@ def _verify_manifest() -> dict[str, Any]:
         raise ValueError("expected 19 Ergo 6.0.8 mainnet covenants")
 
     compiled = hashlib.sha256()
+    max_box_bytes = 0
     for name, entry in sorted(contracts.items()):
         if name != entry["file"] or pathlib.PureWindowsPath(name).name != name or not name.endswith(".es"):
             raise ValueError("invalid covenant filename")
@@ -399,9 +402,14 @@ def _verify_manifest() -> dict[str, Any]:
             raise ValueError(f"{name} ErgoTree size or BLAKE2b-256 mismatch")
         if len(tree) > _MAX_PROPOSITION_BYTES:
             raise ValueError(f"{name} exceeds Ergo 4,096 B MaxPropositionBytes limit ({len(tree)} B)")
+        box_bytes = worst_case_covenant_box_bytes(name, entry["ergo_tree_hex"])
+        if box_bytes > ERGO_MAX_BOX_BYTES:
+            raise ValueError(f"{name} worst-case ErgoBox ({box_bytes} B) exceeds Ergo 4,096 B MaxBoxSize limit")
+        max_box_bytes = max(max_box_bytes, box_bytes)
         compiled.update(hashlib.sha256(tree).digest())
     if compiled.hexdigest() != _COMPILED_TREES_SHA256:
         raise ValueError("compiled ErgoTree SHA-256 mismatch")
+    manifest["max_serialized_box_bytes"] = max_box_bytes
     return manifest
 
 
@@ -423,17 +431,17 @@ _VM_SUITES = (
         (
             ("finality", "cases", "result", 14, 10),
             ("encoding", "cases", "result", 18, 14),
-            ("staged", "cases", "result", 25, 20),
+            ("staged", "cases", "result", 34, 25),
         ),
     ),
-    ("v14b_bounty", "V14B_BOUNTY_VM_PROOFS.json", "cases", "sigma_prop", 17, 12, ()),
+    ("v14b_bounty", "V14B_BOUNTY_VM_PROOFS.json", "cases", "sigma_prop", 53, 37, ()),
     (
         "v15_zk_privacy",
         "V15_ZK_PRIVACY_VM_PROOFS.json",
         "results",
         "sigma_result",
-        17,
-        10,
+        20,
+        13,
         (("recovery", "results", "sigma_result", 135, 97),),
     ),
     (
@@ -565,7 +573,7 @@ def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
             results[f"{key}_vm_proofs_passed"] = f"{suite_total}/{suite_total}"
             results[f"{key}_adversarial_rejections"] = suite_rejected
 
-    if total != 648 or hostile != {"script_false": 410, "gated_sig": 9, "parse_error": 1}:
+    if total != 696 or hostile != {"script_false": 443, "gated_sig": 9, "parse_error": 1}:
         raise ValueError("unexpected Ergo VM ledger totals")
     # Bind the full transcripts, including positive results and costs. Ignore
     # OS-specific newlines and whitespace in packaged copies of the reports.
@@ -592,8 +600,8 @@ def verify_bundled_contracts() -> dict[str, Any]:
     staged = v14_vm["staged"]
     assert finality["cases_passed"] == finality["cases_total"] == len(finality["cases"]) == 14
     assert finality["adversarial_rejections"] == 10 and all(c["passed"] for c in finality["cases"])
-    assert staged["cases_passed"] == staged["cases_total"] == len(staged["cases"]) == 25
-    assert staged["adversarial_rejections"] == 20 and all(c["passed"] for c in staged["cases"])
+    assert staged["cases_passed"] == staged["cases_total"] == len(staged["cases"]) == 34
+    assert staged["adversarial_rejections"] == 25 and all(c["passed"] for c in staged["cases"])
     assert cmp["comparisons"]["upstream_basis_omitted_key_after_2160_blocks"]["creditor_trapped"] is True
     assert cmp["comparisons"]["valun_v03r_k16_direct_exit_zero_tracker_boxes"]["creditor_redeemed_freely"] is True
     assert chain["summary"]["all_invariants_passed"] is True
@@ -606,11 +614,14 @@ def verify_bundled_contracts() -> dict[str, Any]:
 
     vectors_list = celaut.get("vectors") if isinstance(celaut, dict) else celaut
     max_bytes = max(entry["ergo_tree_bytes"] for entry in manifest["contracts"].values())
+    max_box_bytes = int(manifest["max_serialized_box_bytes"])
     return {
         "ok": True,
         "compiler": manifest["compiler"],
         "all_covenants_within_4096_bytes": max_bytes <= _MAX_PROPOSITION_BYTES,
+        "all_serialized_boxes_within_4096_bytes": max_box_bytes <= _MAX_PROPOSITION_BYTES,
         "max_covenant_bytes": max_bytes,
+        "max_serialized_box_bytes": max_box_bytes,
         "v03r_ergotree_bytes": manifest["contracts"]["v03r_anti_omission_reserve.es"]["ergo_tree_bytes"],
         "v03r_k16_box_bytes": manifest["contracts"]["v03r_anti_omission_reserve.es"]["v03r_worst_case_k16_box_bytes"],
         "v03c_ergotree_bytes": manifest["contracts"]["v03c_prepaid_channel.es"]["ergo_tree_bytes"],
@@ -644,13 +655,16 @@ def verify_bundled_contracts() -> dict[str, Any]:
 
 
 def _verify_ergo() -> dict[str, Any]:
-    contracts = _verify_manifest()["contracts"]
+    manifest = _verify_manifest()
+    contracts = manifest["contracts"]
     ledger = _verify_vm_ledger(contracts)
     max_bytes = max(entry["ergo_tree_bytes"] for entry in contracts.values())
+    max_box_bytes = int(manifest["max_serialized_box_bytes"])
     result = {
         "covenants_verified": len(contracts),
-        "all_within_4096_bytes": max_bytes <= _MAX_PROPOSITION_BYTES,
+        "all_within_4096_bytes": max_bytes <= _MAX_PROPOSITION_BYTES and max_box_bytes <= _MAX_PROPOSITION_BYTES,
         "max_covenant_bytes": max_bytes,
+        "max_serialized_box_bytes": max_box_bytes,
         "compiled_sha256": _COMPILED_TREES_SHA256,
         "vm_ledger_sha256": _VM_LEDGER_SHA256,
         "vm_proofs_passed": ledger["total_ergo6_vm_proofs_passed"],
@@ -2329,7 +2343,7 @@ def main(argv: list[str] | None = None) -> int:
     p_priv_cn.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_cn.set_defaults(func=_cmd_privacy)
 
-    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 648/648 VM proofs")
+    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 696/696 VM proofs")
     p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")
     p_contracts.set_defaults(func=_cmd_contracts)
 

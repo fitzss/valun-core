@@ -219,8 +219,9 @@ def prove_v18_blind_cycle_netting(
         if amt_raw <= 0 or (amt_raw % unit_scale) != 0:
             raise ValueError(f"edge {idx} amount {amt_raw} must be positive multiple of unit_scale={unit_scale}")
         q_amt = amt_raw // unit_scale
-        if q_amt >= (1 << bit_length):
-            raise ValueError(f"edge {idx} quantized amount {q_amt} exceeds 2^{bit_length}")
+        max_q = min(1 << bit_length, 1 << 63)
+        if q_amt >= max_q:
+            raise ValueError(f"edge {idx} quantized amount {q_amt} exceeds signed ErgoScript max {max_q}")
 
         if isinstance(raw.get("bill_id_hex"), str) and raw["bill_id_hex"].strip():
             bill_id32 = bytes.fromhex(raw["bill_id_hex"].strip())

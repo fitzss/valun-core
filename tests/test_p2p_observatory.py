@@ -297,8 +297,8 @@ def test_public_house_page_budget_and_session_metrics() -> None:
     text = page.decode()
     assert 'id="digest">4ec61f485b98</strong>' in text
     assert "Session senders" in text and "Session envelopes" in text
-    assert "648/648 VM proofs" in text and "19 covenants (all ≤ 4,096 B)" in text and "0 B Bitcoin-SPV" in text
-    assert "420 exploits rejected" in text
+    assert "696/696 VM proofs" in text and "19 covenants (all ≤ 4,096 B)" in text and "0 B Bitcoin-SPV" in text
+    assert "453 exploits rejected" in text
     assert 'href="/bank/treasury"' in text and 'href="/bank/reserves.json"' in text
     assert "/bank/mainnet" in text and "#1,937,802" not in text
     assert text.count("<script>") == 1
@@ -491,7 +491,7 @@ def test_v090_boxes_upgrade_lineage_and_split_outputs() -> None:
     assert "8 Live Boxes" in console and "0.0500 ERG" in console
     assert "settled=3 · btcSpv=1 · Invariants OK" in console
     assert "NFT 18ebfc4778bd…" in console and "BTC Tip #978,290 · 0 B PoW Relay" in console
-    assert "648/648" in console and "420 exploits rejected" in console
+    assert "696/696" in console and "453 exploits rejected" in console
     assert "16 compiled covenants" in console and console.count("Address unavailable") == 16
     assert "1 V17 Dark Bank" in lab and "0 Vaults" not in lab and "0.0070 ERG" in lab
     assert "5 Bills" in lab and "0.0160 ERG" in lab and "0.016 ERG" not in lab
@@ -811,7 +811,7 @@ def test_privacy_attack_playground_and_tdx_verifier_endpoints(tmp_path: pathlib.
         expected = {
             "range64_inflate_1sat": ("E_RANGE64_INFLATION_REJECTED", "v16_dark_pool_clearing_bank.es", "adv2_t1_03_action0_negative_wrap_erasure_rejected"),
             "v14_btc_tx_replay": ("E_V14_MULTI_OP_RETURN_REPLAY", "v14_btc_settled_real_bill.es", "v14_t2_01_reject_multi_op_return_15x_replay"),
-            "v14b_bounty_siphon": ("E_V14B_FEE_RATIO_SIPHON", "v14b_relay_tip_bounty.es", "adv11_new01_action3_excessive_fee_ratio_siphon_rejected"),
+            "v14b_bounty_siphon": ("E_V14B_FEE_RATIO_SIPHON", "v14b_relay_tip_bounty.es", "adv_action3_repeated_continuation_siphon_rejected"),
             "v18_break_conservation": ("E_V18_CYCLE_CONSERVATION_BROKEN", "v18_zk_cycle_netting.es", "adv3_mismatched_delta_inflation"),
         }
         for attack_id, (code, cov_file, vm_case) in expected.items():

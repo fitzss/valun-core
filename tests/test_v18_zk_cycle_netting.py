@@ -411,7 +411,7 @@ def test_v18_cli_privacy_cycle_net_pure_ascii_and_http_endpoint(tmp_path: pathli
 @pytest.mark.parametrize("k", [9, 12, 16])
 def test_v18_scaled_mixed_cycle(k: int) -> None:
     edges = [
-        {"debtor": f"B{i}", "creditor": f"B{(i+1) % k}", "amount": 1 if i % 2 else (1 << 64) - 1}
+        {"debtor": f"B{i}", "creditor": f"B{(i+1) % k}", "amount": 1 if i % 2 else (1 << 63) - 1}
         for i in range(k)
     ]
     proof = prove_v18_blind_cycle_netting(edges, seed=b"mixed-v18")
@@ -425,7 +425,7 @@ def test_v18_scaled_mixed_cycle(k: int) -> None:
         proof["edges"].append(copy.deepcopy(proof["edges"][0]))
         proof["edges_count"] = 17
         assert verify_v18_blind_cycle_netting_detailed(proof)["reason"] == "invalid_cycle_length_17"
-    edges[0]["amount"] = 1 << 64
+    edges[0]["amount"] = 1 << 63
     with pytest.raises(ValueError, match="exceeds"):
         prove_v18_blind_cycle_netting(edges)
 

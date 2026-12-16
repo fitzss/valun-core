@@ -2077,7 +2077,7 @@ class AutonomousBankEngine:
             fee_ratio_ok = (attempted_miner_fee * max_fee_ratio) <= attempted_treasury_out
             # Also check Action 0 relayer overclaim guard: payout <= min(headers*350k, 2.1M) and nextValue >= 1.0M
             v14b_meta = self._contract_meta("v14b_relay_tip_bounty.es")
-            vm_ref = _load_vm_case("V14B_BOUNTY_VM_PROOFS.json", "adv11_new01_action3_excessive_fee_ratio_siphon_rejected")
+            vm_ref = _load_vm_case("V14B_BOUNTY_VM_PROOFS.json", "adv_action3_repeated_continuation_siphon_rejected")
             return {
                 "ok": not fee_ratio_ok,
                 "schema": "valun-privacy-exploit-check/1",
@@ -5084,7 +5084,7 @@ class AutonomousBankEngine:
             "v14b_vm_proofs": (
                 f"{self._v14b_vm_proofs.get('cases_passed', 0)}/{self._v14b_vm_proofs.get('cases_total', 0)}"
                 if self._v14b_vm_proofs
-                else "17/17"
+                else "53/53"
             ),
             "v14b_adversarial_rejections": int(self._v14b_vm_proofs.get("adversarial_rejections", 12)),
             "zero_signature_gasless_claim": True,

@@ -255,7 +255,7 @@ def v03r_claim_message(
 # Ergo Box & ErgoLikeContext / Unsigned Transaction Builders
 # ---------------------------------------------------------------------------
 
-def compute_ergo_box_id(
+def serialize_ergo_box(
     *,
     value: int,
     ergo_tree_hex: str,
@@ -265,7 +265,7 @@ def compute_ergo_box_id(
     tx_id_hex: str = "11" * 32,
     index: int = 0,
 ) -> bytes:
-    """Compute exact 32-byte Ergo Mainnet ErgoBox.id = BLAKE2b256(ErgoBox.bytes)."""
+    """Serialize an ErgoBox to exact Ergo consensus bytes (`ErgoBox.bytes`, bounded by MaxBoxSize = 4,096 B)."""
     out = bytearray()
     out.extend(vlq_encode(int(value)))
     out.extend(bytes.fromhex(ergo_tree_hex))
@@ -288,7 +288,31 @@ def compute_ergo_box_id(
         raise ValueError("transactionId must be 32 bytes")
     out.extend(tx_bytes)
     out.extend(vlq_encode(int(index)))
-    return blake2b256(bytes(out))
+    return bytes(out)
+
+
+def compute_ergo_box_id(
+    *,
+    value: int,
+    ergo_tree_hex: str,
+    creation_height: int,
+    assets: list[dict[str, Any]] | None = None,
+    registers: dict[str, str] | None = None,
+    tx_id_hex: str = "11" * 32,
+    index: int = 0,
+) -> bytes:
+    """Compute exact 32-byte Ergo Mainnet ErgoBox.id = BLAKE2b256(ErgoBox.bytes)."""
+    return blake2b256(
+        serialize_ergo_box(
+            value=value,
+            ergo_tree_hex=ergo_tree_hex,
+            creation_height=creation_height,
+            assets=assets,
+            registers=registers,
+            tx_id_hex=tx_id_hex,
+            index=index,
+        )
+    )
 
 
 def make_ergo_box(
@@ -467,3 +491,205 @@ def build_v19_demo3_atomic_settlement_outputs(
             "additionalRegisters": {},
         },
     ]
+
+
+ERGO_MAX_BOX_BYTES = 4096
+
+
+def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int:
+    """Compute exact worst-case serialized ErgoBox.bytes length for any of the 19 Valun covenants.
+
+    Uses consensus-maximum VLQ encodings (`Long.MaxValue` value/token amounts/R5 longs,
+    `Int.MaxValue` creationHeight, `index = 32767`, maximum register byte sizes per covenant ABI)
+    so passing `<= 4096` guarantees the covenant can NEVER hit Ergo's `MaxBoxSize` consensus wall.
+    """
+    max_long = (1 << 63) - 1
+    max_int = (1 << 31) - 1
+    pk33 = bytes.fromhex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+    tok1 = [{"tokenId": "aa" * 32, "amount": 1}]
+    tok2 = [{"tokenId": "aa" * 32, "amount": 1}, {"tokenId": "bb" * 32, "amount": max_long}]
+    sigma_bigint_32 = "06" + vlq_encode(32).hex() + ("7f" + "ff" * 31)
+    # AvlTree constant: type 0x64 + 33B digest + 1B flags + 4B keyLen + 1B optValLen(Some(96))
+    sigma_avl_relay = "64" + ("aa" * 33) + "07" + vlq_encode(8).hex() + "01" + vlq_encode(96).hex()
+
+    profiles: dict[str, tuple[list[dict[str, Any]], dict[str, str]]] = {
+        "v03c_prepaid_channel.es": (
+            tok1,
+            {
+                "R4": sigma_group_element(pk33),
+                "R5": sigma_group_element(pk33),
+                "R6": sigma_coll_byte(b"\xaa" * 32),
+                "R7": sigma_long(max_long),
+                "R8": sigma_long(max_long),
+            },
+        ),
+        "v03r_anti_omission_reserve.es": (
+            tok1,
+            {
+                "R4": sigma_group_element(pk33),
+                "R5": sigma_group_element(pk33),
+                "R6": sigma_coll_byte(b"\xaa" * 32),
+                "R7": sigma_coll_byte(b"\xbb" * (16 * 32)),
+                "R8": sigma_coll_long([max_long] * 16),
+                "R9": sigma_coll_byte(b"\xcc" * 32),
+            },
+        ),
+        "v09_acceptance_vault.es": (
+            tok1,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 66),
+                "R5": sigma_coll_long([max_long] * 6),
+                "R6": sigma_coll_byte(b"\xbb" * 32),
+            },
+        ),
+        "v12_autonomous_bank_vault.es": (
+            tok1,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 66),
+                "R5": sigma_coll_byte(b"\xbb" * 64),
+                "R6": sigma_coll_long([max_long] * 6),
+                "R7": sigma_coll_byte(b"\xcc" * 32),
+            },
+        ),
+        "v12_discount_claim.es": (
+            [],
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 66),
+                "R5": sigma_coll_long([max_long] * 3),
+                "R6": sigma_coll_byte(b"\xbb" * 32),
+            },
+        ),
+        "v13_clearing_syndicate_pool.es": (
+            tok2,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 33),
+                "R5": sigma_coll_long([max_long] * 3),
+                "R6": sigma_coll_byte(b"\xbb" * 32),
+            },
+        ),
+        "v13_work_escrow_bill.es": (
+            tok1,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 66),
+                "R5": sigma_coll_long([max_long] * 4),
+                "R6": sigma_coll_byte(b"\xbb" * 32),
+                "R7": sigma_coll_byte(b"\xcc" * 64),
+            },
+        ),
+        "v14_bitcoin_header_relay.es": (
+            tok1,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 32),
+                "R5": sigma_coll_long([max_long] * 3),
+                "R6": sigma_coll_long([max_long] * 11),
+                "R7": sigma_bigint_32,
+                "R8": sigma_avl_relay,
+                "R9": sigma_coll_byte(b"\xdd" * 85),
+            },
+        ),
+        "v14_btc_settled_real_bill.es": (
+            tok1,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 67),
+                "R5": sigma_coll_long([max_long] * 5),
+                "R6": sigma_coll_byte(b"\xbb" * 66),
+                "R7": sigma_coll_byte(b"\xcc" * 64),
+                "R8": sigma_coll_byte(b"\xdd" * 32),
+                "R9": sigma_coll_byte(b"\xee" * 32),
+            },
+        ),
+        "v14b_relay_tip_bounty.es": (
+            [],
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 98),
+                "R5": sigma_coll_long([max_long] * 6),
+            },
+        ),
+        "v15_zk_dark_pool_bill.es": (
+            tok1,
+            {
+                "R4": sigma_coll_byte(pk33),
+                "R5": sigma_group_element(pk33),
+                "R6": sigma_group_element(pk33),
+                "R7": sigma_coll_group_element([pk33] * 4),
+                "R8": sigma_coll_byte(b"\xaa" * 32),
+                "R9": sigma_coll_byte(b"\xbb" * 96),
+            },
+        ),
+        "v15_zk_solvency_vault.es": (
+            tok2,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 66),
+                "R5": sigma_coll_long([max_long] * 4),
+                "R6": sigma_group_element(pk33),
+                "R7": sigma_coll_byte(b"\xbb" * 32),
+            },
+        ),
+        "v16_dark_pool_clearing_bank.es": (
+            tok2,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 99),
+                "R5": sigma_coll_long([max_long] * 6),
+                "R6": sigma_group_element(pk33),
+                "R7": sigma_coll_byte(b"\xbb" * 32),
+                "R8": sigma_coll_byte(b"\xcc" * 32),
+            },
+        ),
+        "v17_batchable_dark_pool_bill.es": (
+            tok1,
+            {
+                "R4": sigma_coll_byte(pk33),
+                "R5": sigma_group_element(pk33),
+                "R6": sigma_group_element(pk33),
+                "R7": sigma_coll_group_element([pk33] * 4),
+                "R8": sigma_coll_byte(b"\xaa" * 32),
+                "R9": sigma_coll_byte(b"\xbb" * 96),
+            },
+        ),
+        "v17_btc_spv_batch_dark_bank.es": (
+            tok2,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 99),
+                "R5": sigma_coll_long([max_long] * 7),
+                "R6": sigma_group_element(pk33),
+                "R7": sigma_coll_byte(b"\xbb" * 96),
+                "R8": sigma_coll_byte(b"\xcc" * 32),
+            },
+        ),
+        "v18_zk_cycle_netting.es": (
+            tok1,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 66),
+                "R5": sigma_group_element(pk33),
+                "R6": sigma_coll_byte(b"\xbb" * 64),
+                "R7": sigma_coll_long([max_long] * 4),
+                "R8": sigma_coll_byte(b"\xcc" * 64),
+            },
+        ),
+        "v19_demo1_backed_redemption.es": (
+            tok1,
+            {"R4": sigma_coll_byte(b"\xaa" * 33), "R5": sigma_long(max_long)},
+        ),
+        "v19_demo3_customer_order.es": (
+            tok1,
+            {"R4": sigma_coll_byte(b"\xaa" * 33), "R5": sigma_long(max_long)},
+        ),
+        "v19_demo3_house_guarantee.es": (
+            tok1,
+            {"R4": sigma_coll_byte(b"\xaa" * 66), "R5": sigma_long(max_long)},
+        ),
+    }
+    if contract_name not in profiles:
+        raise KeyError(f"missing worst-case ErgoBox ABI profile for covenant {contract_name!r}")
+    assets, regs = profiles[contract_name]
+    return len(
+        serialize_ergo_box(
+            value=max_long,
+            ergo_tree_hex=ergo_tree_hex,
+            creation_height=max_int,
+            assets=assets,
+            registers=regs,
+            tx_id_hex="ff" * 32,
+            index=32767,
+        )
+    )

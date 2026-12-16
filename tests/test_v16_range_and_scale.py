@@ -22,14 +22,14 @@ from valun_core.zk_range_and_clearing import (
 )
 
 
-@pytest.mark.parametrize("val", [0, 1, 60_000_000, (1 << 63) - 1, (1 << 64) - 1])
+@pytest.mark.parametrize("val", [0, 1, 60_000_000, (1 << 62), (1 << 63) - 1])
 def test_range64_boundary_values_and_tamper_rejection(val: int) -> None:
     proof = prove_pedersen_range64(value=val)
     assert verify_pedersen_range64(proof) is True
     assert proof["plaintext_value_disclosed"] is False
 
     # Mutate commitment -> MUST reject
-    other_c, _ = fast_pedersen_commit(val + 1 if val < (1 << 63) else 42)
+    other_c, _ = fast_pedersen_commit(val + 1 if val < (1 << 63) - 1 else 42)
     tampered_c = dict(proof, commitment_hex=other_c.hex())
     assert verify_pedersen_range64(tampered_c) is False
 
@@ -38,6 +38,13 @@ def test_range64_boundary_values_and_tamper_rejection(val: int) -> None:
     bad_z0[0] = f"{(int(bad_z0[0], 16) ^ 1):064x}"
     tampered_z = dict(proof, z0_hex=bad_z0)
     assert verify_pedersen_range64(tampered_z) is False
+
+
+def test_range64_rejects_above_signed_ergoscript_long_max() -> None:
+    with pytest.raises(ValueError):
+        prove_pedersen_range64(value=1 << 63)
+    with pytest.raises(ValueError):
+        prove_pedersen_range64(value=(1 << 64) - 1)
 
 
 def test_negative_wrap_pedersen_inflation_exploit_is_blocked() -> None:

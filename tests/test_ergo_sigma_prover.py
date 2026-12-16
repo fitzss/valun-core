@@ -334,13 +334,13 @@ def test_v16_dark_bank_full_lifecycle_and_l1_treasury_hijack_rejections(tmp_path
         # Check 138/138 Ergo 6.0.8 VM proofs in live status!
         with urllib.request.urlopen(f"{base}/bank/status", timeout=10) as resp:
             st = json.loads(resp.read().decode("utf-8"))
-        assert st["smart_contracts"]["v14b_vm_proofs_passed"] == "17/17"
-        assert st["smart_contracts"]["v14b_adversarial_rejections"] == 12
+        assert st["smart_contracts"]["v14b_vm_proofs_passed"] == "53/53"
+        assert st["smart_contracts"]["v14b_adversarial_rejections"] == 37
         assert st["smart_contracts"]["v16_vm_proofs_passed"] == "122/122"
         assert st["smart_contracts"]["v16_adversarial_rejections"] == 87
         assert st["smart_contracts"]["v17_vm_proofs_passed"] == "144/144"
         assert st["smart_contracts"]["v17_adversarial_rejections"] == 100
-        assert st["smart_contracts"]["total_ergo6_vm_proofs"] == "648/648"
+        assert st["smart_contracts"]["total_ergo6_vm_proofs"] == "696/696"
 
         nft_hex = "c1" * 32
         gen_c = post("/bank/mainnet/hot-sign/v16-genesis-commitment", {"vault_nft_id": nft_hex})

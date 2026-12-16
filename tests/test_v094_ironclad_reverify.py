@@ -63,13 +63,13 @@ CONTRACTS_DIR = REPO_ROOT / "contracts"
 
 def test_new01_v14b_vm_proofs_and_dry_run_reclaim_upgrade_script(tmp_path: pathlib.Path) -> None:
     proofs = json.loads((CONTRACTS_DIR / "V14B_BOUNTY_VM_PROOFS.json").read_text(encoding="utf-8"))
-    assert proofs["cases_passed"] == 17 and proofs["cases_total"] == 17
-    assert proofs["adversarial_rejections"] == 12
-    assert proofs["ergo_tree_bytes"] == 1087
+    assert proofs["cases_passed"] == 53 and proofs["cases_total"] == 53
+    assert proofs["adversarial_rejections"] == 37
+    assert proofs["ergo_tree_bytes"] == 1166
     names = {r["case"]: r["passed"] for r in proofs["cases"]}
-    assert names["adv10_new01_action3_divert_out2_to_attacker_rejected"] is True
-    assert names["adv11_new01_action3_excessive_fee_ratio_siphon_rejected"] is True
-    assert names["adv12_new01_action3_partial_chained_sweep_rejected"] is True
+    assert names["adv_action3_wrong_treasury_rejected"] is True
+    assert names["adv_action3_repeated_continuation_siphon_rejected"] is True
+    assert names["adv_action3_fee_over_1100000_rejected"] is True
 
     # Verify dry-run Action 2 reclaim & upgrade plans offline (NEVER broadcasts!)
     client = ErgoMainnetClient(primary_url="", secondary_url="", explorer_api_url="")
@@ -83,7 +83,7 @@ def test_new01_v14b_vm_proofs_and_dry_run_reclaim_upgrade_script(tmp_path: pathl
     assert plans["dry_run"] is True and plans["broadcast_executed"] is False
     assert plans["source_box"]["box_id"] == LIVE_LEGACY_V14B_BOX_ID
     assert plans["source_box"]["legacy_ergo_tree_blake2b256"] == LEGACY_V092_V14B_BOUNTY_TREE_HASH
-    assert plans["target_v094_v14b_covenant"]["ergo_tree_bytes"] == 1087
+    assert plans["target_v094_v14b_covenant"]["ergo_tree_bytes"] == 1166
     assert plans["plan_reclaim_to_treasury"]["treasury_payout_nanoerg"] == 3_400_000
     assert plans["plan_reclaim_to_treasury"]["unsigned_tx"]["outputs"][0]["ergoTree"] == OWNER_TREASURY_ERGO_TREE_HEX
     assert plans["plan_upgrade_to_hardened_v14b"]["hardened_v14b_reserve_nanoerg"] == 3_400_000
@@ -115,7 +115,7 @@ def test_t1_03_t2_01_and_v18_hardened_vm_proof_ledgers() -> None:
     assert any(r["case"] == "v14_t2_01_reject_multi_op_return_15x_replay" and r["passed"] for r in v14["cases"])
 
     v15 = json.loads((CONTRACTS_DIR / "V15_ZK_PRIVACY_VM_PROOFS.json").read_text(encoding="utf-8"))
-    assert v15["cases_passed"] == 17 and v15["cases_total"] == 17 and v15["adversarial_rejections"] == 10
+    assert v15["cases_passed"] == 20 and v15["cases_total"] == 20 and v15["adversarial_rejections"] == 13
     v15_names = {r["test"]: r["passed"] for r in v15["results"]}
     assert v15_names["v15_bill_adv_t1_03_tokenized_path0_token_leak_rejected"] is True
     assert v15_names["v15_bill_adv_t1_03_tokenized_path1_no_reclaim_rejected"] is True

@@ -69,21 +69,23 @@ def test_v12_contracts_vm_proofs_and_mainnet_genesis_bundle() -> None:
     assert res["v13_syndicate_pool_ergotree_bytes"] == 757
     assert res["v13_industrial_vm_proofs_passed"] == "15/15"
     assert res["v13_industrial_adversarial_rejections"] == 7
-    assert res["v14_btc_relay_ergotree_bytes"] == 2799
+    assert res["v14_btc_relay_ergotree_bytes"] == 2935
     assert res["v14_btc_bill_ergotree_bytes"] == 3212
-    assert res["v14_btc_spv_vm_proofs_passed"] == "77/77"
-    assert res["v14_btc_spv_adversarial_rejections"] == 57
+    assert res["v14_btc_spv_vm_proofs_passed"] == "86/86"
+    assert res["v14_btc_spv_adversarial_rejections"] == 62
     assert res["v15_dark_bill_ergotree_bytes"] == 1960
-    assert res["v15_solvency_vault_ergotree_bytes"] == 2091
-    assert res["v15_zk_privacy_vm_proofs_passed"] == "152/152"
-    assert res["v15_zk_privacy_adversarial_rejections"] == 107
+    assert res["v15_solvency_vault_ergotree_bytes"] == 2031
+    assert res["v15_zk_privacy_vm_proofs_passed"] == "155/155"
+    assert res["v15_zk_privacy_adversarial_rejections"] == 110
     assert res["v16_dark_bank_ergotree_bytes"] == 3182
     assert res["v16_dark_bank_vm_proofs_passed"] == "122/122"
-    assert res["v17_dark_bank_ergotree_bytes"] == 3857
+    assert res["v17_dark_bank_ergotree_bytes"] == 3425
     assert res["v17_batch_bill_ergotree_bytes"] == 1948
     assert res["v17_batch_btc_vm_proofs_passed"] == "144/144"
-    assert res["total_ergo6_vm_proofs_passed"] == "648/648"
+    assert res["total_ergo6_vm_proofs_passed"] == "696/696"
     assert res["all_covenants_within_4096_bytes"] is True
+    assert res["all_serialized_boxes_within_4096_bytes"] is True
+    assert res["max_serialized_box_bytes"] == 3889
 
     genesis = json.loads((ROOT / "contracts" / "V12_MAINNET_BANK_GENESIS.json").read_text(encoding="utf-8"))
     assert genesis["status"] == "STAGED_AWAITING_OWNER_COLD_KEY_FUNDING"
@@ -478,7 +480,7 @@ def test_ergo_mainnet_p2pk_decoder_genesis_builder_watchdog_and_endpoints(tmp_pa
         # 9. Schnorr-signed Public Proof-of-Reserves (`GET /bank/reserves.json`)
         st_res, por = _http_json(f"{base}/bank/reserves.json")
         assert st_res == 200 and por["ok"] is True
-        assert por["attestation"]["ergo6_vm_proofs_total"] == 648
+        assert por["attestation"]["ergo6_vm_proofs_total"] == 696
         assert len(por["contracts"]) == 15
         assert "v14_bitcoin_header_relay" in por["contracts"]
         assert "v17_btc_spv_batch_dark_bank" in por["contracts"]

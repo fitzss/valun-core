@@ -105,10 +105,10 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 def test_t1_ironclad_138_vm_proofs_and_all_covenant_fixes_bundled() -> None:
     res = verify_bundled_contracts()
     assert res["ok"] is True
-    assert res["total_ergo6_vm_proofs_passed"] == "648/648"
-    assert res["total_adversarial_rejections"] == 420
-    assert res["v14_btc_spv_vm_proofs_passed"] == "77/77"
-    assert res["v15_zk_privacy_vm_proofs_passed"] == "152/152"
+    assert res["total_ergo6_vm_proofs_passed"] == "696/696"
+    assert res["total_adversarial_rejections"] == 453
+    assert res["v14_btc_spv_vm_proofs_passed"] == "86/86"
+    assert res["v15_zk_privacy_vm_proofs_passed"] == "155/155"
     assert res["v16_dark_bank_vm_proofs_passed"] == "122/122"
     assert res["v17_batch_btc_vm_proofs_passed"] == "144/144"
 
@@ -530,9 +530,9 @@ def test_t4_01_t4_02_t4_03_t4_04_t3_04_openapi_and_lockdowns(tmp_path: pathlib.P
         # Cold-Audit Gate 2: GET /bank/reserves.json has integer ergo6_vm_proofs_passed == 138
         with urllib.request.urlopen(f"{base}/bank/reserves.json", timeout=5) as resp:
             por = json.loads(resp.read().decode("utf-8"))
-        assert por["attestation"]["ergo6_vm_proofs_passed"] == 648
-        assert por["attestation"]["ergo6_vm_proofs_total"] == 648
-        assert por["attestation"]["adversarial_rejections"] == 420
+        assert por["attestation"]["ergo6_vm_proofs_passed"] == 696
+        assert por["attestation"]["ergo6_vm_proofs_total"] == 696
+        assert por["attestation"]["adversarial_rejections"] == 453
 
         # Lane 5: GET /openapi.json returns valid OpenAPI 3.1.0 JSON
         with urllib.request.urlopen(f"{base}/openapi.json", timeout=5) as resp:

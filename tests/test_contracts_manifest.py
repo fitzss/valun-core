@@ -6,6 +6,8 @@ import hashlib
 import json
 import pathlib
 
+from valun_core.ergo_tx import ERGO_MAX_BOX_BYTES, worst_case_covenant_box_bytes
+
 CONTRACTS_DIR = pathlib.Path(__file__).resolve().parent.parent / "contracts"
 MANIFEST_PATH = CONTRACTS_DIR / "COMPILED_MANIFEST.json"
 
@@ -19,11 +21,13 @@ EXPECTED_CONTRACTS = (
     "v13_work_escrow_bill.es",
     "v14_bitcoin_header_relay.es",
     "v14_btc_settled_real_bill.es",
+    "v14b_relay_tip_bounty.es",
     "v15_zk_dark_pool_bill.es",
     "v15_zk_solvency_vault.es",
     "v16_dark_pool_clearing_bank.es",
     "v17_batchable_dark_pool_bill.es",
     "v17_btc_spv_batch_dark_bank.es",
+    "v18_zk_cycle_netting.es",
     "v19_demo1_backed_redemption.es",
     "v19_demo3_customer_order.es",
     "v19_demo3_house_guarantee.es",
@@ -36,6 +40,7 @@ def test_compiled_ergo6_manifest_matches_all_sources_and_size_bounds() -> None:
     assert "6.0.8" in manifest["compiler"]
     assert manifest["network"] == "mainnet"
     contracts = manifest["contracts"]
+    assert len(contracts) == 19
 
     for name in EXPECTED_CONTRACTS:
         assert name in contracts, f"missing {name} in compiled manifest"
@@ -45,9 +50,14 @@ def test_compiled_ergo6_manifest_matches_all_sources_and_size_bounds() -> None:
         assert hashlib.sha256(src_bytes).hexdigest() == entry["source_sha256"]
         tree_bytes = bytes.fromhex(entry["ergo_tree_hex"])
         assert len(tree_bytes) == entry["ergo_tree_bytes"]
-        assert len(tree_bytes) > 0
+        assert 0 < len(tree_bytes) <= ERGO_MAX_BOX_BYTES, f"{name} ErgoTree exceeds MaxPropositionBytes (4096 B)"
         assert hashlib.blake2b(tree_bytes, digest_size=32).hexdigest() == entry["ergo_tree_blake2b256"]
         assert entry["p2s_address"]
+        # RC3 MaxBoxSize consensus gate: FULL serialized ErgoBox with worst-case registers/tokens <= 4,096 B!
+        box_bytes = worst_case_covenant_box_bytes(name, entry["ergo_tree_hex"])
+        assert box_bytes <= ERGO_MAX_BOX_BYTES, (
+            f"{name} worst-case serialized ErgoBox ({box_bytes} B) exceeds Ergo MaxBoxSize ({ERGO_MAX_BOX_BYTES} B)"
+        )
 
     # V03R K=16 anti-omission reserve must stay strictly under Smax = 3,072 bytes
     v03r = contracts["v03r_anti_omission_reserve.es"]
