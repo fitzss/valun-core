@@ -1,0 +1,2089 @@
+{
+  "action0_negative": {
+    "A": {
+      "api_cost": 19461,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": false
+    },
+    "B": {
+      "api_cost": 19461,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": false
+    },
+    "T": {
+      "api_cost": 19461,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": false
+    },
+    "bad_selector_sum": {
+      "api_cost": 15718,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "data_inputs": {
+      "api_cost": 190,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "digit4": {
+      "api_cost": 2139,
+      "input": 1,
+      "prover_rejected": true,
+      "reduced_false": false
+    },
+    "duplicate_selector": {
+      "api_cost": 15718,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "equal_dest_fresh_action0": {
+      "api_cost": 44947,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "equal_dest_local_action0": {
+      "api_cost": 272,
+      "input": 1,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "fee_register_limit": {
+      "api_cost": 196,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "floor_reconstruction": {
+      "api_cost": 18458,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "inflated": {
+      "api_cost": 19461,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": false
+    },
+    "k3_production": {
+      "api_cost": 288,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "k9_production": {
+      "api_cost": 288,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "matured_roll": {
+      "api_cost": 400,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "misindexed": {
+      "api_cost": 352,
+      "input": 1,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "missing_creditor": {
+      "api_cost": 2139,
+      "input": 1,
+      "prover_rejected": true,
+      "reduced_false": false
+    },
+    "missing_debtor": {
+      "api_cost": 2139,
+      "input": 1,
+      "prover_rejected": true,
+      "reduced_false": false
+    },
+    "open": {
+      "api_cost": 19461,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": false
+    },
+    "oversize_fee": {
+      "api_cost": 212,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "reused_R4": {
+      "api_cost": 13540,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "reused_R5": {
+      "api_cost": 8370,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "reused_R6": {
+      "api_cost": 14810,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "reused_R8": {
+      "api_cost": 14931,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "reused_R9": {
+      "api_cost": 7123,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "roll_floor_999": {
+      "api_cost": 403,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "short_digits": {
+      "api_cost": 529,
+      "input": 1,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "shortfall": {
+      "api_cost": 407,
+      "input": 1,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "token_burn": {
+      "api_cost": 417,
+      "input": 1,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "unapproved_sponsor": {
+      "api_cost": 193,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "underflow": {
+      "api_cost": 19461,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": false
+    },
+    "unexpected_action": {
+      "api_cost": 284,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "wrong_tree": {
+      "api_cost": 409,
+      "input": 1,
+      "prover_rejected": true,
+      "reduced_false": true
+    }
+  },
+  "action0_rejections": 33,
+  "action1": {
+    "close_shortfall": {
+      "api_cost": 302,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "close_token_retained": {
+      "api_cost": 306,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "collateral_low": {
+      "api_cost": 262,
+      "cor_nodes": 0,
+      "input": 0,
+      "parameters": {
+        "info": [
+          1,
+          999999,
+          1000
+        ]
+      },
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "floor_high": {
+      "api_cost": 267,
+      "cor_nodes": 0,
+      "input": 0,
+      "parameters": {
+        "info": [
+          1,
+          1500000,
+          4611686018427387904
+        ]
+      },
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "floor_negative": {
+      "api_cost": 265,
+      "cor_nodes": 0,
+      "input": 0,
+      "parameters": {
+        "info": [
+          1,
+          1500000,
+          -1
+        ]
+      },
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "maturity_high": {
+      "api_cost": 259,
+      "cor_nodes": 0,
+      "input": 0,
+      "parameters": {
+        "info": [
+          2147481488,
+          1500000,
+          1000
+        ]
+      },
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "maturity_zero": {
+      "api_cost": 257,
+      "cor_nodes": 0,
+      "input": 0,
+      "parameters": {
+        "info": [
+          0,
+          1500000,
+          1000
+        ]
+      },
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "v2_early_creditor": {
+      "api_cost": 322,
+      "cor_nodes": 0,
+      "input": 0,
+      "parameters": {
+        "info": [
+          2,
+          1500000,
+          1000
+        ]
+      },
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "v2_equal_creditor": {
+      "api_cost": 272,
+      "cor_nodes": 0,
+      "input": 0,
+      "parameters": {
+        "equal": true
+      },
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "v2_equal_joint": {
+      "api_cost": 272,
+      "cor_nodes": 0,
+      "input": 0,
+      "parameters": {
+        "equal": true,
+        "mode": "joint"
+      },
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "v2_grace": {
+      "all_inputs_verified": true,
+      "api_cost": 317,
+      "cor_nodes": 0,
+      "cycle_jit": 317,
+      "extension_bytes": [
+        4,
+        1
+      ],
+      "gate_accepted": true,
+      "headroom": 97962,
+      "height": 2161,
+      "input_box_bytes": [
+        2224,
+        76
+      ],
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        76,
+        145
+      ],
+      "parameters": {
+        "height": 2161,
+        "mode": "deb"
+      },
+      "proof_bytes": [
+        56,
+        56
+      ],
+      "reduction_costs": [
+        317,
+        5
+      ],
+      "stateful": true,
+      "stateful_cost": 15518,
+      "stateless": true,
+      "transaction_bytes": 342,
+      "unsigned_bytes": 230,
+      "verified_costs": [
+        715,
+        403
+      ],
+      "wire_roundtrip": true
+    },
+    "v2_grace_minus_one": {
+      "api_cost": 329,
+      "cor_nodes": 1,
+      "input": 0,
+      "parameters": {
+        "height": 2160,
+        "mode": "deb"
+      },
+      "prover_rejected": true
+    },
+    "v2_joint": {
+      "all_inputs_verified": true,
+      "api_cost": 329,
+      "cor_nodes": 1,
+      "cycle_jit": 329,
+      "extension_bytes": [
+        4,
+        1
+      ],
+      "gate_accepted": true,
+      "headroom": 97875,
+      "height": 1,
+      "input_box_bytes": [
+        2224,
+        75
+      ],
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        75,
+        144
+      ],
+      "parameters": {
+        "mode": "coop"
+      },
+      "proof_bytes": [
+        144,
+        56
+      ],
+      "reduction_costs": [
+        329,
+        5
+      ],
+      "stateful": true,
+      "stateful_cost": 16329,
+      "stateless": true,
+      "transaction_bytes": 429,
+      "unsigned_bytes": 228,
+      "verified_costs": [
+        1526,
+        403
+      ],
+      "wire_roundtrip": true
+    },
+    "v2_latest_grace": {
+      "all_inputs_verified": true,
+      "api_cost": 317,
+      "cor_nodes": 0,
+      "cycle_jit": 317,
+      "extension_bytes": [
+        4,
+        1
+      ],
+      "gate_accepted": true,
+      "headroom": 97956,
+      "height": 2147483647,
+      "input_box_bytes": [
+        2226,
+        79
+      ],
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        79,
+        148
+      ],
+      "parameters": {
+        "height": 2147483647,
+        "info": [
+          2147481487,
+          1000000,
+          0
+        ],
+        "mode": "deb"
+      },
+      "proof_bytes": [
+        56,
+        56
+      ],
+      "reduction_costs": [
+        317,
+        5
+      ],
+      "stateful": true,
+      "stateful_cost": 15518,
+      "stateless": true,
+      "transaction_bytes": 348,
+      "unsigned_bytes": 236,
+      "verified_costs": [
+        715,
+        403
+      ],
+      "wire_roundtrip": true
+    },
+    "v2_mature_creditor": {
+      "all_inputs_verified": true,
+      "api_cost": 1959,
+      "cor_nodes": 96,
+      "cycle_jit": 1959,
+      "extension_bytes": [
+        1063,
+        1
+      ],
+      "gate_accepted": true,
+      "headroom": 90504,
+      "height": 1,
+      "input_box_bytes": [
+        2224,
+        75
+      ],
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        75,
+        144
+      ],
+      "parameters": {},
+      "proof_bytes": [
+        6456,
+        56
+      ],
+      "reduction_costs": [
+        1959,
+        5
+      ],
+      "stateful": true,
+      "stateful_cost": 68296,
+      "stateless": true,
+      "transaction_bytes": 7800,
+      "unsigned_bytes": 1287,
+      "verified_costs": [
+        53493,
+        403
+      ],
+      "wire_roundtrip": true
+    },
+    "v2_mature_max": {
+      "all_inputs_verified": true,
+      "api_cost": 1959,
+      "cor_nodes": 96,
+      "cycle_jit": 1959,
+      "extension_bytes": [
+        1063,
+        1
+      ],
+      "gate_accepted": true,
+      "headroom": 90504,
+      "height": 1,
+      "input_box_bytes": [
+        2224,
+        75
+      ],
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        75,
+        144
+      ],
+      "parameters": {
+        "amount": 18446744073709551615
+      },
+      "proof_bytes": [
+        6456,
+        56
+      ],
+      "reduction_costs": [
+        1959,
+        5
+      ],
+      "stateful": true,
+      "stateful_cost": 68296,
+      "stateless": true,
+      "transaction_bytes": 7800,
+      "unsigned_bytes": 1287,
+      "verified_costs": [
+        53493,
+        403
+      ],
+      "wire_roundtrip": true
+    },
+    "v2_positive_opening": {
+      "api_cost": 329,
+      "cor_nodes": 1,
+      "input": 0,
+      "parameters": {
+        "mode": "zero"
+      },
+      "prover_rejected": true
+    },
+    "v2_zero_creditor": {
+      "api_cost": 955,
+      "cor_nodes": 0,
+      "input": 0,
+      "parameters": {
+        "amount": 0
+      },
+      "prover_rejected": true,
+      "reduced_false": true
+    },
+    "v2_zero_debtor": {
+      "all_inputs_verified": true,
+      "api_cost": 329,
+      "cor_nodes": 1,
+      "cycle_jit": 329,
+      "extension_bytes": [
+        4,
+        1
+      ],
+      "gate_accepted": true,
+      "headroom": 97875,
+      "height": 1,
+      "input_box_bytes": [
+        2224,
+        75
+      ],
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        75,
+        144
+      ],
+      "parameters": {
+        "amount": 0,
+        "mode": "zero"
+      },
+      "proof_bytes": [
+        144,
+        56
+      ],
+      "reduction_costs": [
+        329,
+        5
+      ],
+      "stateful": true,
+      "stateful_cost": 16329,
+      "stateless": true,
+      "transaction_bytes": 429,
+      "unsigned_bytes": 228,
+      "verified_costs": [
+        1526,
+        403
+      ],
+      "wire_roundtrip": true
+    },
+    "wrong_destination": {
+      "api_cost": 316,
+      "input": 0,
+      "prover_rejected": true,
+      "reduced_false": true
+    }
+  },
+  "action1_rejections": 14,
+  "adversarial_rejections": 47,
+  "block_version": 4,
+  "cases_passed": 63,
+  "cases_total": 63,
+  "compiler": "ergo-6.0.8.jar",
+  "ergo_tree_blake2b256": "66c02bca15c07b1862eda6ff04feb6e377cbd46377e3d19825392f3b593a5369",
+  "ergo_tree_bytes": 1808,
+  "ergo_tree_hex": "198d0e6e040204020400044204420484010e21034afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53044004020440040001010100010004000448040004060e030008cd04d6010400040c0e060008980203cd044e02cd04920102cd040004e60104000e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375058092f4010e20c8fb0c9437024a308bcefcfca52267c289d538df5a5ed1500634b313a71d08220502040601000400040204040400044004400480010500059edeffff0f0580897a050005feffffffffffffff7f0480010100020004080410040204000400040005d00f040604060484010484010480010480010100040204020400040004000442044204840104000440044004800104000440044004800105020520058004058040058080080580808001058080801005808080800204000400040001000101010004000400040204020404040402010402040404000400010005e02101000100d810d60199b1a47300d602b2a4720100d603c27202d604b17203d605b1a5d606b2a5997205730100d607db6308a7d608e4c6a70711d609e4c6a7080ed60ae4e30002d60bc2a7d60ce4c6a7040ed60dcdeeb4720c73027303d60ecdeeb4720c73047305d60fee7306d610d901104f13d801d6128c7210019593b1721273079593b0b4721273087309b27212730a00d901135bd802d6158c721301d616a072157215a0a0721672168c7213028c721002b07212d1730bd901134407d803d6158c721302d616a07215720fd617a07216720fea028c721301eb02eb02eb02cd7215cd7216cd7217cda07217720fd1730cd1730d95ececefededededededed93b1db63087202730e95937204730f93b47203731073117312ededed937204731393b4720373147315731693b27203731700731893b27203731900731a93b1db6501fe731b90b1c47206731c93b1db63087206731d93cbc27206731e93c17206c1720290c17206731f94720783014d0e86027320732194b172087322d17323d805d611b27208732400d612b27208732500d613b27208732600d614b4720973277328d615b472097329732a95efedededededed917211732b907211732c927212732d927213732e907213732f93b1720973309472147215d1733195eded93720a7332ec937201733393720173349372059a72017335d806d616b4a473367201d617e4e30104d618b4a573377201d619b27218721700d61ae4c6a70913d61bdb0c0e721695efededededededededededededededed93c5b27216721700c5a7af7216d9011c6393c2721c720b93e4c6b27216733800071172089172117ea305927213733993c1a7721293c17219721293c27219720b93db63087219720793e4c672190711720893b1721a733a93b1e4c672190913733b93b1720c733c93b1e4c67219040e733d93b1e4c67219060e733e93b1e4c67219080e733fd17340d801d61cea02ea02ea02720d720ecda0b2721a734100db0705b2e4c6b272169e9a721773427201000913734300da7210018602e4e30413e4c672190507959472177344721cd807d61db372167218d61edc0c0f721d01d9011e63b3e4c6721e0913830107e4c6721e0507d61fdc0c0f721d01d9011f63d801d621e4c6721f040e83020eb4722173457346b4722173477348d620dc0c0f721d01d9012063d802d622e4c67220060ed623e4c67220080e83040eb472227349734ab47222734b734cb47223734d734eb47223734f7350d621e4e30313d622ad721bd90122049f720f7eb28308057351735273537354735573567357735872220006d623e4e3020795ececefededafdb0c0e721ed901240493dc0c1a721e02b2721e72240073597224afdb0c0e721fd9012404d801d626b2721f722400ed93dc0c1a721f027226735a722493db0702ee72267226afdb0c0e7220d901240493dc0c1a722002b27220722400735b722494b17221720194b0721b720fd901244304d801d6268c722402a0a08c722401b27221722600b27222722600720fd1735cea02ea02721cda7210018602e4e30513a072239f720f7e721306b0721bd1735dd901244404d803d6268c722402d627b27216722600d628e4c672270913ea028c722401b0721bd1735ed901294404d803d62b8c722902d62cb27218722b00d62de4c6722c0913eb028c722901ea02ea02ea02ea02cda0b27221722600b27222722b00cda0a0e4c672270507db07057223db0705e4c6722c0507cda0b27228735f00db0705b2722d736000cda0b27228736100db0705b2722d736200cda0b27228736300db0705b2722d73640095eded93720a736593720173669372057367d802d616b2a5736800d617cbc2721695ec94c17216c1a794b1db630872167369d1736a9593721772149592997ea305736b7211720dea02720deb02720ecde4c6a7050795ed9372177215927ea3057211ea02720eda7210018602e4e30413a0e4c6a70507720fd1736cd1736d",
+  "jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
+  "jni_signed_wire": {
+    "k4_control": {
+      "all_inputs_verified": true,
+      "canonical_extensions": true,
+      "components": {
+        "bill_candidates": 8652,
+        "counts_and_dictionary": 36,
+        "extensions": 5494,
+        "fee_candidate": 111,
+        "input_ids": 160,
+        "proof_lengths": 9,
+        "proofs": 35384
+      },
+      "creation_height_bytes": 1,
+      "cycle_jit": 25878,
+      "extension_bytes": [
+        2295,
+        1066,
+        1066,
+        1066,
+        1
+      ],
+      "extra_extension_bytes": 0,
+      "gate_accepted": true,
+      "headroom": 48458,
+      "height": 1,
+      "input_box_bytes": [
+        2227,
+        2227,
+        2227,
+        2227,
+        75
+      ],
+      "k": 4,
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        2227,
+        2227,
+        2227,
+        2227,
+        144
+      ],
+      "proof_bytes": [
+        15768,
+        6520,
+        6520,
+        6520,
+        56
+      ],
+      "r7_bytes": 12,
+      "reduction_costs": [
+        19461,
+        2139,
+        2139,
+        2139,
+        5
+      ],
+      "sponsor": "p2pk",
+      "stateful": true,
+      "stateful_cost": 340209,
+      "stateless": true,
+      "transaction_bytes": 49846,
+      "unsigned_bytes": 14458,
+      "value_bytes": 3,
+      "verified_costs": [
+        154890,
+        54472,
+        54472,
+        54472,
+        403
+      ],
+      "wire_roundtrip": true
+    },
+    "max_p2pk": {
+      "all_inputs_verified": true,
+      "canonical_extensions": true,
+      "components": {
+        "bill_candidates": 17488,
+        "counts_and_dictionary": 36,
+        "extensions": 9890,
+        "fee_candidate": 115,
+        "input_ids": 288,
+        "proof_lengths": 18,
+        "proofs": 70200
+      },
+      "creation_height_bytes": 5,
+      "cycle_jit": 75113,
+      "extension_bytes": [
+        2427,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1
+      ],
+      "extra_extension_bytes": 0,
+      "gate_accepted": true,
+      "headroom": 269,
+      "height": 2147481486,
+      "input_box_bytes": [
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        79
+      ],
+      "k": 8,
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        148
+      ],
+      "proof_bytes": [
+        24504,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        56
+      ],
+      "r7_bytes": 25,
+      "reduction_costs": [
+        59937,
+        2168,
+        2168,
+        2168,
+        2168,
+        2168,
+        2168,
+        2168,
+        5
+      ],
+      "sponsor": "p2pk",
+      "stateful": true,
+      "stateful_cost": 703856,
+      "stateless": true,
+      "transaction_bytes": 98035,
+      "unsigned_bytes": 27826,
+      "value_bytes": 9,
+      "verified_costs": [
+        291246,
+        54501,
+        54501,
+        54501,
+        54501,
+        54501,
+        54501,
+        54501,
+        403
+      ],
+      "wire_roundtrip": true
+    },
+    "max_threshold": {
+      "all_inputs_verified": true,
+      "canonical_extensions": true,
+      "components": {
+        "bill_candidates": 17488,
+        "counts_and_dictionary": 36,
+        "extensions": 9890,
+        "fee_candidate": 115,
+        "input_ids": 288,
+        "proof_lengths": 19,
+        "proofs": 70288
+      },
+      "creation_height_bytes": 5,
+      "cycle_jit": 75233,
+      "extension_bytes": [
+        2427,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1
+      ],
+      "extra_extension_bytes": 0,
+      "gate_accepted": true,
+      "headroom": 180,
+      "height": 2147481486,
+      "input_box_bytes": [
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        150
+      ],
+      "k": 8,
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        148
+      ],
+      "proof_bytes": [
+        24504,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        144
+      ],
+      "r7_bytes": 25,
+      "reduction_costs": [
+        59952,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        5
+      ],
+      "sponsor": "2-of-3",
+      "stateful": true,
+      "stateful_cost": 704777,
+      "stateless": true,
+      "transaction_bytes": 98124,
+      "unsigned_bytes": 27826,
+      "value_bytes": 9,
+      "verified_costs": [
+        291261,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        1204
+      ],
+      "wire_roundtrip": true
+    },
+    "one_over_relay": {
+      "all_inputs_verified": true,
+      "canonical_extensions": false,
+      "components": {
+        "bill_candidates": 17488,
+        "counts_and_dictionary": 36,
+        "extensions": 10071,
+        "fee_candidate": 115,
+        "input_ids": 288,
+        "proof_lengths": 19,
+        "proofs": 70288
+      },
+      "creation_height_bytes": 5,
+      "cycle_jit": 75233,
+      "extension_bytes": [
+        2427,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        182
+      ],
+      "extra_extension_bytes": 181,
+      "gate_accepted": false,
+      "gate_error": "expected nonempty signed bytes within the wire limit",
+      "headroom": -1,
+      "height": 2147481486,
+      "input_box_bytes": [
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        150
+      ],
+      "k": 8,
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        148
+      ],
+      "proof_bytes": [
+        24504,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        144
+      ],
+      "r7_bytes": 25,
+      "reduction_costs": [
+        59952,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        5
+      ],
+      "sponsor": "2-of-3",
+      "stateful": true,
+      "stateful_cost": 704777,
+      "stateless": true,
+      "transaction_bytes": 98305,
+      "unsigned_bytes": 28007,
+      "value_bytes": 9,
+      "verified_costs": [
+        291261,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        1204
+      ],
+      "wire_roundtrip": true
+    },
+    "padded": {
+      "2": {
+        "all_inputs_verified": true,
+        "canonical_extensions": true,
+        "components": {
+          "bill_candidates": 17304,
+          "counts_and_dictionary": 36,
+          "extensions": 9890,
+          "fee_candidate": 111,
+          "input_ids": 288,
+          "proof_lengths": 18,
+          "proofs": 70200
+        },
+        "covers": 6,
+        "creation_height_bytes": 1,
+        "cycle_jit": 75113,
+        "distinct": [
+          32,
+          64,
+          64
+        ],
+        "extension_bytes": [
+          2427,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1
+        ],
+        "extra_extension_bytes": 0,
+        "gate_accepted": true,
+        "headroom": 457,
+        "height": 1,
+        "input_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          75
+        ],
+        "k": 8,
+        "message_roundtrip": true,
+        "net": {
+          "after": [
+            18446744073709251615,
+            -18446744073709251615
+          ],
+          "before": [
+            18446744073709251615,
+            -18446744073709251615
+          ]
+        },
+        "output_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          144
+        ],
+        "proof_bytes": [
+          24504,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          56
+        ],
+        "r7_bytes": 12,
+        "real": 2,
+        "reduction_costs": [
+          59937,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          5
+        ],
+        "sponsor": "p2pk",
+        "stateful": true,
+        "stateful_cost": 703856,
+        "stateless": true,
+        "transaction_bytes": 97847,
+        "unsigned_bytes": 27638,
+        "value_bytes": 3,
+        "verified_costs": [
+          291246,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          403
+        ],
+        "wire_roundtrip": true
+      },
+      "3": {
+        "all_inputs_verified": true,
+        "canonical_extensions": true,
+        "components": {
+          "bill_candidates": 17304,
+          "counts_and_dictionary": 36,
+          "extensions": 9890,
+          "fee_candidate": 111,
+          "input_ids": 288,
+          "proof_lengths": 18,
+          "proofs": 70200
+        },
+        "covers": 5,
+        "creation_height_bytes": 1,
+        "cycle_jit": 75113,
+        "distinct": [
+          32,
+          64,
+          64
+        ],
+        "extension_bytes": [
+          2427,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1
+        ],
+        "extra_extension_bytes": 0,
+        "gate_accepted": true,
+        "headroom": 457,
+        "height": 1,
+        "input_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          75
+        ],
+        "k": 8,
+        "message_roundtrip": true,
+        "net": {
+          "after": [
+            18446744073709251615,
+            -500000,
+            -18446744073708751615
+          ],
+          "before": [
+            18446744073709251615,
+            -500000,
+            -18446744073708751615
+          ]
+        },
+        "output_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          144
+        ],
+        "proof_bytes": [
+          24504,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          56
+        ],
+        "r7_bytes": 12,
+        "real": 3,
+        "reduction_costs": [
+          59937,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          5
+        ],
+        "sponsor": "p2pk",
+        "stateful": true,
+        "stateful_cost": 703856,
+        "stateless": true,
+        "transaction_bytes": 97847,
+        "unsigned_bytes": 27638,
+        "value_bytes": 3,
+        "verified_costs": [
+          291246,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          403
+        ],
+        "wire_roundtrip": true
+      },
+      "4": {
+        "all_inputs_verified": true,
+        "canonical_extensions": true,
+        "components": {
+          "bill_candidates": 17304,
+          "counts_and_dictionary": 36,
+          "extensions": 9890,
+          "fee_candidate": 111,
+          "input_ids": 288,
+          "proof_lengths": 18,
+          "proofs": 70200
+        },
+        "covers": 4,
+        "creation_height_bytes": 1,
+        "cycle_jit": 75113,
+        "distinct": [
+          32,
+          64,
+          64
+        ],
+        "extension_bytes": [
+          2427,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1
+        ],
+        "extra_extension_bytes": 0,
+        "gate_accepted": true,
+        "headroom": 457,
+        "height": 1,
+        "input_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          75
+        ],
+        "k": 8,
+        "message_roundtrip": true,
+        "net": {
+          "after": [
+            18446744073709251615,
+            -500000,
+            -500000,
+            -18446744073708251615
+          ],
+          "before": [
+            18446744073709251615,
+            -500000,
+            -500000,
+            -18446744073708251615
+          ]
+        },
+        "output_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          144
+        ],
+        "proof_bytes": [
+          24504,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          56
+        ],
+        "r7_bytes": 12,
+        "real": 4,
+        "reduction_costs": [
+          59937,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          5
+        ],
+        "sponsor": "p2pk",
+        "stateful": true,
+        "stateful_cost": 703856,
+        "stateless": true,
+        "transaction_bytes": 97847,
+        "unsigned_bytes": 27638,
+        "value_bytes": 3,
+        "verified_costs": [
+          291246,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          403
+        ],
+        "wire_roundtrip": true
+      },
+      "5": {
+        "all_inputs_verified": true,
+        "canonical_extensions": true,
+        "components": {
+          "bill_candidates": 17304,
+          "counts_and_dictionary": 36,
+          "extensions": 9890,
+          "fee_candidate": 111,
+          "input_ids": 288,
+          "proof_lengths": 18,
+          "proofs": 70200
+        },
+        "covers": 3,
+        "creation_height_bytes": 1,
+        "cycle_jit": 75113,
+        "distinct": [
+          32,
+          64,
+          64
+        ],
+        "extension_bytes": [
+          2427,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1
+        ],
+        "extra_extension_bytes": 0,
+        "gate_accepted": true,
+        "headroom": 457,
+        "height": 1,
+        "input_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          75
+        ],
+        "k": 8,
+        "message_roundtrip": true,
+        "net": {
+          "after": [
+            18446744073709251615,
+            -500000,
+            -500000,
+            -500000,
+            -18446744073707751615
+          ],
+          "before": [
+            18446744073709251615,
+            -500000,
+            -500000,
+            -500000,
+            -18446744073707751615
+          ]
+        },
+        "output_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          144
+        ],
+        "proof_bytes": [
+          24504,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          56
+        ],
+        "r7_bytes": 12,
+        "real": 5,
+        "reduction_costs": [
+          59937,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          5
+        ],
+        "sponsor": "p2pk",
+        "stateful": true,
+        "stateful_cost": 703856,
+        "stateless": true,
+        "transaction_bytes": 97847,
+        "unsigned_bytes": 27638,
+        "value_bytes": 3,
+        "verified_costs": [
+          291246,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          403
+        ],
+        "wire_roundtrip": true
+      },
+      "6": {
+        "all_inputs_verified": true,
+        "canonical_extensions": true,
+        "components": {
+          "bill_candidates": 17304,
+          "counts_and_dictionary": 36,
+          "extensions": 9890,
+          "fee_candidate": 111,
+          "input_ids": 288,
+          "proof_lengths": 18,
+          "proofs": 70200
+        },
+        "covers": 2,
+        "creation_height_bytes": 1,
+        "cycle_jit": 75113,
+        "distinct": [
+          32,
+          64,
+          64
+        ],
+        "extension_bytes": [
+          2427,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1
+        ],
+        "extra_extension_bytes": 0,
+        "gate_accepted": true,
+        "headroom": 457,
+        "height": 1,
+        "input_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          75
+        ],
+        "k": 8,
+        "message_roundtrip": true,
+        "net": {
+          "after": [
+            18446744073709251615,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -18446744073707251615
+          ],
+          "before": [
+            18446744073709251615,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -18446744073707251615
+          ]
+        },
+        "output_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          144
+        ],
+        "proof_bytes": [
+          24504,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          56
+        ],
+        "r7_bytes": 12,
+        "real": 6,
+        "reduction_costs": [
+          59937,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          5
+        ],
+        "sponsor": "p2pk",
+        "stateful": true,
+        "stateful_cost": 703856,
+        "stateless": true,
+        "transaction_bytes": 97847,
+        "unsigned_bytes": 27638,
+        "value_bytes": 3,
+        "verified_costs": [
+          291246,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          403
+        ],
+        "wire_roundtrip": true
+      },
+      "7": {
+        "all_inputs_verified": true,
+        "canonical_extensions": true,
+        "components": {
+          "bill_candidates": 17304,
+          "counts_and_dictionary": 36,
+          "extensions": 9890,
+          "fee_candidate": 111,
+          "input_ids": 288,
+          "proof_lengths": 18,
+          "proofs": 70200
+        },
+        "covers": 1,
+        "creation_height_bytes": 1,
+        "cycle_jit": 75113,
+        "distinct": [
+          32,
+          64,
+          64
+        ],
+        "extension_bytes": [
+          2427,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1
+        ],
+        "extra_extension_bytes": 0,
+        "gate_accepted": true,
+        "headroom": 457,
+        "height": 1,
+        "input_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          75
+        ],
+        "k": 8,
+        "message_roundtrip": true,
+        "net": {
+          "after": [
+            18446744073709251615,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -18446744073706751615
+          ],
+          "before": [
+            18446744073709251615,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -18446744073706751615
+          ]
+        },
+        "output_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          144
+        ],
+        "proof_bytes": [
+          24504,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          56
+        ],
+        "r7_bytes": 12,
+        "real": 7,
+        "reduction_costs": [
+          59937,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          5
+        ],
+        "sponsor": "p2pk",
+        "stateful": true,
+        "stateful_cost": 703856,
+        "stateless": true,
+        "transaction_bytes": 97847,
+        "unsigned_bytes": 27638,
+        "value_bytes": 3,
+        "verified_costs": [
+          291246,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          403
+        ],
+        "wire_roundtrip": true
+      },
+      "8": {
+        "all_inputs_verified": true,
+        "canonical_extensions": true,
+        "components": {
+          "bill_candidates": 17304,
+          "counts_and_dictionary": 36,
+          "extensions": 9890,
+          "fee_candidate": 111,
+          "input_ids": 288,
+          "proof_lengths": 18,
+          "proofs": 70200
+        },
+        "covers": 0,
+        "creation_height_bytes": 1,
+        "cycle_jit": 75113,
+        "distinct": [
+          32,
+          64,
+          64
+        ],
+        "extension_bytes": [
+          2427,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1066,
+          1
+        ],
+        "extra_extension_bytes": 0,
+        "gate_accepted": true,
+        "headroom": 457,
+        "height": 1,
+        "input_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          75
+        ],
+        "k": 8,
+        "message_roundtrip": true,
+        "net": {
+          "after": [
+            18446744073709251615,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -18446744073706251615
+          ],
+          "before": [
+            18446744073709251615,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -500000,
+            -18446744073706251615
+          ]
+        },
+        "output_box_bytes": [
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          2227,
+          144
+        ],
+        "proof_bytes": [
+          24504,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          6520,
+          56
+        ],
+        "r7_bytes": 12,
+        "real": 8,
+        "reduction_costs": [
+          59937,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          2168,
+          5
+        ],
+        "sponsor": "p2pk",
+        "stateful": true,
+        "stateful_cost": 703856,
+        "stateless": true,
+        "transaction_bytes": 97847,
+        "unsigned_bytes": 27638,
+        "value_bytes": 3,
+        "verified_costs": [
+          291246,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          54501,
+          403
+        ],
+        "wire_roundtrip": true
+      }
+    },
+    "unused_bill": {
+      "all_inputs_verified": true,
+      "canonical_extensions": false,
+      "components": {
+        "bill_candidates": 17488,
+        "counts_and_dictionary": 36,
+        "extensions": 9894,
+        "fee_candidate": 115,
+        "input_ids": 288,
+        "proof_lengths": 19,
+        "proofs": 70288
+      },
+      "creation_height_bytes": 5,
+      "cycle_jit": 75233,
+      "extension_bytes": [
+        2427,
+        1070,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1
+      ],
+      "extra_extension_bytes": 4,
+      "gate_accepted": false,
+      "gate_error": "unexpected extension count",
+      "headroom": 176,
+      "height": 2147481486,
+      "input_box_bytes": [
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        150
+      ],
+      "k": 8,
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        148
+      ],
+      "proof_bytes": [
+        24504,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        144
+      ],
+      "r7_bytes": 25,
+      "reduction_costs": [
+        59952,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        5
+      ],
+      "sponsor": "2-of-3",
+      "stateful": true,
+      "stateful_cost": 704777,
+      "stateless": true,
+      "transaction_bytes": 98128,
+      "unsigned_bytes": 27830,
+      "value_bytes": 9,
+      "verified_costs": [
+        291261,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        1204
+      ],
+      "wire_roundtrip": true
+    },
+    "unused_close_range": {
+      "all_inputs_verified": true,
+      "cycle_jit": 329,
+      "extension_bytes": [
+        1063,
+        1
+      ],
+      "gate_accepted": false,
+      "gate_error": "unexpected extension count",
+      "headroom": 96816,
+      "height": 1,
+      "input_box_bytes": [
+        2224,
+        75
+      ],
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        75,
+        144
+      ],
+      "proof_bytes": [
+        144,
+        56
+      ],
+      "reduction_costs": [
+        329,
+        5
+      ],
+      "stateful": true,
+      "stateful_cost": 16329,
+      "stateless": true,
+      "transaction_bytes": 1488,
+      "unsigned_bytes": 1287,
+      "verified_costs": [
+        1526,
+        403
+      ],
+      "wire_roundtrip": true
+    },
+    "unused_sponsor": {
+      "all_inputs_verified": true,
+      "canonical_extensions": false,
+      "components": {
+        "bill_candidates": 17488,
+        "counts_and_dictionary": 36,
+        "extensions": 9894,
+        "fee_candidate": 115,
+        "input_ids": 288,
+        "proof_lengths": 19,
+        "proofs": 70288
+      },
+      "creation_height_bytes": 5,
+      "cycle_jit": 75233,
+      "extension_bytes": [
+        2427,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        1066,
+        5
+      ],
+      "extra_extension_bytes": 4,
+      "gate_accepted": false,
+      "gate_error": "unexpected sponsor extension",
+      "headroom": 176,
+      "height": 2147481486,
+      "input_box_bytes": [
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        150
+      ],
+      "k": 8,
+      "message_roundtrip": true,
+      "output_box_bytes": [
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        2250,
+        148
+      ],
+      "proof_bytes": [
+        24504,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        6520,
+        144
+      ],
+      "r7_bytes": 25,
+      "reduction_costs": [
+        59952,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        2183,
+        5
+      ],
+      "sponsor": "2-of-3",
+      "stateful": true,
+      "stateful_cost": 704777,
+      "stateless": true,
+      "transaction_bytes": 98128,
+      "unsigned_bytes": 27830,
+      "value_bytes": 9,
+      "verified_costs": [
+        291261,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        54516,
+        1204
+      ],
+      "wire_roundtrip": true
+    }
+  },
+  "limits": {
+    "max_block_bytes": 524288,
+    "max_block_cost": 1000000,
+    "max_box_bytes": 4096,
+    "max_proposition_bytes": 4096,
+    "max_transaction_bytes": 98304,
+    "max_transaction_cost": 4900000
+  },
+  "offline": true,
+  "peers": 0,
+  "ports": [
+    19072,
+    19052
+  ],
+  "positive_cases": 16,
+  "schema": "valun-v182-zk-shuffle-vm/1",
+  "script_version": 3,
+  "source_sha256": "3cc1ca9f28e3b4c855f633daa631b5c11c90b5cab0d8a8f77173ee540aeb5a4f",
+  "stress": {
+    "api_cost": 11,
+    "full_box_bytes": 2253,
+    "height": 2147481486,
+    "index": 32767
+  },
+  "tree_version": 1,
+  "wire_gate_rejections": 4,
+  "worst_case_serialized_box_bytes": 2253
+}
