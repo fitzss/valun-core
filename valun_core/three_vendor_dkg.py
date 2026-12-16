@@ -69,8 +69,8 @@ ISS = "https://confidentialcomputing.googleapis.com"
 AUD = "https://enclave.valun.tech/dkg/1"
 HEADER: dict[str, str] = {"alg": "RS256", "kid": "offline-google", "typ": "JWT"}
 
-RELEASE_PUBLIC = "5dac36305d204d254d8f34e998fc51f17bf26edbbb4f374cb60d5b4b2870a968"
-REVISION = "774b4c2eed0d932bcfac85b85c15c45a3d2a59c2"
+RELEASE_PUBLIC = "9c35ba2586cdfab34ecd2ce7acc6558f22ed94ffe629fccdde328e789fa708af"
+REVISION = "767e817c8f5c63ab7b525fe21e424d7675f5f2e9"
 INPUTS: tuple[str, ...] = (
     "enclave/Dockerfile.enclave",
     "enclave/build_reproducible.sh",
