@@ -1,0 +1,338 @@
+(* Wave 3 / v1.0. Public network, public aggregation and a pinned roster.
+   Precise inputs give a single continuation to each fresh L1 parent. *)
+set preciseActions = false.
+(* Order clause resolution by size, including ledger certificates. This
+   changes scheduling only. There is no depth or session bound. *)
+set selFun = NounifsetMaxsize.
+set traceDisplay = short.
+free c: channel.
+const D2,D3,V20_ISSUE,STATE_RECEIPT,V18_CYCLE: bitstring.
+fun pk(bitstring): bitstring.
+fun pk_group(bitstring,bitstring,bitstring): bitstring.
+fun partial(bitstring,bitstring,bitstring,bitstring,bitstring): bitstring.
+fun agg12(bitstring,bitstring): bitstring.
+fun agg13(bitstring,bitstring): bitstring.
+fun agg23(bitstring,bitstring): bitstring.
+reduc forall s1:bitstring,s2:bitstring,s3:bitstring,i:bitstring,r:bitstring,p:bitstring,m:bitstring;
+  verify_frost(agg12(partial(s1,i,r,p,m),partial(s2,i,r,p,m)),i,r,p,m,pk_group(s1,s2,s3)) = true;
+      forall s1:bitstring,s2:bitstring,s3:bitstring,i:bitstring,r:bitstring,p:bitstring,m:bitstring;
+  verify_frost(agg13(partial(s1,i,r,p,m),partial(s3,i,r,p,m)),i,r,p,m,pk_group(s1,s2,s3)) = true;
+      forall s1:bitstring,s2:bitstring,s3:bitstring,i:bitstring,r:bitstring,p:bitstring,m:bitstring;
+  verify_frost(agg23(partial(s2,i,r,p,m),partial(s3,i,r,p,m)),i,r,p,m,pk_group(s1,s2,s3)) = true.
+fun sig(bitstring,bitstring): bitstring.
+reduc forall k:bitstring,d:bitstring; verify_sig(sig(k,d),d,pk(k)) = true.
+
+event HonestAuthorized(bitstring,bitstring,bitstring,bitstring).
+event AuthorizedFor(bitstring,bitstring,bitstring,bitstring,bitstring,bitstring).
+event Accepted(bitstring,bitstring,bitstring,bitstring,bitstring).
+event AcceptedFinalState(bitstring,bitstring).
+event SplitReceipts(bitstring,bitstring,bitstring).
+event Recovery23().
+event Disclosure().
+event IsolatedKeySeen().
+
+let endorse(g:bitstring,d:bitstring,s:bitstring,i:bitstring,r:bitstring,p:bitstring,m:bitstring) =
+  event HonestAuthorized(d,r,p,m);
+  event AuthorizedFor(g,d,i,r,p,m);
+  out(c,partial(s,i,r,p,m)).
+
+let hot(g:bitstring,d:bitstring,s:bitstring) =
+  !in(c,(i:bitstring,r:bitstring,p:bitstring,m:bitstring));
+  if r = V20_ISSUE || r = V18_CYCLE then endorse(g,d,s,i,r,p,m).
+
+(* V100-1 and V100-1b. Two isolated receipt locks per parent. *)
+let frost(s1:bitstring,s2:bitstring,s3:bitstring,g:bitstring) =
+ (hot(g,D2,s2) | hot(g,D3,s3) |
+  (!in(c,(a:bitstring,i:bitstring,r:bitstring,p:bitstring,m:bitstring));
+    if r = V20_ISSUE || r = STATE_RECEIPT || r = V18_CYCLE then
+    if verify_frost(a,i,r,p,m,g) then event Accepted(g,i,r,p,m)) |
+  (in(c,(i:bitstring,p:bitstring,m:bitstring,a:bitstring));
+   if a = agg23(partial(s2,i,V18_CYCLE,p,m),partial(s3,i,V18_CYCLE,p,m)) && verify_frost(a,i,V18_CYCLE,p,m,g) then
+   event Accepted(g,i,V18_CYCLE,p,m);
+   event Recovery23()) |
+  (!new p:bitstring; out(c,p);
+   ((in(c,(i:bitstring,m:bitstring)) [precise]; endorse(g,D2,s2,i,STATE_RECEIPT,p,m)) |
+    (in(c,(j:bitstring,n:bitstring)) [precise]; endorse(g,D3,s3,j,STATE_RECEIPT,p,n)) |
+    (* One unreplicated ledger consumer per fresh id. *)
+    (in(c,(a:bitstring,i:bitstring,m:bitstring)) [precise];
+     if verify_frost(a,i,STATE_RECEIPT,p,m,g) then
+       event Accepted(g,i,STATE_RECEIPT,p,m); event AcceptedFinalState(p,m)) |
+    (in(c,(i:bitstring,j:bitstring,m:bitstring,n:bitstring,a:bitstring,b:bitstring));
+     if m <> n &&
+       a = agg12(partial(s1,i,STATE_RECEIPT,p,m),partial(s2,i,STATE_RECEIPT,p,m)) &&
+       b = agg13(partial(s1,j,STATE_RECEIPT,p,n),partial(s3,j,STATE_RECEIPT,p,n)) then
+     if verify_frost(a,i,STATE_RECEIPT,p,m,g) && verify_frost(b,j,STATE_RECEIPT,p,n,g) then
+       event Accepted(g,i,STATE_RECEIPT,p,m); event Accepted(g,j,STATE_RECEIPT,p,n);
+       event SplitReceipts(p,m,n))))).
+
+(* V100-2. BTC-first. Give B's own key and pre-signature to the network. Fixed
+   version and slot are part of this profile. The two arbitrary fee pairs
+   represent any two independently funded replacements signed by A. *)
+const priority,async,late,early,near36,publish,abstain,mine,defer,settle,expire: bitstring.
+fun pub_adaptor(bitstring): bitstring.
+fun presig_0x83(bitstring,bitstring,bitstring,bitstring): bitstring.
+fun complete_0x83(bitstring,bitstring,bitstring,bitstring,bitstring): bitstring.
+reduc forall b:bitstring,a:bitstring,t:bitstring,v:bitstring,p:bitstring,f:bitstring,h:bitstring;
+ extract_t(complete_0x83(presig_0x83(b,v,p,pub_adaptor(t)),a,t,f,h),
+           presig_0x83(b,v,p,pub_adaptor(t))) = t.
+reduc forall b:bitstring,a:bitstring,t:bitstring,v:bitstring,p:bitstring,f:bitstring,h:bitstring;
+ verify_btc_claim(complete_0x83(presig_0x83(b,v,p,pub_adaptor(t)),a,t,f,h),pk(b),pk(a),v,p,f,h) = true.
+fun cand(bitstring,bitstring,bitstring): bitstring.
+reduc forall b:bitstring,t:bitstring,x:bitstring;
+ verify_cand(cand(b,t,x),pk(b),pub_adaptor(t),x) = true.
+fun presig_cand(bitstring,bitstring,bitstring): bitstring.
+fun complete_cand(bitstring,bitstring,bitstring): bitstring.
+reduc forall a:bitstring,b:bitstring,x:bitstring,t:bitstring;
+ extract_cand(complete_cand(presig_cand(a,x,pub_adaptor(t)),b,t),presig_cand(a,x,pub_adaptor(t))) = t.
+reduc forall a:bitstring,b:bitstring,x:bitstring,t:bitstring;
+ check_reverse(complete_cand(presig_cand(a,x,pub_adaptor(t)),b,t),pk(a),pk(b),x,pub_adaptor(t)) = true.
+
+event Commitment(bitstring,bitstring,bitstring).
+event Broadcast(bitstring,bitstring,bitstring,bitstring).
+event Learned(bitstring,bitstring).
+event ValidClaim(bitstring,bitstring,bitstring,bitstring,bitstring).
+event Confirmed(bitstring,bitstring,bitstring).
+event SettledErgo(bitstring,bitstring).
+event Csv36(bitstring).
+event RefundedBTC(bitstring,bitstring).
+event RefundedErgo(bitstring).
+event FeeReplacement(bitstring).
+event ReverseBroadcast(bitstring,bitstring).
+event ReverseLearned(bitstring,bitstring).
+event ReversePaid(bitstring).
+event BothRefunds(bitstring).
+
+(* Independent equality listeners can fire as soon as the adversary knows t. *)
+
+query x:bitstring,v:bitstring,p:bitstring,i:time,j:time;
+ event(Confirmed(x,v,p))@i && event(Csv36(x))@j ==> i < j.
+
+let ergoBlock(x:bitstring,q:bitstring,b:bitstring,t:bitstring) =
+  in(c,decisionE:bitstring) [precise];
+  if decisionE = expire then event RefundedErgo(x) else
+  if decisionE = settle then
+    in(c,candProof:bitstring);
+    if verify_cand(candProof,pk(b),pub_adaptor(t),x) then event SettledErgo(x,q).
+
+let claimWindow(x:bitstring,q:bitstring,stage:bitstring,a:bitstring,b:bitstring,
+                t:bitstring,pre:bitstring) =
+  in(c,(f:bitstring,h:bitstring,f2:bitstring,h2:bitstring)) [precise];
+  let w = complete_0x83(pre,a,t,f,h) in
+  let w2 = complete_0x83(pre,a,t,f2,h2) in
+  event Broadcast(x,t,q,stage);
+  out(c,(w,w2));
+  in(c,next:bitstring) [precise];
+  if next = mine then
+    (in(c,(u:bitstring,v:bitstring,p:bitstring,fi:bitstring,ch:bitstring)) [precise];
+     if verify_btc_claim(u,pk(b),pk(a),v,p,fi,ch) then
+       event ValidClaim(x,v,p,fi,ch);
+       event Confirmed(x,v,p);
+       (ergoBlock(x,q,b,t) | event Csv36(x)))
+  else if next = defer && (q = async || q = late) then
+    (* Independent ledger decisions when service is absent. *)
+    (ergoBlock(x,q,b,t) | (event Csv36(x); event RefundedBTC(x,q))).
+
+let swaps =
+ !new x:bitstring; new a:bitstring; new b:bitstring; new t:bitstring;
+  new v:bitstring; new p:bitstring;
+  let pre = presig_0x83(b,v,p,pub_adaptor(t)) in
+  event Commitment(x,v,p);
+  out(c,(x,pk(a),b,v,p,pub_adaptor(t),pre));
+  ((in(c,=t); event Learned(x,t)) |
+   (!in(c,(u:bitstring,vi:bitstring,po:bitstring,fi:bitstring,ch:bitstring));
+    if verify_btc_claim(u,pk(b),pk(a),vi,po,fi,ch) then event ValidClaim(x,vi,po,fi,ch)) |
+   (in(c,(w1:bitstring,w2:bitstring,f1:bitstring,h1:bitstring,f2:bitstring,h2:bitstring));
+    if f1 <> f2 && h1 <> h2 && verify_btc_claim(w1,pk(b),pk(a),v,p,f1,h1) &&
+       verify_btc_claim(w2,pk(b),pk(a),v,p,f2,h2) then event FeeReplacement(x)) |
+   (in(c,(q:bitstring,decision:bitstring)) [precise];
+    if q = priority || q = async || q = late then
+    if decision = abstain then
+      (event Csv36(x); event RefundedBTC(x,q); event RefundedErgo(x); event BothRefunds(x))
+    else if decision = publish then
+      if q = late then claimWindow(x,q,near36,a,b,t,pre)
+      else claimWindow(x,q,early,a,b,t,pre))).
+
+let reverse =
+ !new x:bitstring; new a:bitstring; new b:bitstring; new t:bitstring;
+  let pre = presig_cand(a,x,pub_adaptor(t)) in
+  out(c,(x,a,pk(b),pub_adaptor(t),pre));
+  ((in(c,=t); event ReverseLearned(x,t)) |
+   (in(c,=x);
+    let w = complete_cand(pre,b,t) in
+    if check_reverse(w,pk(a),pk(b),x,pub_adaptor(t)) then
+    event ReverseBroadcast(x,t); out(c,w);
+    in(c,(sa:bitstring,st:bitstring));
+    if verify_sig(sa,x,pk(a)) && verify_sig(st,x,pk(t)) then event ReversePaid(x))).
+
+(* V100-3. Each box carries a public certificate authenticated by the private
+   ledger key. A fresh label abstracts a collision-free successor boxId.
+   This model permits replay of old boxes. Tamarin consumes them linearly. *)
+const MOD_UNDERWRITE,MOD_FREEZE_OPTION,MOD_PAIR_CLEAR: bitstring.
+const a0,a1,a2,a8,a9,topup,issue,redeem,clear,due,bond,option,empty,live: bitstring.
+fun MOD_CUSTOM(bitstring): bitstring.
+fun hash_script(bitstring): bitstring.
+fun r7_table(bitstring,bitstring,bitstring): bitstring.
+fun VaultBox(bitstring,bitstring,bitstring,bitstring,bitstring,bitstring): bitstring.
+fun floorplus(bitstring): bitstring.
+fun below(bitstring): bitstring.
+fun tx(bitstring,bitstring,bitstring,bitstring,bitstring,bitstring,bitstring): bitstring.
+fun rotate(bitstring,bitstring,bitstring): bitstring.
+fun retire(bitstring,bitstring): bitstring.
+reduc forall h0:bitstring,h1:bitstring,h2:bitstring; select_pin(r7_table(h0,h1,h2),a0) = h0;
+      forall h0:bitstring,h1:bitstring,h2:bitstring; select_pin(r7_table(h0,h1,h2),a1) = h1;
+      forall h0:bitstring,h1:bitstring,h2:bitstring; select_pin(r7_table(h0,h1,h2),a2) = h2.
+reduc forall z:bitstring; adequate(floorplus(z)) = true.
+reduc forall code:bitstring; custom_true(MOD_CUSTOM(code)) = true.
+fun ledger_utxo(bitstring,bitstring,bitstring,bitstring,bitstring,bitstring,bitstring,bitstring): bitstring.
+reduc forall k:bitstring,n:bitstring,p:bitstring,t:bitstring,cold:bitstring,g:bitstring,r:bitstring,st:bitstring;
+ check_utxo(ledger_utxo(k,n,p,t,cold,g,r,st),k) = (n,p,t,cold,g,r,st).
+table validHot(bitstring,bitstring,bitstring).
+event Live(bitstring,bitstring,bitstring).
+event BrokenFloor().
+event Dispatch(bitstring,bitstring,bitstring).
+event Evaluation(bitstring,bitstring,bitstring).
+event Applied(bitstring,bitstring,bitstring).
+event HotEvaluation(bitstring,bitstring,bitstring).
+event ColdApproval(bitstring,bitstring,bitstring,bitstring).
+event Maintenance(bitstring,bitstring,bitstring,bitstring).
+event CustomTrue().
+event Route(bitstring).
+
+let recordBox(ledger:bitstring,n:bitstring,p:bitstring,t:bitstring,k:bitstring,g:bitstring,r:bitstring,st:bitstring) =
+ event Live(n,p,t);
+ ((let valid:bool = adequate(r) in (if valid then 0 else event BrokenFloor()) else event BrokenFloor()) |
+  out(c,(p,n,t,k,g,r,st,VaultBox(n,t,k,g,r,st),ledger_utxo(ledger,n,p,t,k,g,r,st)))).
+
+let applyHot(ledger:bitstring,q:bitstring,n:bitstring,p:bitstring,k:bitstring,g:bitstring,a:bitstring,s:bitstring,
+             kind:bitstring,u:bitstring,v:bitstring,w:bitstring,d:bitstring) =
+ event Evaluation(p,a,s); event Dispatch(p,a,s);
+ event Applied(g,p,d); event Route(kind);
+ recordBox(ledger,n,q,u,k,g,v,w).
+
+let pool(p:bitstring,a:bitstring,s:bitstring,kind:bitstring) =
+ event Evaluation(p,a,s); event Dispatch(p,a,s); event Route(kind).
+
+(* The host chooses both tags, the complete candidate output and an
+   arbitrary additional box vector. Authenticated cold signatures bind
+   operation, parent and proposal. Arbitrary custom code may return true. *)
+let checkVault(ledger:bitstring,q:bitstring) =
+ in(c,(cert:bitstring,a:bitstring,s:bitstring,tag:bitstring,kind:bitstring,
+        u:bitstring,v:bitstring,w:bitstring,boxes:bitstring,auth:bitstring));
+ let (n:bitstring,p:bitstring,t:bitstring,k:bitstring,g:bitstring,r:bitstring,st:bitstring)
+   = check_utxo(cert,ledger) in
+ let d = tx(a,s,kind,u,v,w,boxes) in
+ if a = a8 then
+   (if verify_sig(auth,rotate(p,w,boxes),k) && u = t && v = r then
+      event Maintenance(k,p,a8,rotate(p,w,boxes)); event Route(a8); recordBox(ledger,n,q,u,k,w,v,st))
+ else if a = a9 then
+   (if verify_sig(auth,retire(p,boxes),k) && st = empty && v = r then
+      event Maintenance(k,p,a9,retire(p,boxes)); event Route(a9))
+ else if a = topup then
+   (* Conservative postcondition: any adequate new balance. *)
+   (if u = t && adequate(v) && w = st then
+      event Route(topup); recordBox(ledger,n,q,u,k,g,v,st))
+ else if select_pin(t,a) = hash_script(s) && a = tag then
+   if s = MOD_UNDERWRITE && tag = a0 then
+    (get validHot(=g,=p,=d) in
+     if kind = issue && u = t && v = r && w = live then
+       applyHot(ledger,q,n,p,k,g,a,s,kind,u,v,w,d)
+     else if kind = redeem && u = t && adequate(v) && st = live then
+       let (bearer:bitstring,opening:bitstring,rest:bitstring) = boxes in
+       if verify_sig(auth,(p,d,opening),bearer) then applyHot(ledger,q,n,p,k,g,a,s,kind,u,v,w,d))
+   else if s = MOD_PAIR_CLEAR && tag = a2 then
+    (let (peer:bitstring,other:bitstring,openings:bitstring) = boxes in
+     if kind = clear && u = t && adequate(v) && st = live && peer <> g && other <> p then
+     get validHot(=g,=p,=d) in get validHot(=peer,=other,=d) in
+     applyHot(ledger,q,n,p,k,g,a,s,kind,u,v,w,d))
+   else if s = MOD_FREEZE_OPTION && tag = a1 then
+    (if kind = due then pool(p,a,s,due)
+     else if kind = bond then
+       (if verify_sig(auth,(p,option,bond,boxes),k) then pool(p,a,s,bond)
+        else get validHot(=g,=p,=(option,bond,boxes)) in pool(p,a,s,bond)))
+   else if custom_true(s) then
+    (event Evaluation(p,a,s); event Dispatch(p,a,s); recordBox(ledger,n,q,u,k,g,v,w)).
+
+let vaults(g:bitstring,cold:bitstring,ledger:bitstring) =
+ new peer1:bitstring; new peer2:bitstring; new peer3:bitstring;
+ let peer = pk_group(peer1,peer2,peer3) in
+ let t = r7_table(hash_script(MOD_UNDERWRITE),hash_script(MOD_FREEZE_OPTION),hash_script(MOD_PAIR_CLEAR)) in
+ out(c,(peer1,peer,t));
+ (hot(peer,D2,peer2) | hot(peer,D3,peer3) |
+  (!in(c,(gg:bitstring,i:bitstring,p:bitstring,d:bitstring,a:bitstring));
+    if gg = g || gg = peer then
+    if verify_frost(a,i,V20_ISSUE,p,d,gg) then
+      event Accepted(gg,i,V20_ISSUE,p,d); event HotEvaluation(gg,p,d);
+      insert validHot(gg,p,d)) |
+  (!in(c,(op:bitstring,p:bitstring,h:bitstring,boxes:bitstring));
+    if op = a8 && (h = g || h = peer) then
+      (event ColdApproval(pk(cold),p,a8,rotate(p,h,boxes)); out(c,sig(cold,rotate(p,h,boxes))))
+    else if op = a9 then
+      (event ColdApproval(pk(cold),p,a9,retire(p,boxes)); out(c,sig(cold,retire(p,boxes))))
+    else if op = a1 then out(c,sig(cold,(p,option,bond,boxes)))) |
+  (in(c,s:bitstring); if custom_true(s) then event CustomTrue()) |
+  (* A single fresh label per replicated request, before any attacker
+     inputs. The empty branch starts from any adequate checkpoint, including
+     empty genesis, with an enrolled group. Every valid successor is itself
+     consumable under this same ledger key. *)
+  (!new n:bitstring; new q: bitstring; in(c,path:bitstring);
+    if path = empty then
+      (in(c,(z:bitstring,st:bitstring,h:bitstring));
+       if h = g || h = peer then
+       recordBox(ledger,n,q,t,pk(cold),h,floorplus(z),st))
+    else checkVault(ledger,q))).
+
+(* Group queries to share saturation. A false negated event query is
+   expected only for a reachability witness. *)
+query i:bitstring,r:bitstring,p:bitstring,m:bitstring,n:bitstring,x:bitstring,t:bitstring,q:bitstring,s:bitstring,v:bitstring,f:bitstring,h:bitstring,a:bitstring,g:bitstring,d:bitstring,k:bitstring;
+ event(Accepted(g,i,r,p,m)) ==>
+   (event(HonestAuthorized(D2,r,p,m)) && event(AuthorizedFor(g,D2,i,r,p,m))) ||
+   (event(HonestAuthorized(D3,r,p,m)) && event(AuthorizedFor(g,D3,i,r,p,m)));
+ event(AcceptedFinalState(p,m)) && event(AcceptedFinalState(p,n)) ==> m = n;
+ event(IsolatedKeySeen());
+ event(Disclosure());
+ event(Recovery23());
+ event(SplitReceipts(p,m,n));
+ event(AcceptedFinalState(p,m));
+ event(Accepted(g,i,V20_ISSUE,p,m));
+ event(Learned(x,t)) ==> event(Broadcast(x,t,q,s));
+ event(ValidClaim(x,v,p,f,h)) ==> event(Commitment(x,v,p));
+ event(Broadcast(x,t,q,s)) ==> q = late || s = early;
+ event(SettledErgo(x,priority)) ==>
+  event(Confirmed(x,v,p)) && event(Commitment(x,v,p));
+ event(RefundedBTC(x,priority)) && event(SettledErgo(x,priority));
+ event(RefundedErgo(x)) && event(SettledErgo(x,q));
+ event(ReverseLearned(x,t)) ==> event(ReverseBroadcast(x,t));
+ event(ReversePaid(x));
+ event(FeeReplacement(x));
+ event(Learned(x,t));
+ event(ReverseLearned(x,t));
+ event(SettledErgo(x,priority));
+ event(BothRefunds(x));
+ event(RefundedBTC(x,late)) && event(SettledErgo(x,late));
+ event(RefundedBTC(x,async)) && event(SettledErgo(x,async));
+ event(Dispatch(p,a,s)) ==>
+ event(Evaluation(p,a,s)) &&
+ ((a = a0 && s = MOD_UNDERWRITE) || (a = a1 && s = MOD_FREEZE_OPTION) || (a = a2 && s = MOD_PAIR_CLEAR));
+ event(Live(n,p,t)) ==>
+ t = r7_table(hash_script(MOD_UNDERWRITE),hash_script(MOD_FREEZE_OPTION),hash_script(MOD_PAIR_CLEAR));
+ event(BrokenFloor());
+ event(Applied(g,p,d)) ==> event(HotEvaluation(g,p,d));
+ event(Maintenance(k,p,a,d)) ==> event(ColdApproval(k,p,a,d));
+ event(CustomTrue());
+ event(Route(issue));
+ event(Route(redeem));
+ event(Route(clear));
+ event(Route(topup));
+ event(Route(due));
+ event(Route(bond));
+ event(Route(a8));
+ event(Route(a9)).
+
+process
+ new s1:bitstring; new s2:bitstring; new s3:bitstring;
+ new ak1:bitstring; new local:bitstring; new sk_cold:bitstring; new k_ledger: bitstring;
+ let g = pk_group(s1,s2,s3) in
+ out(c,(s1,ak1)); out(c,(local,g,pk(sk_cold)));
+ ((in(c,(=s1,=ak1,=local)); event Disclosure()) |
+  (in(c,k:bitstring); if k = s2 || k = s3 || k = sk_cold || k = k_ledger then event IsolatedKeySeen()) |
+  frost(s1,s2,s3,g) | swaps | reverse | vaults(g,sk_cold,k_ledger))

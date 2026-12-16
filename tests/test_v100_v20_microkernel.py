@@ -28,6 +28,11 @@ SIZES = {
     "v20_prorata_liquidation_pool.es": (1128, 2590),
     "v20_dark_bill.es": (806, 1100),
 }
+V100_PHASE35_SIZES = {
+    "v20_pair_clear.es": (1433, 1478),
+    "v18_constant_shape_zeroleak_v2.es": (1808, 2253),
+    "v100_adaptor_lock.es": (475, 2044),
+}
 UNIT = 100_000
 MAX = 1_677_721_500_000
 PAD = 1_000_000
@@ -40,13 +45,16 @@ def test_all_sources_receipts_and_legacy_tree_pin():
         for source in CONTRACTS.glob(suffix):
             assert (DATA / source.name).read_bytes() == source.read_bytes(), source.name
     entries = json.loads((DATA / "COMPILED_MANIFEST.json").read_bytes())["contracts"]
-    assert len(entries) == 24
+    assert len(entries) == 27
     legacy = hashlib.sha256()
     for name, entry in sorted(entries.items()):
-        if name not in SIZES:
+        if name not in SIZES and name not in V100_PHASE35_SIZES:
             legacy.update(hashlib.sha256(bytes.fromhex(entry["ergo_tree_hex"])).digest())
     assert legacy.hexdigest() == "28e55a731465666af00ec2b3952ca1fdbcdfae9ccbeb3323d45923b0afa9b500"
-    reports = [json.loads((DATA / suite[1]).read_bytes()) for suite in valun_cli._VM_SUITES[:-1]]
+    for name, (tree_bytes, full) in V100_PHASE35_SIZES.items():
+        assert entries[name]["ergo_tree_bytes"] == tree_bytes
+        assert worst_case_covenant_box_bytes(name, entries[name]["ergo_tree_hex"]) == full
+    reports = [json.loads((DATA / suite[1]).read_bytes()) for suite in valun_cli._VM_SUITES[:9]]
     assert (
         hashlib.sha256(json.dumps(reports, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         == "78b47c182ddebbb5d33930bba2e225d05b4ad233492581bc64bf8b013492abbb"

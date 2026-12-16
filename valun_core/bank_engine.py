@@ -376,6 +376,18 @@ class AutonomousBankEngine:
         except Exception:
             self._v20_vm_proofs = {}
         try:
+            self._v20_pair_clear_vm_proofs = _load_bundled_json("V20_PAIR_CLEAR_VM_PROOFS.json")
+        except Exception:
+            self._v20_pair_clear_vm_proofs = {}
+        try:
+            self._v182_vm_proofs = _load_bundled_json("V182_ZK_SHUFFLE_VM_PROOFS.json")
+        except Exception:
+            self._v182_vm_proofs = {}
+        try:
+            self._v100_adaptor_vm_proofs = _load_bundled_json("V100_ADAPTOR_LOCK_VM_PROOFS.json")
+        except Exception:
+            self._v100_adaptor_vm_proofs = {}
+        try:
             self._testnet_proofs = _load_bundled_json("ERGO_TESTNET_LIVE_PROOFS.json")
         except Exception:
             self._testnet_proofs = {}
@@ -979,6 +991,7 @@ class AutonomousBankEngine:
             self._v12_vm_proofs, self._v13_vm_proofs, self._v14_vm_proofs,
             self._v14b_vm_proofs, self._v15_vm_proofs, self._v16_vm_proofs,
             self._v17_vm_proofs, self._v18_vm_proofs, self._v20_vm_proofs,
+            self._v20_pair_clear_vm_proofs, self._v182_vm_proofs, self._v100_adaptor_vm_proofs,
         ):
             # V14 aggregates extensions in all_cases. V18's combined_vm
             # includes scaling and hardening. Recovery is a separate suite.
@@ -1123,6 +1136,9 @@ class AutonomousBankEngine:
                 "v17_btc_spv_batch_dark_bank": self._contract_meta("v17_btc_spv_batch_dark_bank.es"),
                 "v17_batchable_dark_pool_bill": self._contract_meta("v17_batchable_dark_pool_bill.es"),
                 "v18_zk_cycle_netting": self._contract_meta("v18_zk_cycle_netting.es"),
+                "v18_constant_shape_zeroleak_v2": self._contract_meta("v18_constant_shape_zeroleak_v2.es"),
+                "v20_pair_clear": self._contract_meta("v20_pair_clear.es"),
+                "v100_adaptor_lock": self._contract_meta("v100_adaptor_lock.es"),
                 "v09_acceptance_vault": self._contract_meta("v09_acceptance_vault.es"),
                 "v03r_anti_omission_reserve": self._contract_meta("v03r_anti_omission_reserve.es"),
                 "v12_vm_proofs_passed": (
@@ -1200,6 +1216,21 @@ class AutonomousBankEngine:
                     if self._v20_vm_proofs else "pending"
                 ),
                 "v20_adversarial_rejections": int(self._v20_vm_proofs.get("adversarial_rejections", 0)),
+                "v20_pair_clear_vm_proofs_passed": (
+                    f"{self._v20_pair_clear_vm_proofs['cases_passed']}/{self._v20_pair_clear_vm_proofs['cases_total']}"
+                    if self._v20_pair_clear_vm_proofs else "pending"
+                ),
+                "v20_pair_clear_adversarial_rejections": int(self._v20_pair_clear_vm_proofs.get("adversarial_rejections", 0)),
+                "v182_vm_proofs_passed": (
+                    f"{self._v182_vm_proofs['cases_passed']}/{self._v182_vm_proofs['cases_total']}"
+                    if self._v182_vm_proofs else "pending"
+                ),
+                "v182_adversarial_rejections": int(self._v182_vm_proofs.get("adversarial_rejections", 0)),
+                "v100_adaptor_vm_proofs_passed": (
+                    f"{self._v100_adaptor_vm_proofs['cases_passed']}/{self._v100_adaptor_vm_proofs['cases_total']}"
+                    if self._v100_adaptor_vm_proofs else "pending"
+                ),
+                "v100_adaptor_adversarial_rejections": int(self._v100_adaptor_vm_proofs.get("adversarial_rejections", 0)),
                 "v15_nums_pedersen_h_hex": NUMS_H_HEX,
                 "total_ergo6_vm_proofs": f"{self._vm_count('cases_passed')}/{self._vm_count('cases_total')}",
                 "public_testnet_confirmed_txs": int(

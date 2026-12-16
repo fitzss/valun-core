@@ -1,0 +1,510 @@
+{
+  "status": "PASS",
+  "errors": [],
+  "completed_utc": "2026-12-16T05:17:27.281110+00:00",
+  "runner_sha256": "5fb0bf4512d04501222eaf6e10ce354e2422474f572f5efab02fbb52cf28f612",
+  "environment": "WSL Ubuntu",
+  "timing_scope": "Windows wall time including WSL launch. Tamarin groups overlap.",
+  "runner": {
+    "wall_ns": 7431606100,
+    "wall_ms": 7431.6061,
+    "wall_seconds": 7.4316061
+  },
+  "proofs": {
+    "wall_ns": 7200029400,
+    "wall_ms": 7200.0294,
+    "wall_seconds": 7.2000294
+  },
+  "timeouts": 0,
+  "total": 70,
+  "proverif": {
+    "command": "/usr/local/bin/proverif v100_protocols.pv",
+    "exit_code": 0,
+    "timed_out": false,
+    "wall_ns": 258563500,
+    "wall_ms": 258.5635,
+    "wall_seconds": 0.2585635,
+    "warnings": 0,
+    "open_chain_warnings": 0,
+    "version": "2.05",
+    "log": "proverif_v100.log",
+    "model": "v100_protocols.pv",
+    "model_sha256": "9e6731b1578fb37c2895fd90ca4972cd2483426e098bfa02d166a423acf3b5ea",
+    "log_sha256": "f2064785b78b5a417563b963f006cf7d5387d5345df617cba4112b589795afe6",
+    "total": 38,
+    "counts": {
+      "true": 16,
+      "false": 22
+    },
+    "results": [
+      {
+        "query": "event(Confirmed(x,v,p))@i && event(Csv36(x))@j ==> j > i",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(Accepted(g,i,r,p,m)) ==> (event(HonestAuthorized(D2,r,p,m)) && event(AuthorizedFor(g,D2,i,r,p,m))) || (event(HonestAuthorized(D3,r,p,m)) && event(AuthorizedFor(g,D3,i,r,p,m)))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(AcceptedFinalState(p,m)) && event(AcceptedFinalState(p,n)) ==> m = n",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not event(IsolatedKeySeen)",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not event(Disclosure)",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Recovery23)",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(SplitReceipts(p,m,n))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(AcceptedFinalState(p,m))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Accepted(g,i,V20_ISSUE,p,m))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "event(Learned(x,t)) ==> event(Broadcast(x,t,q,s))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(ValidClaim(x,v,p,f,h)) ==> event(Commitment(x,v,p))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(Broadcast(x,t,q,s)) ==> q = late || s = early",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(SettledErgo(x,priority)) ==> event(Confirmed(x,v,p)) && event(Commitment(x,v,p))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not (event(RefundedBTC(x,priority)) && event(SettledErgo(x,priority)))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not (event(RefundedErgo(x)) && event(SettledErgo(x,q)))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(ReverseLearned(x,t)) ==> event(ReverseBroadcast(x,t))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not event(ReversePaid(x))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(FeeReplacement(x))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Learned(x,t))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(ReverseLearned(x,t))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(SettledErgo(x,priority))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(BothRefunds(x))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not (event(RefundedBTC(x,late)) && event(SettledErgo(x,late)))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not (event(RefundedBTC(x,async)) && event(SettledErgo(x,async)))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "event(Dispatch(p,a,s)) ==> event(Evaluation(p,a,s)) && ((a = a0 && s = MOD_UNDERWRITE) || (a = a1 && s = MOD_FREEZE_OPTION) || (a = a2 && s = MOD_PAIR_CLEAR))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(Live(n,p,t)) ==> t = r7_table(hash_script(MOD_UNDERWRITE),hash_script(MOD_FREEZE_OPTION),hash_script(MOD_PAIR_CLEAR))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not event(BrokenFloor)",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(Applied(g,p,d)) ==> event(HotEvaluation(g,p,d))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(Maintenance(k,p,a,d)) ==> event(ColdApproval(k,p,a,d))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not event(CustomTrue)",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Route(issue))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Route(redeem))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Route(clear))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Route(topup))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Route(due))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Route(bond))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Route(a8))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Route(a9))",
+        "verdict": "false",
+        "expected": "false"
+      }
+    ]
+  },
+  "tamarin": {
+    "version": "1.12.0",
+    "model": "v100_protocols.spthy",
+    "log": "tamarin_v100.log",
+    "model_sha256": "30ebfb970659ee31a069dd11bc53f27557d5d12153592d7c0be322db531e5e20",
+    "unbounded": true,
+    "groups": {
+      "FROST": {
+        "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --prove +RTS -N4 -RTS v100_protocols.spthy -D=FROST",
+        "exit_code": 0,
+        "timed_out": false,
+        "wall_ns": 6940593100,
+        "wall_ms": 6940.5931,
+        "wall_seconds": 6.9405931,
+        "warnings": 0,
+        "open_chain_warnings": 0,
+        "total": 6
+      },
+      "SWAPS": {
+        "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --prove +RTS -N4 -RTS v100_protocols.spthy -D=SWAPS",
+        "exit_code": 0,
+        "timed_out": false,
+        "wall_ns": 6504443800,
+        "wall_ms": 6504.4438,
+        "wall_seconds": 6.5044438,
+        "warnings": 0,
+        "open_chain_warnings": 0,
+        "total": 13
+      },
+      "VAULT": {
+        "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --prove +RTS -N4 -RTS v100_protocols.spthy -D=VAULT",
+        "exit_code": 0,
+        "timed_out": false,
+        "wall_ns": 5937523700,
+        "wall_ms": 5937.5237,
+        "wall_seconds": 5.9375237,
+        "warnings": 0,
+        "open_chain_warnings": 0,
+        "total": 13
+      }
+    },
+    "results": [
+      {
+        "group": "FROST",
+        "lemma": "isolation",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 5
+      },
+      {
+        "group": "FROST",
+        "lemma": "FROST_Unforgeability_Under_Single_Vendor_Disclosure",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 50
+      },
+      {
+        "group": "FROST",
+        "lemma": "Split_Quorum_Finality_vs_ZeroConf",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 18
+      },
+      {
+        "group": "FROST",
+        "lemma": "split_without_finality",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 36
+      },
+      {
+        "group": "FROST",
+        "lemma": "recovery23",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 14
+      },
+      {
+        "group": "FROST",
+        "lemma": "disclosed_issue",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 16
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "no_leak_before_completion",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 50
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "principal_and_vault_bound",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 17
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "early_publication",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 20
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "Taproot_0x83_Adaptor_Atomicity",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 8
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "no_double_collection_with_priority",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 7
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "ergo_single_spend",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 17
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "reverse_no_early_leak",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 12
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "reverse_extraction",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 10
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "two_fee_choices",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 9
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "extraction_before_confirmation",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 19
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "both_refunds",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 6
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "no_cutoff_race",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 16
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "cutoff_alone_insufficient",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 16
+      },
+      {
+        "group": "VAULT",
+        "lemma": "issue_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 12
+      },
+      {
+        "group": "VAULT",
+        "lemma": "cold_isolation",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 2
+      },
+      {
+        "group": "VAULT",
+        "lemma": "R7_immutable_and_floor",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 111
+      },
+      {
+        "group": "VAULT",
+        "lemma": "V20_Sidecar_Dispatch_Integrity",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 104
+      },
+      {
+        "group": "VAULT",
+        "lemma": "cold_verified",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 11
+      },
+      {
+        "group": "VAULT",
+        "lemma": "cold_only",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 6
+      },
+      {
+        "group": "VAULT",
+        "lemma": "custom_true_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 5
+      },
+      {
+        "group": "VAULT",
+        "lemma": "three_live_hops",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 29
+      },
+      {
+        "group": "VAULT",
+        "lemma": "redeem_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 21
+      },
+      {
+        "group": "VAULT",
+        "lemma": "clear_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 19
+      },
+      {
+        "group": "VAULT",
+        "lemma": "timeout_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 5
+      },
+      {
+        "group": "VAULT",
+        "lemma": "option_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 6
+      },
+      {
+        "group": "VAULT",
+        "lemma": "exit_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 8
+      }
+    ],
+    "wall_ns": 6941465900,
+    "wall_ms": 6941.4659,
+    "wall_seconds": 6.9414659,
+    "log_sha256": "b6888136e3c70896a075fa7aa36f0a9f10aec74dc26ce81cb823aed345519c5d",
+    "total": 32,
+    "counts": {
+      "all-traces": 15,
+      "exists-trace": 17
+    },
+    "open_chain_warnings": 0
+  }
+}

@@ -666,6 +666,28 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
                 "R8": sigma_coll_byte(b"\xcc" * 64),
             },
         ),
+        "v18_constant_shape_zeroleak_v2.es": (
+            tok1,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 66),
+                "R5": sigma_group_element(pk33),
+                "R6": sigma_coll_byte(b"\xbb" * 64),
+                "R7": sigma_coll_long([2_147_481_487, max_long, (1 << 62) - 1]),
+                "R8": sigma_coll_byte(b"\xcc" * 64),
+                "R9": sigma_coll_group_element([pk33] * 3),
+            },
+        ),
+        "v100_adaptor_lock.es": (
+            [{"tokenId": blake2b256(bytes([i])).hex(), "amount": max_long} for i in range(31)],
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 66),
+                "R5": sigma_group_element(pk33),
+                "R6": "04" + vlq_encode((1 << 64) - 2).hex(),
+                "R7": sigma_coll_byte(b"\xbb" * 64),
+                "R8": sigma_coll_byte(b"\xcc" * 32),
+                "R9": sigma_coll_byte(b"\xdd" * 32),
+            },
+        ),
         "v19_demo1_backed_redemption.es": (
             tok1,
             {"R4": sigma_coll_byte(b"\xaa" * 33), "R5": sigma_long(max_long)},
@@ -698,7 +720,7 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
                 "R5": sigma_coll_long([limit, high, 32, high // 720, 32, 32]),
                 "R6": point, "R7": sigma_coll_byte(bytes(96)), "R8": digest, "R9": digest,
             })
-        elif contract_name in ("v20_mod_underwrite_quota.es", "v20_mod_freeze_option.es"):
+        elif contract_name in ("v20_mod_underwrite_quota.es", "v20_mod_freeze_option.es", "v20_pair_clear.es"):
             profiles[contract_name] = ([], {})
         elif contract_name == "v20_prorata_liquidation_pool.es":
             value = 10**17 + 32_000_000

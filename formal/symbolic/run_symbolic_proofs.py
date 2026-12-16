@@ -1,0 +1,255 @@
+"""Offline symbolic checks. Run with Python 3 on Windows from any directory."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+from time import perf_counter_ns
+
+ROOT = Path(__file__).resolve().parent
+LINUX_ROOT = (
+    f"/mnt/{ROOT.drive[0].lower()}" + ROOT.as_posix()[2:]
+    if ROOT.drive
+    else ROOT.as_posix()
+)
+PREFIX = (f"export PATH=/usr/local/bin:/usr/bin:/bin; cd '{LINUX_ROOT}' && "
+          "export TMPDIR=\"$PWD\" && ")
+PV = "/usr/local/bin/proverif"
+TAM = "/usr/local/bin/tamarin-prover"
+PV_MODEL = "v100_protocols.pv"
+TAM_MODEL = "v100_protocols.spthy"
+PV_PATTERN = re.compile(r"^RESULT (.+?) is (true|false)\.$", re.M)
+TAM_PATTERN = re.compile(
+    r"^[ \t]*(\w+) \((all-traces|exists-trace)\): verified \((\d+) steps\)[ \t]*$", re.M)
+# Fixed allowlists. No expectation is inferred from the current solver output.
+# The only normalized text is ProVerif's numeric suffix on a bound variable.
+SAFETY = """event(Confirmed(x,v,p))@i && event(Csv36(x))@j ==> j > i
+event(Accepted(g,i,r,p,m)) ==> (event(HonestAuthorized(D2,r,p,m)) && event(AuthorizedFor(g,D2,i,r,p,m))) || (event(HonestAuthorized(D3,r,p,m)) && event(AuthorizedFor(g,D3,i,r,p,m)))
+event(AcceptedFinalState(p,m)) && event(AcceptedFinalState(p,n)) ==> m = n
+not event(IsolatedKeySeen)
+event(Learned(x,t)) ==> event(Broadcast(x,t,q,s))
+event(ValidClaim(x,v,p,f,h)) ==> event(Commitment(x,v,p))
+event(Broadcast(x,t,q,s)) ==> q = late || s = early
+event(SettledErgo(x,priority)) ==> event(Confirmed(x,v,p)) && event(Commitment(x,v,p))
+not (event(RefundedBTC(x,priority)) && event(SettledErgo(x,priority)))
+not (event(RefundedErgo(x)) && event(SettledErgo(x,q)))
+event(ReverseLearned(x,t)) ==> event(ReverseBroadcast(x,t))
+event(Dispatch(p,a,s)) ==> event(Evaluation(p,a,s)) && ((a = a0 && s = MOD_UNDERWRITE) || (a = a1 && s = MOD_FREEZE_OPTION) || (a = a2 && s = MOD_PAIR_CLEAR))
+event(Live(n,p,t)) ==> t = r7_table(hash_script(MOD_UNDERWRITE),hash_script(MOD_FREEZE_OPTION),hash_script(MOD_PAIR_CLEAR))
+not event(BrokenFloor)
+event(Applied(g,p,d)) ==> event(HotEvaluation(g,p,d))
+event(Maintenance(k,p,a,d)) ==> event(ColdApproval(k,p,a,d))""".splitlines()
+WITNESSES = """not event(Disclosure)
+not event(Recovery23)
+not event(SplitReceipts(p,m,n))
+not event(AcceptedFinalState(p,m))
+not event(Accepted(g,i,V20_ISSUE,p,m))
+not event(ReversePaid(x))
+not event(FeeReplacement(x))
+not event(Learned(x,t))
+not event(ReverseLearned(x,t))
+not event(SettledErgo(x,priority))
+not event(BothRefunds(x))
+not (event(RefundedBTC(x,late)) && event(SettledErgo(x,late)))
+not (event(RefundedBTC(x,async)) && event(SettledErgo(x,async)))
+not event(CustomTrue)
+not event(Route(issue))
+not event(Route(redeem))
+not event(Route(clear))
+not event(Route(topup))
+not event(Route(due))
+not event(Route(bond))
+not event(Route(a8))
+not event(Route(a9))""".splitlines()
+
+# Each pair gives the universal lemmas followed by the existential lemmas.
+GROUPS = {
+    "FROST": (
+        "isolation FROST_Unforgeability_Under_Single_Vendor_Disclosure "
+        "Split_Quorum_Finality_vs_ZeroConf",
+        "split_without_finality recovery23 disclosed_issue"),
+    "SWAPS": (
+        "no_leak_before_completion principal_and_vault_bound early_publication "
+        "Taproot_0x83_Adaptor_Atomicity no_double_collection_with_priority "
+        "ergo_single_spend reverse_no_early_leak",
+        "reverse_extraction two_fee_choices extraction_before_confirmation "
+        "both_refunds no_cutoff_race cutoff_alone_insufficient"),
+    "VAULT": (
+        "cold_isolation R7_immutable_and_floor V20_Sidecar_Dispatch_Integrity "
+        "cold_verified cold_only",
+        "issue_reachable custom_true_reachable three_live_hops redeem_reachable "
+        "clear_reachable timeout_reachable option_reachable exit_reachable"),
+}
+
+
+def digest(name):
+    return hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+
+
+def timing(ns):
+    return {"wall_ns": ns, "wall_ms": ns / 1e6, "wall_seconds": ns / 1e9}
+
+
+def invoke(spec):
+    """Keep the process streams together. The Linux watchdog covers the solver tree."""
+    cmd = ["wsl", "-d", "Ubuntu", "-e", "bash", "-c",
+           PREFIX + "exec timeout -k 1s 10s " + spec]
+    start = perf_counter_ns()
+    result = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    ns = perf_counter_ns() - start
+    meta = dict(command=spec, exit_code=result.returncode,
+                timed_out=result.returncode in (124, 137), **timing(ns))
+    return meta, result.stdout
+
+
+def batch(mode):
+    def run(group):
+        # A larger allocation area limits GC overhead. All searches are unbounded.
+        command = f"env GHCRTS=-A64m {TAM} {mode} +RTS -N4 -RTS {TAM_MODEL} -D={group}"
+        return invoke(command)
+
+    start = perf_counter_ns()
+    with ThreadPoolExecutor(max_workers=len(GROUPS)) as pool:
+        results = dict(zip(GROUPS, pool.map(run, GROUPS)))
+    return results, timing(perf_counter_ns() - start)
+
+
+def log_section(log, label, data):
+    log.write(f"\n=== {label} ===\n".encode())
+    log.write(data)
+    log.flush()
+    return data.decode("utf-8", errors="replace").replace("\r", "")
+
+
+def print_ms(label, info):
+    print(f"{label} {info['wall_ms']:.6f} ms", flush=True)
+
+
+def check(meta, raw, label, errors, limit_ns=10_000_000_000):
+    if meta["exit_code"] != 0:
+        errors.append(f"{label} exit {meta['exit_code']}")
+    if meta["wall_ns"] >= limit_ns:
+        errors.append(f"{label} exceeded time target")
+    meta["warnings"] = len(re.findall(r"\bwarning\b", raw, re.I))
+    meta["open_chain_warnings"] = len(re.findall(r"\[\s*open chains?\s*\]", raw, re.I))
+    if meta["warnings"] or meta["open_chain_warnings"] or re.search(
+            r"cannot be proved|falsified|analysis incomplete|wellformedness checks failed|"
+            r"\b(error|timeout|timed out|sorry|aborted)\b", raw, re.I):
+        errors.append(f"{label} diagnostic")
+
+
+def check_pv(errors):
+    name = "proverif_v100.log"
+    # ProVerif 2.05 writes its version in the help text and may exit nonzero for -help.
+    with (ROOT / name).open("wb") as log:
+        _, banner = invoke(f"{PV} -help")
+        if not re.search(rb"\bProVerif 2\.05\b", banner, re.I):
+            errors.append("ProVerif version")
+        log_section(log, "version", banner)
+        info, output = invoke(f"{PV} {PV_MODEL}")
+        raw = log_section(log, "proof", output)
+    check(info, raw, "ProVerif", errors, 1_000_000_000)
+    actual = []
+    for match in PV_PATTERN.finditer(raw):
+        print(match[0])
+        statement = re.sub(r"\b([a-z])_\d+\b", r"\1", match[1])
+        actual.append((statement, match[2]))
+    print_ms("ProVerif", info)
+    wanted = [(q, "true") for q in SAFETY] + [(q, "false") for q in WITNESSES]
+    if (Counter(actual) != Counter(wanted) or raw.count("\nRESULT ") != len(wanted)
+            or "Verification summary" not in raw):
+        errors.append("ProVerif verdict manifest")
+    info.update(version="2.05", log=name, model=PV_MODEL, model_sha256=digest(PV_MODEL),
+                log_sha256=digest(name), total=len(actual), counts=dict(Counter(v for _, v in actual)),
+                results=[dict(query=q, verdict=v, expected=dict(wanted).get(q)) for q, v in actual])
+    return info
+
+
+def check_tam(errors, audit):
+    name = "tamarin_v100.log"
+    info = dict(version="1.12.0", model=TAM_MODEL, log=name, model_sha256=digest(TAM_MODEL),
+                unbounded=True, groups={}, results=[])
+    with (ROOT / name).open("wb") as log:
+        meta, banner = invoke(f"{TAM} --version")
+        if meta["exit_code"] or not re.search(rb"\btamarin-prover\s+1\.12\.0\b", banner, re.I):
+            errors.append("Tamarin version")
+        log_section(log, "version", banner)
+        if audit:
+            runs, clock = batch("--precompute-only")
+            print_ms("Tamarin source audit", clock)
+            info["source_audit"] = dict(**clock, groups={})
+            for group, (meta, data) in runs.items():
+                raw = log_section(log, "sources " + group, data)
+                check(meta, raw, "sources " + group, errors)
+                counts = re.findall(r"^(Raw|Refined) sources:\s+(\d+) cases?.*?"
+                                    r"deconstructions?\W+complete", raw, re.M | re.I)
+                meta["complete_cases"] = {kind.lower(): int(n) for kind, n in counts}
+                complete = set(meta["complete_cases"]) == {"raw", "refined"}
+                meta["open_chains"] = 0 if complete else None
+                if not complete:
+                    errors.append(group + " incomplete source analysis")
+                info["source_audit"]["groups"][group] = meta
+        runs, clock = batch("--prove")
+        info.update(clock)
+        if clock["wall_ns"] >= 10_000_000_000:
+            errors.append("Tamarin batch exceeded time target")
+        expected_names = set()
+        for group, (meta, data) in runs.items():
+            raw = log_section(log, "proof " + group, data)
+            check(meta, raw, group, errors)
+            universal, existential = GROUPS[group]
+            wanted = [(n, "all-traces") for n in universal.split()]
+            wanted.extend((n, "exists-trace") for n in existential.split())
+            expected_names.update(n for n, _ in wanted)
+            actual = []
+            for match in TAM_PATTERN.finditer(raw):
+                print(match[0].strip())
+                actual.append((match[1], match[2]))
+                info["results"].append(dict(group=group, lemma=match[1], kind=match[2],
+                                            verdict="verified", steps=int(match[3])))
+            print_ms("Tamarin " + group, meta)
+            if (Counter(actual) != Counter(wanted) or raw.count("summary of summaries") != 1
+                    or not re.search(r"wellformedness checks.*success", raw, re.I)):
+                errors.append(group + " proof manifest or wellformedness")
+            info["groups"][group] = dict(**meta, total=len(actual))
+    print_ms("Tamarin", clock)
+    declared = re.findall(r"^lemma\s+(\w+)", (ROOT / TAM_MODEL).read_text(encoding="utf-8"), re.M)
+    if Counter(declared) != Counter(expected_names):
+        errors.append("Tamarin lemma inventory")
+    info.update(log_sha256=digest(name), total=len(info["results"]),
+                counts=dict(Counter(item["kind"] for item in info["results"])),
+                open_chain_warnings=sum(g["open_chain_warnings"] for g in info["groups"].values()))
+    return info
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--audit-sources", action="store_true",
+                        help="also collect independent raw and refined source counts")
+    args = parser.parse_args()
+    errors = []
+    start = perf_counter_ns()
+    pv = check_pv(errors)
+    tam = check_tam(errors, args.audit_sources)
+    elapsed = perf_counter_ns() - start
+    processes = [pv, *tam["groups"].values(), *tam.get("source_audit", {}).get("groups", {}).values()]
+    results = dict(status="FAIL" if errors else "PASS", errors=errors,
+                   completed_utc=datetime.now(timezone.utc).isoformat(),
+                   runner_sha256=digest(Path(__file__).name), environment="WSL Ubuntu",
+                   timing_scope="Windows wall time including WSL launch. Tamarin groups overlap.",
+                   runner=timing(elapsed), proofs=timing(pv["wall_ns"] + tam["wall_ns"]),
+                   timeouts=sum(p["timed_out"] for p in processes),
+                   total=pv["total"] + tam["total"], proverif=pv, tamarin=tam)
+    (ROOT / "benchmarks.json").write_text(
+        json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return int(bool(errors))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

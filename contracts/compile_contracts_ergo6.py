@@ -43,6 +43,7 @@ REQUIRED_CONTRACTS = (
     "v16_dark_pool_clearing_bank.es",
     "v17_batchable_dark_pool_bill.es",
     "v17_btc_spv_batch_dark_bank.es",
+    "v18_constant_shape_zeroleak_v2.es",
     "v18_zk_cycle_netting.es",
     "v19_demo1_backed_redemption.es",
     "v19_demo3_customer_order.es",
@@ -52,6 +53,8 @@ REQUIRED_CONTRACTS = (
     "v20_mod_underwrite_quota.es",
     "v20_mod_freeze_option.es",
     "v20_dark_bill.es",
+    "v20_pair_clear.es",
+    "v100_adaptor_lock.es",
 )
 
 
