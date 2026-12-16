@@ -23,7 +23,7 @@ DATA = ROOT / "valun_core" / "package_data"
 RECEIPT = "V20_MICROKERNEL_VM_PROOFS.json"
 SIZES = {
     "v20_microkernel_vault.es": (750, 1191),
-    "v20_mod_underwrite_quota.es": (1710, 1755),
+    "v20_mod_underwrite_quota.es": (1898, 1943),
     "v20_mod_freeze_option.es": (823, 868),
     "v20_prorata_liquidation_pool.es": (1128, 2590),
     "v20_dark_bill.es": (806, 1100),
@@ -83,23 +83,26 @@ def test_v20_compilation_pins_and_vm_probes():
 def test_vm_signed_controls_and_rejections():
     report = json.loads((DATA / RECEIPT).read_bytes())
     rows = {row["case"]: row for row in report["cases"]}
-    assert report["cases_passed"] == report["cases_total"] == len(rows) == 228
+    assert report["cases_passed"] == report["cases_total"] == len(rows) == 253
     assert len({(r["height"], r["tx_id"]) for r in rows.values()}) == len(rows)
-    assert sum(len(r["reductions"]) for r in rows.values()) == report["input_reductions"] == 414
+    assert sum(len(r["reductions"]) for r in rows.values()) == report["input_reductions"] == 481
     accepted = {k for k, v in rows.items() if v["expected"] == "accept"}
     rejected = set(rows) - accepted
-    assert len(accepted) == report["positive_cases"] == 80
-    assert len(rejected) == report["adversarial_rejections"] == 148
+    assert len(accepted) == report["positive_cases"] == 86
+    assert len(rejected) == report["adversarial_rejections"] == 167
     assert {
         "vault.hot_topup.100000000",
         "rotate.cold_approved",
         "cold.empty",
         "quota.early_redeem",
-        "quota.next_block_reset",
+        "quota.after_cooldown",
+        "quota.reset_1439",
         "option.minimum",
         "freeze.at_due",
         "option.elect",
         "redeem.single",
+        "redeem.solvent_10x",
+        "redeem.zero_surplus",
         "ordinary.AZ.register1",
         "full.stress_settle",
     } <= accepted
@@ -112,7 +115,14 @@ def test_vm_signed_controls_and_rejections():
         "issue.module_register",
         "issue.zero",
         "quota.same_block_reset",
+        "quota.burst_720",
+        "quota.one_block_short",
+        "quota.split_burst_721",
         "redeem.gross_replenish",
+        "redeem.insolvent",
+        "redeem.short_one_nano",
+        "redeem.solvent.wrong_bits",
+        "redeem.solvent.missing_bits",
         "option.bond_short",
         "option.post_deadline",
         "top.one_nano",
@@ -205,15 +215,87 @@ def test_invalid_faces(face):
 
 
 def test_quota_non_recycling():
-    assert v20.quota_transition(719, 0, 0, 2, 0, 2) == (0, 2, 2)
-    assert v20.quota_transition(719, 0, 2, 2, 2, -1) == (0, 2, 1)
+    assert v20.quota_transition(719, 0, 0, 2, 0, 2) == (719, 2, 2)
+    assert v20.quota_transition(719, 719, 2, 2, 2, -1) == (719, 2, 1)
+    # Rolling 720-block window blocks the fixed-modulo 719 -> 720 2x burst (V100-P2-LOW-01).
     with pytest.raises(ValueError):
-        v20.quota_transition(719, 0, 2, 2, 1, 1)
-    assert v20.quota_transition(720, 0, 2, 2, 1, 1) == (1, 1, 2)
-    assert v20.quota_transition(720, 0, 2, 2, 1, -1) == (0, 2, 0)
+        v20.quota_transition(719, 719, 2, 2, 1, 1)
+    with pytest.raises(ValueError):
+        v20.quota_transition(720, 719, 2, 2, 1, 1)
+    with pytest.raises(ValueError):
+        v20.quota_transition(1438, 719, 2, 2, 1, 1)
+    assert v20.quota_transition(1439, 719, 2, 2, 1, 1) == (1439, 1, 2)
+    assert v20.quota_transition(720, 719, 2, 2, 1, -1) == (719, 2, 0)
     for delta in (-1, 0, 9):
         with pytest.raises(ValueError):
             v20.quota_transition(720, 0, 0, 32, 0, delta)
+
+
+def test_small_vault_solvency_witness_sponsor_and_genesis_validator():
+    from valun_core.ergo_tx import sigma_coll_byte, sigma_coll_group_element, sigma_coll_long, sigma_group_element
+    from valun_core.schnorr import _point_add, decode_point
+    from valun_core.zk_privacy import H_POINT
+
+    # 10x overcollateralized 1,000 ERG vault redeeming 10 ERG leaves 990 ERG free vs 90 ERG remaining debt.
+    debt = 90 * 10**9
+    free = 990 * 10**9
+    mask = 123456789
+    wit = v20.build_redemption_solvency_witness(debt, mask, free, aux_rand=bytes(32))
+    assert len(wit.bits) == 29 and len(wit.bit_scalars) == 29
+    surplus_pt = decode_point(wit.bits[0])
+    for bit_b in wit.bits[1:]:
+        surplus_pt = _point_add(_point_add(surplus_pt, surplus_pt), decode_point(bit_b))
+    surplus_pt = _point_add(surplus_pt, decode_point(wit.rho))
+    next_pt = _point_add(_point_mul(debt, H_POINT), _point_mul(mask))
+    assert _point_add(next_pt, surplus_pt) == _point_mul((free // UNIT) * UNIT, H_POINT)
+
+    # Exact-solvency boundary (surplus == 0) succeeds; insolvent vault fails closed.
+    zero_wit = v20.build_redemption_solvency_witness(debt, mask, debt, aux_rand=bytes(32))
+    assert len(zero_wit.bits) == 29
+    with pytest.raises(ValueError, match="insolvent"):
+        v20.build_redemption_solvency_witness(debt, mask, debt - 1)
+    with pytest.raises(ValueError, match="off-grid"):
+        v20.build_redemption_solvency_witness(debt + 1, mask, free)
+
+    # Exact sponsor UTXO planning (V100-P2-LOW-02).
+    assert v20.required_v20_sponsor_nanoerg("issue", count=3, live=2) == 7 * PAD
+    assert v20.required_v20_sponsor_nanoerg("freeze_option", live=4) == 4 * v20.V20_OPTION_BOND_PER_BILL + PAD
+    assert v20.required_v20_sponsor_nanoerg("pair_clear") == PAD
+
+    # Strict series-genesis validator (V100-P2-LOW-02).
+    cold, hot, treas = (encode_point(_point_mul(i)) for i in (11, 12, 13))
+    r0 = 99
+    mods = (b"\x11" * 32, b"\x22" * 32, b"\x33" * 32)
+    bill_h, pool_h = b"\x44" * 32, b"\x55" * 32
+    genesis = {
+        "value": 1000 * 10**9 + FLOOR,
+        "assets": [{"tokenId": "aa" * 32, "amount": 1}, {"tokenId": "bb" * 32, "amount": 33}],
+        "additionalRegisters": {
+            "R4": sigma_coll_group_element([cold, hot, treas]),
+            "R5": sigma_coll_long([FLOOR, 1_944_000, 0, 0, 0, 16]),
+            "R6": sigma_group_element(encode_point(_point_mul(r0))),
+            "R7": sigma_coll_byte(b"".join(mods)),
+            "R8": sigma_coll_byte(bill_h),
+            "R9": sigma_coll_byte(pool_h),
+        },
+    }
+    res = v20.validate_v20_genesis(
+        genesis, expected_module_hashes=mods, expected_bill_hash=bill_h,
+        expected_pool_hash=pool_h, genesis_blinding=r0,
+    )
+    assert res["ok"] is True and res["quota"] == 16
+    # Cold == hot, duplicate module slot, wrong r0, and wrong billAuth supply must fail closed.
+    bad_hot = {**genesis, "additionalRegisters": {**genesis["additionalRegisters"], "R4": sigma_coll_group_element([cold, cold, treas])}}
+    with pytest.raises(ValueError, match="distinct"):
+        v20.validate_v20_genesis(bad_hot)
+    bad_r7 = {**genesis, "additionalRegisters": {**genesis["additionalRegisters"], "R7": sigma_coll_byte(mods[0] * 3)}}
+    with pytest.raises(ValueError, match="distinct"):
+        v20.validate_v20_genesis(bad_r7)
+    with pytest.raises(ValueError, match="r0"):
+        v20.validate_v20_genesis(genesis, genesis_blinding=r0 + 1)
+    bad_tok = {**genesis, "assets": [{"tokenId": "aa" * 32, "amount": 1}, {"tokenId": "bb" * 32, "amount": 32}]}
+    with pytest.raises(ValueError, match="33"):
+        v20.validate_v20_genesis(bad_tok)
 
 
 def test_option_window_and_senior_coupon():

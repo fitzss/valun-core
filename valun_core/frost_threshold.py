@@ -20,11 +20,12 @@ import secrets
 import sqlite3
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from itertools import combinations
+from itertools import combinations, count
 from os import PathLike
 from threading import RLock
+from time import time_ns
 from typing import Never, Protocol, Self
 
 from . import ergo_sigma_prover as sigma
@@ -34,6 +35,8 @@ from .schnorr import (
     N,
     Point,
     compute_challenge,
+    hedged_nonce_scalar,
+    schnorr_sign,
     schnorr_verify,
 )
 from .schnorr import _point_add as add
@@ -46,6 +49,9 @@ DOMAINS = {1: "GCP_INTEL_TDX", 2: "GCP_AMD_SEV_SNP", 3: "AWS_NITRO"}
 IDS = (1, 2, 3)
 ROLE_HOT = 0x01
 ROLE_RECEIPT = 0x02
+MAX_PENDING_SESSIONS = 4
+_PROFILES = (b"receipt", b"dlog", b"cand", b"issue24")
+_ATTEMPTS = count()
 UNIT = 100_000
 MAX_VALUE = ((1 << 24) - 1) * UNIT
 _HIGH = (1 << 23) - 1
@@ -195,8 +201,11 @@ class Dealer:
     def __init__(self, context: DKGContext, dealer: int):
         self.id = dealer
         self._ctx = context.digest
-        self._a, self._b, r = _scalar(), _scalar(), _scalar()
-        points = _pub(self._a) + _pub(self._b) + _pub(r)
+        self._a, self._b = _scalar(), _scalar()
+        a, b = _pub(self._a), _pub(self._b)
+        r = hedged_nonce_scalar(_be(self._a), a, self._ctx + _id(dealer) + b,
+                                domain=b"valun/frost/dkg-pok/1")
+        points = a + b + _pub(r)
         c = _pok(self._ctx, dealer, points)
         _check(c != 0, "zero PoK challenge")
         self._opening = points + _be((r + c * self._a) % N)
@@ -285,6 +294,58 @@ class Ceremony:
             return KeyShare(Group(self.context, encode(key), keys), recipient, secret)
 
 
+_V1 = "valun-tee-state-receipt/1"
+_V2 = "valun-tee-state-receipt/2"
+
+
+def _canonical(fields: dict[str, object]) -> bytes:
+    return json.dumps(fields, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def _hex(value: object, size: int) -> bytes:
+    _check(type(value) is str and len(value) == 2 * size, "invalid hex length")
+    return _fixed(bytes.fromhex(value), size)
+
+
+@dataclass(frozen=True)
+class ReceiptBinding:
+    schema: str
+    peer_pubkey_hex: str
+    audience: str
+    issued_at: int
+    l1_vault_r8_hex: str | None = None
+    l1_anchor_height: int | None = None
+    l1_anchor_block_hash: str | None = None
+    l1_anchor_verified: bool | None = None
+
+    def __post_init__(self) -> None:
+        _check(type(self.schema) is str and self.schema in (_V1, _V2), "receipt domain")
+        decode(_hex(self.peer_pubkey_hex, 33))
+        _check(type(self.audience) is str and bool(self.audience), "invalid audience")
+        _check(type(self.issued_at) is int and self.issued_at > 0, "invalid timestamp")
+        if self.schema == _V1:
+            _check(all(x is None for x in (self.l1_vault_r8_hex, self.l1_anchor_height,
+                                           self.l1_anchor_block_hash, self.l1_anchor_verified)),
+                   "unexpected L1 fields")
+        else:
+            _hex(self.l1_vault_r8_hex, 32)
+            _hex(self.l1_anchor_block_hash, 32)
+            _check(type(self.l1_anchor_height) is int and self.l1_anchor_height >= 0, "invalid height")
+            _check(type(self.l1_anchor_verified) is bool, "invalid anchor flag")
+
+    def fields(self) -> dict[str, object]:
+        fields: dict[str, object] = dict(schema=self.schema, peer_pubkey_hex=self.peer_pubkey_hex,
+                                         audience=self.audience, issued_at=self.issued_at)
+        if self.schema == _V2:
+            fields.update(l1_vault_r8_hex=self.l1_vault_r8_hex, l1_anchor_height=self.l1_anchor_height,
+                          l1_anchor_block_hash=self.l1_anchor_block_hash,
+                          l1_anchor_verified=self.l1_anchor_verified)
+        return fields
+
+    def wire(self) -> bytes:
+        return _canonical(self.fields())
+
+
 @dataclass(frozen=True)
 class Proposal:
     network: bytes
@@ -297,11 +358,23 @@ class Proposal:
     policy_hash: bytes
     journal_hash: bytes
     unsigned_tx_hash: bytes
+    receipt_binding: ReceiptBinding | None = None
+    profile: bytes | None = None
+    aux_digest: bytes | None = None
 
     def wire(self) -> bytes:
-        return (_fixed(self.network) + _fixed(self.vault_nft) + _be(self.epoch, 8) + _be(self.slot, 8)
+        body = (_fixed(self.network) + _fixed(self.vault_nft) + _be(self.epoch, 8) + _be(self.slot, 8)
                 + _fixed(self.parent_box_id) + _fixed(self.parent_root, 33) + _fixed(self.next_root, 33)
                 + _fixed(self.policy_hash) + _fixed(self.journal_hash) + _fixed(self.unsigned_tx_hash))
+        if self.receipt_binding is not None:
+            _check(type(self.receipt_binding) is ReceiptBinding, "invalid receipt binding")
+            body += b"R" + _frame(self.receipt_binding.wire())
+        if self.profile is not None:
+            _check(self.profile in _PROFILES, "unknown profile")
+            body += b"P" + _frame(self.profile)
+        if self.aux_digest is not None:
+            body += b"A" + _fixed(self.aux_digest)
+        return body
 
     def check_context(self, ctx: DKGContext) -> None:
         _check((self.network, self.vault_nft, self.epoch, self.policy_hash) ==
@@ -345,18 +418,41 @@ class Receipt:
     finality: ReceiptFinality = field(default=ReceiptFinality.PROVISIONAL_UNTIL_L1, init=False)
 
 
+def _receipt_message(p: Proposal, key: bytes) -> bytes:
+    binding = p.receipt_binding
+    if binding is None:
+        return p.wire()
+    fields = binding.fields()
+    fields.update(caller_nonce_hex=H(p.wire()).hex(), ephemeral_pubkey_hex=key.hex(),
+                  state_root_hex=p.next_root.hex())
+    if binding.schema == _V2:
+        fields["l1_vault_nft_id"] = p.vault_nft.hex()
+    return binding.schema.encode() + b":" + _canonical(fields)
+
+
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    _check(len(fields) == len(pairs), "duplicate receipt field")
+    return fields
+
+
+def _invalid_number(number: str) -> Never:
+    raise ValueError("invalid receipt number")
+
+
 def _check_receipt_body(p: Proposal, key: bytes, message: bytes) -> None:
-    """Accept Seam A envelopes or canonical TEE receipts binding their digest."""
-    if message == p.wire():
+    _check(type(message) is bytes, "invalid receipt message")
+    _check(p.profile in (None, b"receipt"), "wrong receipt profile")
+    if p.receipt_binding is None:
+        _check(message == p.wire(), "receipt envelope mismatch")
         return
-    prefix, _, raw = message.partition(b":")
-    _check(prefix in (b"valun-tee-state-receipt/1", b"valun-tee-state-receipt/2"), "receipt domain")
-    fields = json.loads(raw)
-    _check(isinstance(fields, dict) and fields.get("schema") == prefix.decode()
-           and fields.get("caller_nonce_hex") == H(p.wire()).hex()
-           and fields.get("ephemeral_pubkey_hex") == key.hex()
-           and fields.get("state_root_hex") == p.next_root.hex()
-           and json.dumps(fields, sort_keys=True, separators=(",", ":")).encode() == raw,
+    prefix, sep, raw = message.partition(b":")
+    _check(sep and prefix == p.receipt_binding.schema.encode(), "receipt domain")
+    expected = _receipt_message(p, key)
+    _check(len(message) == len(expected), "receipt envelope mismatch")
+    fields = json.loads(raw, object_pairs_hook=_unique_fields, parse_constant=_invalid_number)
+    # Exact canonical bytes enforce the complete schema, including bool vs int.
+    _check(type(fields) is dict and _canonical(fields) == raw and message == expected,
            "receipt envelope mismatch")
 
 
@@ -365,7 +461,7 @@ def verify_receipt_finality(receipt: Receipt, group: Group, *,
                             lookup: L1Lookup | None = None) -> ReceiptFinality:
     """Settlement/quota gate. Raise on provisional, superseded or invalid evidence.
 
-    Identity acknowledgments cover the entire 274-byte envelope.
+    Identity acknowledgments cover the same bytes as the threshold signature.
     A known L1 winner takes precedence over acks.
     """
     p = receipt.proposal
@@ -381,7 +477,7 @@ def verify_receipt_finality(receipt: Receipt, group: Group, *,
             _check(spend.proposal == p, "SUPERSEDED")
             return ReceiptFinality.FINAL_L1_CONFIRMED
     if acks is not None and set(acks) == set(IDS) and all(
-        schnorr_verify(acks[d.id], body, d.identity_key) for d in group.context.roster
+        schnorr_verify(acks[d.id], message, d.identity_key) for d in group.context.roster
     ):
         return ReceiptFinality.FINAL_3OF3_UNANIMOUS
     raise ValueError(ReceiptFinality.PROVISIONAL_UNTIL_L1.value)
@@ -392,6 +488,7 @@ class Commitment:
     id: int
     hiding: bytes
     binding: bytes
+    signature: bytes = b""
 
     def __post_init__(self) -> None:
         _id(self.id)
@@ -407,8 +504,52 @@ class Commitment:
         return H(b"F2/id/" + self.row())
 
 
+def _row_message(context_digest: bytes, sid: bytes, row: Commitment) -> bytes:
+    return H(b"F2/row/" + _fixed(context_digest) + _fixed(sid) + row.row())
+
+
+def _authenticated(group: Group, sid: bytes, row: Commitment, *, prior_context: bytes | None = None) -> bool:
+    digest = group.context.digest if prior_context is None else prior_context
+    return (type(row) is Commitment and type(row.signature) is bytes and len(row.signature) == 65
+            and schnorr_verify(row.signature, _row_message(digest, sid, row),
+                               group.context.roster[row.id - 1].identity_key))
+
+
+@dataclass(frozen=True)
+class ReplayFraudProof:
+    offender_id: int
+    sid_a: bytes
+    row_a: Commitment
+    sid_b: bytes
+    row_b: Commitment
+    # A shared journal can hold a prior broadcast from a different role or epoch.
+    # Both signatures must still verify under the current offender's identity.
+    context_a: bytes | None = None
+
+
+def verify_replay_fraud_proof(group: Group, proof: ReplayFraudProof) -> bool:
+    if type(proof) is not ReplayFraudProof:
+        return False
+    try:
+        _id(proof.offender_id)
+        a, b = proof.row_a, proof.row_b
+        return (type(a) is Commitment and type(b) is Commitment
+                and a.id == b.id == proof.offender_id
+                and (proof.sid_a != proof.sid_b or a.row() != b.row())
+                and (a.nonce_id == b.nonce_id or bool({a.hiding[1:], a.binding[1:]}
+                                                     & {b.hiding[1:], b.binding[1:]}))
+                and _authenticated(group, proof.sid_a, a, prior_context=proof.context_a)
+                and _authenticated(group, proof.sid_b, b))
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
 class NonceReuse(ValueError):
     """An ID, component (either sign), or local session was already claimed."""
+
+    def __init__(self, reason: str, proof: ReplayFraudProof | None = None):
+        self.proof = proof
+        super().__init__(reason)
 
 
 class NonceJournal:
@@ -429,6 +570,9 @@ class NonceJournal:
                 CREATE TABLE IF NOT EXISTS nonces(
                     id BLOB PRIMARY KEY, sid BLOB UNIQUE, state TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS consumed_x_coords(x BLOB PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS observed_signed(
+                    id BLOB PRIMARY KEY, sid BLOB NOT NULL, row BLOB NOT NULL, sig BLOB NOT NULL,
+                    hiding_x BLOB UNIQUE, binding_x BLOB UNIQUE, context BLOB);
                 CREATE TABLE IF NOT EXISTS heads(
                     vault BLOB PRIMARY KEY, parent BLOB NOT NULL, root BLOB NOT NULL,
                     slot BLOB NOT NULL, epoch BLOB NOT NULL);
@@ -439,6 +583,10 @@ class NonceJournal:
                     vault BLOB, parent BLOB, body BLOB NOT NULL, successor BLOB NOT NULL,
                     PRIMARY KEY(vault, parent));
             """)
+            # Existing pending locks with unknown profiles remain closed until L1 reconciliation.
+            with self._transaction() as db:
+                if "profile" not in {col[1] for col in db.execute("PRAGMA table_info(locks)")}:
+                    db.execute("ALTER TABLE locks ADD COLUMN profile BLOB")
         except BaseException:
             self.close()
             raise
@@ -465,34 +613,64 @@ class NonceJournal:
                 db.rollback()
                 raise
 
-    def _claim(self, row: Commitment, sid: bytes | None) -> None:
+    @staticmethod
+    def _record(db: sqlite3.Connection, sid: bytes, row: Commitment, context: bytes | None) -> None:
+        db.execute("INSERT INTO observed_signed VALUES(?,?,?,?,?,?,?)",
+                   (row.nonce_id, sid, row.row(), _fixed(row.signature, 65),
+                    row.hiding[1:], row.binding[1:], context))
+
+    @staticmethod
+    def _collision(db: sqlite3.Connection, sid: bytes, row: Commitment) -> ReplayFraudProof | None:
+        x, y = row.hiding[1:], row.binding[1:]
+        matches = db.execute("""SELECT sid,row,sig,context FROM observed_signed
+                                WHERE id=? OR hiding_x IN (?,?) OR binding_x IN (?,?)""",
+                             (row.nonce_id, x, y, x, y))
+        for prior_sid, raw, sig, context in matches:
+            if raw[0] == row.id and (prior_sid != sid or raw != row.row()):
+                prior = Commitment(row.id, raw[1:34], raw[34:], sig)
+                return ReplayFraudProof(row.id, prior_sid, prior, sid, row, context)
+        return None
+
+    def _claim(self, row: Commitment, sid: bytes | None, *, peer_sid: bytes | None = None,
+               context: bytes | None = None) -> None:
         try:
             with self._transaction() as db:
                 db.execute("INSERT INTO nonces VALUES(?,?,?)",
                            (row.nonce_id, sid, "RESERVED" if sid is not None else "OBSERVED"))
                 db.executemany("INSERT INTO consumed_x_coords VALUES(?)",
                                [(row.hiding[1:],), (row.binding[1:],)])
+                if peer_sid is not None:
+                    self._record(db, peer_sid, row, context)
         except sqlite3.IntegrityError as exc:
-            raise NonceReuse("replayed nonce, coordinate or session") from exc
+            with self._lock:
+                proof = self._collision(self._db, peer_sid, row) if peer_sid is not None else None
+            raise NonceReuse("replayed nonce, coordinate or session", proof) from exc
 
-    def observe(self, row: Commitment) -> None:
-        """Durably burn an authenticated peer broadcast, including across roles."""
-        self._claim(row, None)
+    def observe(self, sid: bytes | Commitment, row: Commitment | None = None, *,
+                context: bytes | None = None) -> None:
+        """Phase 5 uses the one-argument form for local, unsigned rows only."""
+        if row is None:
+            _check(type(sid) is Commitment and sid.signature == b"", "missing peer session")
+            self._claim(sid, None)
+        else:
+            self._claim(row, None, peer_sid=_fixed(sid), context=context)
 
     def reserve(self, sid: bytes, row: Commitment) -> None:
         self._claim(row, _fixed(sid))
 
     def _transition(self, sid: bytes, row: Commitment, old: str, new: str,
-                    proposal: Proposal | None = None) -> None:
+                    proposal: Proposal | None = None, context: bytes | None = None) -> None:
         with self._transaction() as db:
             if proposal is not None:
                 _check(self._status(db, proposal) == "PENDING", "inactive parent lock")
             changed = db.execute("UPDATE nonces SET state=? WHERE id=? AND sid=? AND state=?",
                                  (new, row.nonce_id, _fixed(sid), old))
             _check(changed.rowcount == 1, "invalid nonce transition")
+            if new == "PUBLISHED" and row.signature:
+                self._record(db, sid, row, context)
 
-    def publish(self, sid: bytes, row: Commitment) -> None:
-        self._transition(sid, row, "RESERVED", "PUBLISHED")
+    def publish(self, sid: bytes, row: Commitment, *, context: bytes | None = None) -> None:
+        self._transition(sid, row, "RESERVED", "PUBLISHED", context=context)
 
     def consume(self, sid: bytes, row: Commitment, proposal: Proposal) -> None:
         self._transition(sid, row, "PUBLISHED", "CONSUMED", proposal)
@@ -531,16 +709,19 @@ class NonceJournal:
         with self._lock:
             return self._status(self._db, p)
 
-    def lock_parent(self, p: Proposal) -> None:
+    def lock_parent(self, p: Proposal, profile: bytes = b"cand") -> None:
+        """The legacy shifted-CAND endpoint omits the profile argument."""
         wire = p.wire()
+        _check(type(profile) is bytes and profile in _PROFILES
+               and p.profile in (None, profile), "wrong profile")
         with self._transaction() as db:
             self._require_head(db, p)
             # Also prevent an epoch change from bypassing a pending sibling.
-            pending = db.execute("SELECT body FROM locks WHERE substr(lock_key,1,64)=? AND state='PENDING'",
+            pending = db.execute("SELECT body,profile FROM locks WHERE substr(lock_key,1,64)=? AND state='PENDING'",
                                  (wire[:64],)).fetchone()
-            _check(pending is None or pending == (wire,), "conflicting sibling")
+            _check(pending is None or pending == (wire, profile), "conflicting sibling or profile")
             if pending is None:
-                db.execute("INSERT INTO locks VALUES(?,?,'PENDING')", (wire[:112], wire))
+                db.execute("INSERT INTO locks VALUES(?,?,'PENDING',?)", (wire[:112], wire, profile))
 
     def reconcile_l1_confirmed_parent(self, p: Proposal, lookup: L1Lookup) -> None:
         """Advance to the verified winner even if this replica signed a sibling."""
@@ -555,7 +736,7 @@ class NonceJournal:
                        (wire[:64], winner.parent_box_id, wire, spend.successor_box_id))
             db.execute("""UPDATE locks SET state='SUPERSEDED'
                           WHERE substr(lock_key,1,64)=? AND state='PENDING'""", (wire[:64],))
-            db.execute("""INSERT INTO locks VALUES(?,?,'CONFIRMED')
+            db.execute("""INSERT INTO locks(lock_key,body,state) VALUES(?,?,'CONFIRMED')
                           ON CONFLICT(body) DO UPDATE SET state='CONFIRMED'""", (wire[:112], wire))
             db.execute("UPDATE heads SET parent=?, root=?, slot=?, epoch=? WHERE vault=?",
                        (spend.successor_box_id, winner.next_root, _be(winner.slot + 1, 8),
@@ -695,13 +876,22 @@ class _Siblings:
     branches: list[tuple[int, int, int, int, int]]
 
     @classmethod
-    def prepare(cls, witness: int | Issuance) -> _Siblings:
+    def prepare(cls, witness: int | Issuance, message: bytes, salt: bytes) -> _Siblings:
+        def derive(x: int, pk: bytes, label: bytes) -> int:
+            return hedged_nonce_scalar(_be(x), pk, message, domain=b"valun/frost/sibling/1",
+                                       salt=salt + label)
+
         nodes, branches = [], []
         if isinstance(witness, Issuance):
             secret = witness.rho
-            for point, (bit, r) in zip(witness.statement.digits, witness.witnesses, strict=True):
+            salt += H(b"issue24" + b"".join(witness.statement.digits) + witness.statement.reblind)
+            digits = zip(witness.statement.digits, witness.witnesses, strict=True)
+            for index, (point, (bit, r)) in enumerate(digits):
                 options = _options(point)
-                k, fake_e, fake_z = _scalar(), _num(secrets.token_bytes(24)), _scalar()
+                position = _be(index, 2) + _be(bit, 1)
+                k = derive(r, options[bit], position + b"k")
+                fake_e = derive(r, options[bit], position + b"e") % (1 << 192)
+                fake_z = derive(r, options[bit], position + b"z")
                 leaves = [b"", b""]
                 leaves[bit] = _leaf(options[bit], _mul(k))
                 leaves[1 - bit] = _recover(options[1 - bit], fake_e, fake_z)
@@ -709,7 +899,8 @@ class _Siblings:
                 branches.append((bit, r, k, fake_e, fake_z))
         else:
             secret = witness
-        nonce = _scalar()
+            salt += H(b"cand")
+        nonce = derive(secret, _pub(secret), b"tail")
         nodes.append(_leaf(_pub(secret), _mul(nonce)))
         return cls(_and(nodes), secret, nonce, branches)
 
@@ -730,13 +921,55 @@ Rows = tuple[Commitment, Commitment]
 
 def binding_factors(profile: bytes, sid: bytes, key: bytes, message: bytes,
                     aux: bytes, rows: Rows) -> dict[int, int]:
-    _check(profile in (b"receipt", b"dlog", b"cand", b"issue24"), "unknown profile")
+    _check(profile in _PROFILES, "unknown profile")
     decode(_fixed(key, 33))
     a, b = rows
     lagrange((a.id, b.id))
     packet = (b"F2/rho/" + _frame(profile) + _fixed(sid) + key + _frame(message)
               + _frame(aux) + a.row() + b.row())
     return {i: _num(H(packet + _id(i))) % N for i in (a.id, b.id)}
+
+
+_SHIFTED_CAND = b"valun/v100/shifted-cand/"
+_AND = sigma._fs_cand([b"", b""])
+_OR = sigma._fs_cor([b"", b""])
+_LEAF_SIZE = 77  # 3-byte header, 39-byte proposition, 2-byte length, 33-byte R
+
+
+def _parse_leaf(node: bytes) -> bytes:
+    _fixed(node, _LEAF_SIZE)
+    pk = node[7:40]
+    _check(_leaf(pk, decode(node[-33:])) == node, "invalid DLog leaf")
+    return pk
+
+
+def _validate_aux(profile: bytes, aux: bytes) -> None:
+    if profile == b"cand":
+        if aux.startswith(_SHIFTED_CAND):
+            points = _fixed(aux[len(_SHIFTED_CAND):], 99)
+            for pos in range(0, 99, 33):
+                decode(points[pos:pos + 33])
+        else:
+            _parse_leaf(aux)
+    elif profile == b"issue24":
+        # Left association puts all binary AND headers before the first OR.
+        stride = len(_AND) + len(_OR) + 2 * _LEAF_SIZE
+        size, remainder = divmod(len(aux) - _LEAF_SIZE, stride)
+        _check(remainder == 0 and 24 <= size <= 192 and size % 24 == 0,
+               "invalid issuance tree size")
+        _check(aux.startswith(_AND * size), "invalid issuance conjunction")
+        pos = len(_AND) * size
+        for _ in range(size):
+            _check(aux.startswith(_OR, pos), "invalid digit disjunction")
+            pos += len(_OR)
+            left = _parse_leaf(aux[pos:pos + _LEAF_SIZE])
+            pos += _LEAF_SIZE
+            right = _parse_leaf(aux[pos:pos + _LEAF_SIZE])
+            pos += _LEAF_SIZE
+            _check((left, right) == _options(left), "invalid digit options")
+        _parse_leaf(aux[pos:])
+    else:
+        _check(aux == b"", "unexpected sibling tree")
 
 
 @dataclass(frozen=True)
@@ -758,14 +991,21 @@ class Request:
         lagrange(self.pair)
         _check(type(self.message) is bytes and type(self.aux) is bytes and type(self.profile) is bytes,
                "mutable packet")
-        _check(self.profile in (b"receipt", b"dlog", b"cand", b"issue24"), "unknown profile")
-        _check(bool(self.aux) == (self.profile in (b"cand", b"issue24")), "wrong sibling tree")
+        _fixed(self.salt)
+        _check(self.profile in _PROFILES, "unknown profile")
+        _check(p.profile in (None, self.profile), "wrong profile")
+        _validate_aux(self.profile, self.aux)
+        _check(p.aux_digest is None or p.aux_digest == H(self.aux), "wrong aux digest")
         if self.profile == b"receipt":
             _check(group.context.role == ROLE_RECEIPT, "wrong role")
             _check_receipt_body(p, group.key, self.message)
         else:
             _check(group.context.role == ROLE_HOT, "wrong role")
             _check(H(self.message) == p.unsigned_tx_hash, "unsigned transaction mismatch")
+
+
+class DegenerateNonceError(ValueError):
+    """Discard this round and retry with fresh commitments."""
 
 
 @dataclass(frozen=True)
@@ -785,8 +1025,10 @@ class Session:
         _check(tuple(r.id for r in self.rows) == req.pair, "unexpected signer")
         rho = binding_factors(req.profile, req.sid(self.group), key, req.message, req.aux, self.rows)
         nonces = tuple(add(decode(r.hiding), _mul(rho[r.id], decode(r.binding))) for r in self.rows)
-        _check(all(rho.values()) and all(nonces), "degenerate nonce")
-        aggregate = encode(_sum(nonces))
+        agg_point = _sum(nonces)
+        if not all(rho.values()) or not all(nonces) or agg_point is None:
+            raise DegenerateNonceError("degenerate nonce")
+        aggregate = encode(agg_point)
         if req.profile == b"receipt":
             challenge = compute_challenge(aggregate, req.message, key)
         else:
@@ -821,8 +1063,12 @@ class Endpoint(Protocol):
 
 
 class Signer:
-    def __init__(self, share: KeyShare, journal: NonceJournal):
+    def __init__(self, share: KeyShare, journal: NonceJournal, identity_secret: int | bytes):
         self.group, self.id = share.group, share.id
+        identity = identity_secret if type(identity_secret) is int else _num(_fixed(identity_secret))
+        _check(_pub(identity) == self.group.context.roster[self.id - 1].identity_key,
+               "wrong identity secret")
+        self._identity_secret = _be(identity)
         self._secret = share.secret
         self._journal = journal
         self._pending: dict[bytes, tuple[Request, Commitment, int, int]] = {}
@@ -833,23 +1079,33 @@ class Signer:
         request.validate(self.group)
         _check(self.id in request.pair, "wrong signer")
         sid = request.sid(self.group)
-        self._journal.lock_parent(request.proposal)
-        d, b = _scalar(), _scalar()
-        row = Commitment(self.id, _pub(d), _pub(b))
         with self._lock:
+            _check(len(self._pending) < MAX_PENDING_SESSIONS, "pending session limit")
+            self._journal.lock_parent(request.proposal, profile=request.profile)
+            sk, pk = _be(self._secret), self.group.verification_keys[self.id - 1]
+            salt = request.profile + request.salt
+            d = hedged_nonce_scalar(sk, pk, sid, domain=b"valun/frost/d/1", salt=salt)
+            b = hedged_nonce_scalar(sk, pk, sid, domain=b"valun/frost/b/1", salt=salt)
+            row = Commitment(self.id, _pub(d), _pub(b))
+            digest = self.group.context.digest
+            sig = schnorr_sign(_row_message(digest, sid, row), self._identity_secret)
+            row = replace(row, signature=sig)
+            _check(_authenticated(self.group, sid, row), "invalid local commitment signature")
             self._journal.reserve(sid, row)
-            self._journal.publish(sid, row)
+            self._journal.publish(sid, row, context=digest)
             self._pending[sid] = (request, row, d, b)
         return row
 
     def observe(self, request: Request, row: Commitment) -> None:
-        _check(row.id != self.id and row.id in request.pair, "wrong peer")
+        request.validate(self.group)
         sid = request.sid(self.group)
+        _check(_authenticated(self.group, sid, row), "invalid commitment signature")
+        _check(row.id != self.id and row.id in request.pair, "wrong peer")
         with self._lock:
             if self.id in request.pair:
                 _check(sid in self._pending and self._pending[sid][0] == request
                        and sid not in self._peers, "unexpected peer broadcast")
-            self._journal.observe(row)
+            self._journal.observe(sid, row, context=self.group.context.digest)
             if self.id in request.pair:
                 self._peers[sid] = row
 
@@ -925,7 +1181,9 @@ class Coordinator:
     def sign_receipt(self, p: Proposal, message: bytes | None = None, *,
                      pair: Pair = (1, 2)) -> SignedProof:
         """Use the raw envelope or a TEE message with H(envelope) as caller nonce."""
-        return self._sign(p, b"receipt", p.wire() if message is None else message, pair)
+        if message is None:
+            message = _receipt_message(p, self.group.key)
+        return self._sign(p, b"receipt", message, pair)
 
     def sign_dlog(self, p: Proposal, message: bytes, *, pair: Pair = (1, 2)) -> SignedProof:
         return self._sign(p, b"dlog", message, pair)
@@ -947,8 +1205,12 @@ class Coordinator:
             healthy = [i for i in IDS if i not in excluded]
             _check(len(healthy) >= 2, "insufficient healthy domains")
             pair = preferred if not excluded else (healthy[0], healthy[1])
-            siblings = _Siblings.prepare(witness) if witness is not None else None
-            req = Request(p, profile, message, siblings.aux if siblings else b"", secrets.token_bytes(32), pair)
+            # Repeated RNG output must not repeat a sibling nonce on retry or failover.
+            salt = H(b"F2/attempt/" + secrets.token_bytes(32) + _be(time_ns(), 8)
+                     + _be(next(_ATTEMPTS), 8) + self.group.context.digest + self.group.key
+                     + bytes(pair) + _frame(profile) + p.wire())
+            siblings = _Siblings.prepare(witness, message, salt) if witness is not None else None
+            req = Request(p, profile, message, siblings.aux if siblings else b"", salt, pair)
             req.validate(self.group)
             try:
                 result = self._attempt(req, siblings)
@@ -970,7 +1232,8 @@ class Coordinator:
             row = self._members[i].commit(req)
         except (TimeoutError, NonceReuse) as exc:
             raise DomainFault(i, "commitment unavailable or reused") from exc
-        if not isinstance(row, Commitment) or row.id != i:
+        if (type(row) is not Commitment or row.id != i
+                or not _authenticated(self.group, req.sid(self.group), row)):
             raise DomainFault(i, "invalid commitment")
         return row
 
@@ -985,11 +1248,17 @@ class Coordinator:
                 try:
                     member.observe(req, row)
                 except NonceReuse as exc:
-                    raise DomainFault(row.id, "peer detected replay") from exc
+                    if (exc.proof is not None and verify_replay_fraud_proof(self.group, exc.proof)
+                            and exc.proof.offender_id == row.id):
+                        raise DomainFault(row.id, "peer detected replay") from exc
+                    raise DomainFault(i, "unproven replay accusation") from exc
                 except TimeoutError as exc:
                     raise DomainFault(i, "observer timeout") from exc
         _check(self.quarantined.isdisjoint(req.pair), "signer quarantined during session")
-        session = Session(self.group, req, rows)
+        try:
+            session = Session(self.group, req, rows)
+        except DegenerateNonceError:
+            return None
         e = session.challenge
         parts = []
         for i in req.pair:

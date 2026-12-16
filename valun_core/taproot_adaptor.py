@@ -8,6 +8,7 @@ if the transaction never confirms. Never reuse a signing key between rails.
 from __future__ import annotations
 
 import json
+import re
 import secrets
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -23,8 +24,20 @@ from .schnorr import G, N, _point_add as add, decode_point, encode_point, hedged
 
 V100_MAX_LOCKED_TOKENS = 31
 CSV_BLOCKS = 36
+CSV_MEMPOOL_ELIGIBLE_DELTA = CSV_BLOCKS - 1
 CLAIM_SEQUENCE = 0xFFFFFFFD
-CLAIM_VBYTES = 262
+TRUC_MAX_ROOT_VBYTES = 10_000
+TRUC_MAX_CHILD_VBYTES = 1_000
+TRUC_MAX_ANCESTOR_COUNT = 2  # Includes the transaction itself.
+CLAIM_VBYTES_2OUT = 262
+CLAIM_VBYTES_1OUT = 219
+CLAIM_WEIGHT_2OUT = 1047
+CLAIM_WEIGHT_1OUT = 875
+CLAIM_VBYTES = CLAIM_VBYTES_2OUT  # Original two-output profile.
+DEFAULT_INCREMENTAL_RELAY_SAT_VB = 1
+P2TR_DUST_SATS = 330
+P2A_SCRIPT_PUBKEY = bytes.fromhex("51024e73")
+P2A_DUST_SATS = 240
 MAX_MONEY = 21_000_000 * 100_000_000
 SINGLE_ACP = b"\x83"
 TREE_DIGEST = "1c426a782a4803b83cf60b2a69c6f901d18050cce8fb4367a4ad03a6023ce743"
@@ -232,6 +245,26 @@ def btc_extract(pub: bytes, msg: bytes, point: bytes, pre: bytes, witness: bytes
     return t
 
 
+def fetch_confirmed_tx_rpc_params(txid: str, blockhash: str | None) -> list:
+    """Build getrawtransaction arguments that also work without txindex."""
+    for name, value in (("txid", txid), ("blockhash", blockhash)):
+        _require(type(value) is str and re.fullmatch(r"[0-9a-fA-F]{64}", value) is not None,
+                 f"expected 64-hex {name}")
+    return [txid, True, blockhash]
+
+
+def extract_adaptor_from_rpc_tx(rpc_tx: dict, pub: bytes, msg: bytes, point: bytes, pre: bytes) -> int:
+    """Verify the slot-zero transcript from verbose getrawtransaction or getblock verbosity 2."""
+    _require(type(rpc_tx) is dict, "expected RPC transaction")
+    vin = rpc_tx.get("vin")
+    _require(type(vin) is list and len(vin) > 0 and type(vin[0]) is dict, "missing RPC input 0")
+    stack = vin[0].get("txinwitness")
+    _require(type(stack) is list and len(stack) >= 2 and type(stack[1]) is str
+             and re.fullmatch(r"[0-9a-fA-F]{128}83", stack[1]) is not None,
+             "expected 65-byte 0x83 witness at input 0")
+    return btc_extract(pub, msg, point, pre, bytes.fromhex(stack[1]))
+
+
 def _cand_challenge(keys, msg, first, second) -> bytes:
     _require(type(msg) is bytes and bool(msg), "expected Ergo bytesToSign")
     tree = sigma._fs_cand([frost._leaf(keys[0], first), frost._leaf(keys[1], second)])
@@ -318,7 +351,10 @@ class FrostCandSigner:
         _frost_statement(group, request)
         sid = request.sid(group)
         self.journal.lock_parent(request.proposal)
-        d, b = secrets.randbelow(N - 1) + 1, secrets.randbelow(N - 1) + 1
+        d = hedged_nonce_scalar(_be(self._share.secret), group.verification_keys[i - 1], sid,
+                                domain=b"valun/v100/frost-cand/d/1", salt=request.salt)
+        b = hedged_nonce_scalar(_be(self._share.secret), group.verification_keys[i - 1], sid,
+                                domain=b"valun/v100/frost-cand/b/1", salt=request.salt)
         row = frost.Commitment(i, encode_point(_mul(d)), encode_point(_mul(b)))
         self.journal.reserve(sid, row)
         self.journal.publish(sid, row)
@@ -389,12 +425,48 @@ def frost_cand_pre_sign(signers: tuple[FrostCandSigner, FrostCandSigner], propos
     return pre
 
 
+def csv_mempool_eligible_height(funding_height: int) -> int:
+    """BIP68 checks the next candidate block, one height ahead of the tip."""
+    return _int(funding_height, 0, 2**32 - 1) + CSV_MEMPOOL_ELIGIBLE_DELTA
+
+
+def validate_truc_package_limits(vbytes: int, *, unconfirmed_parents: int = 0,
+                                 unconfirmed_ancestors: int = 0) -> None:
+    """Bound a v3 root or its only child. Both counts exclude the new transaction."""
+    _int(unconfirmed_parents, 0, 1)
+    _int(unconfirmed_ancestors, 0, TRUC_MAX_ANCESTOR_COUNT - 1)
+    _require(unconfirmed_parents == 1 or unconfirmed_ancestors == 0, "TRUC ancestor without parent")
+    limit = TRUC_MAX_CHILD_VBYTES if unconfirmed_parents else TRUC_MAX_ROOT_VBYTES
+    _int(vbytes, 1, limit)
+
+
+def validate_rbf_replacement_fee(new_fee_sats: int, new_vbytes: int, previous_fee_sats: int, *,
+                                 incremental_relay_sat_vb: int = DEFAULT_INCREMENTAL_RELAY_SAT_VB) -> None:
+    """Charge incremental relay on the replacement size above all evicted fees."""
+    _int(new_fee_sats, 0, MAX_MONEY)
+    _int(previous_fee_sats, 0, MAX_MONEY)
+    _int(new_vbytes, 1, MAX_MONEY)
+    _int(incremental_relay_sat_vb, 1, MAX_MONEY)
+    _require(new_fee_sats >= previous_fee_sats + incremental_relay_sat_vb * new_vbytes,
+             "insufficient fee for incremental RBF relay")
+
+
+def validate_p2a_anchor_output(amount_sats: int, *, parent_fee_sats: int,
+                               package_1p1c: bool = False) -> None:
+    """Only allow sub-dust anchors for zero-fee packages on nodes supporting ephemeral dust."""
+    _int(amount_sats, 0, MAX_MONEY)
+    _int(parent_fee_sats, 0, MAX_MONEY)
+    _require(amount_sats >= P2A_DUST_SATS or (parent_fee_sats == 0 and package_1p1c is True),
+             "P2A dust")
+
+
 @dataclass(frozen=True, slots=True)
 class FeeEscalationWatcher:
     """Offline snapshot from the priority monitor, refreshed for every block.
 
     The monitor must obtain a fresh market quote and replace an unconfirmed
-    claim on the next block. Stop if the required rate exceeds the fee budget.
+    claim on the next block. Supply total evicted fees in previous_fee_sats
+    for replacements, since a change of size can defeat a rate-only bump.
     """
 
     active: bool
@@ -402,18 +474,22 @@ class FeeEscalationWatcher:
     market_sat_vb: int
     previous_sat_vb: int = 0
     bump_sat_vb: int = 1
+    previous_fee_sats: int = 0
+    incremental_relay_sat_vb: int = DEFAULT_INCREMENTAL_RELAY_SAT_VB
 
     def required_rate(self, btc_height: int) -> int:
         _require(self.active is True and _int(self.observed_height, 0, 2**32 - 1) == btc_height,
                  "inactive or stale escalation watcher")
         previous = _int(self.previous_sat_vb, 0, MAX_MONEY)
         bump = _int(self.bump_sat_vb, 1, MAX_MONEY)
+        _int(self.previous_fee_sats, 0, MAX_MONEY)
+        _int(self.incremental_relay_sat_vb, 1, MAX_MONEY)
         return max(_int(self.market_sat_vb, 1, MAX_MONEY), previous + bump if previous else 0)
 
 
 @dataclass(frozen=True, slots=True)
 class FeeUTXO:
-    """Wire-order outpoint, P2TR output key and authenticated funding facts."""
+    """Authenticated P2TR coin in wire order. Require >= 1 confirmation even for v3."""
 
     outpoint: bytes
     amount_sats: int
@@ -423,28 +499,49 @@ class FeeUTXO:
     version: int
 
 
-def validate_claim_fee_and_cutoff(*, fee_sats: int, principal_sats: int, max_fee_sats: int,
+def validate_claim_fee_and_cutoff(*, fee_sats: int | None = None, rate_sat_vb: int | None = None,
+                                  principal_sats: int, max_fee_sats: int,
                                   min_net_sats: int, btc_height: int, funding_height: int,
                                   safety_margin: int, fee_utxo: FeeUTXO,
-                                  watcher: FeeEscalationWatcher) -> None:
-    for value in (principal_sats, max_fee_sats, min_net_sats, fee_sats):
+                                  watcher: FeeEscalationWatcher) -> int:
+    """Return the effective fee. Specify a target rate or validate an exact fee.
+
+    At a target rate, omit uneconomic change and charge the entire fee coin.
+    An exact fee must already account for any such omitted change.
+    """
+    for value in (principal_sats, max_fee_sats, min_net_sats):
         _int(value, 0, MAX_MONEY)
-    _require(fee_sats <= min(max_fee_sats, principal_sats - min_net_sats), "fee cap or net floor")
-    _int(safety_margin, 1, CSV_BLOCKS)
-    _int(funding_height, 0, 2**32 - 1)
+    _int(safety_margin, 1, CSV_MEMPOOL_ELIGIBLE_DELTA)
+    cutoff = csv_mempool_eligible_height(funding_height) - safety_margin
     _int(btc_height, 0, 2**32 - 1)
-    _require(funding_height <= btc_height <= funding_height + CSV_BLOCKS - safety_margin,
-             "outside safe claim window")
-    _require(type(fee_utxo) is FeeUTXO and fee_utxo.standalone is True
-             and type(fee_utxo.version) is int and fee_utxo.version == 3,
-             "standalone v3 fee funding required")
-    _int(fee_utxo.confirmations, 1, 2**32 - 1)
+    _require(funding_height <= btc_height <= cutoff, "outside safe claim window")
+    _require(type(fee_utxo) is FeeUTXO, "missing fee UTXO")
+    _require(_int(fee_utxo.confirmations, 0, 2**32 - 1) >= 1,
+             "unconfirmed fee UTXO (TRUC v2 violation / sibling-eviction hazard)")
+    _require(fee_utxo.standalone is True, "standalone fee funding required")
+    _int(fee_utxo.version, 1, 3)
     _fixed(fee_utxo.outpoint, 36)
-    btc._lift_x(fee_utxo.output_key)
-    _int(fee_utxo.amount_sats, fee_sats + 330, MAX_MONEY - principal_sats)
-    _require(type(watcher) is FeeEscalationWatcher
-             and fee_sats >= watcher.required_rate(btc_height) * CLAIM_VBYTES,
-             "missing watcher or insufficient priority fee")
+    btc._lift_x(_fixed(fee_utxo.output_key, 32))
+    amount = _int(fee_utxo.amount_sats, 0, MAX_MONEY - principal_sats)
+    if rate_sat_vb is not None:
+        _require(fee_sats is None, "specify a rate or an exact fee")
+        two_out_fee = _int(rate_sat_vb, 1, MAX_MONEY) * CLAIM_VBYTES_2OUT
+        _require(amount >= rate_sat_vb * CLAIM_VBYTES_1OUT, "insufficient fee input")
+        fee_sats = two_out_fee if amount - two_out_fee >= P2TR_DUST_SATS else amount
+    else:
+        if fee_sats is None:
+            raise ValueError("specify a rate or an exact fee")
+        _int(fee_sats, 0, MAX_MONEY)
+        _require(amount >= fee_sats, "insufficient fee input")
+        _require(amount == fee_sats or amount - fee_sats >= P2TR_DUST_SATS, "P2TR dust change")
+    vbytes = CLAIM_VBYTES_1OUT if fee_sats == amount else CLAIM_VBYTES_2OUT
+    _require(fee_sats <= min(max_fee_sats, principal_sats - min_net_sats), "fee cap or net floor")
+    _require(type(watcher) is FeeEscalationWatcher, "missing watcher")
+    _require(fee_sats >= watcher.required_rate(btc_height) * vbytes, "insufficient priority fee")
+    if watcher.previous_fee_sats > 0:
+        validate_rbf_replacement_fee(fee_sats, vbytes, watcher.previous_fee_sats,
+                                     incremental_relay_sat_vb=watcher.incremental_relay_sat_vb)
+    return fee_sats
 
 
 def _le(n: int, width: int = 4) -> bytes:
@@ -465,7 +562,7 @@ _HEADER = _le(3) + _le(0)  # nVersion and nLockTime in SigMsg order
 
 
 def _output(amount: int, key: bytes) -> bytes:
-    return _le(_int(amount, 330, MAX_MONEY), 8) + _compact(btc.p2tr_scriptpubkey(key))
+    return _le(_int(amount, P2TR_DUST_SATS, MAX_MONEY), 8) + _compact(btc.p2tr_scriptpubkey(key))
 
 
 @dataclass(frozen=True, slots=True)
@@ -567,23 +664,27 @@ def build_claim(vault: TaprootVault, x_witness: bytes, y_secret: bytes, fee_utxo
                 fee_secret: bytes, *, rate_sat_vb: int, btc_height: int, funding_height: int,
                 safety_margin: int, max_fee_sats: int, min_net_sats: int, watcher: FeeEscalationWatcher,
                 input_index=0, output_index=0, network="offline", readiness_attestation=None) -> SignedSpend:
-    """Sign Y and fee input at market rate. Fee change returns to the same output key.
+    """Sign Y and fee input at market rate. Return non-dust change to the same key.
 
+    With less than 330 sats of change, the fee coin becomes the entire fee.
     fee_secret is the output scalar (already tweaked for a BIP86 wallet).
     X supplies either a completed adaptor or a direct signature using extracted t.
     """
     assert_btc_network_allowed(network, readiness_attestation)
     _pin_slots(input_index, output_index)
-    fee = _int(rate_sat_vb, 1, MAX_MONEY) * CLAIM_VBYTES
-    validate_claim_fee_and_cutoff(
-        fee_sats=fee, principal_sats=vault.principal_sats, max_fee_sats=max_fee_sats,
+    fee = validate_claim_fee_and_cutoff(
+        rate_sat_vb=rate_sat_vb, principal_sats=vault.principal_sats, max_fee_sats=max_fee_sats,
         min_net_sats=min_net_sats, btc_height=btc_height, funding_height=funding_height,
         safety_margin=safety_margin, fee_utxo=fee_utxo, watcher=watcher,
     )
     _require(fee_utxo.outpoint != vault.outpoint, "duplicate input")
     sponsor = _Input(fee_utxo.outpoint, fee_utxo.amount_sats, btc.p2tr_scriptpubkey(fee_utxo.output_key))
     inputs = vault.coin, sponsor
-    outputs = vault.payout, _output(sponsor.amount - fee, fee_utxo.output_key)
+    outputs = (vault.payout,)
+    expected_size = CLAIM_WEIGHT_1OUT, CLAIM_VBYTES_1OUT
+    if sponsor.amount > fee:
+        outputs += (_output(sponsor.amount - fee, fee_utxo.output_key),)
+        expected_size = CLAIM_WEIGHT_2OUT, CLAIM_VBYTES_2OUT
     msg = _sighash(inputs, outputs, 0, vault.claim_script, single=True)
     _require(msg == vault.claim_sighash() and btc_verify(vault.x, msg, x_witness), "invalid X witness")
     _require(btc.bip340_pubkey(y_secret) == vault.y
@@ -592,7 +693,8 @@ def build_claim(vault: TaprootVault, x_witness: bytes, y_secret: bytes, fee_utxo
     fee_sig = btc.bip340_sign(fee_secret, _sighash(inputs, outputs, 1))
     stacks = ((y_sig, x_witness, vault.claim_script, vault.claim_control), (fee_sig,))
     spend = _serialize(inputs, outputs, stacks, fee)
-    _require(spend.weight_wu == 1047 and spend.vbytes == CLAIM_VBYTES, "claim size changed")
+    _require((spend.weight_wu, spend.vbytes) == expected_size, "claim size changed")
+    validate_truc_package_limits(spend.vbytes)
     return spend
 
 
@@ -607,4 +709,5 @@ def build_refund(vault: TaprootVault, z_secret: bytes, *, rate_sat_vb: int,
     sig = btc.bip340_sign(z_secret, _sighash(inputs, outputs, 0, vault.refund_script))
     spend = _serialize(inputs, outputs, ((sig, vault.refund_script, vault.refund_control),), fee)
     _require(spend.weight_wu == 549 and spend.vbytes == 138, "refund size changed")
+    validate_truc_package_limits(spend.vbytes)
     return spend

@@ -1,10 +1,14 @@
 """Exercise actual commitments under repeated entropy and repeated inputs."""
 
 import os
+import secrets
+from contextlib import ExitStack
+from dataclasses import replace
 
 import pytest
 
 from valun_core import ergo_sigma_prover as sigma
+from valun_core import frost_threshold as frost
 from valun_core.cbor import blake2b256
 from valun_core.schnorr import (
     G, N, CryptoError, KeyPair, _point_add, _point_mul, decode_point, encode_point,
@@ -221,3 +225,94 @@ def test_privacy_proofs_live_and_frozen(monkeypatch):
     monkeypatch.setattr(os, "urandom", lambda n: bytes(n))
     assert explicit == _privacy_batch(b"same")
     assert len(set(explicit + _privacy_batch(b"other"))) == 6
+
+
+@pytest.fixture
+def frozen_frost(monkeypatch):
+    monkeypatch.setattr(os, "urandom", lambda n: bytes(n))
+    monkeypatch.setattr(secrets, "token_bytes", lambda n: bytes(n))
+    monkeypatch.setattr(secrets, "randbelow", lambda n: 72)
+    monkeypatch.setattr(frost, "time_ns", lambda: 0)
+    roster = tuple(frost.Domain(i, _key(i).pubkey, ZERO, _key(i + 3).pubkey) for i in frost.IDS)
+    return frost.DKGContext(ZERO, ZERO, ZERO, 1, frost.ROLE_HOT, ZERO, roster)
+
+
+def test_frost_dealer_hedges_repeated_coefficients(frozen_frost):
+    points = set()
+    for ctx in (frozen_frost, replace(frozen_frost, ceremony_nonce=b"x" * 32)):
+        ceremony = frost.Ceremony(ctx)
+        dealers = [frost.Dealer(ctx, i) for i in frost.IDS]
+        for dealer in dealers:
+            ceremony.commit(dealer.id, dealer.seal)
+        for dealer in dealers:
+            opening = dealer.reveal(ceremony)
+            ceremony.open(dealer.id, opening)
+            assert opening[:66] == _key(73).pubkey * 2
+            challenge = frost._pok(ctx.digest, dealer.id, opening[:99])
+            rx = _rx(int.from_bytes(opening[99:], "big"), challenge, 73)
+            assert rx == opening[67:99] and rx not in points
+            points.add(rx)
+    assert len(points) == 6
+
+
+@pytest.mark.parametrize("profile", [b"cand", b"dlog", b"issue24", b"receipt"])
+def test_frost_repeated_signing_under_frozen_entropy(frozen_frost, profile):
+    ctx = frozen_frost
+    msg = b"tx-payload"
+    if profile == b"receipt":
+        ctx = replace(ctx, role=frost.ROLE_RECEIPT)
+    shares = [73 + i * 19 for i in frost.IDS]
+    group = frost.Group(ctx, _key(73).pubkey, tuple(_key(x).pubkey for x in shares))
+    p = frost.Proposal(ZERO, ZERO, 1, 0, ZERO, G33, H33, ZERO, ZERO, blake2b256(msg), profile=profile)
+    seen = set()
+
+    def unique(rx):
+        assert len(rx) == 32 and rx not in seen
+        seen.add(rx)
+
+    with ExitStack() as stack:
+        endpoints = []
+        for i, x in zip(frost.IDS, shares, strict=True):
+            db = stack.enter_context(frost.NonceJournal(":memory:"))
+            db.initialize_parent(p)
+            endpoints.append(frost.Signer(frost.KeyShare(group, i, x), db, identity_secret=i))
+        coord = frost.Coordinator(endpoints)
+        if profile == b"issue24":
+            batch = frost.Issuance.prepare([(13 * frost.UNIT, 555)])
+            # Repeated masks stress per-leaf separation as well as cross-proof separation.
+            assert batch.rho == 73 and all(x == 73 for _, x in batch.witnesses[:-1])
+        for _ in range(2):
+            if profile == b"cand":
+                signed = coord.sign_cand(p, msg, 73)
+                assert frost.verify_cand(group.key, group.key, msg, signed.proof)
+                unique(_sigma_points(signed.proof, [73, 73])[0])
+            elif profile == b"dlog":
+                signed = coord.sign_dlog(p, msg)
+                assert frost.verify_dlog(group.key, msg, signed.proof)
+            elif profile == b"receipt":
+                signed = coord.sign_receipt(p)
+                assert schnorr_verify(signed.proof, p.wire(), group.key)
+            else:
+                signed = coord.sign_issuance(p, msg, batch)
+                proof = signed.proof
+                assert frost.verify_issuance(batch.statement, group.key, msg, proof)
+                root = int.from_bytes(proof[:24], "big")
+                for index, (bit, mask) in enumerate(batch.witnesses):
+                    start = 24 + 88 * index
+                    left = int.from_bytes(proof[start:start + 24], "big")
+                    offset = start + 24 + 32 * bit
+                    response = int.from_bytes(proof[offset:offset + 32], "big")
+                    unique(_rx(response, left ^ root if bit else left, mask))
+                unique(_rx(int.from_bytes(proof[-64:-32], "big"), root, batch.rho))
+            session = signed.session
+            unique(session.aggregate[1:])
+            for row, z in zip(session.rows, signed.partials, strict=True):
+                assert session.verify_partial(row.id, z)
+                unique(row.hiding[1:])
+                unique(row.binding[1:])
+                unique(row.signature[1:33])
+                # Subtract the known test witness contribution. Distinct x coordinates
+                # exclude both equal and negated nonces in the two response equations.
+                weight = frost.lagrange(signed.signers)[row.id]
+                unique(_rx(z, session.challenge * weight, shares[row.id - 1]))
+        assert not coord.quarantined

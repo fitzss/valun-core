@@ -25,8 +25,8 @@ def test_valun_contracts_bundled_verification() -> None:
     assert res["v03c_ergotree_bytes"] == 310
     assert res["vm_proofs_passed"] == "14/14"
     assert res["covenants_verified"] == 27
-    assert res["v20_microkernel_vm_proofs_passed"] == "228/228"
-    assert res["v20_microkernel_adversarial_rejections"] == 148
+    assert res["v20_microkernel_vm_proofs_passed"] == "253/253"
+    assert res["v20_microkernel_adversarial_rejections"] == 167
     assert res["v20_pair_clear_vm_proofs_passed"] == "55/55"
     assert res["v20_pair_clear_adversarial_rejections"] == 48
     assert res["v182_zk_shuffle_vm_proofs_passed"] == "63/63"
@@ -45,7 +45,7 @@ def test_valun_contracts_bundled_verification() -> None:
         [sys.executable, "-m", "valun_core", "contracts"],
         cwd=REPO_ROOT, capture_output=True, check=True,
     )
-    assert b"+ V17 144/144 + V18 95/95 + V18.2 63/63 + V20 228/228 + V20-Pair 55/55 + V100-Adaptor 39/39)" in result.stdout
+    assert b"+ V17 144/144 + V18 95/95 + V18.2 63/63 + V20 253/253 + V20-Pair 55/55 + V100-Adaptor 39/39)" in result.stdout
 
 
 def test_verify_ascii_receipt() -> None:
@@ -62,8 +62,8 @@ def test_verify_ascii_receipt() -> None:
     assert all(len(line) == len(lines[0]) <= 78 for line in lines)
     assert all(line.startswith("| ") and line.endswith(" |") for line in lines[1:-1])
     for value in (
-        "OFFLINE", "3/3 PASS", "27/27 SHA-256 (all <= 4,096 B)", "1081/1081 unmodified ergo-6.0.8.jar",
-        "730 hostile rejections", "707 script-false + 22 gated-sig + 1 parse-error",
+        "OFFLINE", "3/3 PASS", "27/27 SHA-256 (all <= 4,096 B)", "1106/1106 unmodified ergo-6.0.8.jar",
+        "749 hostile rejections", "726 script-false + 22 gated-sig + 1 parse-error",
         "5 base rejections", "1,166 B  8bd4bd92073d0747", "1,761 B  ae40797bf7bb7c85",
         "Bitcoin Mainnet Taproot SPV", "5,671 sats", "double-SHA256 PoW #978,288..#978,290",
         "SegWit Merkle depth 12", "CVE-2017-12842 coinbase", "Scorex AVL+",
@@ -95,11 +95,11 @@ def test_verify_json_offline(monkeypatch, capsys) -> None:
         assert check["ok"] is True and 0 <= check["elapsed_ms"] <= report["elapsed_ms"]
 
     ergo = checks["ergo"]
-    assert ergo["covenants_verified"] == 27 and ergo["vm_proofs_passed"] == "1081/1081"
+    assert ergo["covenants_verified"] == 27 and ergo["vm_proofs_passed"] == "1106/1106"
     assert ergo["all_within_4096_bytes"] is True and ergo["max_covenant_bytes"] == 3425
     assert ergo["max_serialized_box_bytes"] == 3889
-    assert ergo["hostile_rejections"] == 730 and ergo["base_rejections"] == 5
-    assert ergo["rejection_breakdown"] == {"script_false": 707, "gated_sig": 22, "parse_error": 1}
+    assert ergo["hostile_rejections"] == 749 and ergo["base_rejections"] == 5
+    assert ergo["rejection_breakdown"] == {"script_false": 726, "gated_sig": 22, "parse_error": 1}
     assert ergo["v14b"]["ergo_tree_blake2b256"].startswith("8bd4bd92073d0747")
     assert ergo["v18"]["ergo_tree_blake2b256"].startswith("ae40797bf7bb7c85")
 

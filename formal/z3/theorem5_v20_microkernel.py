@@ -189,19 +189,20 @@ def run_theorem() -> TheoremReport:
         z.And(out - 2 == n, out <= 34),
     )
 
-    # Auth stock, gross issue over 720-block epochs, additive face projection
+    # Auth stock, gross issue over rolling 720-block cooldown windows, additive face projection
     # of commitments. Assume binding and knowledge soundness of the range proof.
+    issue_reset = z.Or(g == 0, ht >= prev + 720)
     issue = [
         between(live, 0, 32),
         between(k, 1, 8),
         live + k <= 32,
         between(q, 1, 32),
         between(g, 0, q),
-        between(prev, 0, ep),
-        between(ep, 0, 3000000),
+        between(prev, 0, ht),
+        between(ht, 0, 2147474286),
         between(L, 0, live * MAX),
         between(v, 100000 * k, k * MAX),
-        actual == z.If(prev == ep, g, 0) + k,
+        actual == z.If(issue_reset, z.BitVecVal(0, 64), g) + k,
         actual <= q,
         between(F, 2000000, VAULT),
         between(T, F, VAULT),
@@ -230,9 +231,26 @@ def run_theorem() -> TheoremReport:
             actual >= k,
             actual <= 32,
             v <= q * MAX,
-            z.Implies(prev == ep, actual - g == k),
-            z.Implies(prev < ep, actual == k),
+            z.Implies(z.And(g > 0, ht < prev + 720), actual - g == k),
+            z.Implies(issue_reset, actual == k),
         ),
+    )
+    # Rolling 720-block anti-burst: any second issue within < 720 blocks of the first
+    # cannot reset the counter, killing the fixed-modulo 2x boundary burst (V100-P2-LOW-01).
+    h1, h2, k1, k2 = bv("h1 h2 k1 k2")
+    query(
+        "issue.rolling_cooldown_no_2x_burst",
+        [
+            between(q, 1, 32),
+            between(k1, 1, 8),
+            between(k2, 1, 8),
+            k1 <= q,
+            between(h1, 0, 2147474286),
+            between(h2, h1, h1 + 719),
+            actual == z.If(z.Or(k1 == 0, h2 >= h1 + 720), z.BitVecVal(0, 64), k1) + k2,
+            actual <= q,
+        ],
+        z.And(k1 + k2 <= q, actual == k1 + k2),
     )
     query(
         "retire.no_recycle",
@@ -269,6 +287,50 @@ def run_theorem() -> TheoremReport:
             w(x) == w(L) - w(v),
             w(a) == w(T) - w(v),
         ),
+    )
+    # Small-vault 29-bit ZK residual-solvency redemption proof (V100-P2-MED-01):
+    # Prove over exact secp256k1 order N that L_new_units + S == free_units (mod N)
+    # with S in [0, 2^29 - 1] cannot wrap and strictly implies remaining debt <= free reserve.
+    from formal.z3.common import SECP256K1_N
+
+    L_u, S_u, F_u, rem_n, free_rem = z.Ints("L_u S_u F_u rem_n free_rem")
+    small_zk = [
+        rem_n >= 1,
+        rem_n <= 31,
+        L_u >= rem_n,
+        L_u <= rem_n * ((1 << 24) - 1),
+        S_u >= 0,
+        S_u <= (1 << 29) - 1,
+        F_u >= rem_n,
+        F_u < rem_n * ((1 << 24) - 1),
+        free_rem >= 0,
+        free_rem < 100000,
+        (L_u + S_u - F_u) % SECP256K1_N == 0,
+    ]
+    query(
+        "redeem.small_vault_zk_solvency_no_wrap",
+        small_zk,
+        z.And(
+            L_u + S_u == F_u,
+            L_u <= F_u,
+            L_u * 100000 <= F_u * 100000 + free_rem,
+        ),
+    )
+    # Insolvent small vault (L_u > F_u) can NEVER satisfy the 29-bit surplus equation mod N.
+    query(
+        "redeem.small_vault_insolvent_impossible",
+        [
+            rem_n >= 1,
+            rem_n <= 31,
+            L_u >= rem_n,
+            L_u <= rem_n * ((1 << 24) - 1),
+            S_u >= 0,
+            S_u <= (1 << 29) - 1,
+            F_u >= 0,
+            F_u < rem_n * ((1 << 24) - 1),
+            L_u > F_u,
+        ],
+        (L_u + S_u - F_u) % SECP256K1_N != 0,
     )
     query("cold.zero_debt", [live == 0, between(L, 0, live * MAX)], L == 0)
 

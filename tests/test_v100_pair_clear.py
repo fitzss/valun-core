@@ -259,7 +259,7 @@ def boxes(receipt, ha=HOT_A, hb=HOT_B):
         table = pin(pair.UNDERWRITE) + pin(pair.FREEZE) + bytes.fromhex(TREE_HASH)
         regs = {
             "R4": sigma_coll_group_element([point(21), hot, point(23)]),
-            "R5": sigma_coll_long([FLOOR, M, 1, M // 720 - 1, 1, 32]),
+            "R5": sigma_coll_long([FLOOR, M, 1, M - 1, 1, 32]),
             "R6": sigma_group_element(total),
             "R7": sigma_coll_byte(table),
             "R8": sigma_coll_byte(pin(pair.BILL)),
@@ -305,7 +305,7 @@ def test_planner_matches_signed_transaction(receipt):
         assert out["assets"][1]["amount"] == 33
         assert decode_sigma_coll_long(out["additionalRegisters"]["R5"])[2:] == [
             0,
-            M // 720 - 1,
+            M - 1,
             1,
             32,
         ]
@@ -395,7 +395,7 @@ def hot_group(nft, seed, stack):
         ceremony.receive(i, {j: d.evaluation(ceremony, i) for j, d in dealers.items()}) for i in frost.IDS
     ]
     journals = [stack.enter_context(frost.NonceJournal(":memory:")) for _ in shares]
-    endpoints = [frost.Signer(s, j) for s, j in zip(shares, journals, strict=True)]
+    endpoints = [frost.Signer(s, j, identity_secret=seed + s.id) for s, j in zip(shares, journals, strict=True)]
     return frost.Coordinator(endpoints), journals
 
 

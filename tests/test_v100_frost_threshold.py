@@ -1,5 +1,6 @@
 """Offline, disposable Wave 3 vectors. No enclave credentials or network calls."""
 
+import json
 import random
 import subprocess
 import sys
@@ -83,7 +84,8 @@ def ceremonies():
         for j in IDS:
             tag = f"{name}/{j}".encode()
             prefix = b"wave3/synthetic/" + be(len(tag), 4) + tag
-            scalars.extend(int.from_bytes(sha256(prefix + be(k)).digest(), "big") for k in IDS)
+            # Preserve the two coefficient draws. The proof nonce is now hedged.
+            scalars.extend(int.from_bytes(sha256(prefix + be(k)).digest(), "big") for k in (1, 2))
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(f, "_scalar", iter(scalars).__next__)
             ceremony, dealers = sealed(ctx)
@@ -213,27 +215,29 @@ def journals():
 def members(ceremonies, role, journals, p):
     for journal in journals:
         journal.initialize_parent(p)
-    return [f.Signer(s, db) for s, db in zip(ceremonies[role][2], journals, strict=True)]
+    return [f.Signer(s, db, identity_secret=secret(f"A/identity{s.id}"))
+            for s, db in zip(ceremonies[role][2], journals, strict=True)]
 
 
-def test_concurrent_sessions_and_all_splices(ceremonies, journals):
+@pytest.mark.parametrize("profile", [b"dlog", b"cand"])
+def test_concurrent_sessions_and_all_splices(ceremonies, journals, profile):
     p = proposal()
     coord = f.Coordinator(members(ceremonies, ROLE_HOT, journals, p))
-    barrier = Barrier(8)
+    barrier = Barrier(4)
 
     def worker(index):
         barrier.wait(timeout=15)
-        if index % 2:
+        if profile == b"cand":
             return coord.sign_cand(p, MSG, 321)
         return coord.sign_dlog(p, MSG)
 
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(4) as pool:
         results = list(pool.map(worker, range(8)))
     key = coord.group.key
     assert len({s.session.request.sid(coord.group) for s in results}) == 8
     for i, signed in enumerate(results):
         assert signed.signers == (1, 2)
-        if i % 2:
+        if profile == b"cand":
             assert sigma.verify_cand_dlog_sigma([pub(321), key], MSG, signed.proof)
         else:
             assert sigma.verify_dlog_sigma(key, MSG, signed.proof)
@@ -241,6 +245,146 @@ def test_concurrent_sessions_and_all_splices(ceremonies, journals):
     splices = list(permutations(results, 2))
     assert sum(not x.session.verify_partial(1, y.partials[0]) for x, y in splices) == 56
     assert all(len(db.consumed_x_coords) == 32 for db in journals)
+
+
+def signed_row(group, sid, row):
+    digest = H(b"F2/row/" + group.context.digest + sid + row.row())
+    sig = schnorr.schnorr_sign(digest, be(secret(f"A/identity{row.id}")))
+    return replace(row, signature=sig)
+
+
+class MaliciousObserverEndpoint:
+    def __init__(self, inner):
+        self._inner, self.group, self.id = inner, inner.group, inner.id
+
+    def commit(self, req):
+        return self._inner.commit(req)
+
+    def observe(self, req, row):
+        raise f.NonceReuse("forged accusation")
+
+    def respond(self, req, rows):
+        return self._inner.respond(req, rows)
+
+    def abort(self, req):
+        self._inner.abort(req)
+
+
+def test_forged_observer_accusation(ceremonies, journals):
+    msg = b"tx-payload"
+    p = proposal(msg)
+    one, two, three = members(ceremonies, ROLE_HOT, journals, p)
+    coord = f.Coordinator([one, two, MaliciousObserverEndpoint(three)])
+    result = coord.sign_dlog(p, msg, pair=(1, 2))
+    assert result.signers == (1, 2) and f.verify_dlog(coord.group.key, msg, result.proof)
+    assert coord.quarantined == frozenset({3})
+
+
+def test_signed_replay_after_restart(ceremonies, journals, tmp_path, monkeypatch):
+    p = proposal()
+    path = tmp_path / "observer.sqlite"
+    req = f.Request(p, b"dlog", MSG, b"", label("previous"), (1, 3))
+    with f.NonceJournal(path) as db:
+        one, two, _ = members(ceremonies, ROLE_HOT, [journals[0], db, journals[2]], p)
+        row = one.commit(req)
+        two.observe(req, row)
+        one.abort(req)
+    group = one.group
+    proofs = []
+
+    def replay(request):
+        reflected = f.Commitment(1, flip(row.binding), pub(91))
+        return signed_row(group, request.sid(group), reflected)
+
+    with f.NonceJournal(path) as db:
+        signers = members(ceremonies, ROLE_HOT, [journals[0], db, journals[2]], p)
+        observe = db.observe
+
+        def record(sid, peer, **kwargs):
+            try:
+                observe(sid, peer, **kwargs)
+            except f.NonceReuse as exc:
+                proofs.append(exc.proof)
+                raise
+
+        monkeypatch.setattr(db, "observe", record)
+        monkeypatch.setattr(signers[0], "commit", replay)
+        coord = f.Coordinator(signers)
+        result = coord.sign_dlog(p, MSG)
+    assert coord.quarantined == {1} and result.signers == (2, 3)
+    assert f.verify_dlog(group.key, MSG, result.proof)
+    proof, = proofs
+    assert proof.offender_id == 1 and proof.sid_a == req.sid(group) and proof.row_a == row
+    assert proof.row_b.hiding == flip(row.binding) and f.verify_replay_fraud_proof(group, proof)
+    for bad in (replace(proof, offender_id=2), replace(proof, sid_a=bytes(32)),
+                replace(proof, row_a=replace(row, signature=b"")),
+                replace(proof, sid_b=proof.sid_a, row_b=row),
+                replace(proof, row_b=signed_row(group, proof.sid_b, f.Commitment(1, pub(92), pub(93))))):
+        assert not f.verify_replay_fraud_proof(group, bad)
+    # A published row is evidence too, even if the conflicting row has the same SID.
+    conflict = signed_row(group, proof.sid_a, proof.row_b)
+    with pytest.raises(f.NonceReuse) as caught:
+        journals[0].observe(proof.sid_a, conflict)
+    assert f.verify_replay_fraud_proof(group, caught.value.proof)
+
+
+def test_observer_rejects_invalid_request_or_signature_before_burn(ceremonies, journals):
+    p = proposal()
+    share = ceremonies[ROLE_HOT][2][0]
+    one, _, three = members(ceremonies, ROLE_HOT, journals, p)
+    with pytest.raises(ValueError, match="identity"):
+        f.Signer(share, journals[0], secret("A/identity2"))
+    one = f.Signer(share, journals[0], be(secret("A/identity1")))
+    req = f.Request(p, b"dlog", MSG, b"", label("observe"), (1, 2))
+    row = one.commit(req)
+    digest = H(b"F2/row/" + one.group.context.digest + req.sid(one.group) + row.row())
+    assert schnorr.schnorr_verify(row.signature, digest, one.group.context.roster[0].identity_key)
+    foreign = replace(p, network=b"\xff" * 32, slot=999999)
+    for invalid in (replace(req, proposal=foreign, profile=b"NOT_A_PROFILE"),
+                    replace(req, message=b"bad"), replace(req, profile=b"NOT_A_PROFILE")):
+        with pytest.raises(ValueError):
+            three.observe(invalid, signed_row(one.group, invalid.sid(one.group), row))
+    for invalid in (replace(row, signature=b""), replace(row, signature=bytes(65)),
+                    replace(row, hiding=flip(row.hiding))):
+        with pytest.raises(ValueError, match="signature"):
+            three.observe(req, invalid)
+    assert journals[2].nonce_state(row) is None and not journals[2].consumed_x_coords
+    three.observe(req, row)
+    assert journals[2].nonce_state(row) == "OBSERVED"
+
+
+@pytest.mark.parametrize("signature", [b"", bytes(65)])
+def test_coordinator_excludes_unauthenticated_signer(ceremonies, journals, monkeypatch, signature):
+    p = proposal()
+    signers = members(ceremonies, ROLE_HOT, journals, p)
+    row = f.Commitment(1, pub(801), pub(802), signature)
+    monkeypatch.setattr(signers[0], "commit", lambda req: row)
+    coord = f.Coordinator(signers)
+    result = coord.sign_dlog(p, MSG)
+    assert coord.quarantined == {1} and result.signers == (2, 3)
+    assert f.verify_dlog(coord.group.key, MSG, result.proof)
+    assert all(db.nonce_state(row) is None for db in journals)
+
+
+def test_concurrent_pending_limit(ceremonies, journals):
+    p = proposal()
+    one, _, _ = members(ceremonies, ROLE_HOT, journals, p)
+
+    def submit(index):
+        req = f.Request(p, b"dlog", MSG, b"", be(index), (1, 2))
+        try:
+            one.commit(req)
+        except ValueError as exc:
+            assert "pending session limit" in str(exc)
+            return None
+        return req
+
+    with ThreadPoolExecutor(16) as pool:
+        accepted = [req for req in pool.map(submit, range(250)) if req is not None]
+    assert len(accepted) == len(one._pending) == f.MAX_PENDING_SESSIONS == 4
+    assert len(journals[0].consumed_x_coords) == 8
+    one.abort(accepted[0])
+    assert submit(250) is not None
 
 
 def test_binding_packet(ceremonies):
@@ -529,11 +673,13 @@ def test_byzantine_tdx_failover(ceremonies, journals, monkeypatch, fault, profil
     elif fault == "replay":
         # Previously observed in the other role, before a TDX rollback.
         previous_role = ROLE_RECEIPT if role == ROLE_HOT else ROLE_HOT
-        previous = f.Coordinator(members(ceremonies, previous_role, journals, p))
-        signed = previous.sign_receipt(p) if previous_role == ROLE_RECEIPT else previous.sign_dlog(p, MSG)
+        # Keep the non-signing observer's journal across roles.
+        with f.NonceJournal(":memory:") as a, f.NonceJournal(":memory:") as b:
+            previous = f.Coordinator(members(ceremonies, previous_role, [a, b, journals[2]], p))
+            signed = previous.sign_receipt(p) if previous_role == ROLE_RECEIPT else previous.sign_dlog(p, MSG)
         stale = signed.session.rows[0]
         reflected = f.Commitment(1, pub(123), flip(stale.binding))
-        monkeypatch.setattr(tdx, "commit", lambda req: reflected)
+        monkeypatch.setattr(tdx, "commit", lambda req: signed_row(coord.group, req.sid(coord.group), reflected))
     else:
         def faulty(req, rows):
             if fault == "timeout":
@@ -567,6 +713,8 @@ def test_exact_tee_receipt_and_role_separation(ceremonies, journals):
     receipts = f.Coordinator(members(ceremonies, ROLE_RECEIPT, journals, p))
     hot = f.Coordinator(members(ceremonies, ROLE_HOT, journals, p))
     key = receipts.group.key
+    p = replace(p, receipt_binding=f.ReceiptBinding(
+        "valun-tee-state-receipt/1", hot.group.key.hex(), "urn:valun:phase1:offline", 1))
     msg = build_state_receipt_message(
         caller_nonce_hex=H(p.wire()).hex(), peer_pubkey_hex=hot.group.key.hex(),
         ephemeral_pubkey_hex=key.hex(), state_root_hex=p.next_root.hex(),
@@ -590,12 +738,90 @@ def test_exact_tee_receipt_and_role_separation(ceremonies, journals):
         hot.sign_dlog(replace(p, policy_hash=bytes(32)), MSG)
 
 
+def anchored_binding():
+    return f.ReceiptBinding("valun-tee-state-receipt/2", pub(333).hex(), "https://enclave.valun.tech",
+                            2_000_000_000, "ab" * 32, 100, "cd" * 32, False)
+
+
+def test_strict_tee_receipt_and_ack_binding(ceremonies, journals):
+    binding = anchored_binding()
+    p = replace(proposal(), receipt_binding=binding, profile=b"receipt")
+    coord = f.Coordinator(members(ceremonies, ROLE_RECEIPT, journals, p))
+    group = coord.group
+    expected = build_state_receipt_message(
+        **binding.fields(), caller_nonce_hex=H(p.wire()).hex(), ephemeral_pubkey_hex=group.key.hex(),
+        state_root_hex=p.next_root.hex(), l1_vault_nft_id=p.vault_nft.hex())
+    prefix, raw = expected.split(b":", 1)
+    fields = json.loads(raw)
+
+    def wire(obj):
+        return prefix + b":" + json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
+
+    unbound = proposal()
+    forged = build_state_receipt_message(
+        caller_nonce_hex=H(unbound.wire()).hex(), peer_pubkey_hex=pub(444).hex(),
+        ephemeral_pubkey_hex=group.key.hex(), state_root_hex=p.next_root.hex(),
+        audience=binding.audience, issued_at=binding.issued_at, schema=binding.schema,
+        l1_vault_nft_id="de" * 32, l1_vault_r8_hex="ad" * 32, l1_anchor_height=99_999_999,
+        l1_anchor_block_hash="be" * 32, l1_anchor_verified=True)
+    with pytest.raises(ValueError):
+        coord.sign_receipt(unbound, forged)
+    changes = dict(schema="valun-tee-state-receipt/1", caller_nonce_hex="00" * 32,
+                   ephemeral_pubkey_hex=pub(444).hex(), state_root_hex=pub(445).hex(),
+                   peer_pubkey_hex=pub(444).hex(), audience="https://invalid", issued_at=1,
+                   l1_vault_nft_id="de" * 32, l1_vault_r8_hex="ad" * 32, l1_anchor_height=99_999_999,
+                   l1_anchor_block_hash="be" * 32, l1_anchor_verified=True, extra=True)
+    bad = [wire({**fields, k: v}) for k, v in changes.items()]
+    bad += [wire({k: v for k, v in fields.items() if k != missing}) for missing in fields]
+    bad += [wire({**fields, "l1_anchor_height": v}) for v in (float("nan"), float("inf"),
+                                                             float("-inf"), 100.0, True)]
+    bad += [p.wire(), forged, expected + b" ", expected.replace(b"{", b'{"issued_at":1,', 1),
+            wire({**fields, "l1_anchor_verified": 0})]
+    for message in bad:
+        with pytest.raises(ValueError):
+            coord.sign_receipt(p, message)
+    assert all(not db.consumed_x_coords and db.lock_status(p) is None for db in journals)
+    receipt = coord.sign_receipt(p).receipt()
+    assert receipt.message == expected and f.verify_receipt(group.key, expected, receipt.signature)
+    with pytest.raises(ValueError, match="PROVISIONAL"):
+        f.verify_receipt_finality(receipt, group, acks={i: ack(i, p) for i in IDS})
+    acks = {i: schnorr.schnorr_sign(expected, be(secret(f"A/identity{i}"))) for i in IDS}
+    assert f.verify_receipt_finality(receipt, group, acks=acks) == f.ReceiptFinality.FINAL_3OF3_UNANIMOUS
+    winner = f.ConfirmedSpend(p, label("child"))
+    assert f.verify_receipt_finality(receipt, group, lookup=lambda *_: winner) == f.ReceiptFinality.FINAL_L1_CONFIRMED
+    for name in binding.fields():
+        if name == "schema":
+            continue
+        other = replace(p, receipt_binding=replace(binding, **{name: changes[name]}))
+        assert other.wire() != p.wire()
+        with pytest.raises(ValueError, match="SUPERSEDED"):
+            f.verify_receipt_finality(receipt, group, lookup=lambda *_: replace(winner, proposal=other))
+    for message in (None, p.wire(), forged):
+        with pytest.raises(ValueError):
+            f.verify_receipt_finality(replace(receipt, message=message), group, lookup=lambda *_: winner)
+
+
+@pytest.mark.parametrize("changes", [
+    dict(schema="v3"), dict(schema="valun-tee-state-receipt/1"), dict(peer_pubkey_hex="02" + "00" * 32),
+    dict(peer_pubkey_hex="ab" * 32), dict(audience=""), dict(issued_at=True), dict(issued_at=0),
+    dict(l1_vault_r8_hex=None), dict(l1_anchor_height=-1), dict(l1_anchor_height=False),
+    dict(l1_anchor_verified=1), dict(l1_anchor_block_hash="gg" * 32),
+])
+def test_invalid_receipt_binding(changes):
+    with pytest.raises(ValueError):
+        replace(anchored_binding(), **changes)
+
+
 def test_native_proof_malleability_and_key_order(ceremonies, journals):
     p = proposal()
     coord = f.Coordinator(members(ceremonies, ROLE_HOT, journals, p))
     key, other = coord.group.key, pub(4242)
     dlog = coord.sign_dlog(p, MSG).proof
-    cand = coord.sign_cand(p, MSG, 4242).proof
+    with pytest.raises(ValueError, match="profile"):
+        coord.sign_cand(p, MSG, 4242)
+    with ExitStack() as stack:
+        fresh = [stack.enter_context(f.NonceJournal(":memory:")) for _ in IDS]
+        cand = f.Coordinator(members(ceremonies, ROLE_HOT, fresh, p)).sign_cand(p, MSG, 4242).proof
     assert len(dlog) == 56 and f.verify_dlog(key, MSG, dlog)
     assert len(cand) == 88 and f.verify_cand(other, key, MSG, cand)
     assert not f.verify_cand(key, other, MSG, cand)
@@ -656,6 +882,71 @@ def test_compact_public_verification(ceremonies, journals, k, size):
             assert not f.verify_issuance(wrong, key, message, proof)
         assert not f.verify_issuance(st, key, message + b"!", proof)
         assert not f.verify_issuance(st, pub(42), message, proof)
+
+
+def test_strict_profile_and_aux(ceremonies, tmp_path):
+    group = ceremonies[ROLE_HOT][2][0].group
+    p = proposal()
+    leaf = f._leaf(pub(31), f._mul(32))
+    req = f.Request(p, b"cand", MSG, leaf, label("aux"), (1, 2))
+    bound = replace(p, profile=b"cand", aux_digest=H(leaf))
+    assert len({p.wire(), bound.wire(), replace(bound, profile=None).wire(),
+                replace(bound, aux_digest=None).wire()}) == 4
+    replace(req, proposal=bound).validate(group)
+    with pytest.raises(ValueError, match="digest"):
+        replace(req, proposal=bound, aux=f._leaf(pub(31), f._mul(33))).validate(group)
+    with pytest.raises(ValueError, match="profile"):
+        replace(req, proposal=bound, profile=b"dlog", aux=b"").validate(group)
+    shifted = b"valun/v100/shifted-cand/" + pub(4) + pub(5) + pub(6)
+    replace(req, aux=shifted).validate(group)
+    with pytest.raises(ValueError):
+        replace(req, profile=b"dlog").validate(group)
+    for bad in (b"\x01\x00\x05HELLO", flip(leaf), leaf[:-33] + bytes(33), leaf + leaf,
+                leaf[:7] + bytes(33) + leaf[40:], shifted[:-1], shifted[:-66] + bytes(33) + pub(6)):
+        with pytest.raises(ValueError):
+            replace(req, aux=bad).validate(group)
+    left, right = f._options(pub(34))
+    bit = sigma._fs_cor([f._leaf(left, f._mul(1)), f._leaf(right, f._mul(2))])
+    tree = f._and([bit] * 24 + [leaf])
+    issue = replace(req, profile=b"issue24", aux=tree)
+    issue.validate(group)
+    for bad in (leaf, tree[:-1], flip(tree), tree.replace(right, pub(41), 1),
+                tree.replace(pub(2), bytes(33), 1), tree[:-33] + bytes(33),
+                f._and([bit] * 23 + [leaf]), f._and([bit] * 216 + [leaf])):
+        with pytest.raises(ValueError):
+            replace(issue, aux=bad).validate(group)
+    path = tmp_path / "profile.sqlite"
+    with f.NonceJournal(path) as db:
+        db.initialize_parent(p)
+        db.lock_parent(p, profile=b"dlog")
+    with f.NonceJournal(path) as db:
+        db.lock_parent(p, profile=b"dlog")
+        for profile in (b"cand", b"issue24"):
+            with pytest.raises(ValueError, match="profile"):
+                db.lock_parent(p, profile=profile)
+
+
+def test_infinite_aggregate_retries(ceremonies, journals, monkeypatch):
+    p = proposal()
+    signers = members(ceremonies, ROLE_HOT, journals, p)
+    coord = f.Coordinator(signers)
+    req = f.Request(p, b"dlog", MSG, b"", label("cancel"), (1, 2))
+    rows = f.Commitment(1, pub(2), pub(3)), f.Commitment(2, pub(4), pub(N - 9))
+    with monkeypatch.context() as patch:
+        patch.setattr(f, "binding_factors", lambda *args: {1: 1, 2: 1})
+        with pytest.raises(f.DegenerateNonceError):
+            f.Session(coord.group, req, rows)
+    original = f._sum
+
+    def cancel_once(points):
+        monkeypatch.setattr(f, "_sum", original)
+        return None
+
+    monkeypatch.setattr(f, "_sum", cancel_once)
+    result = coord.sign_dlog(p, MSG)
+    assert not coord.quarantined and f.verify_dlog(coord.group.key, MSG, result.proof)
+    assert all(len(db.consumed_x_coords) == 8 for db in journals)
+    assert all(not s._pending and not s._peers for s in signers)
 
 
 def test_retry_refreshes_every_sibling(ceremonies, journals, monkeypatch):

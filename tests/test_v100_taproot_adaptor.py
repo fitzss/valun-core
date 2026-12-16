@@ -3,6 +3,7 @@ from collections import Counter
 from dataclasses import replace
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -137,9 +138,10 @@ def fee_coin(i=7):
 
 
 def policy(rate=5, previous=0):
-    return dict(btc_height=900030, funding_height=900000, safety_margin=6,
+    return dict(btc_height=900029, funding_height=900000, safety_margin=6,
                 max_fee_sats=66000, min_net_sats=34000,
-                watcher=a.FeeEscalationWatcher(True, 900030, rate, previous))
+                watcher=a.FeeEscalationWatcher(True, 900029, rate, previous,
+                                                previous_fee_sats=previous * 262))
 
 
 def le(i, width=4):
@@ -152,10 +154,12 @@ def default_digest(raw, amounts, scripts, index, leaf):
     assert raw[:7] == le(3) + b"\0\x01" + bytes([count])
     assert raw[-4:] == le(0)
     ins = [raw[i:i + 41] for i in range(7, 7 + 41 * count, 41)]
-    assert all(txin[36] == 0 for txin in ins) and raw[7 + 41 * count] == count
+    assert all(txin[36] == 0 for txin in ins)
+    outputs_start = 8 + 41 * count
+    outputs_end = outputs_start + 43 * raw[outputs_start - 1]
     msg = (b"\0\0" + raw[:4] + raw[-4:] + sha(b"".join(txin[:36] for txin in ins))
            + sha(b"".join(le(n, 8) for n in amounts)) + sha(b"".join(b"\x22" + s for s in scripts))
-           + sha(b"".join(txin[-4:] for txin in ins)) + sha(raw[8 + 41 * count:8 + 84 * count])
+           + sha(b"".join(txin[-4:] for txin in ins)) + sha(raw[outputs_start:outputs_end])
            + bytes([2 if leaf else 0]) + le(index))
     if leaf:
         msg += btc.tagged_hash("TapLeaf", bytes([192, len(leaf)]) + leaf) + b"\0" + le(0xffffffff)
@@ -229,14 +233,42 @@ def test_refund(vault):
         a.build_refund(vault, be(1), rate_sat_vb=5)
 
 
-@pytest.mark.parametrize("pair", [(1, 2), (1, 3), (2, 3)])
-def test_ergo_first_threshold_extraction_and_direct_claim(vault, pair):
-    msg = ergo_message()
+def cand_fixture(msg):
     roster = tuple(f.Domain(i, pub(i), be(i), pub(i + 3)) for i in f.IDS)
     ctx = f.DKGContext(be(4), be(5), be(6), 1, f.ROLE_HOT, be(7), roster)
     group = f.Group(ctx, pub(11), tuple(pub(11 + 19 * i) for i in f.IDS))
     p = f.Proposal(ctx.network, ctx.vault_nft, 1, 1, be(5), bytes(33), bytes(33),
                    ctx.policy_digest, be(8), blake2b256(msg))
+    return group, p
+
+
+def test_frost_cand_frozen_rng_binds_both_nonces_to_session(monkeypatch):
+    monkeypatch.setattr(os, "urandom", bytes)
+    monkeypatch.setattr(a.secrets, "token_bytes", bytes)
+    monkeypatch.setattr(a.secrets, "randbelow", lambda n: 7)
+    msg = ergo_message()
+    group, proposal = cand_fixture(msg)
+    aux = a._FROST_TAG + pub(6) + pub(12) + pub(123)
+    sids, coords = set(), set()
+    # Independent journals model the same share starting from the same checkpoint.
+    for message, salt in ((msg, be(1)), (flip(msg), be(1)), (msg, be(2))):
+        p = replace(proposal, unsigned_tx_hash=blake2b256(message))
+        req = f.Request(p, b"cand", message, aux, salt, (1, 2))
+        sids.add(req.sid(group))
+        with f.NonceJournal(":memory:") as journal:
+            journal.initialize_parent(p)
+            signer = a.FrostCandSigner(f.KeyShare(group, 1, 30), journal)
+            row, _ = signer.commit(req)
+            coords.update((row.hiding[1:], row.binding[1:]))
+            with pytest.raises(f.NonceReuse):
+                signer.commit(req)
+    assert len(sids) == 3 and len(coords) == 6
+
+
+@pytest.mark.parametrize("pair", [(1, 2), (1, 3), (2, 3)])
+def test_ergo_first_threshold_extraction_and_direct_claim(vault, pair):
+    msg = ergo_message()
+    group, p = cand_fixture(msg)
     t = 6  # odd-Y adaptor
     point, keys = pub(t), (group.key, pub(12))
     assert point[0] == 3
@@ -339,13 +371,17 @@ def test_fee_policy_and_watcher(vault):
         dict(fee_sats=66001), dict(max_fee_sats=65499), dict(min_net_sats=34501),
         dict(fee_sats=-1), dict(fee_sats=65500.0), dict(safety_margin=0), dict(safety_margin=True),
         dict(btc_height=899999, watcher=a.FeeEscalationWatcher(True, 899999, 5)),
-        dict(btc_height=900031, watcher=a.FeeEscalationWatcher(True, 900031, 250)),
-        dict(watcher=None), dict(watcher=a.FeeEscalationWatcher(False, 900030, 250)),
-        dict(watcher=a.FeeEscalationWatcher(True, 900029, 250)),
-        dict(watcher=a.FeeEscalationWatcher(True, 900030, 251)),
-        dict(watcher=a.FeeEscalationWatcher(True, 900030, 250, 250)),
-        dict(watcher=a.FeeEscalationWatcher(True, 900030, 250, 50, 0)),
-        dict(fee_utxo=replace(fee_coin(), version=2)),
+        dict(btc_height=900030, watcher=a.FeeEscalationWatcher(True, 900030, 250)),
+        dict(watcher=None), dict(watcher=a.FeeEscalationWatcher(False, 900029, 250)),
+        dict(watcher=a.FeeEscalationWatcher(True, 900028, 250)),
+        dict(watcher=a.FeeEscalationWatcher(True, 900029, 251)),
+        dict(watcher=a.FeeEscalationWatcher(True, 900029, 250, 250)),
+        dict(watcher=a.FeeEscalationWatcher(True, 900029, 250, 50, 0)),
+        dict(watcher=replace(good["watcher"], previous_fee_sats=-1)),
+        dict(watcher=replace(good["watcher"], incremental_relay_sat_vb=0)),
+        dict(fee_utxo=replace(fee_coin(), version=2, confirmations=0)),
+        dict(fee_utxo=replace(fee_coin(), version=4)),
+        dict(fee_utxo=replace(fee_coin(), version=True)),
         dict(fee_utxo=replace(fee_coin(), standalone=False)),
         dict(fee_utxo=replace(fee_coin(), confirmations=0)),
         dict(fee_utxo=replace(fee_coin(), confirmations=True)),
@@ -359,6 +395,117 @@ def test_fee_policy_and_watcher(vault):
                                      (fee_coin(), w, 5, 8)):
         with pytest.raises(ValueError):
             a.build_claim(vault, sig, draw(b"dynamic", 2), coin, be(signer), rate_sat_vb=rate, **policy())
+
+
+def test_csv_tip_and_confirmed_fee_versions():
+    h = 900000
+    assert a.csv_mempool_eligible_height(h) == h + 35
+    for version in (1, 2, 3):
+        coin = replace(fee_coin(), version=version, confirmations=1)
+        args = dict(principal_sats=100000, fee_sats=1310, fee_utxo=coin, **policy())
+        a.validate_claim_fee_and_cutoff(**args)
+        with pytest.raises(ValueError, match="unconfirmed fee UTXO"):
+            a.validate_claim_fee_and_cutoff(**dict(args, fee_utxo=replace(coin, confirmations=0)))
+    for margin in (1, 6, 35):
+        for tip in (h, h + 35 - margin, h + 36 - margin):
+            args.update(safety_margin=margin, btc_height=tip, watcher=a.FeeEscalationWatcher(True, tip, 5))
+            if tip == h + 36 - margin:
+                with pytest.raises(ValueError, match="safe claim window"):
+                    a.validate_claim_fee_and_cutoff(**args)
+            else:
+                a.validate_claim_fee_and_cutoff(**args)
+    with pytest.raises(ValueError):
+        a.validate_claim_fee_and_cutoff(**dict(args, safety_margin=36, btc_height=h,
+                                              watcher=a.FeeEscalationWatcher(True, h, 5)))
+
+
+def test_truc_package_limits_and_p2a():
+    a.validate_truc_package_limits(10000)
+    a.validate_truc_package_limits(1000, unconfirmed_parents=1, unconfirmed_ancestors=1)
+    for size, parents, ancestors in ((10001, 0, 0), (1001, 1, 0), (219, 2, 1), (219, 1, 2),
+                                     (0, 0, 0), (219, -1, 0), (219, 0, -1)):
+        with pytest.raises(ValueError):
+            a.validate_truc_package_limits(size, unconfirmed_parents=parents,
+                                           unconfirmed_ancestors=ancestors)
+    assert a.P2A_SCRIPT_PUBKEY.hex() == "51024e73"
+    a.validate_p2a_anchor_output(240, parent_fee_sats=10)
+    for dust in (0, 239):
+        a.validate_p2a_anchor_output(dust, parent_fee_sats=0, package_1p1c=True)
+        for fee, package in ((0, False), (1, False), (1, True), (0, 1)):
+            with pytest.raises(ValueError, match="dust"):
+                a.validate_p2a_anchor_output(dust, parent_fee_sats=fee, package_1p1c=package)
+    with pytest.raises(ValueError):
+        a.validate_p2a_anchor_output(-1, parent_fee_sats=0, package_1p1c=True)
+
+
+def test_claim_dust_cure_and_fee_limits(vault):
+    msg = vault.claim_sighash()
+    pre = a.btc_pre_sign(draw(b"dynamic", 1), msg, pub(6))
+    witness = a.btc_complete(vault.x, msg, pub(6), pre, 6)
+
+    def claim(amount, **kwargs):
+        coin = replace(fee_coin(), amount_sats=amount)
+        return a.build_claim(vault, witness, draw(b"dynamic", 2), coin, be(7),
+                             rate_sat_vb=50, **dict(policy(50), **kwargs))
+
+    for amount in (10950, 13099, 13100, 13429):
+        spend = claim(amount)
+        raw = spend.wire
+        assert (spend.fee_sats, spend.weight_wu, spend.vbytes, len(raw)) == (amount, 875, 219, 470)
+        assert raw[89:133] == b"\x01" + vault.payout and raw[200:265] == witness
+        scripts = [vault.script_pubkey, btc.p2tr_scriptpubkey(fee_coin().output_key)]
+        for i, key, sig, leaf in ((0, vault.y, raw[135:199], vault.claim_script),
+                                  (1, fee_coin().output_key, raw[402:466], None)):
+            digest = default_digest(raw, [100000, amount], scripts, i, leaf)
+            assert btc.bip340_verify(key, digest, sig)
+    spend = claim(13430)
+    assert (spend.fee_sats, spend.weight_wu, spend.vbytes) == (13100, 1047, 262)
+    assert spend.wire[89] == 2 and spend.wire[133:141] == le(330, 8)
+    assert spend.wire[243:308] == witness
+    with pytest.raises(ValueError, match="insufficient fee input"):
+        claim(10949)
+    exact = dict(principal_sats=100000, fee_utxo=replace(fee_coin(), amount_sats=10950), **policy(50))
+    assert a.validate_claim_fee_and_cutoff(**exact, fee_sats=10950) == 10950
+    assert a.validate_claim_fee_and_cutoff(**exact, rate_sat_vb=50) == 10950
+    with pytest.raises(ValueError, match="specify"):
+        a.validate_claim_fee_and_cutoff(**exact, fee_sats=10950, rate_sat_vb=50)
+    with pytest.raises(ValueError, match="specify"):
+        a.validate_claim_fee_and_cutoff(**exact)
+    for limits in (dict(max_fee_sats=13428), dict(min_net_sats=86572)):
+        with pytest.raises(ValueError, match="fee cap"):
+            claim(13429, **limits)
+    watcher = policy(50)["watcher"]
+    with pytest.raises(ValueError, match="priority fee"):
+        claim(10950, watcher=replace(watcher, market_sat_vb=51))
+    for amount, fee, size in ((10950, 10950, 219), (13430, 13100, 262)):
+        for relay in (1, 2):
+            previous = fee - relay * size
+            bump = replace(watcher, previous_fee_sats=previous, incremental_relay_sat_vb=relay)
+            assert claim(amount, watcher=bump).fee_sats == fee
+            with pytest.raises(ValueError, match="incremental RBF"):
+                claim(amount, watcher=replace(bump, previous_fee_sats=previous + 1))
+
+
+def test_confirmed_rpc_extraction(vault):
+    txid, blockhash = be(12).hex(), "AB" * 32
+    assert a.fetch_confirmed_tx_rpc_params(txid, blockhash) == [txid, True, blockhash]
+    for bad in (None, 1, bytes(64), "0" * 63, "0" * 65, "g" * 64, "00 " * 21 + "0"):
+        with pytest.raises(ValueError):
+            a.fetch_confirmed_tx_rpc_params(bad, blockhash)
+        with pytest.raises(ValueError):
+            a.fetch_confirmed_tx_rpc_params(txid, bad)
+    msg, point = vault.claim_sighash(), pub(6)
+    pre = a.btc_pre_sign(draw(b"dynamic", 1), msg, point)
+    w = a.btc_complete(vault.x, msg, point, pre, 6)
+    args = vault.x, msg, point, pre
+    vin = {"txinwitness": ["00", w.hex(), vault.claim_script.hex(), vault.claim_control.hex()]}
+    assert a.extract_adaptor_from_rpc_tx({"vin": [vin]}, *args) == 6
+    for tx in (None, {}, {"vin": []}, {"vin": [{}, vin]}, {"vin": [{"txinwitness": [w.hex()]}]}):
+        with pytest.raises(ValueError):
+            a.extract_adaptor_from_rpc_tx(tx, *args)
+    for bad in (None, w, "gg" * 64 + "83", w[:-1].hex(), w[:-1].hex() + "03", flip(w).hex()):
+        with pytest.raises(ValueError):
+            a.extract_adaptor_from_rpc_tx({"vin": [{"txinwitness": [w.hex(), bad]}]}, *args)
 
 
 def test_network_attestation_fail_closed(vault, monkeypatch):

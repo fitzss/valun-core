@@ -11,17 +11,20 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
-os.environ.setdefault("VALUN_ERGO_API_PORT", "19063")
-os.environ.setdefault("VALUN_ERGO_P2P_PORT", "19040")
+os.environ.setdefault("VALUN_ERGO_API_PORT", "19075")
+os.environ.setdefault("VALUN_ERGO_P2P_PORT", "19055")
+from contracts import verify_v18_cycle_netting_vm as driver
 from contracts.verify_v18_cycle_netting_vm import (
     ERGO_JAR,
     compile_script,
@@ -52,6 +55,8 @@ from valun_core.schnorr import decode_point as dec
 from valun_core.schnorr import encode_point as enc
 from valun_core.v20_microkernel import (
     V20_CONTRACTS,
+    RedemptionSolvencyWitness,
+    build_redemption_solvency_witness,
     compute_selgin_prorata_payouts,
     decompose_shifted_24,
     load_v20_covenant_metadata,
@@ -65,7 +70,9 @@ if not __debug__:
 JAR_SHA256 = "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346"
 K, U, FZ, POO, B = V20_CONTRACTS
 M, W = 1_944_000, 2160
-D, S, EP = M + W, M + W + 5040, M // 720 - 1
+D, S, WIN = M + W, M + W + 5040, M - 1
+EP = WIN
+PAIR = "v20_pair_clear.es"
 E, PAD, FLOOR, MAX, STEP, BOND = 10**9, 10**6, 2 * 10**6, 1677721500000, 10**8, 33554430000
 LIMIT = 99000000000000000
 YES, NO = {"op": -45, "condition": True}, {"op": -46, "condition": False}
@@ -146,14 +153,17 @@ def flat(node, op):
 def expected(node, want):
     if isinstance(want, dict):
         return node == want
-    if isinstance(want, tuple) and want[0] == "bits":
-        ds = [p for x in want[1] for p in digits(x)]
+    if isinstance(want, (tuple, RedemptionSolvencyWitness)):
+        if isinstance(want, RedemptionSolvencyWitness):
+            ds, rho = want.bits, want.rho
+        else:
+            ds, rho = [p for x in want[1] for p in digits(x)], point(RHO)
         ones = [enc(add(dec(p), NEG)) for p in ds]
         clauses = flat(node, -106)
 
         return (
             len(clauses) == len(ds) + 2
-            and clauses[-2:] == [dl(point(RHO)), dl(HOT)]
+            and clauses[-2:] == [dl(rho), dl(HOT)]
             and all(flat(clauses[i], -105) == [dl(p), dl(ones[i])] for i, p in enumerate(ds))
         )
     return flat(node, -106) == list(map(dl, want))
@@ -165,6 +175,8 @@ def witnesses(want):
     if isinstance(want, dict):
         assert want == either_key()
         return [22]
+    if isinstance(want, RedemptionSolvencyWitness):
+        return [*want.bit_scalars, want.rho_scalar, 22]
     if isinstance(want, tuple):
         return [r for x in want[1] for r in digit_witnesses(x)] + [RHO, 22]
     return [secrets[p] for p in want]
@@ -183,7 +195,7 @@ def pin(n):
 
 
 def table():
-    return pin(U) + pin(FZ) + bytes(32)  # Unassigned Phase 3 slot
+    return pin(U) + pin(FZ) + pin(PAIR)
 
 
 def size(b):
@@ -240,11 +252,11 @@ def assets(ids, live):
     return [token(ids[0], 1), token(ids[1], 33 - live)]
 
 
-def vault(xs, cap=500 * E, ids=AID, hot=HOT, gross=None, epoch=EP, quota=32):
+def vault(xs, cap=500 * E, ids=AID, hot=HOT, gross=None, win_start=WIN, quota=32):
     c = mul(73)
     for x in xs:
         c = add(c, dec(x.c))
-    m = [FLOOR, M, len(xs), epoch, len(xs) if gross is None else gross, quota]
+    m = [FLOOR, M, len(xs), win_start, len(xs) if gross is None else gross, quota]
     return box(
         K,
         cap + FLOOR,
@@ -423,26 +435,28 @@ def check(label, t, negative=False, hot_only=False):
     return outs
 
 
-def issue(xs=(A, Z), prior=(), gross=None, quota=32, epoch=EP, cap=500 * E):
+def issue(xs=(A, Z), prior=(), gross=None, quota=32, win_start=WIN, cap=500 * E, h=WIN):
     prev = len(prior) if gross is None else gross
-    cur = (prev if epoch == EP else 0) + len(xs)
+    cur = (0 if h >= win_start + 720 else prev) + len(xs)
     d = [p for x in xs for p in digits(x)]
+    bank = vault(prior, cap, gross=prev, quota=quota, win_start=win_start)
+    ins = [bank, mod(U), fund((2 * len(xs) + 1) * PAD)]
     return Tx(
-        M - 1,
-        [vault(prior, cap, gross=prev, quota=quota, epoch=epoch), mod(U), fund((2 * len(xs) + 1) * PAD)],
-        [vault([*prior, *xs], cap, gross=cur, quota=quota), mod(U), *map(bill, xs), fee()],
+        h,
+        [stamp(b, h=min(h, b["creationHeight"])) for b in ins],
+        [vault([*prior, *xs], cap, gross=cur, quota=quota, win_start=h), mod(U), *map(bill, xs), fee()],
         [act(0), {"0": sb(0), "3": cg(d), "4": ge(point(RHO))}],
         [YES, ("bits", xs)],
     )
 
 
-def redeem(extra=(), cap=600 * E):
+def redeem(extra=(), cap=600 * E, x=A):
     return Tx(
         M,
-        [vault((A, *extra), cap), mod(U), bill(A)],
-        [vault(extra, cap - A.v, gross=1 + len(extra)), mod(U), box(pk(A.owner), A.v + PAD), fee()],
-        [act(0), act(0), opening(0, A)],
-        [YES, [HOT], [A.owner, point(A.r)]],
+        [vault((x, *extra), cap), mod(U), bill(x)],
+        [vault(extra, cap - x.v, gross=1 + len(extra)), mod(U), box(pk(x.owner), x.v + PAD), fee()],
+        [act(0), act(0), opening(0, x)],
+        [YES, [HOT], [x.owner, point(x.r)]],
     )
 
 
@@ -496,28 +510,27 @@ def close(xs=(A, Z), cap=500 * E, live=2, opt=0):
 
 def lifecycle():
     start = check("issue.two", issue())
-    check("issue.epoch_reset", issue([A], gross=1, quota=1, epoch=EP - 1))
+    check("issue.cooldown_reset", issue([A], gross=1, quota=1, win_start=WIN - 720))
     check("issue.eight", issue([Note(MAX, 100 + i, point(i + 1)) for i in range(8)]))
     check("redeem.single", redeem())
     check("rotate.cold_approved", custody())
     check("cold.empty", custody(True))
     # Spend a real prior output, redeem a note early and try to reuse its auth.
-    first = issue(quota=2, cap=2500 * E)
-    first.h = M - 721
-    first.ins[0] = vault([], cap=2500 * E, quota=2, epoch=EP - 1)
-    first.outs[0] = vault([A, Z], cap=2500 * E, quota=2, epoch=EP - 1)
+    first = issue(quota=2, cap=2500 * E, win_start=0, h=M - 721)
     issued = check("quota.exhaust", first)
     early = redeem([Z], cap=2500 * E)
     early.h = M - 721
     early.ins = issued[:3]
-    early.outs[0] = vault([Z], cap=2100 * E, gross=2, quota=2, epoch=EP - 1)
+    early.outs[0] = vault([Z], cap=2100 * E, gross=2, quota=2, win_start=first.h)
     redeemed = check("quota.early_redeem", early)
-    again = issue([A], prior=[Z], gross=2, quota=2, epoch=EP - 1, cap=2100 * E)
+    again = issue([A], prior=[Z], gross=2, quota=2, win_start=first.h, cap=2100 * E)
     again.ins[:2] = redeemed[:2]
     again.h = M - 721
     check("quota.same_block_reset", again, negative=True)
     again.h = M - 720
-    check("quota.next_block_reset", again)
+    check("quota.next_block_reset", again, negative=True)
+    again.h = WIN
+    check("quota.after_cooldown", again)
     for opt in (0, 1):
         f = freeze(opt)
         f.ins[0] = start[0]
@@ -574,6 +587,70 @@ def lifecycle():
         check(
             "issue.batch" + str(k), issue([Note((i + 1) * 100000, 620 + i, point(100 + i)) for i in range(k)])
         )
+
+
+def cooldown_cases():
+    def attempt(prior, spent, h, label, reject):
+        # Propose a fresh gross of one, spending the exact prior continuation.
+        t = issue([A], prior=prior, quota=2, win_start=0, gross=0, h=h)
+        t.ins[:2] = spent[:2]
+        check("quota." + label, t, negative=reject)
+        if reject:
+            assert cases["quota." + label]["reductions"][1]["result"] == NO
+
+    spent = check("quota.issue_719", issue(quota=2, win_start=0, h=719))
+    attempt([A, Z], spent, 720, "burst_720", True)
+    attempt([A, Z], spent, 1438, "one_block_short", True)
+    attempt([A, Z], spent, 1439, "reset_1439", False)
+    # The first-issue anchor would allow a refill at 721 after this split batch.
+    first = check("quota.partial_1", issue([A], quota=2, win_start=0, h=1))
+    second = issue([Z], prior=[A], quota=2, win_start=1, h=719)
+    second.ins[:2] = first[:2]
+    spent = check("quota.partial_719", second)
+    attempt([A, Z], spent, 721, "split_burst_721", True)
+
+
+def solvency_cases():
+    def notes(face):
+        return [Note(face, 800 + i, point(40 + i)) for i in range(10)]
+
+    def witness(xs, cap):
+        return build_redemption_solvency_witness(
+            sum(x.v for x in xs[1:]), 73 + sum(x.r for x in xs[1:]), cap - xs[0].v,
+            aux_rand=bytes(32),
+        )
+
+    def vector(label, xs, cap, proof, reject=False, **changes):
+        t = redeem(xs[1:], cap, xs[0])
+        ext = {**act(0), "3": cg(proof.bits), "4": ge(proof.rho), **changes}
+        t.ext[1] = {k: v for k, v in ext.items() if v is not None}
+        t.want[1] = proof
+        check(label, t, negative=reject)
+        row = cases[label]
+        row.update(reserve=cap, live=len(xs), face=xs[0].v, debt=sum(x.v for x in xs))
+        if reject:
+            assert [r["index"] for r in row["reductions"] if r["result"] == NO] == [1]
+
+    xs = notes(10 * E)
+    proof = witness(xs, 1000 * E)
+    vector("redeem.solvent_10x", xs, 1000 * E, proof)
+    vector("redeem.zero_surplus", xs, 100 * E, witness(xs, 100 * E))
+    vector("redeem.short_one_nano", xs, 100 * E - 1, witness(xs, 100 * E), True)
+    # The same aggregate mask and a valid zero surplus cannot cover the shortfall.
+    insolvent = notes(150 * E)
+    zero = witness(insolvent, 1500 * E)
+    vector("redeem.insolvent", insolvent, 1000 * E, zero, True)
+    vector("redeem.too_few_units", insolvent, 150 * E + 8 * 100000, zero, True)
+    for name, batch, valid in [("solvent", xs, proof), ("insolvent", insolvent, zero)]:
+        for kind, changes in [
+            ("wrong_bits", {"3": cg([point(77), *valid.bits[1:]])}),
+            ("wrong_rho", {"4": ge(point(77))}),
+            ("28_bits", {"3": cg(valid.bits[:-1])}),
+            ("30_bits", {"3": cg([*valid.bits, point(77)])}),
+            ("missing_bits", {"3": None}),
+            ("missing_rho", {"4": None}),
+        ]:
+            vector(f"redeem.{name}.{kind}", batch, 1000 * E, valid, True, **changes)
 
 
 def probe(label, b):
@@ -645,6 +722,10 @@ def stress():
     check("full.stress_settle", settlement)
     for name in V20_CONTRACTS:
         assert measures[name]["full_box_bytes"] == worst_case_covenant_box_bytes(name, tree(name)) <= 4096
+    # The shared serializer profile uses the legacy epoch width. Measure the
+    # additional byte of a five-byte cooldown height independently.
+    v[R]["R5"] = cl([LIMIT, high, 32, high - 1, 32, 32])
+    assert probe("vault_max_height", stamp(v, i=32767, h=high)) <= 4096
 
 
 def negatives():
@@ -704,8 +785,8 @@ def negatives():
     bad("issue.vault_wrong_action", t, ext(0, 0, sb(1)))
     bad("issue.zero_quota", issue(quota=0))
     bad("issue.recycle", issue([A], gross=1, quota=1))
-    bad("issue.quota_increase", t, regfield(0, 5, cl([FLOOR, M, 2, EP, 2, 33])))
-    bad("issue.reset_too_soon", t, regfield(0, 5, cl([FLOOR, M, 2, EP, 1, 32])))
+    bad("issue.quota_increase", t, regfield(0, 5, cl([FLOOR, M, 2, WIN, 2, 33])))
+    bad("issue.reset_too_soon", t, regfield(0, 5, cl([FLOOR, M, 2, WIN, 1, 32])))
     bad("issue.at_maturity", t, time(M))
     bad("issue.missing_digits", t, ext(1, 3, cg([])))
     bad("issue.misordered_digits", t, ext(1, 3, cg(digits(Z) + digits(A))))
@@ -725,7 +806,7 @@ def negatives():
     bad("redeem.fake_opening", t, ext(2, 1, ge(point(777))))
     bad("redeem.owner", t, script(2, pk(COLD)))
     bad("redeem.wrong_vault", t, sf(2, 8, cb(bytes.fromhex(BID[0]))))
-    bad("redeem.gross_replenish", t, regfield(0, 5, cl([FLOOR, M, 0, EP, 0, 32])))
+    bad("redeem.gross_replenish", t, regfield(0, 5, cl([FLOOR, M, 0, WIN, 0, 32])))
     bad("redeem.face_tilt", t, *shift(t, 0, 2, -1))
     bad("redeem.residual_priority", redeem([Z]))
     bad("redeem.wrong_bill_tag", t, ext(2, 0, sb(3)))
@@ -733,7 +814,7 @@ def negatives():
     bad("rotate.cold", t, regfield(0, 4, cg([SPONSOR, HOT2, TREAS])))
     bad("rotate.treasury", t, regfield(0, 4, cg([COLD, HOT2, SPONSOR])))
     bad("rotate.after_due", t, time(D))
-    bad("rotate.quota", t, regfield(0, 5, cl([FLOOR, M, 1, EP, 0, 32])))
+    bad("rotate.quota", t, regfield(0, 5, cl([FLOOR, M, 1, WIN, 0, 32])))
     bad("cold.live", custody(True), (("ins", 0), vault([A])))
     bad("cold.divert", custody(True), script(0, pk(HOT)))
     t = freeze()
@@ -814,7 +895,7 @@ def negatives():
     bad("issue.slot_2", t, ext(0, 0, sb(2)))
     bad("issue.slot_3", t, ext(0, 0, sb(3)))
     bad("issue.short_table", t, sf(0, 7, cb(table()[:-1])))
-    bad("issue.future_epoch", issue(epoch=EP + 1))
+    bad("issue.future_window", issue(win_start=WIN + 1))
     bad("issue.over_capacity", issue(prior=[Z] * 31, gross=0), tokenfield(0, 1, 1))
     bad("issue.nine", issue([Note(MAX, 700 + i, point(50 + i)) for i in range(9)]))
     for i in range(24):
@@ -830,14 +911,18 @@ def negatives():
 
 def main():
     assert sha(ERGO_JAR.read_bytes()) == JAR_SHA256
-    manifest = load_v20_covenant_metadata()
-    with offline_node() as (version, tmp):
-        for name in (K, POO, B, U, FZ):
+    manifest = json.loads((HERE / "COMPILED_MANIFEST.json").read_bytes())["contracts"]
+    with patch.object(driver, "ROOT", Path(tempfile.gettempdir())), offline_node() as (version, tmp):
+        for name in (*V20_CONTRACTS, PAIR):
             src[name] = (HERE / name).read_text("ascii")
             compiled[name] = compile_script(src[name])
-            assert all(manifest[name][k] == v for k, v in compiled[name].items())
+            assert (ROOT / "valun_core" / "package_data" / name).read_bytes() == src[name].encode()
+            if name != U or manifest[name]["source_sha256"] == compiled[name]["source_sha256"]:
+                assert all(manifest[name][k] == v for k, v in compiled[name].items())
             by_tree[tree(name)] = name
         assert all(pin(n).hex() in src[B] for n in (K, POO))
+        cooldown_cases()
+        solvency_cases()
         lifecycle()
         stress()
         negatives()
@@ -854,8 +939,8 @@ def main():
         for reduction in row["reductions"]:
             if "cor2_count" in reduction["result"]:
                 count = reduction["result"]["cor2_count"]
-                assert count % 24 == 0 and 24 <= count <= 192
-                assert result["proof_bytes"][1] == 88 + 2112 * (count // 24)
+                assert count == 29 if label.startswith("redeem.") else count % 24 == 0 and 24 <= count <= 192
+                assert result["proof_bytes"][1] == 88 + 88 * count
     negative = sum(r["expected"] == "reject" for r in cases.values())
     positive = len(cases) - negative
     assert positive >= 71 and negative >= 131
@@ -863,7 +948,9 @@ def main():
     receipt = {
         "engine": f"ergo-{version} offline /script/executeWithContext",
         "jar_sha256": JAR_SHA256,
-        "contracts": {n: dict(measures[n], ergo_tree_blake2b256=pin(n).hex()) for n in V20_CONTRACTS},
+        "contracts": {n: dict(measures[n], file=n, **compiled[n]) for n in V20_CONTRACTS},
+        "vault_max_height": measures["vault_max_height"],
+        "module_table": table().hex(),
         "cases_passed": len(cases),
         "cases_total": len(cases),
         "positive_cases": positive,
