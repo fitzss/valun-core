@@ -1,0 +1,4791 @@
+{
+  "file": "v20_pair_clear.es",
+  "source_sha256": "67aa2cd20b269e6f67530df3b63d7c4f81492865cc2d98681455273d00dc0005",
+  "p2s_address": "LLjRN77J5YF8eJEGjumRN8iqtabfJa9fuLt6VpqTnoyYEdYGU5Q3jQSGy6MFiD5LBUkfnwxKQravNpKuAomi8QexhhRUVLjBMtqmStF52NFggmVCpC8sB4HhcJo5jAg9uDoNiNDsrUDKuGgCmtHsexbc6VqsTeD9xyC6Ee3Pkw4zi7ECBmqFSRc4c42TEtRzwejyvnPu6PpLRwTfhn3xbUfVE7KAFWpTkytpd4zX1A4iXfWxCrn411tpmHUT5G9GrujMLPcnTjD6rZFbh8xwNYmBbt8dsJoQA9n44MFNWZaH7H54a1FxCHGKDtDww7HKgHaH2z6p7NopkiMPQ4cdDnrpErRHkEhEVhhPUK1wsvCuPGDNQJpoMY9UVEhzdLMPBEZnx9uEbeJ6AQtEQ3WoVz4GUTSTQHnXLz9q1VuHrsFx6T8Z6kNjawYt1pYqquh5BvbJ3kfEhwBibEG7FfwK5ZSQ9iNMyf5irTYVHy1eNuEcmsVebuysQofTRgrRutb2BrvT7o56XHcfvjbGqri4XwPoVH4BKKyVk49BMhd7AzQgLazuQGYkt2pRXXvJRHZFrKxBvorSDoQyK3vGPYTji57qGmhJ6zczXXDYnCEvi5oEw1d6aDkptF1MmHWRdrGPVWktN73s8mg99raSrTHfKZm2uhkwZdCsXKGLkAXnhnKUMcY63KGpW6w1j54xZ8CFANJxRv3XgygqUcTh5sBvL93SzCuCRtLNHjBprjpFGPcvLtvEAN3FEyidFeoVGSYJdLn8JM71c3i3BPcbyKgypCS9RwPoc2Ej6ggwC8Sy3cogQ6zDWiwgQNJjw4XiKFW3oJv2oLByqWtDFFuqYc21JZ7kWhZCAUJximEuZQtSrcgHxuYuZU7n7SsNzmdSxAEGxyfzb5iRT73mcN4U2Xtee1Shhe6jfitAmt4C7rGEwhLJXCM8MhzaKi7jFpAuufDajFSQhdWBGZVU9VaxR2q9bsHGkBx11nhSCe86xhq9sMPVzSji8xPYWhfoHhX27KzNT5roFyrvU7GLXfZzuJ6FjY6Bud6h6EU3nvyfqzSegBG8oY5NZ87iLYXg64jNKyprb3JWo8VM4xCnSo8Qhw3GMiYJLCBY8XNmzX4KxP2w3dRakYKMgiMokPwCAiaeziSBWan64VCwxwLzFBiwsna31ZosHwcHRwzAejU5pagu5Q6Skg6oFRAeG4WT6Kc3xvPLyb2uuSgSUYzYh3g3VWmUMgqeY8SAfZCsKeEtiCXvkia8SaADguMvR7UfTpjvmc684fqx2wa2NbdfvP7Rr3DJnmXXPDVDA3TQBdfvDqeUo2MyWYwLktN2ysvkjre1wYs2JFWP3FA5uTe5XE7STY16gayEdcnyE7iR13b1BhPjgVpuFfhz1QZDV98rGW9327zTght3kUyrhMRCukh23MJpD3vqJ9A1kefeRMFmB8bsrcfcD1f65dGUjSjaAJv5aiPfYF3GAQTfzGuqcdKSwmWj7ziSc7mwUMpMbftX6urULXf5rWJXEyRoCae1Z6swGRxe93jAbCNgcvwdQZSicQcGzrDqYYLQ77aw4JveLx3bR8fGGNWYXgJaLJFVQXAZCma7G4e8X6b8iEQDhoX7WzWXY2HrAY5nQL6kRTWSGLh4pgjVecckyJhfNhzFNW4yPpLZn2zAgbEDZdunBTfrpaar3Nd18qMw1qm6Jg7YWSvW58PQMW9yP3bcvUicYLmCDB7wrWc51tWpqGFYbW97F2R2aptbw79V9pK4cNWp6Y9hxGPpn3mjRVWVNvL67wM4bu1khvKGL7qRAtmDfDKd2yrf5s1qkpKTJCsADC4CYbQi21kBZYjMDWNVRGaVPKBfWsgv62sn9RcfN9478hEeF51rwXKtgKkRV4FEScB6JCTwDYB5J9op182AXkELJ8U8y6ECfiVGwAAXiS8t2fQi7FJr9MU5GYGRatc6w5sMSDM52Ym",
+  "ergo_tree_hex": "19960b64040c040c04040400040a040a04020402040604080e21024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e5302ff020204020402058092f40104000402048002048080020480808002048080808002040a04800104c00104000580897a0e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb37504000448040004060e030008cd040004000402040204000402040004020500050005c0e5f3ffd36105c0e5f3ffd36105c09a0c050005c09a0c0500040004040406040404000404040005020400040204040500040405400400058092f4010402040205e021040204000402040004020400050204000580809c8cb7fedbdf02050004000404050205c0e5f3ffd36104040400040004020402040204020502040004020404050204060408040a04000100010095ed93b1a4730093b1a57301d802d601b2a4730200d602b2a47303009593c27201c27202d80bd603b2a5730400d604b2a4730500d605b2e4c672020413730600d606b2e4c672010413730700d607b2a4730800d608b2a4730900d609e4e30105d60ae4e30205d60bee730ad60ce4e30307d60de4e30407ea02ea02ea02ea02d1ededededededededededededededededededededededededededed93e5e30002730b730c93c5b2a4730d00c5a7af830263a7b2a5730e00d9010e63ededed93c1720e730f93b1db6308720e731093c2720ec2a793b1c4720e9a9ab1c2a79a7311b1b58304047312731373147315d90110049072108cc7720e01731693cbc2a7b4e4c67202070e7317731893b1db63087203731993c17203731a93cbc27203731beded93b1db63087204731c93b1c27204731d93b4c27204731e731f732093c17204c1720393c67201070ec67202070e93c67201080ec67202080e93c67201090ec67202090e948cb2db63087202732100018cb2db6308720173220001948cb2db63087202732300018cb2db6308720173240001948cb2db63087202732500018cb2db6308720173260001948cb2db63087201732700018cb2db6308720273280001947205720693e4c672070507720693e4c6720805077205917209732991720a732a907209732b90720a732c939e7209732d732e939e720a732f733093e4c672070607a09f720b7e720906720c93e4c672080607a09f720b7e720a06720daf83020473317332d9010e04d808d610b2a4720e00d611db63087210d612e4c672100511d6139a73339d720e7334d614b2a4721300d615b2a5720e00d6169593720e733599720a7209997209720ad617b2a5721300ededededededededededededededededededededededededededededededed93b172117336938cb27211733700027338948cb27211733900018cb27211733a000191b27212733b00733c90b27212733d00733e92b27212733f007340927ea305b272127341008f7ea3059ab27212734200734393e4c672140405b2721273440093e4c67214080e8cb272117345000193cbc27214e4c67210080e93b1db630872147346938cb2db63087214734700018cb2721173480001938cb2db6308721473490002734a93c172159ac17210721692c17215b27212734b0090c17215734cec927216734d9299c17215b27212734e009c99b27212734f007350735193c27215c2721093b1db63087215735293b2db63087215735300b27211735400938cb2db63087215735500018cb2721173560001938cb2db63087215735700029a8cb2721173580002735993c672150413c67210041393e4c672150511830605b27212735a00b27212735b0099b27212735c00735db27212735e00b27212735f00b2721273600093a0e4c672150607e4c672140607e4c67210060793c67215070ec67210070e93c67215080ec67210080e93c67215090ec67210090e93c17217c1721493b1db63087217736193c27217d0cde4c672140507cd720ccd720dcd7205cd7206d17362d17363",
+  "ergo_tree_bytes": 1433,
+  "ergo_tree_blake2b256": "cd6c2a73644f648457757ae4f59e3d537c0ea94021ac85407e48c252f4debf63",
+  "worst_case_serialized_box_bytes": 1478,
+  "probe": {
+    "full_box_bytes": 1478,
+    "tree_bytes": 1433,
+    "box_id": "e9e7e0456b8dffc3006160ef2d22dd42e27a31c5f3234b6997dd48c3d878b624",
+    "check_script": "{ sigmaProp(SELF.bytes.size == 1478 && SELF.propositionBytes.size == 1433) }",
+    "result": {
+      "value": {
+        "op": -45,
+        "condition": true
+      },
+      "cost": 11
+    },
+    "headroom": 2618
+  },
+  "engine": "ergo-6.0.8 offline /script/executeWithContext",
+  "jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
+  "cases_passed": 55,
+  "cases_total": 55,
+  "positive_cases": 7,
+  "adversarial_rejections": 48,
+  "input_reductions": 275,
+  "cases": [
+    {
+      "case": "pair.a_debit",
+      "tx_id": "413ceba2a32522e0c710c4a5d8ce757f47fdeb9fff02961ad4f14b6ff33c8f2e",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "606e4750d6dd2f4e438cdf2c9406cc120f21162b733f1d77ddb34bea6ed6ee03",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1705,
+          "context_sha256": "76bcd470ce7963b78bd946985756421d14e82a9122e9e6c34923ae2d90989211",
+          "result": {
+            "op": -106,
+            "args": [
+              {
+                "op": -106,
+                "args": [
+                  {
+                    "op": -106,
+                    "args": [
+                      {
+                        "op": -51,
+                        "h": "02d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7"
+                      },
+                      {
+                        "op": -51,
+                        "h": "034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+                      }
+                    ]
+                  },
+                  {
+                    "op": -51,
+                    "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+                  }
+                ]
+              },
+              {
+                "op": -51,
+                "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "d4986aadb8f3141df8c3453be5cf7e2a76d9d1d41b1d8ac3d6d9674a1de1eb53",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "e172da221b71e9ea4986870cbb04e6acf4fa3a12db30be4765bf78dc3e9ad950",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "f8cdd6cc4493dee05e4ad4e48fd535df11b8efa77926ce5a6813ad5b0b958e01",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2381,
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ],
+      "verification": {
+        "verified_costs": [
+          122,
+          3301,
+          132,
+          605,
+          613,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          152,
+          0,
+          56,
+          56,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4562,
+        "stateful_cost": 29576,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          90,
+          4,
+          4,
+          4,
+          1
+        ],
+        "reduction_costs": [
+          122,
+          1705,
+          132,
+          207,
+          215,
+          5
+        ]
+      }
+    },
+    {
+      "case": "pair.b_debit",
+      "tx_id": "67c654bcbc12d7ec3a5e2fef8299ecfa3369865840626cddfc3185e66cf286d9",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "8728e553461cb0d107e7f583fb24e8acf3e36d075f6b40e8004234f53ceec360",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1705,
+          "context_sha256": "9261df2f1ec1c64c9805b20757feaa88fe4aa736da11f467a835620f96b974a3",
+          "result": {
+            "op": -106,
+            "args": [
+              {
+                "op": -106,
+                "args": [
+                  {
+                    "op": -106,
+                    "args": [
+                      {
+                        "op": -51,
+                        "h": "02d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7"
+                      },
+                      {
+                        "op": -51,
+                        "h": "034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+                      }
+                    ]
+                  },
+                  {
+                    "op": -51,
+                    "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+                  }
+                ]
+              },
+              {
+                "op": -51,
+                "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "cfe0190123754fad0b6f700777ff6302f984555a15171a47b332f78c99772266",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "b7691eda075c358079a8666bfa681c675d5d355da7a908b1a7a4c0e4f7fcc524",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "c73921aa87265baa9da3a826fc7c400a1bb2b80c02fcd0c1a002222cd7cc82e6",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2381,
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "058080dd9da417",
+        "2": "0580e082b4df28",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        300000000000,
+        -300000000000
+      ],
+      "verification": {
+        "verified_costs": [
+          122,
+          3301,
+          132,
+          605,
+          613,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          152,
+          0,
+          56,
+          56,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4562,
+        "stateful_cost": 29576,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          90,
+          4,
+          4,
+          4,
+          1
+        ],
+        "reduction_costs": [
+          122,
+          1705,
+          132,
+          207,
+          215,
+          5
+        ]
+      }
+    },
+    {
+      "case": "pair.flat",
+      "tx_id": "da96d5587b524f67aac81946f5781e0a9f0747c1a5cc5eefdaec2b47dbedc039",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "e85d6e14646f47257987b8d252336e075ad0ba02657f4199674361fcacb37381",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1690,
+          "context_sha256": "b77c7e3c1796d2de846710ff7d2bcb9971dc3edf30db0b6a10c2439a3331a93d",
+          "result": {
+            "op": -106,
+            "args": [
+              {
+                "op": -106,
+                "args": [
+                  {
+                    "op": -106,
+                    "args": [
+                      {
+                        "op": -51,
+                        "h": "02d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7"
+                      },
+                      {
+                        "op": -51,
+                        "h": "034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+                      }
+                    ]
+                  },
+                  {
+                    "op": -51,
+                    "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+                  }
+                ]
+              },
+              {
+                "op": -51,
+                "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "a52fd6eb56a26ea819dc7f457962308d2681fc1f99a835548295c19ecc8cf901",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "6be5dcc5ecd0c14d6d455e03c0c9c619f8ea0dd20e48a370bbc120cf53940849",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "259ed9937331a0f6bd8a068a0b65b1af5369855d25b8097e605b5e62e5ccefd4",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4235,
+      "cost": 2366,
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "058080dd9da417",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        0,
+        0
+      ],
+      "verification": {
+        "verified_costs": [
+          122,
+          3286,
+          132,
+          605,
+          613,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          152,
+          0,
+          56,
+          56,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4556,
+        "stateful_cost": 29561,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          90,
+          4,
+          4,
+          4,
+          1
+        ],
+        "reduction_costs": [
+          122,
+          1690,
+          132,
+          207,
+          215,
+          5
+        ]
+      }
+    },
+    {
+      "case": "pair.at_floor",
+      "tx_id": "996d4816b275ca4d7dbbf5962b299aa690b38a810a087a46669d8c27c195be5c",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "5dcdbef93d6d97547ba6fd205e757a5017c73697af8793b6bc050b5941c4edcc",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1705,
+          "context_sha256": "4da4eaf34cafb2b97658e20c095afa46eda58fc08e8b688379edf61466325931",
+          "result": {
+            "op": -106,
+            "args": [
+              {
+                "op": -106,
+                "args": [
+                  {
+                    "op": -106,
+                    "args": [
+                      {
+                        "op": -51,
+                        "h": "02d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7"
+                      },
+                      {
+                        "op": -51,
+                        "h": "034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+                      }
+                    ]
+                  },
+                  {
+                    "op": -51,
+                    "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+                  }
+                ]
+              },
+              {
+                "op": -51,
+                "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "558ffa84e6ec09c5db4cc1bca1cc8cc3cf2e1e101a281b1c77749c7f982057c1",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "6bba2cc9a6be6bc52e8c85ced834abb5f165684b7eb98cdc47cc5af65fa49909",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "ff0845de3b270cebbfbc99f3cc9a0441d7d23513da57228ebdbd0bf72be0a91d",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4238,
+      "cost": 2381,
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ],
+      "verification": {
+        "verified_costs": [
+          122,
+          3301,
+          132,
+          605,
+          613,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          152,
+          0,
+          56,
+          56,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4559,
+        "stateful_cost": 29576,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          90,
+          4,
+          4,
+          4,
+          1
+        ],
+        "reduction_costs": [
+          122,
+          1705,
+          132,
+          207,
+          215,
+          5
+        ]
+      }
+    },
+    {
+      "case": "pair.exact_residual",
+      "tx_id": "3d44054fb9784f962cf9d4911d13337f614dd24ec441dd115d3415060a5f997a",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "baa6c727ebdc66662527fc31178e2eda37c1257d6bf05c5b7202e9e5be5557f1",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1705,
+          "context_sha256": "eaa99fedfca947396f099e567865a064209dbe7368e007047b04593fd248e781",
+          "result": {
+            "op": -106,
+            "args": [
+              {
+                "op": -106,
+                "args": [
+                  {
+                    "op": -106,
+                    "args": [
+                      {
+                        "op": -51,
+                        "h": "02d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7"
+                      },
+                      {
+                        "op": -51,
+                        "h": "034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+                      }
+                    ]
+                  },
+                  {
+                    "op": -51,
+                    "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+                  }
+                ]
+              },
+              {
+                "op": -51,
+                "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "83c9a3e06d6240927166040eeeee25d548291d15520f0b1f8d7ac48ee74969bd",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "0bb22c8e31c87b230487cf45f1ac3d4459aaeb116d8b505c1bfe53344c5f1097",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "6e75b818f8b78715d91c6cee2a5012390ef1075c128cac1b3ed5bc431081260a",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2381,
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ],
+      "verification": {
+        "verified_costs": [
+          122,
+          3301,
+          132,
+          605,
+          613,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          152,
+          0,
+          56,
+          56,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4562,
+        "stateful_cost": 29576,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          90,
+          4,
+          4,
+          4,
+          1
+        ],
+        "reduction_costs": [
+          122,
+          1705,
+          132,
+          207,
+          215,
+          5
+        ]
+      }
+    },
+    {
+      "case": "pair.face_limits",
+      "tx_id": "0657fd24aaceec3a834e8b3e1875fd719e8cfb4c8565dc6cfd02dd775b4d526a",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "41c7b2917189ab9960ed704985da4f0bd617ac83e5a01aa36cd864b3fa5420c3",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1705,
+          "context_sha256": "b0732e52dc01c9d1b20bed90eea8e1be638b3727209f2a25ee2c6a4c5a1d764d",
+          "result": {
+            "op": -106,
+            "args": [
+              {
+                "op": -106,
+                "args": [
+                  {
+                    "op": -106,
+                    "args": [
+                      {
+                        "op": -51,
+                        "h": "02d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7"
+                      },
+                      {
+                        "op": -51,
+                        "h": "034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+                      }
+                    ]
+                  },
+                  {
+                    "op": -51,
+                    "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+                  }
+                ]
+              },
+              {
+                "op": -51,
+                "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "ae78183283ef3517c7a5eff4cbd00f1aaed0238d11d85c0102ab515e5025a9f2",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "664d8d20875412511e61f4499d54052207452cc5116390609544aaa48f5b2338",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "c7d0253b50fe0d17e7a6a87574de577b5b43c976d14243913c5b129dfd35cf92",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4236,
+      "cost": 2381,
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "05c0e5f3ffd361",
+        "2": "05c09a0c",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -1677721400000,
+        1677721400000
+      ],
+      "verification": {
+        "verified_costs": [
+          122,
+          3301,
+          132,
+          605,
+          613,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          152,
+          0,
+          56,
+          56,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4557,
+        "stateful_cost": 29576,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          87,
+          4,
+          4,
+          4,
+          1
+        ],
+        "reduction_costs": [
+          122,
+          1705,
+          132,
+          207,
+          215,
+          5
+        ]
+      }
+    },
+    {
+      "case": "pair.last_block",
+      "tx_id": "3fc76a737e59a139757e3f05f6a77d85b765a3aacfa736581b9e3c1f226d8f2d",
+      "height": 1946159,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "0ee3567991dd5e0bb71c1985c72e7ced1c68ba8f57ced2a515a22ca20c94ad26",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1705,
+          "context_sha256": "eb0abc3a15ba6b44e0f8b0e5925c9fd949d6b94b23e63e0265d2dc2c2ac71bc1",
+          "result": {
+            "op": -106,
+            "args": [
+              {
+                "op": -106,
+                "args": [
+                  {
+                    "op": -106,
+                    "args": [
+                      {
+                        "op": -51,
+                        "h": "02d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7"
+                      },
+                      {
+                        "op": -51,
+                        "h": "034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+                      }
+                    ]
+                  },
+                  {
+                    "op": -51,
+                    "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+                  }
+                ]
+              },
+              {
+                "op": -51,
+                "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "ba24a7030fa91fdb2681eb04e953451b66af0920f4e598708e0e0138e94a9b24",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "ef4b3dd4da020c53c8591cb3567749dd4679528ffe5481e81eebf5528a0b5a4e",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "f4a193126c0c4c979e08ef44b044c906b1d9e993a530aa07c2994f20147df5f5",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2381,
+      "expected": "accept",
+      "sigma_result": {
+        "op": -45,
+        "condition": true
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ],
+      "verification": {
+        "verified_costs": [
+          122,
+          3301,
+          132,
+          605,
+          613,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          0,
+          152,
+          0,
+          56,
+          56,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 4562,
+        "stateful_cost": 29576,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          90,
+          4,
+          4,
+          4,
+          1
+        ],
+        "reduction_costs": [
+          122,
+          1705,
+          132,
+          207,
+          215,
+          5
+        ]
+      }
+    },
+    {
+      "case": "pair.frozen_pool",
+      "tx_id": "c78505253b59529ea0cab5dd08adb7146aee3b51c3fde5442ff59684c7f5037b",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "dad2b7fa910b7c6c9dde6f2547b0d40ef9a6ca0ccbc4ff6db50dfa3ef1e95644",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 23,
+          "context_sha256": "e2f0d076ed30470cb95aa3576530d1c95384bfeaf7853668efdb2623db89c6ef",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_prorata_liquidation_pool.es",
+          "cost": 127,
+          "context_sha256": "1d57f2a950059ff376d000ec2669ce233e1d05169ce5ff676ff8178811376f0b",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "9d14c5c6b7eb8e6359b42e1b597563bc5974f668b3979a02d635e93c7861e34a",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 180,
+          "context_sha256": "6d0ab415447a5b2e95055b896b2001d8f6603bcb1abde717a619c68be2ceaf4f",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 659,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "peer_r4": "07032fa2104d6b38d11b0230010559879124e42ab8dfeff5ff29dc9cdadd4ecacc3f",
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.same_nft",
+      "tx_id": "f93b8e7f91e951729256b26c8dcf139302321549c839b66623ce28d1efd201a6",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "0e39b1d767fbf4214bcf91f89ac9bd48e09e49486d749bf368eeb4940faa01b5",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 427,
+          "context_sha256": "d1d49c56a02613c8965f568c035cce2fe84f86deef3756d259c7d839c81419b3",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "7969e90c4c10b64cb238681804fecff5dcec6b4a2f6df318bcba8e875c6d561e",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "24693bdafaca180ee029886b4672f0445f4d786ff076a9986e7cd3b30ce7ea87",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "5bcf82e25cfd473f1f0ceb52b496faf26856bc4cfd6dd390f5d505d0468b589b",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4209,
+      "cost": 1103,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.same_auth",
+      "tx_id": "d426b41b23b0483060fddbd19db6a0eba8434cd63e4102e2c5cf4fc4fb80a13a",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "0613af4f5016d94cf4769360edb1959d11a6de7738655adce482cdbc7aa00110",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 442,
+          "context_sha256": "11607f4f5218d0435c90904c18cdf10f8fa0f5885dd36e2a88420bb872d47d29",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "d80e4bc0e77318d54fbfbc52159dea42167ec824a0cd7895e249fe6a383b22cf",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "83037bb2702d9b68ef0d13747a89d74dd08314167f73e1ad68f33399a2e6beff",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "719717db9878d3caaf13d65b8daea3e2c06c21f25d1c33848cc030a9fed06610",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4209,
+      "cost": 1118,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.a_nft_b_auth",
+      "tx_id": "f46862a05fcd7d967308961af90b389270902103c00803be0970683373967d3f",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "70c3123071a48fa8511fe169a781fcd671ef3e457a6a393a7272085793f59c5b",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 457,
+          "context_sha256": "36eef303647c0e132b24e8709a57be34678ef30e6f0ac7f2f18848d0d228c7f5",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "ce147ad898d6ee0e98cf527bfb093054792a006d2ad1e1f7a4de6dd7a6b9cee1",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "b3e8ec349f2aec7b2bbde3807d4ea8554894123eaff90e4b5f7dcbe377d6a382",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "2598d91a85aa247942440e126bd229861ba7fec5ddfbac89443548390e1e4e62",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4209,
+      "cost": 1133,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.b_nft_a_auth",
+      "tx_id": "2d46916973a966fe58d571045adbb5eea4a33694dc82014a411d0d11137ea89f",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "c29f5e26003c211435cc363061a04b7e67b6b21270e7c930e4cffaada14ab429",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 472,
+          "context_sha256": "81087fa4940f2bdef938b433421d34651d6065aa76ad0c10646e71389eac9420",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "ec31a482b16d96c41981c6050a12e69dc1ca0ff8ec14d8559f4549348334b5cd",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "d08fff3ad1e59ea20d5ff1239242d847f723bb6d0b69702c6855bd2d3d1cc71f",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "0c81baf848955bc0327c4226f4590477675e337fcfe2335c63f24de956344c42",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4209,
+      "cost": 1148,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.same_bank",
+      "tx_id": "b490fb1f91d90924d651587802b0e16dd2801350a6b944f82bca1e275213c475",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "dd115d98a49226b0799dab233bbc67380bb0ede1a8cf39a7adbfc03c2ce68a06",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 427,
+          "context_sha256": "8e277f7c3fb7ba4843634d03ff179bdd01297f9fb2e55dc411f14c4d7541945c",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "64f61107b51d92899e1e2d4c76ef9ba722885dcd1b53a1973404821ce8a1004c",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "4b626eca16632586773635d35ac984c9e5b16e616245d62d699be5002f6da008",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "c7e245b4dae5725530a6bdef659f8b66bfdef808d1b67335feea6a92a8c45a8d",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4177,
+      "cost": 1103,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.local_alias",
+      "tx_id": "390eb2a5b2ec5ce92f687895dfffa2d86547054b081deec0cc123fa750a68aaa",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "00d8f1e3bbacbb7c6936a2760ccf76027ea33aa4dde12e2d1b2dc617a027a32f",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1382,
+          "context_sha256": "aff1e5c5e25fe77c99845dff3344d9004bd6d5096888db52a8d1a65ef0f148ca",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "fb5aec8de29662f19ebeade16345e8fde44c4215774c96e6506beb7b3d7e96cc",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "d205ca1a5a30fee7209942098ab19e805202fadfae4a3e498b9d1987d88ab68f",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "e7abfe68567c980a4c3b7a8f59a7798013e40bd92580f07011c01d3a6da3049d",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4209,
+      "cost": 2058,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.same_hot",
+      "tx_id": "cefd535a5747b2718481c8745087e9f9e2e108e7c0cacca8539095354117f433",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "f631ec48ddf940d9c02fb7519808ae32ce52184ce4edb7fafce155ff674d4505",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 490,
+          "context_sha256": "4c88f8f516e284d576c12f01a6c28eece21b0d984a4cda7011eaedf4bde168ef",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "f4b782efc238b61c1f2c532df83d318ca720011c79cd9b416cdacdcee74279f1",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "65468ba07162d3ab57e0f1dc6866f1c2901d81bfc6c3f2de5a422cce83c1e4ff",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "57c098bd3caf369429310d258800516c7c7eb292ac47d32d1bf0297aa96df837",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1166,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.below_floor",
+      "tx_id": "e2cb91cab2d99e8298d50011ee2e2e213dc0d9c7c9ac41e84ca68f0ff228204e",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "9288d753fd849c910469c6783459b4057a258e929141b1bd0042cbd2d5377e87",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1038,
+          "context_sha256": "d9bb880edcede66c4ec220acb31b9ab762f9bbe43abec00e915388fa865ff464",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "7c7e4d161b1fb42f81160498948b7e7542c11a0b5c135bb59288b282e6cb20dc",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "72470b4c0046c1fdb9f42ee5d70b4417b20f1ab836a1cc1b1758efbf5b8d41fa",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "e30cbf41354bf5d0e8b669a3efd7ecf04b09b22ba916997ca425bbde8868ae49",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4238,
+      "cost": 1714,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.residual_short_one",
+      "tx_id": "ae64ac4d408d49e392f4a787df019b01f2aaf575d38b2c5b4fbe13fe174c2184",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "262ea9fb0a2fdcd61b9f4e8c5623fc4b19aa5ecc057ee4984ed1119ddaecb8c5",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1061,
+          "context_sha256": "b0eaec3b4f8432960160ef3d0c486c60466b988a7a1453acae4eead5f1be47e3",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "5928766f7e29cbc9055194747e34fa2c0524c5f5b04470f60b495fe1917dff85",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "57c97ab4e1e40d41aba8d6c341124da7ce4354c8b04c0ed3f52c4490a4981090",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "b0dd9ce7164aa640d6407d87e1c62c7bdae1b8761ce4a5bea9014140a23d1b76",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1737,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.reverse_short_one",
+      "tx_id": "c114d9cfbf33f1d22867f258b42252eb9a67bb19b94ccd5c53001cce0a72e102",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "77df34a9755896524bff70e36b7b41001788200462dafb8926c50ba1e89eba3e",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1505,
+          "context_sha256": "c453f248fdf29be4acfe4e060f108f116b8a57e5deb20154b52c331b7aa7947b",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "f9ffc80102fdd056585f4a60ca2555e2e08541dea06a172c77a11c0f2c189e5c",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "f0b2c9911e4207f1d8f294a30e8bb9bd19545fa60e6ff6532880b66a9c14a2cd",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "efe76594b68b4dd7879e059a3c478b4fb7b887a0bd9dbf6a9f7a99822166450f",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2181,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "058080dd9da417",
+        "2": "0580e082b4df28",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        300000000000,
+        -300000000000
+      ]
+    },
+    {
+      "case": "pair.early",
+      "tx_id": "3367c696a8e49c05d178f0196caf06f312511fbbcc4ce814f2d99a21ed283d43",
+      "height": 1943999,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "045c0fff7b63e97d7d6a72f8267dc814712aa3bc6c6af017ebe00ac2bc26367c",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 950,
+          "context_sha256": "76fefcf3615579bc6edbe7635d80bc8e8191ea48f9f7d45a5b077f574291b879",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "47795bace906a74581d17f61d91cb296357cdd1bb640baa6af520d22a0e7a5d3",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 156,
+          "context_sha256": "da52eeaed8e40419d7c3fa44ddf782e10efc80df4d5b4decea5a42bae67556fe",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 164,
+          "context_sha256": "4a73e26b19600428c5348931531f3404ad410f27fdcc30d7cec5dfd156c5a990",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1524,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.late",
+      "tx_id": "f618c4f305ebf550c1efbc28b44959989be0d57c5e737685f60379ed582ef0e1",
+      "height": 1946160,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "75e57ddf74d9be791d6b2d677eb34eef1bf3a24882a88c95cacee49712680f4d",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 961,
+          "context_sha256": "23c0620893bbed6af2d384f983700276560a5b8c31e50ccb769439c16372107c",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "26f758eed0140b2853071c0f2bd7ec23df4ccc11fc4fe6628e66431df101b3d0",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 161,
+          "context_sha256": "fe9cf0981588ab4838c4a37adc035fdaeb1a412ba36ced7476fb2b23316ce840",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 168,
+          "context_sha256": "3a0c3f62614885ea3a323a98a8ba11be34d601b46fa00e59148408f585da7056",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1544,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.zero",
+      "tx_id": "c18647e8ca209b44217a0d4615eb1be1bf7c21fda250ef121443342b50ca2e9c",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "75d0da83de7350dd09f5a91b34b1957dc4d842b44eaca0cf0a8d089231b18ae0",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 542,
+          "context_sha256": "43b4a7a6cd16687093259c07fcd54fcfa343b92c61ebc7e650d672f27003d174",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "cb762b52cdd048e777589791a456d40fd8e7ce61ee4a9eef3f5a4aa2d197095c",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "bf1dc3baad12a995bb2d1d3dfc0999a829622a7e47d07c7bed9e455fe1c12294",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "ee22a8f757e0df5b9ea1ad548a2f729a6e99197dbb7eab5dde7227ecf156c62b",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4236,
+      "cost": 1218,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0500",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        400000000000,
+        -400000000000
+      ]
+    },
+    {
+      "case": "pair.negative",
+      "tx_id": "1d7755a454d1d5c6a9f124a10e9b90138526a39dc5abace3309b1e1eb9afe724",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "bff03898e2fb0e44c34acb71b135714ad42d4a9db9d423ea6d85c7082383113d",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 542,
+          "context_sha256": "7517e8c32270dcc4f0a0629b7bf52ab58391eeef431985d226d0406ef3e743dd",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "72907cc428e773bec2eb4b427ac3adbce22eafe702eda37237f6c89b0af78fbc",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "9e87095b50b257bb5d7d85af52a5425ad678c09bba103d79a8a0a1b0f9c0e0ac",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "46c2d86b1fc0a8cc9293e15b7237823ad0eb8e7d771ef1d86bab3fcc8d60385d",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4238,
+      "cost": 1218,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "05bf9a0c",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        400000100000,
+        -400000100000
+      ]
+    },
+    {
+      "case": "pair.too_large",
+      "tx_id": "d332cf022e80f8b64f8f61e0b68dfc8a564a5d14b025d61d92e5da56c12a9fad",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "ea043d777f9b1302fab60213612dc8933b1cbe7ca92ccf50f7c1f30ccacdd77e",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 547,
+          "context_sha256": "7963d7348a052780ce268a04fe6d3a14bf38d31905da749a1d943e1bc008d042",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "0ef497ed8cc856fb8ff961306c73664607ff9498f48d78ab9eb2c2830e9ee618",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "2d9d3528590adaff8ccaa4f011d96560fa122431da73d1b086178fb46b066810",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "3059e1568f18a612124d1e7173724196f45e87fb3a178fb6052c015d47fdb0af",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4242,
+      "cost": 1223,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580808080d461",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -1277721600000,
+        1277721600000
+      ]
+    },
+    {
+      "case": "pair.off_grid",
+      "tx_id": "60b6605db75bb1e329751cc10c89f690465ed9f113ea0e4f67ce30c631f50d7a",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "a7664bfd02f744ba4849640b600362466b147d356e656193fb04f1f672b44750",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 552,
+          "context_sha256": "eb15d586c1242310f1453b5a6e8b3dd6d204d6519ae408f2dc817637a33a16b6",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "1275feeb00d2e561db0d677a2600abd6d8be5b64aa65f3ae12f145d724b413c8",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "2dc973673d05537ffdcc781e0fa003ce5763e85e6af506c90f6ae44e1b164347",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "125422d37c137944881099a52960369fe859d554793fe52f6a8938e029c97ad9",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4236,
+      "cost": 1228,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0502",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        399999999999,
+        -399999999999
+      ]
+    },
+    {
+      "case": "pair.wrong_opening",
+      "tx_id": "d9d638dcd113e56c3122860feefafe3047c00aed2bd85b35ff99972192a2a7ec",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "13a1205abc8f067072c416f3694e4ed967dbe4e6ed9d78b824e60d6ac953c0a9",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 800,
+          "context_sha256": "152160dff1b14faa4f7025d4aff5c18350bd9402bcf5bc92453c07e72b90301a",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "89802c6a95aea1ea567b3d26badbd1fc3ee9465d1c729063159d0a562a7f634c",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "d1d6503a63962e9f038c48635daf8980ea8212f181f1d0b1455ecb8ad089e536",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "8eefbfae23497965b42352a8a0cde369ce86aa9fc40070c4628db3cf549e6b0b",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1476,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe4"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.module_tag",
+      "tx_id": "32574d74b6c6eac712494cf7d0b25cf516567900c24915762d95c60c5818a66c",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "e54227720cdc9baa17cc85898e8120ec7c7aead231d65fc86a0a668f92418bfd",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 177,
+          "context_sha256": "805eaab106fe657a21c31a3591a04c7baf2f2b667612067af46eba6864e622f5",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "742ec17163e062257aae4e23318cde8fab037801fff778f5a3795e190d4c952a",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "893a2443820556ad47803ffabecbd201c603dce541f1569d5d66d2e73aacc44a",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "0542e20997fe22ebb97122ae3274b598fb78ab8a4ded606e52da856e0f96ca7b",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 853,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0201",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.wrong_b_tag",
+      "tx_id": "fa295d58703e75a25bddc0c52ee7b7b58333d585ff870ea3ddeae736c144b7fa",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "bf2b1004a6eb7ec91d8996155a21989feb50c0bc04c274f714b94531e69d8a1f",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1705,
+          "context_sha256": "b656ebcc1063e5b0e712e6806a572085f634743edb6600cdc2037ca94310ec16",
+          "result": {
+            "op": -106,
+            "args": [
+              {
+                "op": -106,
+                "args": [
+                  {
+                    "op": -106,
+                    "args": [
+                      {
+                        "op": -51,
+                        "h": "02d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7"
+                      },
+                      {
+                        "op": -51,
+                        "h": "034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+                      }
+                    ]
+                  },
+                  {
+                    "op": -51,
+                    "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+                  }
+                ]
+              },
+              {
+                "op": -51,
+                "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 95,
+          "context_sha256": "7b8793ef6d48ee1b3edd60fd7cb19f8352c9ba762ecf473c9ba72bba9cafa58b",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "6005b0a87348bc17267eb856ae48b2fe0e41851ddfea87f412ebbcd0f63ca994",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "28e71d0993be7e081000b5dbc40555790268b1e8477f2238a52b3301c5800116",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2344,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.wrong_note_tag",
+      "tx_id": "fe4f2dc5d5360ca727c95322243d73872430e3d0d39a78e6ed2f70f6f4df1c07",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "b04ebf2c816a67adb1cc03558b7a2cc594726a24e75d3f4bd01acf38e73b35bb",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1705,
+          "context_sha256": "2c8878544b394684c177191aa781127e3426e71e9de45c07c48b129234286959",
+          "result": {
+            "op": -106,
+            "args": [
+              {
+                "op": -106,
+                "args": [
+                  {
+                    "op": -106,
+                    "args": [
+                      {
+                        "op": -51,
+                        "h": "02d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7"
+                      },
+                      {
+                        "op": -51,
+                        "h": "034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+                      }
+                    ]
+                  },
+                  {
+                    "op": -51,
+                    "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+                  }
+                ]
+              },
+              {
+                "op": -51,
+                "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "2a17164a2886e3f316848657d344debda3cc7c52b823920b82e6f1fb628d06c6",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "db9c975964796d951ba0b03c35027f094dc4faea9ff950406ae2dc97f5f4a782",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 86,
+          "context_sha256": "a91a4275803481cbb5bad7cbd2466f0b63642ddf5749ed0944b81a6b0c97d272",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2252,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.x_foreign",
+      "tx_id": "75918af490766b32799a337fdbdcf67b2269dfd7f5dc82b07d820bbf65edc8f0",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "9ea0cb28144852b3b085afe60447518a0a5165ccb9d8250a5a74c72b0b119b0c",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 985,
+          "context_sha256": "60a458ae7237ba814c91bf9650b05f5374826edaeb54d3ac4f9bcb76e5772ba7",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "06be039946bae548c1611a8df3abb59ad209b4de6fd531741a8c8ae61b434812",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 110,
+          "context_sha256": "4e8edb009d106df72d0f4f19c8cba1e59d6244d16dbd82adc90d030c3a75a535",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "22a42e94be18fa6cd12477a1fac39eef45449d76cce7766a86f01d07f31142d4",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1564,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.y_foreign",
+      "tx_id": "19710ff84f57019d2f8e5bd1cf3aaf8c0f4ae1318fa2961e1e00498e357068fa",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "479280296da0b90b5143dfd12544861731a674a578616faaa257defbc575f5c5",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1444,
+          "context_sha256": "1e22270062b601bbbad3bec5a57ca49e6ea740ea25a1ee9a3d4aac8e32c30956",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "6f2129ceb19841042dd8ff0ff4d8fa1b333af6cb200ab0a1295a8511871a2d0e",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "e83f482721b4c1aae50bc17f4f69d7f4ff0d5de6a3a4b7061c61689a269a9c3e",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 110,
+          "context_sha256": "0aff85763dbbdb9921e0f4f366f5f07a302697c89c5a43a9573400301e949d31",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2015,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.cross_holder",
+      "tx_id": "197b082b653bd5a35e57abf1da22270a67d2467fef47c2acb33c85417b98efa9",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "a05722aa798f08b06d2263172b11abee52cd20dcd2c7710fc092d77e421f5413",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 515,
+          "context_sha256": "fb88c33c0e022ba6e1b0971bf6442cb19a8e3ab80006d660d989ff849feceefe",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "e44e24d8c20dd99675a2481fd7f9f4752e5d7f6cec5d4826497327c1dffda8fb",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "fa51161c6130fb3ff41d0b2e7221c2708978fa38f8a1a652855efe129f4cb44c",
+          "result": {
+            "op": -51,
+            "h": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "74585447502291cf006c14a6fa80310cc52900a61d9e6f98df1c5e5400f4d853",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1191,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.cross_holder_b",
+      "tx_id": "3415400a5b5271377d2cd0d5efe3fbd0f5131637f2420a35713c5713fa59248b",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "17cdb59540cceb1a3741fd3baf1da7bc8c9c921825fc862e336b8d243ae18f32",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 539,
+          "context_sha256": "927d63702d01ea769268a581e4fbc39f2c7144f65d606be6546bac85c2295832",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "8773ec91c07d3e23ec9929cb691e4d8a299a5769e81d0bda1e10fb421e11c0e7",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "16997c8178c98d1dad5936d094bc8f7dc4de0914dd9e77185d6c2ef1c9725c84",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "5f5372549b8e5fdff3c053f8c1c3b93101c8cce3e667089364c2df57410e9102",
+          "result": {
+            "op": -51,
+            "h": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1215,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.wrong_maturity",
+      "tx_id": "2f1e004c9cad58817d9533ef1bba8e2af981ca7b2ce3ed3537d8e6d70023b33b",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "920a486ed412261512bd963ccbc75553ae2da3325b56396dcefce7d82d7ea482",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 972,
+          "context_sha256": "01724e15b10021893d9b789309e20b841c0d29173cc4024f1808bc6a9ae3bb5a",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "032220491897c778e2e38f7568b49f966070ab72ceff2f233d7b4f4a01894a62",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 181,
+          "context_sha256": "302ee1d9823495a0bfdbf6c39cf949ddbf0a20efd10f497f93c71ecfffdf9ec4",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "203c9ef52611e9d1e4ac4a561f255a46c5334ec3741a0d77cc16c464dd16e2c8",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1622,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.stuffed_input",
+      "tx_id": "a3b08130ef2354234397b3949bd2474117f86a23bbf662b103bb9ad846e9ad08",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "2e9ff6342b079090ade460be15ccad925fa22851aa4e7e4c470d7b9ddbf58ff5",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 257,
+          "context_sha256": "4ed68dc47434f0d406d90fc7ee534372dfbdba55489ae3c25bf52f75e18f3e0a",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "47039488719049f5b7fe1114fe909aa38715a079da39a990e9777418492069b8",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "03ec420eee6f5c5101ac14a9ea3394c4db531af8ab4c12ab14c816788f476088",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "a09bdd4618b43f0d575e38102d593b7fe7ed0ff0517e55613799f20a2b24069f",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 933,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.mismatch_R7",
+      "tx_id": "7e55bfedf48aa38a0332fd1d22240ae6278b7c838e4335ebe2859274fd877de3",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "a2ab38cd28482c77d521c8891cf123b35a0eaa0b9e24dca8f14a4097501290c9",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 386,
+          "context_sha256": "1c90fcd169e1edbd254f48d42ec321cd6bbdd4bc1fb696521555aa5272a6fb4e",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "2e2da97d8f882d91540ed548f4e6b6fb4adb27621d5dd66cfa46f9edc462621e",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "25b8bf6708c568c382a8f2524ed258a9a413f28e6ba5a6c715272575201930a7",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "be2e91355e1f87caf5345bb7032fc6b2f3186908164a7ba5580660bb5030f9f0",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1062,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.mismatch_R8",
+      "tx_id": "1969e488db9a3866778ce83c4ebe228b960d54e023acf3e1743af8d326de19e2",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "c7c6255a11661e7126db99f9abc37c9205e871eac25bbdfb18d60ead973c45b5",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 399,
+          "context_sha256": "862dda975f0a1e820bb9c837543ac58cf751a65cd1c59fdd5c19aa2e51b52a9c",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "8d9e4a7bb8e7b205a2a7560948d4baff5c8de473760de6c436caf59edbef2099",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "c04c9e487b340415a93e15305c48040d63d5e34005b5da81c64032d3514eaded",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "efda80ecd7ef0a32fc8ed85182e793166148a7243d52c78478d31e19b5b8946e",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1075,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.mismatch_R9",
+      "tx_id": "81a9b4cb2cf3dfc343821f3812bd3ba4e054781241cbd0b0c15334a7c2b58893",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "c762471b0dc5023f4e8022335327cc46e4f1e41f39cee4584504cca57cf86445",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 413,
+          "context_sha256": "41d0df2485fbdcd3f8b5f8c250804c3b695012dae058681aaffbf8f3c2e40c97",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "fb9c87135dae124dbd9d5ce2e55fe362fb122093805392152735ac2785c979d1",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "677b7f4be59d3234965f5bca605cbb92e19afe63fe47c696c77b133ea67fea80",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "3485fc8b4ec9f9c0e4a981fb1ec7ef34f14bc065cefcdad684ff8749e1f6af7c",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1089,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.unauthorized_digest",
+      "tx_id": "0bded11d1f04b3c7afcf593906ca7e2a9003657ceb1038a2b338eb48bc97d2fb",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "72b6ea1acb8877bea41f78f2eb66bad3f92a6662d2a56d4683d403b2b28bc94a",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 342,
+          "context_sha256": "499368e2273545fcf5f02f9ed11ed47f0d9f4cca773c11c49673a2124689a144",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "3c6dab66f051d22be125c84129678b9cbd2056a3af54fc9aafa54a101e301bff",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "6788e9c4179b8b057bb49baf837f10bbf4e09bae009be7bdcab52abaf5ed7a2d",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "9c6025c67ba087286483f14be6127826d2e514b4fd91c55114092e321a215f60",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1018,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.gross",
+      "tx_id": "f7431676b695c05e5000b9eb062e4ca7a015b3fc06b050dcf567bc462448d6ec",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "71a5b9894865bd869c3923c063461b13bf4770f13d07dd50eb83527578071f38",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1157,
+          "context_sha256": "dba24c99ddac95a10e7030e719c2e111b60d1b280422f0a0e8672c350063edeb",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "08efede04c58e869bef05e1d69257bbd8863e1efd05cd280a4e43f997857422c",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "133f455352fbc7106e91900628b18842047c7ed4922086ac49ce1a13aac16514",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "31320d3b61c3a0803d7f34b2aae0c6b57df079595943d4cdc00c9280f1ff86c9",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1833,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.live",
+      "tx_id": "510622b7d5102da37d9810b1bf9c6f67f460009a5e663026dd05ee51955f75ca",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "f7a7b7ea0619578ebc54c9ee3841e8165dfb0c165e2b1db240b47f21a0b8809b",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1601,
+          "context_sha256": "2073a40349aae1533ae7dfa086bbfc7e116f6b906c6b93b66df69f016d3bf433",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "514ff2111a03d65add8725dd70f2d1b29ff0141c26aada7cab1c342da2125d9b",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "58dce23e2e402c84f049131005d1f07376e89bf86e8ee48add1f7418bc084a42",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "a009017c83dede183f395065e1f4723e5eec46cf9b0982563f64e339aad66b8a",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2277,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.liability",
+      "tx_id": "a9cc2ed9fe8cf7e9ee247f9ea33fa5d71bbaa56185d8c72c2371beeffb82cf8f",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "7f1aa7bec69837ffdca408d033f78c9fd22342729af30bf5934c205ea0d233b5",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1643,
+          "context_sha256": "98b2d703006197e343dc2309a0aeb33fc81748de27bef313ad1bf02e2dc2bfe1",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "b639eb41dd9aaa0d2bc0238a0fbd26b73e0e4223b99a47c951f8b9747e39dcff",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "76616cd71c76fcf80fcb0fe7f6c6e158b981a7347e329c6f82ab787e2819aeca",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "e90472f77458782a20d4003bb0bca3008047bc894df51a49cfa0e95756c3c0d9",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2319,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.changed_policy",
+      "tx_id": "18e54dd8d3dbc313904cde7e657109a7bba6ecfd69f98d8a875508bfc6d7a700",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "c6cf791c484a7fa8c55baff1333604379749b55d0d7ae5e0ec342d9119f622fe",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1656,
+          "context_sha256": "a2bf9370b37286b9a7e75fc3ae185f24af2a199330f8fdf6dba77061f5e20487",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "ba7c6ced0e23aed60d5a1f1e2a9b041e7bec2b0b6264eb4e4fd174abf601701b",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "7c0b97ec485f0f6304d2e41c7850f082d1f3ab8fe31a77ad7544976a74654b21",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "6d91fdebe06119136df5ce9c32721bb97a2cda9b566b2296d9893c5286d1332e",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2332,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.stuffed_continuation",
+      "tx_id": "0ea2581ca7f48807700d2bebe8857e947d3fdebbfa265b960f6df9f61fb2c080",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "df2f50a011bec5d5b6df78f8285befb1b05828f892ae878eff49d2849b9eb48b",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 319,
+          "context_sha256": "3e2fc125f2d420cf27e05d03a6f59882e0fa750d4f888c5d91c7012de2dfce1e",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "70b1fc6a7dbe5f7202bd45970cfaec820373351bcf17e23652056c46cb92dd14",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "82a218e24a6fde8c8135c370fbcc5d8662acbb1d07718e6516dcd3a55ac4f547",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "a81e331617d2b1a76073eff9dc91fc2d3bbdc6a348bc61565b802495fb2640ad",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4243,
+      "cost": 995,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.net_tilt",
+      "tx_id": "fb27a4261ec6445aed03a9a790906a61c4285d1f59c3816190ff13fa39a609d7",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "2824c880f0b481964820e1e832fc55b308113476a03bd20f52b21b30caf5de50",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1031,
+          "context_sha256": "e605af4eb5764550fe74ac7caa45ceeafc018bd20540c252639c406db5adb0a9",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "d10e5db207819742eb7f81999c444eed802ed9bf88b9029c9547f04b6391dde0",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "11651b152906d8dbb723fdb82f632bbb0133ac5a9dec7bdc64818dc98b75fa52",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "245b15d33ef17401d9cf14e086f0d87982e31c0b7dac06ab28c6fbde04d3d936",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1707,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -299999999999,
+        299999999999
+      ]
+    },
+    {
+      "case": "pair.pad_value",
+      "tx_id": "2897f746a839e32e3721b75b9289f335729bb3a495a5b3c9b87b3c73c833377f",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "08dcd7cde863dfbf0acd81ba77ec9142d9a27af274d6452e6c7e44d5700445f7",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1242,
+          "context_sha256": "6687a294c3eab830f2ebc6f8330bba5307da5d1f1726c730d18ee4cc8ed5de51",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "74a322fe69ec3424bb949e30b2f5732cc933f1d3e98a49da35a6fe7f74d9bf70",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "8fd61d5c9431bd0d79a7e9d9beed20695d125bb5cd7df5763036560d0efc5b06",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "3f8bbe9ca7093377bf1099943cc1f57fcbed41611352bdbe352cde7ea6b9ca94",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1918,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.module_value",
+      "tx_id": "72350645820bc32224b2d9dded03938021df881ddeb6d911131f75f8482bac6b",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "599bdfb272f2ff99a2b814f2747bcd5d441d0f665067d8a7b1cbeb0fca396e4c",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 265,
+          "context_sha256": "7d81997e2f15874eaa5035bf57e3927331c96c66641871a13f71256b84974dca",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "4a2d8a984c045e36a83a32d220ae269b49fb5265e1c7f7159d2ad2b71c895493",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "c00bf19b4b1f31a550fb8b03f7120e00d06617bc3a364c4e0c85f4a9ddfbb63b",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "d801c16fc828a696becd289c188d661a352e7d65ddbba64f39570fdf93cb036b",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 941,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000001,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.fee",
+      "tx_id": "48c0f98d43996406e088676ac053656fea33230740d45147f24d9bea0f5aa124",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "8c5a0a42d50d818eb68a2e9b65da2df3c073fd97fedaf9356f5af2669d03c2e5",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 348,
+          "context_sha256": "d01f641c92f1f647c06b536df8135886799a8977f5cd2a0d880868722335ea78",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "fa48ca1a44ce0094d2fcc38a211028d9de4deae1a0ca5d62bec52858ad25ca7b",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "83a06ad653e7457f0a29fdffc39e2d493d782a4c3508a0400344ceb16df5b7f7",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "ec9532352b5b39aff160a86c61d6f1c5da0b0b33b9e774420e616de74e85f1a8",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1024,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000001,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.pad_owner",
+      "tx_id": "6ee65a2179eda692122b5e6fe6ea0fcb2d49d6cc99fa9064495be321d0470916",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "57b863fb65a405bbc137d2e2223515db71295afacc430826b1d81f696ea4601a",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1705,
+          "context_sha256": "d54a88c1d0db4fb1c9ecb4c8897ccd5671879128831aa1a6296a11331606f61f",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "999292907384b9efd8fdfe1412c63b054fb2d41927378013caf17631f9dd64f6",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "d45f7a0b5a860c92711c8931f70d4fc2a9625bda570ddbfe0b170b9bd2cc3def",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "10bf0a19aadff822a87ee72b6dbff4f730aa5b27d5572d1e6716c6462a9dd0b3",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2381,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.module_code",
+      "tx_id": "d1ca3233924e6d08ac57434d71b7556e9c076630fad4d2d30432afcc23f335a3",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "88233277699c4e7fae1f717a111c41f9da3e6da1748e8c7fb1ddad36dea072fc",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 273,
+          "context_sha256": "4899099910a63260d31b0c91580b5b5540bda3de1b842568cbf7669f80e9ce97",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "b2128de5e3a133a5aa8b21428295326d85b45bdf37f9394de2837e1313ad14ae",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "f12051d20dd47d2af7a2daecc1416afbdba60cf0dd1b3f6e96a730e5747d7fe6",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "522d8ec8fdfa71347b269913d51c96a150a89ff10dd535a7d5ce91b80a1479a8",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 2844,
+      "cost": 949,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.fee_code",
+      "tx_id": "554692aa51dc167554d2d5ba5ca7a6c7c6765ffad2e8cf0393df61aa2a0a9487",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "7f9c81e6f8f2b02d77af7a7f863d88024183bdc2254fc65c32a247634be478f4",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 354,
+          "context_sha256": "f83400b9db7c171c5150ea75d23217d8173a77405b6632a4ccfc109f8bd94c01",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "25d780d598cca6a4057ecafcf4a1e271cc0d24f37d68cd0a8953016341fea5d2",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "cf14d1480191ab1d1e5261cd6dea9a59c34a8e701ae8b7795681dbaf743bcbb7",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "9e8bddc0af7ee91d02a9b8490f9db327f0bc606bb8d70c5762ada33136e77dbb",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4172,
+      "cost": 1030,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.sponsor_script",
+      "tx_id": "69548b0cd284c05b1ae6f75b8ca84b7268c06ee1b623730aba3430d06e1ecd37",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "06bdece6c95f2725e5ca453ba9283f6469af1c885f4da26704c576d24d58d10c",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 365,
+          "context_sha256": "c592847ed007fce30bf738fe53b82303fcc43c197f2eabec3dd51ce429740e1a",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "49cc4ae1cea478a6760797ee7e68bf5ec5e44f99d521dd7c1edf371fa2da09a7",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "5c723eb11c5ddffc754fdc6b88eb567f86f1988bf37f3353c6c3fb3d11ad2708",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "e76f9d72827cf28ea97a088c34522130a32da29ce4743370a964a7324528112a",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 1041,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.wrong_auth_count",
+      "tx_id": "36955094860eb0caf0be83fc5ec974250a0605e135df17a0a66a004151bbf6cd",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "ebfe6f4b00f5fa13e3574a15d3dbf698f2120eca23d7e588e09620837eaf03a6",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1552,
+          "context_sha256": "be42e06ef9158ab59e6d689abd827884829f1167f78dc45e862b08522e20cf73",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "dda1c91eb4c6a98576d386e7e38762bea7a32c85fe9cda02a82f60a5007642db",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "873f994a9e565ac8365009862c419fa8aec14e4eeb6a773ed760c15a336df443",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "d1133a75048fe5b71046f290fe7095fae20f4d465bfc8ebebd321857dd7c23fc",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4241,
+      "cost": 2228,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.change_nft",
+      "tx_id": "16d8c6bea93ef6c7671115b0558177f1f75a5365c2727f5d6e14c519342641b5",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "736dd6fd16099619c0a43e50433d61ce4638d61f37ab2d198d5e33c1a4c7c694",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 1526,
+          "context_sha256": "065208465676dc437ed9d1dcd8aab784d10a82e05f807c4d21409c3905f8fa7f",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "92b86fa9900f2aa14185df8ba84a0482586d482ce90bcb216713efc81c8ebd83",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 207,
+          "context_sha256": "8285d148fd2e4155080a13fdda316ed576fb23a408a327474a7bd9e01d57c484",
+          "result": {
+            "op": -51,
+            "h": "03fe72c435413d33d48ac09c9161ba8b09683215439d62b7940502bda8b202e6ce"
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 215,
+          "context_sha256": "8473cd40c9b80e2458f1b6f5dc96d6fa87bd73cc0695ceb29d0a651559754eea",
+          "result": {
+            "op": -51,
+            "h": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc"
+          }
+        }
+      ],
+      "unsigned_bytes": 4209,
+      "cost": 2202,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.extra_input",
+      "tx_id": "e7002bb8f8489d35960a5192ef14f85de812650c8d4343c8e871ea022eee486a",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "6eb90fe0764d9826ebe4676a04d37769f6e144e23054ed39d1e7c2c35591aced",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 7,
+          "context_sha256": "06a7836afc0eed1acf3abcd8a766a52080b2483e56e5f03184c575b7fdf99031",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "9c0f1d331f8032ae12ab64015eb52859d0257ceebfd0b416eb04fce4e12d8bd5",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 138,
+          "context_sha256": "05c02add7b4a4d9d55dab73d8eeea7d2a7759a5f64506bfa4a41cfd89e99eb46",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 138,
+          "context_sha256": "a5bb3d38ba11e2d19094c8d32b0faa646fa6fc1757b2d2d4db2de89a85e2ec7f",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "unsigned_bytes": 4275,
+      "cost": 537,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    },
+    {
+      "case": "pair.extra_output",
+      "tx_id": "382d359672e39ca553fac09d7950e786084d3085f20b0c10c40d03b6f2d012ca",
+      "height": 1944000,
+      "reductions": [
+        {
+          "index": 0,
+          "script": "v20_microkernel_vault.es",
+          "cost": 122,
+          "context_sha256": "355080b3284945b9eca94232ecb3c059d5321e0362c2dd206a4921cd764c37fe",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 1,
+          "script": "v20_pair_clear.es",
+          "cost": 10,
+          "context_sha256": "c2474617bf7273e2da01ef3b0277c21d3287cd0de6a9bbc64665ee2e1785e6d6",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 2,
+          "script": "v20_microkernel_vault.es",
+          "cost": 132,
+          "context_sha256": "b70749145eda6d27fae2f1ce9e55f0cb7647317daf566316a91cec3aaa9a3e06",
+          "result": {
+            "op": -45,
+            "condition": true
+          }
+        },
+        {
+          "index": 3,
+          "script": "v20_dark_bill.es",
+          "cost": 140,
+          "context_sha256": "3b9ce35f6bfa6712fd03af1365db9e4da47211924e0dae8fb35bba2ecad9dbf6",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        },
+        {
+          "index": 4,
+          "script": "v20_dark_bill.es",
+          "cost": 140,
+          "context_sha256": "68a7ee70a0a2d85c6a6ad9da61707b8ec4f403ccdb2eeda3eb225f593436c230",
+          "result": {
+            "op": -46,
+            "condition": false
+          }
+        }
+      ],
+      "unsigned_bytes": 4285,
+      "cost": 544,
+      "expected": "reject",
+      "sigma_result": {
+        "op": -46,
+        "condition": false
+      },
+      "passed": true,
+      "http_status": 200,
+      "sidecar_extension": {
+        "0": "0202",
+        "1": "0580e082b4df28",
+        "2": "058080dd9da417",
+        "3": "0702d4d3d528f98b92d5f4c4ecfbab60fd8550f123275b63b3fd5518c1f3d62a82b7",
+        "4": "07034b1497b9204062c175af526d29fea177c5c30fa5f40e3f90cee14dc42fb74e61"
+      },
+      "vault_deltas": [
+        -300000000000,
+        300000000000
+      ]
+    }
+  ]
+}

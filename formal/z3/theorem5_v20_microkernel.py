@@ -31,9 +31,14 @@ def width(x):
 def run_theorem() -> TheoremReport:
     started = time.perf_counter()
     vault, underwrite, freeze, pool, _bill = V20_CONTRACTS
-    report = TheoremReport("T5", "V20 vault, gross quota and pro-rata settlement", list(V20_CONTRACTS))
+    sidecar = "v20_pair_clear.es"
+    report = TheoremReport(
+        "T5",
+        "V20 vault, gross quota, bilateral clearing and pro-rata settlement",
+        [*V20_CONTRACTS, sidecar],
+    )
     metadata = load_v20_covenant_metadata()
-    # Sidecar 2 is reserved for Phase 3. Quantify over every distinct third pin.
+    # Keep the dispatch proof universal over every distinct third pin.
     pins = [
         z.BitVecVal(int(metadata[name]["ergo_tree_blake2b256"], 16), 256) for name in (underwrite, freeze)
     ] + [z.BitVec("pairPin", 256)]
@@ -60,7 +65,8 @@ def run_theorem() -> TheoremReport:
             "freeze": freeze,
             "clock": freeze,
             "cold": vault,
-            "pair": vault,
+            "pair": sidecar,
+            "bridge": vault,
             "dispatch": vault,
             "custody": vault,
             "range": underwrite,
@@ -472,6 +478,123 @@ def run_theorem() -> TheoremReport:
         "range.shifted_positive",
         [between(units, 1, (1 << 24) - 1)],
         z.And(between(units * 100000, 100000, MAX), w(units) * 100000 == w(units * 100000)),
+    )
+    # Pair settlement. Prove the *whole* reserve sum fits a signed Long,
+    # and the debit cannot consume even one nanoERG of remaining coverage.
+    total = z.simplify((a + (y - x)) + (b + (x - y)), som=True)
+    query("pair.total_width", pair, z.And(total == a + b, between(total, 0, 2 * VAULT)))
+    query("pair.zero_net", pair + [x == y], z.And(ap == a, bp == b))
+    query("pair.debit_a", pair + [x > y], z.And(ap < a, bp > b, ap >= fa + (na - 1) * MAX))
+    query("pair.debit_b", pair + [y > x], z.And(bp < b, ap > a, bp >= fb + (nb - 1) * MAX))
+    query(
+        "pair.residual_liabilities",
+        pair + [la - x <= (na - 1) * MAX, lb - y <= (nb - 1) * MAX],
+        z.And(z.Implies(ap < a, ap - fa >= la - x), z.Implies(bp < b, bp - fb >= lb - y)),
+    )
+    aa, ab, ga, gb, ga1, gb1, qa, qb = bv("authA authB gA gB nextGA nextGB qA qB")
+    query(
+        "pair.auth_return",
+        pair + [aa == 33 - na, ab == 33 - nb],
+        z.And(aa + 1 + (na - 1) == 33, ab + 1 + (nb - 1) == 33, aa + ab + 2 <= 66),
+    )
+    query(
+        "pair.gross_non_recycling",
+        [
+            between(qa, 1, 32),
+            between(qb, 1, 32),
+            between(ga, 0, qa),
+            between(gb, 0, qb),
+            ga1 == ga,
+            gb1 == gb,
+            between(k, 1, 8),
+        ],
+        z.And(z.Implies(ga + k > qa, ga1 + k > qa), z.Implies(gb + k > qb, gb1 + k > qb)),
+    )
+    # Full-width identities. Even a zero-net pair must have two independent
+    # issuers and each holder must be the opposite bank.
+    ta, tb = z.BitVecs("tokenA tokenB", 256)
+    ha, hb, hx, hy = z.BitVecs("hotA hotB holderX holderY", 264)
+    distinct = [
+        z.Distinct(nftA, ta, nftB, tb),
+        ha != hb,
+        hx == hb,
+        hy == ha,
+        billA == nftA,
+        billB == nftB,
+    ]
+    query(
+        "pair.zero_net_no_self",
+        pair + distinct + [ap == a],
+        z.And(
+            x == y,
+            hx != ha,
+            hy != hb,
+            hx != hy,
+            billA != billB,
+            billA != tb,
+            billB != ta,
+        ),
+    )
+
+    # Seam B. The option pool opens after grace and deferral. Timing gives
+    # a deposit window only if the award arrives in time. Funding is separate.
+    ma, mb, delay = bv("maturityA maturityB awardDelay")
+    clocks = [between(ma, 1, 2147474287), between(mb, 1, 2147474287)]
+    opening, due = ma + 2160 + 5040, mb + 2160
+    ladder = clocks + [mb >= ma + 7200, between(delay, 0, 2159)]
+    query(
+        "bridge.stagger",
+        ladder,
+        z.And(
+            opening <= mb,
+            opening + delay < due,
+            w(opening + delay) == w(ma) + 7200 + w(delay),
+        ),
+    )
+    query("bridge.same_maturity_too_late", clocks + [ma == mb], opening - due == 5040)
+    query(
+        "bridge.overlap_requires_advance",
+        clocks + [ht >= ma, ht < ma + 2160, ht >= mb, ht < due],
+        opening >= due,
+    )
+    # Action 8 deposits the sponsor's value less its miner fee, followed
+    # by an ordinary single-bill redemption while the survivor is live.
+    need = F + v + (live - 1) * MAX
+    bridge = (
+        topup
+        + clocks
+        + [
+            between(ht, 0, due - 1),
+            between(F, FLOOR_MIN, T),
+            between(live, 1, 32),
+            between(v, 100000, MAX),
+        ]
+    )
+    # Express the funding test as nonnegative slack. The width check
+    # establishes that subtracting the redemption budget cannot wrap.
+    query(
+        "bridge.budget_width",
+        bridge,
+        z.And(
+            between(need, FLOOR_MIN, VAULT + LIM),
+            between(actual - need, -VAULT - LIM, VAULT),
+        ),
+    )
+    funded = bridge + [T + (paid - PAD) - need >= 0]
+    query(
+        "bridge.live_vault_topup",
+        funded,
+        z.And(actual - v >= F, actual - v - F >= (live - 1) * MAX),
+    )
+    query(
+        "bridge.short_one",
+        bridge + [paid - PAD == need - T - 1],
+        actual - v - F < (live - 1) * MAX,
+    )
+    query(
+        "bridge.staggered_recovery",
+        funded + ladder + [ht == opening + delay],
+        z.And(z.If(ht > mb, ht, mb) < due, actual - v - F >= (live - 1) * MAX),
     )
     report.elapsed_ms = (time.perf_counter() - started) * 1000
     return report
