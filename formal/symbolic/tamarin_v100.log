@@ -1,21 +1,26 @@
 
 === version ===
-maude tool: 'maude'tamarin-prover 1.12.0, (C) David Basin, Cas Cremers, Jannik Dreier, Simon Meier, Ralf Sasse, Benedikt Schmidt, 2010-2023
+tamarin-prover 1.12.0, (C) David Basin, Cas Cremers, Jannik Dreier, Simon Meier, Ralf Sasse, Benedikt Schmidt, 2010-2023
 
 This program comes with ABSOLUTELY NO WARRANTY. It is free software, and you
 are welcome to redistribute it according to its LICENSE, see
 'https://github.com/tamarin-prover/tamarin-prover/blob/master/LICENSE'.
 
-
- checking version: 3.5.1. OK.
- checking installation: OK.
 Generated from:
 Tamarin version 1.12.0
 Maude version 3.5.1
 Git revision: 82780bbaf3328a45f624ddb41e51bf75425f851c (with uncommited changes), branch: master
 Compiled at: 2026-03-07 14:22:39.174278293 UTC
 
-=== proof FROST ===
+maude tool: 'maude'
+ checking version: 3.5.1. OK.
+ checking installation: OK.
+
+=== sources FROST ===
+Multiset rewriting rules and restrictions: 20
+Raw sources: 23 cases, deconstructions complete
+Refined sources: 23 cases, deconstructions complete
+
 maude tool: 'maude'
  checking version: 3.5.1. OK.
  checking installation: OK.
@@ -27,14 +32,67 @@ maude tool: 'maude'
 [Saturating Sources] Step 1 (Max 5)
 [Saturating Sources] Step 2 (Max 5)
 [Saturating Sources] Done
+
+=== sources SWAPS ===
+Multiset rewriting rules and restrictions: 23
+Raw sources: 38 cases, deconstructions complete
+Refined sources: 38 cases, deconstructions complete
+
+maude tool: 'maude'
+ checking version: 3.5.1. OK.
+ checking installation: OK.
+[Theory V100_Protocols] Theory loaded
+[Theory V100_Protocols] Theory translated
+[Theory V100_Protocols] Derivation checks started
+[Theory V100_Protocols] Derivation checks ended
+[Theory V100_Protocols] Theory closed
+[Saturating Sources] Step 1 (Max 5)
+[Saturating Sources] Done
+
+=== sources VAULT ===
+Multiset rewriting rules and restrictions: 26
+Raw sources: 35 cases, deconstructions complete
+Refined sources: 35 cases, deconstructions complete
+
+maude tool: 'maude'
+ checking version: 3.5.1. OK.
+ checking installation: OK.
+[Theory V100_Protocols] Theory loaded
+[Theory V100_Protocols] Theory translated
+[Theory V100_Protocols] Derivation checks started
+[Theory V100_Protocols] Derivation checks ended
+[Theory V100_Protocols] Theory closed
+[Saturating Sources] Step 1 (Max 5)
+[Saturating Sources] Step 2 (Max 5)
+[Saturating Sources] Step 3 (Max 5)
+[Saturating Sources] Done
+
+=== sources V182 ===
+Multiset rewriting rules and restrictions: 9
+Raw sources: 15 cases, deconstructions complete
+Refined sources: 15 cases, deconstructions complete
+
+maude tool: 'maude'
+ checking version: 3.5.1. OK.
+ checking installation: OK.
+[Theory V100_Protocols] Theory loaded
+[Theory V100_Protocols] Theory translated
+[Theory V100_Protocols] Derivation checks started
+[Theory V100_Protocols] Derivation checks ended
+[Theory V100_Protocols] Theory closed
+[Saturating Sources] Step 1 (Max 5)
+[Saturating Sources] Done
+
+=== proof FROST ===
 theory V100_Protocols
 
 begin
 
 // Function signature and definition of the equational theory E
 
-functions: agg12/2, agg13/2, agg23/2, fst/1, ok/0, pair/2, partial/5,
-           pk/1, pk_group/3, sig/2, snd/1
+functions: agg12/2, agg13/2, agg23/2, commit_row/3, fst/1,
+           hedged_nonce/3, ok/0, pair/2, partial/5, pk/1, pk_group/3, receipt_v2/7,
+           sig/2, snd/1
 equations: fst(<x.1, x.2>) = x.1, snd(<x.1, x.2>) = x.2
 
 restriction Equality:
@@ -44,6 +102,24 @@ restriction Equality:
   /*
   expanded formula:
   "∀ x y #i. (Eq( x, y ) @ #i) ⇒ (x = y)"
+  */
+
+restriction DistinctValues:
+  "∀ a b #i. (Distinct( a, b ) @ #i) ⇒ (¬(a = b))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ a b #i. (Distinct( a, b ) @ #i) ⇒ (¬(a = b))"
+  */
+
+restriction NonIdentityGuard:
+  "∀ p #i. (NonIdentity( p ) @ #i) ⇒ (¬(p = 'ID_POINT'))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ p #i. (NonIdentity( p ) @ #i) ⇒ (¬(p = 'ID_POINT'))"
   */
 
 rule (modulo E) Genesis:
@@ -56,7 +132,20 @@ rule (modulo E) Genesis:
    [
    !Roster( pk_group(~s1, ~s2, ~s3), ~s2, ~s3, ~cold ), Out( <~s1, ~ak1> ),
    Out( <~local, pk_group(~s1, ~s2, ~s3), pk(~cold)> ),
-   !Role( 'V20_ISSUE' ), !Role( 'STATE_RECEIPT' ), !Role( 'V18_CYCLE' )
+   !Role( 'V20_ISSUE' ), !Role( 'STATE_RECEIPT_V2' ), !Role( 'V18_CYCLE' )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) FROST_Init_Ids:
+   [
+   !Roster( g, ~s2, ~s3, ~cold ), Fr( ~id1 ), Fr( ~id2 ), Fr( ~id3 ),
+   Fr( ~vnft ), Fr( ~aud )
+   ]
+  --[ IsolatedIds( ~id2, ~id3 ) ]->
+   [
+   !DomainIds( g, ~id1, ~id2, ~id3, ~vnft, ~aud ),
+   Out( <~id1, pk(~id1), pk(~id2), pk(~id3), ~vnft, ~aud> )
    ]
 
   /* has exactly the trivial AC variant */
@@ -68,13 +157,27 @@ rule (modulo E) New_Parent:
 
   /* has exactly the trivial AC variant */
 
-rule (modulo E) Receipt_D2:
-   [ !Roster( g, s2, s3, cold ), Local2( g, p ), In( <i, m> ) ]
+rule (modulo E) Lock_Proposal_D2:
+   [
+   !Roster( g, s2, s3, cold ), !DomainIds( g, id1, id2, id3, vnft, aud ),
+   Local2( g, p ), In( <r8, ah, ablk> )
+   ]
   --[
-  HonestAuthorized( 'D2', 'STATE_RECEIPT', p, m ),
-  AuthorizedFor( g, 'D2', i, 'STATE_RECEIPT', p, m )
+  HonestProposalV2( p, vnft, r8, ah, ablk, g, aud ),
+  LockedProposal( 'D2', p, receipt_v2(p, vnft, r8, ah, ablk, g, aud) )
   ]->
-   [ Out( partial(s2, i, 'STATE_RECEIPT', p, m) ) ]
+   [ !Locked2( g, p, receipt_v2(p, vnft, r8, ah, ablk, g, aud) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Receipt_D2_Retry:
+   [ !Roster( g, s2, s3, cold ), !Locked2( g, p, m ), In( i ) ]
+  --[
+  HonestAuthorized( 'D2', 'STATE_RECEIPT_V2', p, m ),
+  AuthorizedFor( g, 'D2', i, 'STATE_RECEIPT_V2', p, m ),
+  RetrySigned( 'D2', p, i, m )
+  ]->
+   [ Out( partial(s2, i, 'STATE_RECEIPT_V2', p, m) ) ]
 
   /* has exactly the trivial AC variant */
 
@@ -88,13 +191,27 @@ rule (modulo E) Sign_D2:
 
   /* has exactly the trivial AC variant */
 
-rule (modulo E) Receipt_D3:
-   [ !Roster( g, s2, s3, cold ), Local3( g, p ), In( <i, m> ) ]
+rule (modulo E) Lock_Proposal_D3:
+   [
+   !Roster( g, s2, s3, cold ), !DomainIds( g, id1, id2, id3, vnft, aud ),
+   Local3( g, p ), In( <r8, ah, ablk> )
+   ]
   --[
-  HonestAuthorized( 'D3', 'STATE_RECEIPT', p, m ),
-  AuthorizedFor( g, 'D3', i, 'STATE_RECEIPT', p, m )
+  HonestProposalV2( p, vnft, r8, ah, ablk, g, aud ),
+  LockedProposal( 'D3', p, receipt_v2(p, vnft, r8, ah, ablk, g, aud) )
   ]->
-   [ Out( partial(s3, i, 'STATE_RECEIPT', p, m) ) ]
+   [ !Locked3( g, p, receipt_v2(p, vnft, r8, ah, ablk, g, aud) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Receipt_D3_Retry:
+   [ !Roster( g, s2, s3, cold ), !Locked3( g, p, m ), In( i ) ]
+  --[
+  HonestAuthorized( 'D3', 'STATE_RECEIPT_V2', p, m ),
+  AuthorizedFor( g, 'D3', i, 'STATE_RECEIPT_V2', p, m ),
+  RetrySigned( 'D3', p, i, m )
+  ]->
+   [ Out( partial(s3, i, 'STATE_RECEIPT_V2', p, m) ) ]
 
   /* has exactly the trivial AC variant */
 
@@ -115,6 +232,81 @@ restriction HotProfiles:
   /*
   expanded formula:
   "∀ r #i. (HotRole( r ) @ #i) ⇒ ((r = 'V20_ISSUE') ∨ (r = 'V18_CYCLE'))"
+  */
+
+rule (modulo E) Round1_Commit_Honest:
+   [
+   !Roster( g, ~s2, ~s3, ~cold ),
+   !DomainIds( g, ~id1, ~id2, ~id3, vnft, aud ), Fr( ~sid ), Fr( ~salt2 ),
+   Fr( ~salt3 )
+   ]
+  --[
+  HonestCommit( 'D2', ~sid, hedged_nonce(~s2, ~sid, ~salt2) ),
+  HonestCommit( 'D3', ~sid, hedged_nonce(~s3, ~sid, ~salt3) )
+  ]->
+   [
+   Out( <~sid, hedged_nonce(~s2, ~sid, ~salt2), 
+         sig(~id2, commit_row('D2', ~sid, hedged_nonce(~s2, ~sid, ~salt2))), 
+         hedged_nonce(~s3, ~sid, ~salt3), 
+         sig(~id3, commit_row('D3', ~sid, hedged_nonce(~s3, ~sid, ~salt3)))>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Quarantine_Equivocation_D1:
+   [
+   !DomainIds( g, ~id1, ~id2, ~id3, vnft, aud ),
+   In( <sid1, sid2, nid, sig(~id1, commit_row('D1', sid1, nid)), 
+        sig(~id1, commit_row('D1', sid2, nid))>
+   )
+   ]
+  --[ Distinct( sid1, sid2 ), Quarantined( 'D1' ) ]->
+   [ !IsQuarantined( 'D1' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Quarantine_Equivocation_D2:
+   [
+   !DomainIds( g, ~id1, ~id2, ~id3, vnft, aud ),
+   In( <sid1, sid2, nid, sig(~id2, commit_row('D2', sid1, nid)), 
+        sig(~id2, commit_row('D2', sid2, nid))>
+   )
+   ]
+  --[ Distinct( sid1, sid2 ), Quarantined( 'D2' ) ]->
+   [ !IsQuarantined( 'D2' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Quarantine_Equivocation_D3:
+   [
+   !DomainIds( g, ~id1, ~id2, ~id3, vnft, aud ),
+   In( <sid1, sid2, nid, sig(~id3, commit_row('D3', sid1, nid)), 
+        sig(~id3, commit_row('D3', sid2, nid))>
+   )
+   ]
+  --[ Distinct( sid1, sid2 ), Quarantined( 'D3' ) ]->
+   [ !IsQuarantined( 'D3' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Quarantine_False_Accuser:
+   [ In( <'D1', accused> ) ]
+  --[
+  AccusedHonest( accused ), FalseAccuserQuarantined( 'D1' ),
+  Quarantined( 'D1' )
+  ]->
+   [ !IsQuarantined( 'D1' ) ]
+
+  /* has exactly the trivial AC variant */
+
+restriction AccusedHonestDomain:
+  "∀ d #i. (AccusedHonest( d ) @ #i) ⇒ ((d = 'D2') ∨ (d = 'D3'))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ d #i. (AccusedHonest( d ) @ #i) ⇒ ((d = 'D2') ∨ (d = 'D3'))"
   */
 
 rule (modulo E) Check_Frost_12:
@@ -166,8 +358,17 @@ rule (modulo E) Check_Frost_23:
   /* has exactly the trivial AC variant */
 
 rule (modulo E) L1_Finalize:
-   [ Unspent( g, p ), !Valid( g, i, 'STATE_RECEIPT', p, m ) ]
-  --[ AcceptedFinalState( p, m ) ]->
+   [
+   Unspent( g, p ),
+   !Valid( g, i, 'STATE_RECEIPT_V2', p,
+           receipt_v2(p, vn, r8, ah, ablk, ppk, au)
+   ),
+   In( <vn, r8, ah, ablk, ppk, au> )
+   ]
+  --[
+  AcceptedFinalState( p, receipt_v2(p, vn, r8, ah, ablk, ppk, au) ),
+  AcceptedReceiptV2( p, vn, r8, ah, ablk, ppk, au )
+  ]->
    [ ]
 
   /* has exactly the trivial AC variant */
@@ -196,6 +397,33 @@ next
 next
   case case_3
   by solve( !KU( ~cold ) @ #vk )
+qed
+
+lemma identity_key_isolation [reuse]:
+  all-traces
+  "∀ k2 k3 #i.
+    (IsolatedIds( k2, k3 ) @ #i) ⇒
+    ((¬(∃ #j. K( k2 ) @ #j)) ∧ (¬(∃ #j. K( k3 ) @ #j)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ k2 k3 #i.
+  (IsolatedIds( k2, k3 ) @ #i)
+ ∧
+  ((∃ #j. (K( k2 ) @ #j)) ∨ (∃ #j. (K( k3 ) @ #j)))"
+*/
+simplify
+solve( (∃ #j. (K( ~id2 ) @ #j))  ∥ (∃ #j. (K( ~id3 ) @ #j)) )
+  case case_1
+  solve( !Roster( g, ~s2, ~s3, ~cold ) ▶₀ #i )
+    case Genesis
+    by solve( !KU( ~id2 ) @ #vk )
+  qed
+next
+  case case_2
+  solve( !Roster( g, ~s2, ~s3, ~cold ) ▶₀ #i )
+    case Genesis
+    by solve( !KU( ~id3 ) @ #vk )
+  qed
 qed
 
 lemma FROST_Unforgeability_Under_Single_Vendor_Disclosure [reuse]:
@@ -241,14 +469,14 @@ solve( Accepted( g, a, i, r, p, m ) @ #j )
       qed
     next
       case Genesis_case_2
-      solve( !KU( agg12(partial(~x, i, 'STATE_RECEIPT', p, m),
-                        partial(~y, i, 'STATE_RECEIPT', p, m))
+      solve( !KU( agg12(partial(~x, i, 'STATE_RECEIPT_V2', p, m),
+                        partial(~y, i, 'STATE_RECEIPT_V2', p, m))
              ) @ #vk.3 )
         case c_agg12
-        solve( !KU( partial(~x, i, 'STATE_RECEIPT', p, m) ) @ #vk.11 )
+        solve( !KU( partial(~x, i, 'STATE_RECEIPT_V2', p, m) ) @ #vk.11 )
           case c_partial
-          solve( !KU( partial(~y, i, 'STATE_RECEIPT', p, m) ) @ #vk.12 )
-            case Receipt_D2
+          solve( !KU( partial(~y, i, 'STATE_RECEIPT_V2', p, m) ) @ #vk.12 )
+            case Receipt_D2_Retry
             by contradiction /* from formulas */
           next
             case c_partial
@@ -298,14 +526,14 @@ next
       qed
     next
       case Genesis_case_2
-      solve( !KU( agg13(partial(~x, i, 'STATE_RECEIPT', p, m),
-                        partial(~z, i, 'STATE_RECEIPT', p, m))
+      solve( !KU( agg13(partial(~x, i, 'STATE_RECEIPT_V2', p, m),
+                        partial(~z, i, 'STATE_RECEIPT_V2', p, m))
              ) @ #vk.3 )
         case c_agg13
-        solve( !KU( partial(~x, i, 'STATE_RECEIPT', p, m) ) @ #vk.11 )
+        solve( !KU( partial(~x, i, 'STATE_RECEIPT_V2', p, m) ) @ #vk.11 )
           case c_partial
-          solve( !KU( partial(~z, i, 'STATE_RECEIPT', p, m) ) @ #vk.12 )
-            case Receipt_D3
+          solve( !KU( partial(~z, i, 'STATE_RECEIPT_V2', p, m) ) @ #vk.12 )
+            case Receipt_D3_Retry
             by contradiction /* from formulas */
           next
             case c_partial
@@ -352,12 +580,12 @@ next
       qed
     next
       case Genesis_case_2
-      solve( !KU( agg23(partial(~y, i, 'STATE_RECEIPT', p, m),
-                        partial(~z, i, 'STATE_RECEIPT', p, m))
+      solve( !KU( agg23(partial(~y, i, 'STATE_RECEIPT_V2', p, m),
+                        partial(~z, i, 'STATE_RECEIPT_V2', p, m))
              ) @ #vk.3 )
         case c_agg23
-        solve( !KU( partial(~y, i, 'STATE_RECEIPT', p, m) ) @ #vk.11 )
-          case Receipt_D2
+        solve( !KU( partial(~y, i, 'STATE_RECEIPT_V2', p, m) ) @ #vk.11 )
+          case Receipt_D2_Retry
           by contradiction /* from formulas */
         next
           case c_partial
@@ -382,6 +610,278 @@ next
   qed
 qed
 
+lemma Single_Domain_No_Conflicting_Receipt_On_Retry:
+  all-traces
+  "∀ d p m n #i #j.
+    ((((d = 'D2') ∨ (d = 'D3')) ∧
+      (HonestAuthorized( d, 'STATE_RECEIPT_V2', p, m ) @ #i)) ∧
+     (HonestAuthorized( d, 'STATE_RECEIPT_V2', p, n ) @ #j)) ⇒
+    (m = n)"
+/*
+guarded formula characterizing all counter-examples:
+"∃ d p m n #i #j.
+  (HonestAuthorized( d, 'STATE_RECEIPT_V2', p, m ) @ #i) ∧
+  (HonestAuthorized( d, 'STATE_RECEIPT_V2', p, n ) @ #j)
+ ∧
+  (((d = 'D2') ∨ (d = 'D3'))) ∧ (¬(m = n))"
+*/
+simplify
+solve( (d = 'D2')  ∥ (d = 'D3') )
+  case case_1
+  solve( HonestAuthorized( 'D2', 'STATE_RECEIPT_V2', p, m ) @ #i )
+    case Receipt_D2_Retry
+    solve( !Roster( g, s2, s3, cold ) ▶₀ #i )
+      case Genesis
+      solve( !Locked2( pk_group(~s1, ~s2, ~s3), p, m ) ▶₁ #i )
+        case Lock_Proposal_D2
+        solve( HonestAuthorized( 'D2', 'STATE_RECEIPT_V2', ~p, n ) @ #j )
+          case Receipt_D2_Retry
+          solve( !Roster( g, s2.1, s3.1, cold.1 ) ▶₀ #j )
+            case Genesis
+            solve( !Locked2( pk_group(~s1.1, ~s2.1, ~s3.1), ~p, n ) ▶₁ #j )
+              case Lock_Proposal_D2
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Sign_D2
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  next
+    case Sign_D2
+    by contradiction /* from formulas */
+  qed
+next
+  case case_2
+  solve( HonestAuthorized( 'D3', 'STATE_RECEIPT_V2', p, m ) @ #i )
+    case Receipt_D3_Retry
+    solve( !Roster( g, s2, s3, cold ) ▶₀ #i )
+      case Genesis
+      solve( !Locked3( pk_group(~s1, ~s2, ~s3), p, m ) ▶₁ #i )
+        case Lock_Proposal_D3
+        solve( HonestAuthorized( 'D3', 'STATE_RECEIPT_V2', ~p, n ) @ #j )
+          case Receipt_D3_Retry
+          solve( !Roster( g, s2.1, s3.1, cold.1 ) ▶₀ #j )
+            case Genesis
+            solve( !Locked3( pk_group(~s1.1, ~s2.1, ~s3.1), ~p, n ) ▶₁ #j )
+              case Lock_Proposal_D3
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Sign_D3
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  next
+    case Sign_D3
+    by contradiction /* from formulas */
+  qed
+qed
+
+lemma Receipt_V2_L1_Fields_Bound:
+  all-traces
+  "∀ p vn r8 ah ablk ppk au #i.
+    (AcceptedReceiptV2( p, vn, r8, ah, ablk, ppk, au ) @ #i) ⇒
+    (∃ #j.
+      (HonestProposalV2( p, vn, r8, ah, ablk, ppk, au ) @ #j) ∧ (#j < #i))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ p vn r8 ah ablk ppk au #i.
+  (AcceptedReceiptV2( p, vn, r8, ah, ablk, ppk, au ) @ #i)
+ ∧
+  ∀ #j.
+   (HonestProposalV2( p, vn, r8, ah, ablk, ppk, au ) @ #j) ⇒ ¬(#j < #i)"
+*/
+simplify
+solve( Unspent( g, p ) ▶₀ #i )
+  case New_Parent
+  solve( !Valid( pk_group(~s1, ~s2, ~s3), i.1, 'STATE_RECEIPT_V2', ~p,
+                 receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+         ) ▶₁ #i )
+    case Check_Frost_12
+    solve( (d = 'D2')  ∥ (d = 'D3') )
+      case case_1
+      solve( HonestAuthorized( 'D2', 'STATE_RECEIPT_V2', ~p,
+                               receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+             ) @ #k )
+        case Receipt_D2_Retry
+        solve( !Roster( g, s2.1, s3.1, cold ) ▶₀ #k )
+          case Genesis
+          solve( !Locked2( pk_group(~s1.1, ~s2.1, ~s3.1), ~p,
+                           receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+                 ) ▶₁ #k )
+            case Lock_Proposal_D2
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Sign_D2
+        by contradiction /* from formulas */
+      qed
+    next
+      case case_2
+      solve( HonestAuthorized( 'D3', 'STATE_RECEIPT_V2', ~p,
+                               receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+             ) @ #k )
+        case Receipt_D3_Retry
+        solve( !Roster( g, s2.1, s3.1, cold ) ▶₀ #k )
+          case Genesis
+          solve( !Locked3( pk_group(~s1.1, ~s2.1, ~s3.1), ~p,
+                           receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+                 ) ▶₁ #k )
+            case Lock_Proposal_D3
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Sign_D3
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Check_Frost_13
+    solve( (d = 'D2')  ∥ (d = 'D3') )
+      case case_1
+      solve( HonestAuthorized( 'D2', 'STATE_RECEIPT_V2', ~p,
+                               receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+             ) @ #k )
+        case Receipt_D2_Retry
+        solve( !Roster( g, s2.1, s3.1, cold ) ▶₀ #k )
+          case Genesis
+          solve( !Locked2( pk_group(~s1.1, ~s2.1, ~s3.1), ~p,
+                           receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+                 ) ▶₁ #k )
+            case Lock_Proposal_D2
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Sign_D2
+        by contradiction /* from formulas */
+      qed
+    next
+      case case_2
+      solve( HonestAuthorized( 'D3', 'STATE_RECEIPT_V2', ~p,
+                               receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+             ) @ #k )
+        case Receipt_D3_Retry
+        solve( !Roster( g, s2.1, s3.1, cold ) ▶₀ #k )
+          case Genesis
+          solve( !Locked3( pk_group(~s1.1, ~s2.1, ~s3.1), ~p,
+                           receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+                 ) ▶₁ #k )
+            case Lock_Proposal_D3
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Sign_D3
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Check_Frost_23
+    solve( (d = 'D2')  ∥ (d = 'D3') )
+      case case_1
+      solve( HonestAuthorized( 'D2', 'STATE_RECEIPT_V2', ~p,
+                               receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+             ) @ #k )
+        case Receipt_D2_Retry
+        solve( !Roster( g, s2.1, s3.1, cold ) ▶₀ #k )
+          case Genesis
+          solve( !Locked2( pk_group(~s1.1, ~s2.1, ~s3.1), ~p,
+                           receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+                 ) ▶₁ #k )
+            case Lock_Proposal_D2
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Sign_D2
+        by contradiction /* from formulas */
+      qed
+    next
+      case case_2
+      solve( HonestAuthorized( 'D3', 'STATE_RECEIPT_V2', ~p,
+                               receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+             ) @ #k )
+        case Receipt_D3_Retry
+        solve( !Roster( g, s2.1, s3.1, cold ) ▶₀ #k )
+          case Genesis
+          solve( !Locked3( pk_group(~s1.1, ~s2.1, ~s3.1), ~p,
+                           receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+                 ) ▶₁ #k )
+            case Lock_Proposal_D3
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Sign_D3
+        by contradiction /* from formulas */
+      qed
+    qed
+  qed
+qed
+
+lemma No_False_Quarantine_Of_Honest_Domain:
+  all-traces "∀ d #i. (Quarantined( d ) @ #i) ⇒ (d = 'D1')"
+/*
+guarded formula characterizing all counter-examples:
+"∃ d #i. (Quarantined( d ) @ #i) ∧ ¬(d = 'D1')"
+*/
+simplify
+solve( Quarantined( d ) @ #i )
+  case Quarantine_Equivocation_D1
+  by contradiction /* from formulas */
+next
+  case Quarantine_Equivocation_D2
+  solve( !DomainIds( g, ~id1, ~id2, ~id3, vnft, aud ) ▶₀ #i )
+    case FROST_Init_Ids
+    solve( !KU( sig(~id2, commit_row('D2', sid1, nid)) ) @ #vk.7 )
+      case Round1_Commit_Honest
+      solve( !KU( sig(~id2,
+                      commit_row('D2', sid2, hedged_nonce(~s2, ~sid, ~salt2)))
+             ) @ #vk.8 )
+        case Round1_Commit_Honest
+        by contradiction /* from formulas */
+      next
+        case c_sig
+        by solve( !KU( ~id2 ) @ #vk.9 )
+      qed
+    next
+      case c_sig
+      by solve( !KU( ~id2 ) @ #vk.9 )
+    qed
+  qed
+next
+  case Quarantine_Equivocation_D3
+  solve( !DomainIds( g, ~id1, ~id2, ~id3, vnft, aud ) ▶₀ #i )
+    case FROST_Init_Ids
+    solve( !KU( sig(~id3, commit_row('D3', sid1, nid)) ) @ #vk.7 )
+      case Round1_Commit_Honest
+      solve( !KU( sig(~id3,
+                      commit_row('D3', sid2, hedged_nonce(~s3, ~sid, ~salt3)))
+             ) @ #vk.8 )
+        case Round1_Commit_Honest
+        by contradiction /* from formulas */
+      next
+        case c_sig
+        by solve( !KU( ~id3 ) @ #vk.9 )
+      qed
+    next
+      case c_sig
+      by solve( !KU( ~id3 ) @ #vk.9 )
+    qed
+  qed
+next
+  case Quarantine_False_Accuser
+  by contradiction /* from formulas */
+qed
+
 lemma Split_Quorum_Finality_vs_ZeroConf:
   all-traces
   "∀ p m n #i #j.
@@ -397,7 +897,8 @@ guarded formula characterizing all counter-examples:
 simplify
 solve( Unspent( g, p ) ▶₀ #i )
   case New_Parent
-  solve( !Valid( pk_group(~s1, ~s2, ~s3), i.1, 'STATE_RECEIPT', ~p, m
+  solve( !Valid( pk_group(~s1, ~s2, ~s3), i.1, 'STATE_RECEIPT_V2', ~p,
+                 receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
          ) ▶₁ #i )
     case Check_Frost_12
     solve( (d = 'D2')  ∥ (d = 'D3') )
@@ -446,22 +947,81 @@ solve( Unspent( g, p ) ▶₀ #i )
   qed
 qed
 
+lemma retry_same_proposal_reachable:
+  exists-trace
+  "∃ p i1 i2 m #a #b.
+    (((RetrySigned( 'D2', p, i1, m ) @ #a) ∧
+      (RetrySigned( 'D2', p, i2, m ) @ #b)) ∧
+     (¬(i1 = i2))) ∧
+    (#a < #b)"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ p i1 i2 m #a #b.
+  (RetrySigned( 'D2', p, i1, m ) @ #a) ∧
+  (RetrySigned( 'D2', p, i2, m ) @ #b)
+ ∧
+  (¬(i1 = i2)) ∧ (#a < #b)"
+*/
+simplify
+solve( RetrySigned( 'D2', p, i1, m ) @ #a )
+  case Receipt_D2_Retry
+  solve( !Roster( g, s2, s3, cold ) ▶₀ #a )
+    case Genesis
+    solve( !Locked2( pk_group(~s1, ~s2, ~s3), p, m ) ▶₁ #a )
+      case Lock_Proposal_D2
+      solve( RetrySigned( 'D2', ~p, i2,
+                          receipt_v2(~p, ~vnft, r8, ah, ablk, pk_group(~s1, ~s2, ~s3), ~aud)
+             ) @ #b )
+        case Receipt_D2_Retry
+        solve( !Roster( g, s2.1, s3.1, cold.1 ) ▶₀ #b )
+          case Genesis
+          solve( !Locked2( pk_group(~s1.1, ~s2.1, ~s3.1), ~p,
+                           receipt_v2(~p, ~vnft, r8, ah, ablk, pk_group(~s1, ~s2, ~s3), ~aud)
+                 ) ▶₁ #b )
+            case Lock_Proposal_D2
+            SOLVED // trace found
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma false_accuser_quarantined_reachable:
+  exists-trace
+  "∃ #i.
+    (FalseAccuserQuarantined( 'D1' ) @ #i) ∧ (Quarantined( 'D1' ) @ #i)"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ #i.
+  (FalseAccuserQuarantined( 'D1' ) @ #i) ∧ (Quarantined( 'D1' ) @ #i)"
+*/
+simplify
+solve( (accused = 'D2')  ∥ (accused = 'D3') )
+  case case_1
+  solve( Quarantined( 'D1' ) @ #i )
+    case Quarantine_False_Accuser
+    SOLVED // trace found
+  qed
+qed
+
 lemma split_without_finality:
   exists-trace
   "∃ x y z p i j m n #u #v #a #b #c.
-    (((((((AuthorizedFor( pk_group(x, y, z), 'D2', i, 'STATE_RECEIPT', p, m
+    (((((((AuthorizedFor( pk_group(x, y, z), 'D2', i, 'STATE_RECEIPT_V2', p,
+                          m
            ) @ #u) ∧
-          (AuthorizedFor( pk_group(x, y, z), 'D3', j, 'STATE_RECEIPT', p, n
+          (AuthorizedFor( pk_group(x, y, z), 'D3', j, 'STATE_RECEIPT_V2', p, n
            ) @ #v)) ∧
          (Accepted( pk_group(x, y, z),
-                    agg12(partial(x, i, 'STATE_RECEIPT', p, m),
-                          partial(y, i, 'STATE_RECEIPT', p, m)),
-                    i, 'STATE_RECEIPT', p, m
+                    agg12(partial(x, i, 'STATE_RECEIPT_V2', p, m),
+                          partial(y, i, 'STATE_RECEIPT_V2', p, m)),
+                    i, 'STATE_RECEIPT_V2', p, m
           ) @ #a)) ∧
         (Accepted( pk_group(x, y, z),
-                   agg13(partial(x, j, 'STATE_RECEIPT', p, n),
-                         partial(z, j, 'STATE_RECEIPT', p, n)),
-                   j, 'STATE_RECEIPT', p, n
+                   agg13(partial(x, j, 'STATE_RECEIPT_V2', p, n),
+                         partial(z, j, 'STATE_RECEIPT_V2', p, n)),
+                   j, 'STATE_RECEIPT_V2', p, n
          ) @ #b)) ∧
        (¬(m = n))) ∧
       (AcceptedFinalState( p, m ) @ #c)) ∧
@@ -470,19 +1030,19 @@ lemma split_without_finality:
 /*
 guarded formula characterizing all satisfying traces:
 "∃ x y z p i j m n #u #v #a #b #c.
-  (AuthorizedFor( pk_group(x, y, z), 'D2', i, 'STATE_RECEIPT', p, m
+  (AuthorizedFor( pk_group(x, y, z), 'D2', i, 'STATE_RECEIPT_V2', p, m
    ) @ #u) ∧
-  (AuthorizedFor( pk_group(x, y, z), 'D3', j, 'STATE_RECEIPT', p, n
+  (AuthorizedFor( pk_group(x, y, z), 'D3', j, 'STATE_RECEIPT_V2', p, n
    ) @ #v) ∧
   (Accepted( pk_group(x, y, z),
-             agg12(partial(x, i, 'STATE_RECEIPT', p, m),
-                   partial(y, i, 'STATE_RECEIPT', p, m)),
-             i, 'STATE_RECEIPT', p, m
+             agg12(partial(x, i, 'STATE_RECEIPT_V2', p, m),
+                   partial(y, i, 'STATE_RECEIPT_V2', p, m)),
+             i, 'STATE_RECEIPT_V2', p, m
    ) @ #a) ∧
   (Accepted( pk_group(x, y, z),
-             agg13(partial(x, j, 'STATE_RECEIPT', p, n),
-                   partial(z, j, 'STATE_RECEIPT', p, n)),
-             j, 'STATE_RECEIPT', p, n
+             agg13(partial(x, j, 'STATE_RECEIPT_V2', p, n),
+                   partial(z, j, 'STATE_RECEIPT_V2', p, n)),
+             j, 'STATE_RECEIPT_V2', p, n
    ) @ #b) ∧
   (AcceptedFinalState( p, m ) @ #c)
  ∧
@@ -495,94 +1055,289 @@ solve( (d = 'D2')  ∥ (d = 'D3') )
     case case_2
     solve( Unspent( g, p ) ▶₀ #c )
       case New_Parent
-      solve( !Valid( pk_group(~s1, ~s2, ~s3), i, 'STATE_RECEIPT', ~p, m
+      solve( !Valid( pk_group(~s1, ~s2, ~s3), i, 'STATE_RECEIPT_V2', ~p,
+                     receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
              ) ▶₁ #c )
         case Check_Frost_12
         solve( (d = 'D2')  ∥ (d = 'D3') )
           case case_1
-          solve( AuthorizedFor( pk_group(x, y, z), 'D2', i.1, 'STATE_RECEIPT', ~p,
-                                m
+          solve( AuthorizedFor( pk_group(x, y, z), 'D2', i.1, 'STATE_RECEIPT_V2',
+                                ~p, receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
                  ) @ #u )
-            case Receipt_D2
+            case Receipt_D2_Retry
             solve( !Roster( pk_group(x, y, z), s2.1, s3.1, cold ) ▶₀ #u )
               case Genesis
-              solve( Local2( pk_group(~s1.1, ~s2.1, ~s3.1), ~p ) ▶₁ #u )
-                case New_Parent
-                solve( AuthorizedFor( pk_group(~s1, ~s2, ~s3), 'D3', j, 'STATE_RECEIPT',
-                                      ~p, n
+              solve( !Locked2( pk_group(~s1.1, ~s2.1, ~s3.1), ~p,
+                               receipt_v2(~p, vn, r8, ah, ablk, ppk, au)
+                     ) ▶₁ #u )
+                case Lock_Proposal_D2
+                solve( AuthorizedFor( pk_group(~s1, ~s2, ~s3), 'D3', j,
+                                      'STATE_RECEIPT_V2', ~p, n
                        ) @ #v )
-                  case Receipt_D3
+                  case Receipt_D3_Retry
                   solve( !Roster( pk_group(~s1, ~s2, ~s3), s2.1, s3.1, cold.1 ) ▶₀ #v )
                     case Genesis
-                    solve( Local3( pk_group(~s1, ~s2, ~s3), ~p ) ▶₁ #v )
-                      case New_Parent
+                    solve( !Locked3( pk_group(~s1, ~s2, ~s3), ~p, n ) ▶₁ #v )
+                      case Lock_Proposal_D3
                       solve( Accepted( pk_group(~s1, ~s2, ~s3),
-                                       agg12(partial(~s1, i.1, 'STATE_RECEIPT', ~p, m),
-                                             partial(~s2, i.1, 'STATE_RECEIPT', ~p, m)),
-                                       i.1, 'STATE_RECEIPT', ~p, m
+                                       agg12(partial(~s1, i.1, 'STATE_RECEIPT_V2', ~p,
+                                                     receipt_v2(~p, ~vnft, r8, ah, ablk,
+                                                                pk_group(~s1, ~s2, ~s3), ~aud)),
+                                             partial(~s2, i.1, 'STATE_RECEIPT_V2', ~p,
+                                                     receipt_v2(~p, ~vnft, r8, ah, ablk,
+                                                                pk_group(~s1, ~s2, ~s3), ~aud))),
+                                       i.1, 'STATE_RECEIPT_V2', ~p,
+                                       receipt_v2(~p, ~vnft, r8, ah, ablk, pk_group(~s1, ~s2, ~s3), ~aud)
                              ) @ #a )
                         case Check_Frost_12
                         solve( !Roster( pk_group(~s1, ~s2, ~s3), ~s2, ~s3, ~cold ) ▶₀ #a )
                           case Genesis
-                          solve( !Role( 'STATE_RECEIPT' ) ▶₁ #a )
+                          solve( !Role( 'STATE_RECEIPT_V2' ) ▶₁ #a )
                             case Genesis
                             solve( Accepted( pk_group(~s1, ~s2, ~s3),
-                                             agg13(partial(~s1, j, 'STATE_RECEIPT', ~p, n),
-                                                   partial(~s3, j, 'STATE_RECEIPT', ~p, n)),
-                                             j, 'STATE_RECEIPT', ~p, n
+                                             agg13(partial(~s1, j, 'STATE_RECEIPT_V2', ~p,
+                                                           receipt_v2(~p, ~vnft.1, r8.1, ah.1, ablk.1,
+                                                                      pk_group(~s1, ~s2, ~s3), ~aud.1)),
+                                                   partial(~s3, j, 'STATE_RECEIPT_V2', ~p,
+                                                           receipt_v2(~p, ~vnft.1, r8.1, ah.1, ablk.1,
+                                                                      pk_group(~s1, ~s2, ~s3), ~aud.1))),
+                                             j, 'STATE_RECEIPT_V2', ~p,
+                                             receipt_v2(~p, ~vnft.1, r8.1, ah.1, ablk.1,
+                                                        pk_group(~s1, ~s2, ~s3), ~aud.1)
                                    ) @ #b )
                               case Check_Frost_13
                               solve( !Roster( pk_group(~s1, ~s2, ~s3), ~s2, ~s3, ~cold.1 ) ▶₀ #b )
                                 case Genesis
-                                solve( !Role( 'STATE_RECEIPT' ) ▶₁ #b )
+                                solve( !Role( 'STATE_RECEIPT_V2' ) ▶₁ #b )
                                   case Genesis
-                                  solve( HonestAuthorized( 'D2', 'STATE_RECEIPT', ~p, m ) @ #k )
-                                    case Receipt_D2
+                                  solve( HonestAuthorized( 'D2', 'STATE_RECEIPT_V2', ~p,
+                                                           receipt_v2(~p, ~vnft, r8, ah, ablk,
+                                                                      pk_group(~s1, ~s2, ~s3), ~aud)
+                                         ) @ #k )
+                                    case Receipt_D2_Retry
                                     solve( !Roster( g, s2.1, s3.1, cold.1 ) ▶₀ #k )
                                       case Genesis
-                                      solve( Local2( pk_group(~s1.1, ~s2.1, ~s3.1), ~p ) ▶₁ #k )
-                                        case New_Parent
-                                        solve( HonestAuthorized( 'D3', 'STATE_RECEIPT', ~p, n ) @ #k.1 )
-                                          case Receipt_D3
-                                          solve( !Roster( g, s2.1, s3.1, cold.1 ) ▶₀ #k.1 )
-                                            case Genesis
-                                            solve( Local3( pk_group(~s1.1, ~s2.1, ~s3.1), ~p ) ▶₁ #k.1 )
-                                              case New_Parent
-                                              solve( HonestAuthorized( 'D2', 'STATE_RECEIPT', ~p, m ) @ #k.1 )
-                                                case Receipt_D2
-                                                solve( !Roster( g, s2.1, s3.1, cold.1 ) ▶₀ #k.1 )
-                                                  case Genesis
-                                                  solve( Local2( pk_group(~s1.1, ~s2.1, ~s3.1), ~p ) ▶₁ #k.1 )
-                                                    case New_Parent
-                                                    solve( AuthorizedFor( pk_group(~s1, ~s2, ~s3), 'D2', i.1,
-                                                                          'STATE_RECEIPT', ~p, m
-                                                           ) @ #k )
-                                                      case Receipt_D2
-                                                      solve( !KU( agg13(partial(~s1, j, 'STATE_RECEIPT', ~p,
-                                                                                n),
-                                                                        partial(~s3, j, 'STATE_RECEIPT', ~p,
-                                                                                n))
-                                                             ) @ #vk.22 )
-                                                        case c_agg13
-                                                        solve( !KU( partial(~s1, i, 'STATE_RECEIPT', ~p, m)
-                                                               ) @ #vk.18 )
-                                                          case c_partial
-                                                          solve( !KU( partial(~s1, j, 'STATE_RECEIPT', ~p, n)
-                                                                 ) @ #vk.23 )
-                                                            case c_partial
-                                                            solve( !KU( ~s1 ) @ #vk.8 )
-                                                              case Genesis
-                                                              solve( !KU( ~p ) @ #vk.17 )
-                                                                case New_Parent
-                                                                solve( !KU( partial(~s2, i, 'STATE_RECEIPT',
-                                                                                    ~p, m)
-                                                                       ) @ #vk.20 )
-                                                                  case Receipt_D2
-                                                                  solve( !KU( partial(~s3, j, 'STATE_RECEIPT',
-                                                                                      ~p, n)
-                                                                         ) @ #vk.24 )
-                                                                    case Receipt_D3
-                                                                    SOLVED // trace found
+                                      solve( !Locked2( pk_group(~s1.1, ~s2.1, ~s3.1), ~p,
+                                                       receipt_v2(~p, ~vnft, r8, ah, ablk,
+                                                                  pk_group(~s1, ~s2, ~s3), ~aud)
+                                             ) ▶₁ #k )
+                                        case Lock_Proposal_D2
+                                        solve( AuthorizedFor( pk_group(~s1, ~s2, ~s3), 'D2', i,
+                                                              'STATE_RECEIPT_V2', ~p,
+                                                              receipt_v2(~p, ~vnft, r8, ah, ablk,
+                                                                         pk_group(~s1, ~s2, ~s3), ~aud)
+                                               ) @ #k )
+                                          case Receipt_D2_Retry
+                                          solve( HonestAuthorized( 'D3', 'STATE_RECEIPT_V2', ~p,
+                                                                   receipt_v2(~p, ~vnft.1, r8.1, ah.1, ablk.1,
+                                                                              pk_group(~s1, ~s2, ~s3), ~aud.1)
+                                                 ) @ #k.1 )
+                                            case Receipt_D3_Retry
+                                            solve( !Roster( g, s2.1, s3.1, cold.1 ) ▶₀ #k.1 )
+                                              case Genesis
+                                              solve( !Locked3( pk_group(~s1.1, ~s2.1, ~s3.1), ~p,
+                                                               receipt_v2(~p, ~vnft.1, r8.1, ah.1, ablk.1,
+                                                                          pk_group(~s1, ~s2, ~s3), ~aud.1)
+                                                     ) ▶₁ #k.1 )
+                                                case Lock_Proposal_D3
+                                                solve( AuthorizedFor( pk_group(~s1, ~s2, ~s3), 'D3', j,
+                                                                      'STATE_RECEIPT_V2', ~p,
+                                                                      receipt_v2(~p, ~vnft.1, r8.1, ah.1,
+                                                                                 ablk.1,
+                                                                                 pk_group(~s1, ~s2, ~s3),
+                                                                                 ~aud.1)
+                                                       ) @ #k.1 )
+                                                  case Receipt_D3_Retry
+                                                  solve( HonestAuthorized( 'D2', 'STATE_RECEIPT_V2', ~p,
+                                                                           receipt_v2(~p, ~vnft, r8, ah, ablk,
+                                                                                      pk_group(~s1, ~s2, ~s3),
+                                                                                      ~aud)
+                                                         ) @ #k.2 )
+                                                    case Receipt_D2_Retry
+                                                    solve( !Roster( g, s2.1, s3.1, cold.1 ) ▶₀ #k.2 )
+                                                      case Genesis
+                                                      solve( !Locked2( pk_group(~s1.1, ~s2.1, ~s3.1), ~p,
+                                                                       receipt_v2(~p, ~vnft, r8, ah, ablk,
+                                                                                  pk_group(~s1, ~s2, ~s3),
+                                                                                  ~aud)
+                                                             ) ▶₁ #k.2 )
+                                                        case Lock_Proposal_D2
+                                                        solve( AuthorizedFor( pk_group(~s1, ~s2, ~s3), 'D2',
+                                                                              i.1, 'STATE_RECEIPT_V2', ~p,
+                                                                              receipt_v2(~p, ~vnft, r8, ah,
+                                                                                         ablk,
+                                                                                         pk_group(~s1, ~s2,
+                                                                                                  ~s3),
+                                                                                         ~aud)
+                                                               ) @ #k.2 )
+                                                          case Receipt_D2_Retry
+                                                          solve( !KU( receipt_v2(~p, ~vnft, r8, ah, ablk,
+                                                                                 pk_group(~s1, ~s2, ~s3),
+                                                                                 ~aud)
+                                                                 ) @ #vk.31 )
+                                                            case c_receipt_v2
+                                                            solve( !KU( agg12(partial(~s1, i,
+                                                                                      'STATE_RECEIPT_V2', ~p,
+                                                                                      receipt_v2(~p, ~vnft,
+                                                                                                 r8, ah, ablk,
+                                                                                                 pk_group(~s1,
+                                                                                                          ~s2,
+                                                                                                          ~s3),
+                                                                                                 ~aud)),
+                                                                              partial(~s2, i,
+                                                                                      'STATE_RECEIPT_V2', ~p,
+                                                                                      receipt_v2(~p, ~vnft,
+                                                                                                 r8, ah, ablk,
+                                                                                                 pk_group(~s1,
+                                                                                                          ~s2,
+                                                                                                          ~s3),
+                                                                                                 ~aud)))
+                                                                   ) @ #vk.41 )
+                                                              case c_agg12
+                                                              solve( !KU( agg13(partial(~s1, j,
+                                                                                        'STATE_RECEIPT_V2',
+                                                                                        ~p,
+                                                                                        receipt_v2(~p,
+                                                                                                   ~vnft.1,
+                                                                                                   r8.1, ah.1,
+                                                                                                   ablk.1,
+                                                                                                   pk_group(~s1,
+                                                                                                            ~s2,
+                                                                                                            ~s3),
+                                                                                                   ~aud.1)),
+                                                                                partial(~s3, j,
+                                                                                        'STATE_RECEIPT_V2',
+                                                                                        ~p,
+                                                                                        receipt_v2(~p,
+                                                                                                   ~vnft.1,
+                                                                                                   r8.1, ah.1,
+                                                                                                   ablk.1,
+                                                                                                   pk_group(~s1,
+                                                                                                            ~s2,
+                                                                                                            ~s3),
+                                                                                                   ~aud.1)))
+                                                                     ) @ #vk.42 )
+                                                                case c_agg13
+                                                                solve( !KU( receipt_v2(~p, ~vnft.1, r8.1,
+                                                                                       ah.1, ablk.1,
+                                                                                       pk_group(~s1, ~s2,
+                                                                                                ~s3),
+                                                                                       ~aud.1)
+                                                                       ) @ #vk.43 )
+                                                                  case c_receipt_v2
+                                                                  solve( !KU( partial(~s1, i.1,
+                                                                                      'STATE_RECEIPT_V2', ~p,
+                                                                                      receipt_v2(~p, ~vnft,
+                                                                                                 r8, ah, ablk,
+                                                                                                 pk_group(~s1,
+                                                                                                          ~s2,
+                                                                                                          ~s3),
+                                                                                                 ~aud))
+                                                                         ) @ #vk.35 )
+                                                                    case c_partial
+                                                                    solve( !KU( partial(~s1, i,
+                                                                                        'STATE_RECEIPT_V2',
+                                                                                        ~p,
+                                                                                        receipt_v2(~p, ~vnft,
+                                                                                                   r8, ah,
+                                                                                                   ablk,
+                                                                                                   pk_group(~s1,
+                                                                                                            ~s2,
+                                                                                                            ~s3),
+                                                                                                   ~aud))
+                                                                           ) @ #vk.44 )
+                                                                      case c_partial
+                                                                      solve( !KU( partial(~s1, j,
+                                                                                          'STATE_RECEIPT_V2',
+                                                                                          ~p,
+                                                                                          receipt_v2(~p,
+                                                                                                     ~vnft.1,
+                                                                                                     r8.1,
+                                                                                                     ah.1,
+                                                                                                     ablk.1,
+                                                                                                     pk_group(~s1,
+                                                                                                              ~s2,
+                                                                                                              ~s3),
+                                                                                                     ~aud.1))
+                                                                             ) @ #vk.46 )
+                                                                        case c_partial
+                                                                        solve( !KU( ~s1 ) @ #vk.34 )
+                                                                          case Genesis
+                                                                          solve( !KU( ~p ) @ #vk.37 )
+                                                                            case New_Parent
+                                                                            solve( !KU( ~vnft ) @ #vk.24 )
+                                                                              case FROST_Init_Ids
+                                                                              solve( !KU( ~aud ) @ #vk.35 )
+                                                                                case FROST_Init_Ids
+                                                                                solve( !KU( ~vnft.1
+                                                                                       ) @ #vk.48 )
+                                                                                  case FROST_Init_Ids
+                                                                                  solve( !KU( ~aud.1
+                                                                                         ) @ #vk.49 )
+                                                                                    case FROST_Init_Ids
+                                                                                    solve( !KU( partial(~s2,
+                                                                                                        i.1,
+                                                                                                        'STATE_RECEIPT_V2',
+                                                                                                        ~p,
+                                                                                                        receipt_v2(~p,
+                                                                                                                   ~vnft,
+                                                                                                                   r8,
+                                                                                                                   ah,
+                                                                                                                   ablk,
+                                                                                                                   pk_group(~s1,
+                                                                                                                            ~s2,
+                                                                                                                            ~s3),
+                                                                                                                   ~aud))
+                                                                                           ) @ #vk.40 )
+                                                                                      case Receipt_D2_Retry
+                                                                                      solve( !KU( pk_group(~s1,
+                                                                                                           ~s2,
+                                                                                                           ~s3)
+                                                                                             ) @ #vk.38 )
+                                                                                        case Genesis
+                                                                                        solve( !KU( partial(~s2,
+                                                                                                            i,
+                                                                                                            'STATE_RECEIPT_V2',
+                                                                                                            ~p,
+                                                                                                            receipt_v2(~p,
+                                                                                                                       ~vnft,
+                                                                                                                       r8,
+                                                                                                                       ah,
+                                                                                                                       ablk,
+                                                                                                                       pk_group(~s1,
+                                                                                                                                ~s2,
+                                                                                                                                ~s3),
+                                                                                                                       ~aud))
+                                                                                               ) @ #vk.48 )
+                                                                                          case Receipt_D2_Retry
+                                                                                          solve( !KU( partial(~s3,
+                                                                                                              j,
+                                                                                                              'STATE_RECEIPT_V2',
+                                                                                                              ~p,
+                                                                                                              receipt_v2(~p,
+                                                                                                                         ~vnft.1,
+                                                                                                                         r8.1,
+                                                                                                                         ah.1,
+                                                                                                                         ablk.1,
+                                                                                                                         pk_group(~s1,
+                                                                                                                                  ~s2,
+                                                                                                                                  ~s3),
+                                                                                                                         ~aud.1))
+                                                                                                 ) @ #vk.49 )
+                                                                                            case Receipt_D3_Retry
+                                                                                            SOLVED // trace found
+                                                                                          qed
+                                                                                        qed
+                                                                                      qed
+                                                                                    qed
+                                                                                  qed
+                                                                                qed
+                                                                              qed
+                                                                            qed
+                                                                          qed
+                                                                        qed
+                                                                      qed
+                                                                    qed
                                                                   qed
                                                                 qed
                                                               qed
@@ -768,51 +1523,48 @@ summary of summaries:
 
 analyzed: v100_protocols.spthy
 
-  processing time: 6.79s
+  processing time: 24.95s
   
   isolation (all-traces): verified (5 steps)
+  identity_key_isolation (all-traces): verified (6 steps)
   FROST_Unforgeability_Under_Single_Vendor_Disclosure (all-traces): verified (50 steps)
+  Single_Domain_No_Conflicting_Receipt_On_Retry (all-traces): verified (20 steps)
+  Receipt_V2_L1_Fields_Bound (all-traces): verified (36 steps)
+  No_False_Quarantine_Of_Honest_Domain (all-traces): verified (16 steps)
   Split_Quorum_Finality_vs_ZeroConf (all-traces): verified (18 steps)
-  split_without_finality (exists-trace): verified (36 steps)
+  retry_same_proposal_reachable (exists-trace): verified (8 steps)
+  false_accuser_quarantined_reachable (exists-trace): verified (4 steps)
+  split_without_finality (exists-trace): verified (48 steps)
   recovery23 (exists-trace): verified (14 steps)
   disclosed_issue (exists-trace): verified (16 steps)
 
 ==============================================================================
 
 === proof SWAPS ===
-maude tool: 'maude'
- checking version: 3.5.1. OK.
- checking installation: OK.
-[Theory V100_Protocols] Theory loaded
-[Theory V100_Protocols] Theory translated
-[Theory V100_Protocols] Derivation checks started
-[Theory V100_Protocols] Derivation checks ended
-[Theory V100_Protocols] Theory closed
-[Saturating Sources] Step 1 (Max 5)
-[Saturating Sources] Done
 theory V100_Protocols
 
 begin
 
 // Function signature and definition of the equational theory E
 
-functions: agg12/2, agg13/2, agg23/2, cand/3, complete_0x83/5,
-           complete_cand/3, extract_cand/2, extract_t/2, fst/1, ok/0, pair/2,
-           partial/5, pk/1, pk_group/3, presig_0x83/4, presig_cand/3, pub_adaptor/1,
-           sig/2, snd/1, verify_btc_claim/7
+functions: agg12/2, agg13/2, agg23/2, cand/3, complete_0x83/6,
+           complete_cand/3, conf_ge_1/0, extract_cand/2, extract_t/2,
+           frost_cand_partial/3, fst/1, hedged_cand/3, ok/0, pair/2, partial/5,
+           pk/1, pk_group/3, presig_0x83/4, presig_cand/3, pub_adaptor/1, sig/2,
+           snd/1, verify_btc_claim/8
 equations:
     extract_cand(complete_cand(presig_cand(a, x, pub_adaptor(t)), b, t),
                  presig_cand(a, x, pub_adaptor(t)))
   = t,
-    extract_t(complete_0x83(presig_0x83(b, v, p, pub_adaptor(t)), a, t, f,
-                            h),
+    extract_t(complete_0x83(presig_0x83(b, v, p, pub_adaptor(t)), a, t, f, h,
+                            cf),
               presig_0x83(b, v, p, pub_adaptor(t)))
   = t,
     fst(<x.1, x.2>) = x.1,
     snd(<x.1, x.2>) = x.2,
     verify_btc_claim(complete_0x83(presig_0x83(b, v, p, pub_adaptor(t)), a,
-                                   t, f, h),
-                     pk(b), pk(a), v, p, f, h)
+                                   t, f, h, conf_ge_1),
+                     pk(b), pk(a), v, p, f, h, conf_ge_1)
   = ok
 
 restriction Equality:
@@ -822,6 +1574,24 @@ restriction Equality:
   /*
   expanded formula:
   "∀ x y #i. (Eq( x, y ) @ #i) ⇒ (x = y)"
+  */
+
+restriction DistinctValues:
+  "∀ a b #i. (Distinct( a, b ) @ #i) ⇒ (¬(a = b))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ a b #i. (Distinct( a, b ) @ #i) ⇒ (¬(a = b))"
+  */
+
+restriction NonIdentityGuard:
+  "∀ p #i. (NonIdentity( p ) @ #i) ⇒ (¬(p = 'ID_POINT'))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ p #i. (NonIdentity( p ) @ #i) ⇒ (¬(p = 'ID_POINT'))"
   */
 
 rule (modulo E) Genesis:
@@ -834,7 +1604,7 @@ rule (modulo E) Genesis:
    [
    !Roster( pk_group(~s1, ~s2, ~s3), ~s2, ~s3, ~cold ), Out( <~s1, ~ak1> ),
    Out( <~local, pk_group(~s1, ~s2, ~s3), pk(~cold)> ),
-   !Role( 'V20_ISSUE' ), !Role( 'STATE_RECEIPT' ), !Role( 'V18_CYCLE' )
+   !Role( 'V20_ISSUE' ), !Role( 'STATE_RECEIPT_V2' ), !Role( 'V18_CYCLE' )
    ]
 
   /* has exactly the trivial AC variant */
@@ -890,7 +1660,7 @@ restriction EarlyOnly:
 rule (modulo E) Past_Cutoff_Diagnostic:
    [ Window( x, 'late' ) ]
   --[ Cutoff( x ) ]->
-   [ MayClaim( x, 'late', 'near36' ) ]
+   [ MayClaim( x, 'late', 'near35' ) ]
 
   /* has exactly the trivial AC variant */
 
@@ -906,45 +1676,51 @@ rule (modulo E) Broadcast:
   --[ Broadcast( x, t, q, stage ), Fees( x, f, h, f2, h2 ) ]->
    [
    Pending( x, q ),
-   Out( <complete_0x83(presig_0x83(b, v, p, pub_adaptor(t)), a, t, f, h), 
-         complete_0x83(presig_0x83(b, v, p, pub_adaptor(t)), a, t, f2, h2)>
+   Out( <
+         complete_0x83(presig_0x83(b, v, p, pub_adaptor(t)), a, t, f, h,
+                       conf_ge_1), 
+         complete_0x83(presig_0x83(b, v, p, pub_adaptor(t)), a, t, f2, h2,
+                       conf_ge_1)
+        >
    )
    ]
 
   /* has exactly the trivial AC variant */
 
 rule (modulo E) Check_Claim:
-   [ !Terms( x, a, b, t0, v0, p0 ), In( <w, v, p, f, h> ) ]
+   [ !Terms( x, a, b, t0, v0, p0 ), In( <w, v, p, f, h, cf> ) ]
   --[
-  Eq( verify_btc_claim(w, pk(b), pk(a), v, p, f, h), ok ),
-  ValidClaim( x, v, p, f, h )
+  Eq( verify_btc_claim(w, pk(b), pk(a), v, p, f, h, cf), ok ),
+  ValidClaim( x, v, p, f, h, cf )
   ]->
    [ !Checked( x, v, p ) ]
 
   /*
   rule (modulo AC) Check_Claim:
-     [ !Terms( x, a, b, t0, v0, p0 ), In( <w, v, p, f, h> ) ]
-    --[ Eq( z, ok ), ValidClaim( x, v, p, f, h ) ]->
+     [ !Terms( x, a, b, t0, v0, p0 ), In( <w, v, p, f, h, cf> ) ]
+    --[ Eq( z, ok ), ValidClaim( x, v, p, f, h, cf ) ]->
      [ !Checked( x, v, p ) ]
     variants (modulo AC)
-    1. a     = a.13
-       b     = b.13
-       f     = f.13
-       h     = h.13
-       p     = p.13
-       v     = v.13
-       w     = w.13
-       z     = verify_btc_claim(w.13, pk(b.13), pk(a.13), v.13, p.13, f.13,
-                                h.13)
+    1. a     = a.14
+       b     = b.14
+       cf    = cf.14
+       f     = f.14
+       h     = h.14
+       p     = p.14
+       v     = v.14
+       w     = w.14
+       z     = verify_btc_claim(w.14, pk(b.14), pk(a.14), v.14, p.14, f.14,
+                                h.14, cf.14)
     
-    2. a     = x.13
-       b     = x.14
-       f     = x.15
-       h     = x.16
-       p     = x.17
-       v     = x.20
-       w     = complete_0x83(presig_0x83(x.14, x.20, x.17, pub_adaptor(x.22)),
-                             x.13, x.22, x.15, x.16)
+    2. a     = x.14
+       b     = x.15
+       cf    = conf_ge_1
+       f     = x.16
+       h     = x.17
+       p     = x.18
+       v     = x.21
+       w     = complete_0x83(presig_0x83(x.15, x.21, x.18, pub_adaptor(x.23)),
+                             x.14, x.23, x.16, x.17, conf_ge_1)
        z     = ok
   */
 
@@ -972,7 +1748,9 @@ restriction NoPriorityDelay:
   */
 
 rule (modulo E) Csv_Matures:
-   [ ToCliff( x ) ] --[ Csv36( x ) ]-> [ Mature( x ) ]
+   [ ToCliff( x ) ]
+  --[ CsvCliff35( x ) ]->
+   [ Mature( x ), !CsvReached( x ) ]
 
   /* has exactly the trivial AC variant */
 
@@ -993,18 +1771,26 @@ rule (modulo E) Settle_Ergo:
    !Terms( x, a, b, t, v, p ), Ergo( x ), ErgoBlock( x ),
    In( cand(b, t, x) )
    ]
-  --[ SettledErgo( x ) ]->
+  --[
+  NonIdentity( pk(b) ), NonIdentity( pub_adaptor(t) ),
+  NonIdentity( pk(a) ), Distinct( pk(b), pub_adaptor(t) ),
+  AdaptorNonIdChecked( x, pk(b), pub_adaptor(t), pk(a) ), SettledErgo( x )
+  ]->
    [ ]
 
   /* has exactly the trivial AC variant */
 
 rule (modulo E) Ergo_Deadline:
-   [ Ergo( x ) ] --[ ExpiredErgo( x ) ]-> [ Refundable( x ) ]
+   [ !Terms( x, a, b, t, v, p ), Ergo( x ), !CsvReached( x ) ]
+  --[ ExpiredErgo( x ) ]->
+   [ Refundable( x, a ) ]
 
   /* has exactly the trivial AC variant */
 
 rule (modulo E) Refund_Ergo:
-   [ Refundable( x ) ] --[ RefundedErgo( x ) ]-> [ ]
+   [ Refundable( x, a ) ]
+  --[ NonIdentity( pk(a) ), RefundedErgo( x ) ]->
+   [ ]
 
   /* has exactly the trivial AC variant */
 
@@ -1034,6 +1820,33 @@ rule (modulo E) Reverse_Claim:
    [ LongBTC( x, a, t ), In( <sig(a, x), sig(t, x)> ) ]
   --[ ReversePaid( x ) ]->
    [ ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) FrostCand_Session12_Observe:
+   [ !Roster( g, ~s2, ~s3, ~cold ), Fr( ~sid1 ), Fr( ~salt1 ) ]
+  --[ FrostCandObservedBy3rd( 'D2', hedged_cand(~s2, ~sid1, ~salt1) ) ]->
+   [
+   !Observed3rd( 'D2', hedged_cand(~s2, ~sid1, ~salt1) ),
+   Out( <~sid1, hedged_cand(~s2, ~sid1, ~salt1), 
+         frost_cand_partial(~s2, ~sid1, hedged_cand(~s2, ~sid1, ~salt1))>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) FrostCand_Session23_Reject_Replay:
+   [ !Roster( g, ~s2, ~s3, ~cold ), !Observed3rd( 'D2', nc ), In( sid2 ) ]
+  --[ FrostCandReplayBlocked( 'D2', nc ) ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) FrostCand_Session23_Fresh:
+   [ !Roster( g, ~s2, ~s3, ~cold ), Fr( ~sid2 ), Fr( ~salt2 ) ]
+  --[ FrostCandFresh23( ~sid2 ) ]->
+   [ Out( frost_cand_partial(~s3, ~sid2, hedged_cand(~s3, ~sid2, ~salt2)) )
+   ]
 
   /* has exactly the trivial AC variant */
 
@@ -1071,7 +1884,7 @@ solve( (mode = 'priority')  ∥ (mode = 'async')  ∥ (mode = 'late') )
     next
       case Open_Swap_case_2
       solve( !KU( complete_0x83(presig_0x83(b.1, v.1, p.1, pub_adaptor(~t)),
-                                a.1, ~t, f, h)
+                                a.1, ~t, f, h, cf)
              ) @ #vk.2 )
         case Broadcast_case_1
         by contradiction /* from formulas */
@@ -1085,7 +1898,7 @@ solve( (mode = 'priority')  ∥ (mode = 'async')  ∥ (mode = 'late') )
     next
       case Open_Swap_case_3
       solve( !KU( complete_0x83(presig_0x83(~b, ~v, ~p, pub_adaptor(~t)), a.1,
-                                ~t, f, h)
+                                ~t, f, h, cf)
              ) @ #vk.2 )
         case Broadcast_case_1
         by contradiction /* from formulas */
@@ -1119,7 +1932,7 @@ next
     next
       case Open_Swap_case_2
       solve( !KU( complete_0x83(presig_0x83(b.1, v.1, p.1, pub_adaptor(~t)),
-                                a.1, ~t, f, h)
+                                a.1, ~t, f, h, cf)
              ) @ #vk.2 )
         case Broadcast_case_1
         by contradiction /* from formulas */
@@ -1133,7 +1946,7 @@ next
     next
       case Open_Swap_case_3
       solve( !KU( complete_0x83(presig_0x83(~b, ~v, ~p, pub_adaptor(~t)), a.1,
-                                ~t, f, h)
+                                ~t, f, h, cf)
              ) @ #vk.2 )
         case Broadcast_case_1
         by contradiction /* from formulas */
@@ -1173,7 +1986,7 @@ next
     next
       case Open_Swap_case_2
       solve( !KU( complete_0x83(presig_0x83(b.1, v.1, p.1, pub_adaptor(~t)),
-                                a.1, ~t, f, h)
+                                a.1, ~t, f, h, cf)
              ) @ #vk.2 )
         case Broadcast_case_1
         by contradiction /* from formulas */
@@ -1193,7 +2006,7 @@ next
     next
       case Open_Swap_case_3
       solve( !KU( complete_0x83(presig_0x83(~b, ~v, ~p, pub_adaptor(~t)), a.1,
-                                ~t, f, h)
+                                ~t, f, h, cf)
              ) @ #vk.2 )
         case Broadcast_case_1
         by contradiction /* from formulas */
@@ -1216,15 +2029,16 @@ qed
 
 lemma principal_and_vault_bound [reuse]:
   all-traces
-  "∀ x v p f h #i.
-    (ValidClaim( x, v, p, f, h ) @ #i) ⇒
-    (∃ #j. (Commitment( x, v, p ) @ #j) ∧ (#j < #i))"
+  "∀ x v p f h cf #i.
+    (ValidClaim( x, v, p, f, h, cf ) @ #i) ⇒
+    ((cf = conf_ge_1) ∧ (∃ #j. (Commitment( x, v, p ) @ #j) ∧ (#j < #i)))"
 /*
 guarded formula characterizing all counter-examples:
-"∃ x v p f h #i.
-  (ValidClaim( x, v, p, f, h ) @ #i)
+"∃ x v p f h cf #i.
+  (ValidClaim( x, v, p, f, h, cf ) @ #i)
  ∧
-  ∀ #j. (Commitment( x, v, p ) @ #j) ⇒ ¬(#j < #i)"
+  ((¬(cf = conf_ge_1)) ∨
+   (∀ #j. (Commitment( x, v, p ) @ #j) ⇒ ¬(#j < #i)))"
 */
 simplify
 solve( !Terms( x, a, b, t0, v0, p0 ) ▶₀ #i )
@@ -1232,7 +2046,7 @@ solve( !Terms( x, a, b, t0, v0, p0 ) ▶₀ #i )
   solve( (mode = 'priority')  ∥ (mode = 'async')  ∥ (mode = 'late') )
     case case_1
     solve( !KU( complete_0x83(presig_0x83(~b, v.1, p.1, pub_adaptor(x.1)),
-                              ~a, x.1, f, h)
+                              ~a, x.1, f, h, conf_ge_1)
            ) @ #vk.1 )
       case Broadcast_case_1
       by contradiction /* from formulas */
@@ -1241,12 +2055,12 @@ solve( !Terms( x, a, b, t0, v0, p0 ) ▶₀ #i )
       by contradiction /* from formulas */
     next
       case c_complete_0x83
-      by solve( !KU( ~a ) @ #vk.11 )
+      by solve( !KU( ~a ) @ #vk.13 )
     qed
   next
     case case_2
     solve( !KU( complete_0x83(presig_0x83(~b, v.1, p.1, pub_adaptor(x.1)),
-                              ~a, x.1, f, h)
+                              ~a, x.1, f, h, conf_ge_1)
            ) @ #vk.1 )
       case Broadcast_case_1
       by contradiction /* from formulas */
@@ -1255,12 +2069,12 @@ solve( !Terms( x, a, b, t0, v0, p0 ) ▶₀ #i )
       by contradiction /* from formulas */
     next
       case c_complete_0x83
-      by solve( !KU( ~a ) @ #vk.11 )
+      by solve( !KU( ~a ) @ #vk.13 )
     qed
   next
     case case_3
     solve( !KU( complete_0x83(presig_0x83(~b, v.1, p.1, pub_adaptor(x.1)),
-                              ~a, x.1, f, h)
+                              ~a, x.1, f, h, conf_ge_1)
            ) @ #vk.1 )
       case Broadcast_case_1
       by contradiction /* from formulas */
@@ -1275,7 +2089,7 @@ solve( !Terms( x, a, b, t0, v0, p0 ) ▶₀ #i )
       by contradiction /* from formulas */
     next
       case c_complete_0x83
-      by solve( !KU( ~a ) @ #vk.11 )
+      by solve( !KU( ~a ) @ #vk.13 )
     qed
   qed
 qed
@@ -1351,6 +2165,88 @@ next
   qed
 qed
 
+lemma CrossChain_Timelock_Ordering:
+  all-traces
+  "∀ x #i.
+    (ExpiredErgo( x ) @ #i) ⇒ (∃ #c. (CsvCliff35( x ) @ #c) ∧ (#c < #i))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ x #i.
+  (ExpiredErgo( x ) @ #i) ∧ ∀ #c. (CsvCliff35( x ) @ #c) ⇒ ¬(#c < #i)"
+*/
+simplify
+solve( !Terms( x, a, b, t, v, p ) ▶₀ #i )
+  case Open_Swap
+  solve( (mode = 'priority')  ∥ (mode = 'async')  ∥ (mode = 'late') )
+    case case_1
+    solve( Ergo( ~x ) ▶₁ #i )
+      case Open_Swap
+      solve( !CsvReached( ~x ) ▶₂ #i )
+        case Csv_Matures_case_1
+        by contradiction /* from formulas */
+      next
+        case Csv_Matures_case_2
+        by contradiction /* from formulas */
+      next
+        case Csv_Matures_case_3
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case case_2
+    solve( Ergo( ~x ) ▶₁ #i )
+      case Open_Swap
+      solve( !CsvReached( ~x ) ▶₂ #i )
+        case Csv_Matures_case_1
+        by contradiction /* from formulas */
+      next
+        case Csv_Matures_case_2
+        by contradiction /* from formulas */
+      next
+        case Csv_Matures_case_3
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case case_3
+    solve( Ergo( ~x ) ▶₁ #i )
+      case Open_Swap
+      solve( !CsvReached( ~x ) ▶₂ #i )
+        case Csv_Matures_case_1
+        by contradiction /* from formulas */
+      next
+        case Csv_Matures_case_2
+        by contradiction /* from formulas */
+      next
+        case Csv_Matures_case_3
+        by contradiction /* from formulas */
+      next
+        case Csv_Matures_case_4
+        by contradiction /* from formulas */
+      next
+        case Csv_Matures_case_5
+        by contradiction /* from formulas */
+      qed
+    qed
+  qed
+qed
+
+lemma Adaptor_NonIdentity_R4_R5:
+  all-traces
+  "∀ x p q r #i.
+    (AdaptorNonIdChecked( x, p, q, r ) @ #i) ⇒
+    ((((¬(p = 'ID_POINT')) ∧ (¬(q = 'ID_POINT'))) ∧ (¬(r = 'ID_POINT'))) ∧
+     (¬(p = q)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ x p q r #i.
+  (AdaptorNonIdChecked( x, p, q, r ) @ #i)
+ ∧
+  ((p = 'ID_POINT') ∨ (q = 'ID_POINT') ∨ (r = 'ID_POINT') ∨ (p = q))"
+*/
+simplify
+by contradiction /* from formulas */
+
 lemma Taproot_0x83_Adaptor_Atomicity:
   all-traces
   "∀ x #i #j.
@@ -1358,7 +2254,7 @@ lemma Taproot_0x83_Adaptor_Atomicity:
     (∃ v p #k #l.
       (((Commitment( x, v, p ) @ #l) ∧ (Confirmed( x, v, p ) @ #k)) ∧
        (#k < #j)) ∧
-      (∀ #h. (Csv36( x ) @ #h) ⇒ (#k < #h)))"
+      (∀ #h. (CsvCliff35( x ) @ #h) ⇒ (#k < #h)))"
 /*
 guarded formula characterizing all counter-examples:
 "∃ x #i #j.
@@ -1367,7 +2263,7 @@ guarded formula characterizing all counter-examples:
   ∀ v p #k #l.
    (Commitment( x, v, p ) @ #l) ∧ (Confirmed( x, v, p ) @ #k)
   ⇒
-   ((¬(#k < #j)) ∨ (∃ #h. (Csv36( x ) @ #h) ∧ ¬(#k < #h)))"
+   ((¬(#k < #j)) ∨ (∃ #h. (CsvCliff35( x ) @ #h) ∧ ¬(#k < #h)))"
 */
 simplify
 solve( !Roster( g, s2, s3, cold ) ▶₀ #i )
@@ -1439,7 +2335,7 @@ solve( !Terms( x, a, b, t, v, p ) ▶₀ #i )
         by contradiction /* from formulas */
       next
         case Mine_Early
-        by solve( Refundable( ~x ) ▶₀ #j )
+        by solve( Refundable( ~x, a.1 ) ▶₀ #j )
       qed
     qed
   next
@@ -1448,10 +2344,10 @@ solve( !Terms( x, a, b, t, v, p ) ▶₀ #i )
       case Open_Swap
       solve( ErgoBlock( ~x ) ▶₂ #i )
         case Delayed_Inclusion
-        by solve( Refundable( ~x ) ▶₀ #j )
+        by solve( Refundable( ~x, a.1 ) ▶₀ #j )
       next
         case Mine_Early
-        by solve( Refundable( ~x ) ▶₀ #j )
+        by solve( Refundable( ~x, a.1 ) ▶₀ #j )
       qed
     qed
   next
@@ -1463,13 +2359,13 @@ solve( !Terms( x, a, b, t, v, p ) ▶₀ #i )
         by contradiction /* from formulas */
       next
         case Delayed_Inclusion_case_2
-        by solve( Refundable( ~x ) ▶₀ #j )
+        by solve( Refundable( ~x, a.1 ) ▶₀ #j )
       next
         case Mine_Early_case_1
         by contradiction /* from formulas */
       next
         case Mine_Early_case_2
-        by solve( Refundable( ~x ) ▶₀ #j )
+        by solve( Refundable( ~x, a.1 ) ▶₀ #j )
       qed
     qed
   qed
@@ -1504,7 +2400,7 @@ solve( !Roster( g, s2, s3, cold ) ▶₀ #i )
   next
     case Reverse_Open_case_2
     solve( !KU( complete_0x83(presig_0x83(b.1, v, p, pub_adaptor(~t)), a.1,
-                              ~t, f, h)
+                              ~t, f, h, cf)
            ) @ #vk.1 )
       case c_complete_0x83
       by contradiction /* cyclic */
@@ -1522,6 +2418,53 @@ solve( !Roster( g, s2, s3, cold ) ▶₀ #i )
   next
     case Reverse_Publish
     by contradiction /* from formulas */
+  qed
+qed
+
+lemma FrostCand_3rdReplica_Observe_No_Share_Extraction:
+  all-traces
+  "∀ x y z #i.
+    (Isolated( x, y, z ) @ #i) ⇒
+    ((¬(∃ #j. K( x ) @ #j)) ∧ (¬(∃ #j. K( y ) @ #j)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ x y z #i.
+  (Isolated( x, y, z ) @ #i)
+ ∧
+  ((∃ #j. (K( x ) @ #j)) ∨ (∃ #j. (K( y ) @ #j)))"
+*/
+simplify
+solve( (∃ #j. (K( ~s2 ) @ #j))  ∥ (∃ #j. (K( ~s3 ) @ #j)) )
+  case case_1
+  by solve( !KU( ~s2 ) @ #vk )
+next
+  case case_2
+  by solve( !KU( ~s3 ) @ #vk )
+qed
+
+lemma frost_cand_replay_blocked_reachable:
+  exists-trace
+  "∃ nc #i #j.
+    ((FrostCandObservedBy3rd( 'D2', nc ) @ #i) ∧
+     (FrostCandReplayBlocked( 'D2', nc ) @ #j)) ∧
+    (#i < #j)"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ nc #i #j.
+  (FrostCandObservedBy3rd( 'D2', nc ) @ #i) ∧
+  (FrostCandReplayBlocked( 'D2', nc ) @ #j)
+ ∧
+  #i < #j"
+*/
+simplify
+solve( !Roster( g, ~s2, ~s3, ~cold ) ▶₀ #i )
+  case Genesis
+  solve( !Roster( g, ~s2.1, ~s3.1, ~cold.1 ) ▶₀ #j )
+    case Genesis
+    solve( !Observed3rd( 'D2', hedged_cand(~s2, ~sid1, ~salt1) ) ▶₁ #j )
+      case FrostCand_Session12_Observe
+      SOLVED // trace found
+    qed
   qed
 qed
 
@@ -1571,14 +2514,14 @@ qed
 lemma two_fee_choices:
   exists-trace
   "∃ x v p #i #j.
-    ((ValidClaim( x, v, p, 'fee1', 'change1' ) @ #i) ∧
-     (ValidClaim( x, v, p, 'fee2', 'change2' ) @ #j)) ∧
+    ((ValidClaim( x, v, p, 'fee1', 'change1', conf_ge_1 ) @ #i) ∧
+     (ValidClaim( x, v, p, 'fee2', 'change2', conf_ge_1 ) @ #j)) ∧
     (#i < #j)"
 /*
 guarded formula characterizing all satisfying traces:
 "∃ x v p #i #j.
-  (ValidClaim( x, v, p, 'fee1', 'change1' ) @ #i) ∧
-  (ValidClaim( x, v, p, 'fee2', 'change2' ) @ #j)
+  (ValidClaim( x, v, p, 'fee1', 'change1', conf_ge_1 ) @ #i) ∧
+  (ValidClaim( x, v, p, 'fee2', 'change2', conf_ge_1 ) @ #j)
  ∧
   #i < #j"
 */
@@ -1590,12 +2533,12 @@ solve( (mode = 'priority')  ∥ (mode = 'async')  ∥ (mode = 'late') )
     solve( !Terms( ~x, a.1, b.1, t0, v0, p0 ) ▶₀ #j )
       case Open_Swap
       solve( !KU( complete_0x83(presig_0x83(~b, ~v, ~p, pub_adaptor(x.1)), ~a,
-                                x.1, 'fee1', 'change1')
+                                x.1, 'fee1', 'change1', conf_ge_1)
              ) @ #vk.1 )
         case Broadcast_case_1
         solve( !KU( complete_0x83(presig_0x83(~b, ~v, ~p, pub_adaptor(x.1)), ~a,
-                                  x.1, 'fee2', 'change2')
-               ) @ #vk.14 )
+                                  x.1, 'fee2', 'change2', conf_ge_1)
+               ) @ #vk.18 )
           case Broadcast
           solve( !KU( ~v ) @ #vk.4 )
             case Open_Swap
@@ -1653,18 +2596,18 @@ solve( !Terms( x, a, b, t, v, p ) ▶₀ #i )
                     solve( !KU( cand(~b, ~t, ~x) ) @ #vk.8 )
                       case c_cand
                       solve( !KU( complete_0x83(presig_0x83(~b, ~v, ~p, pub_adaptor(x.1)), ~a,
-                                                x.1, f.1, h.1)
+                                                x.1, f.1, h.1, conf_ge_1)
                              ) @ #vk.11 )
                         case Broadcast_case_1
-                        solve( !KU( ~v ) @ #vk.14 )
+                        solve( !KU( ~v ) @ #vk.15 )
                           case Open_Swap
-                          solve( !KU( ~p ) @ #vk.16 )
+                          solve( !KU( ~p ) @ #vk.17 )
                             case Open_Swap
-                            solve( !KU( ~b ) @ #vk.18 )
+                            solve( !KU( ~b ) @ #vk.20 )
                               case Open_Swap
-                              solve( !KU( ~x ) @ #vk.19 )
+                              solve( !KU( ~x ) @ #vk.21 )
                                 case Open_Swap
-                                solve( !KU( presig_0x83(~b, ~v, ~p, pub_adaptor(~t)) ) @ #vk.19 )
+                                solve( !KU( presig_0x83(~b, ~v, ~p, pub_adaptor(~t)) ) @ #vk.21 )
                                   case Open_Swap
                                   SOLVED // trace found
                                 qed
@@ -1687,15 +2630,21 @@ qed
 
 lemma both_refunds:
   exists-trace
-  "∃ x #i #j #k.
-    ((Started( x, 'priority' ) @ #i) ∧ (RefundedBTC( x ) @ #j)) ∧
-    (RefundedErgo( x ) @ #k)"
+  "∃ x #i #j #k #c.
+    (((((Started( x, 'priority' ) @ #i) ∧ (CsvCliff35( x ) @ #c)) ∧
+       (RefundedBTC( x ) @ #j)) ∧
+      (RefundedErgo( x ) @ #k)) ∧
+     (#c < #j)) ∧
+    (#c < #k)"
 /*
 guarded formula characterizing all satisfying traces:
-"∃ x #i #j #k.
+"∃ x #i #j #k #c.
   (Started( x, 'priority' ) @ #i) ∧
+  (CsvCliff35( x ) @ #c) ∧
   (RefundedBTC( x ) @ #j) ∧
-  (RefundedErgo( x ) @ #k)"
+  (RefundedErgo( x ) @ #k)
+ ∧
+  (#c < #j) ∧ (#c < #k)"
 */
 simplify
 solve( !Roster( g, s2, s3, cold ) ▶₀ #i )
@@ -1704,9 +2653,12 @@ solve( !Roster( g, s2, s3, cold ) ▶₀ #i )
     case Open_Swap
     solve( Mature( ~x ) ▶₁ #j )
       case Csv_Matures_case_1
-      solve( Refundable( ~x ) ▶₀ #k )
+      solve( Refundable( ~x, a.1 ) ▶₀ #k )
         case Ergo_Deadline
-        SOLVED // trace found
+        solve( ToCliff( ~x ) ▶₀ #c )
+          case Decline_To_Reveal
+          SOLVED // trace found
+        qed
       qed
     qed
   qed
@@ -1715,9 +2667,9 @@ qed
 lemma no_cutoff_race:
   exists-trace
   "∃ x t #i #j #k #l #h.
-    ((((((((Broadcast( x, t, 'late', 'near36' ) @ #i) ∧ (K( t ) @ #j)) ∧
+    ((((((((Broadcast( x, t, 'late', 'near35' ) @ #i) ∧ (K( t ) @ #j)) ∧
           (SettledErgo( x ) @ #k)) ∧
-         (Csv36( x ) @ #l)) ∧
+         (CsvCliff35( x ) @ #l)) ∧
         (RefundedBTC( x ) @ #h)) ∧
        (#i < #j)) ∧
       (#j < #k)) ∧
@@ -1726,10 +2678,10 @@ lemma no_cutoff_race:
 /*
 guarded formula characterizing all satisfying traces:
 "∃ x t #i #j #k #l #h.
-  (Broadcast( x, t, 'late', 'near36' ) @ #i) ∧
+  (Broadcast( x, t, 'late', 'near35' ) @ #i) ∧
   (K( t ) @ #j) ∧
   (SettledErgo( x ) @ #k) ∧
-  (Csv36( x ) @ #l) ∧
+  (CsvCliff35( x ) @ #l) ∧
   (RefundedBTC( x ) @ #h)
  ∧
   (#i < #j) ∧ (#j < #k) ∧ (#k < #l) ∧ (#l < #h)"
@@ -1739,7 +2691,7 @@ solve( !Terms( x, a, b, t, v, p ) ▶₀ #i )
   case Open_Swap
   solve( (mode = 'priority')  ∥ (mode = 'async')  ∥ (mode = 'late') )
     case case_3
-    solve( MayClaim( ~x, 'late', 'near36' ) ▶₁ #i )
+    solve( MayClaim( ~x, 'late', 'near35' ) ▶₁ #i )
       case Past_Cutoff_Diagnostic
       solve( !Terms( ~x, a.1, b.1, t.1, v.1, p.1 ) ▶₀ #k )
         case Open_Swap
@@ -1784,7 +2736,7 @@ lemma cutoff_alone_insufficient:
   "∃ x t #i #j #k #l #h.
     ((((((((Broadcast( x, t, 'async', 'early' ) @ #i) ∧ (K( t ) @ #j)) ∧
           (SettledErgo( x ) @ #k)) ∧
-         (Csv36( x ) @ #l)) ∧
+         (CsvCliff35( x ) @ #l)) ∧
         (RefundedBTC( x ) @ #h)) ∧
        (#i < #j)) ∧
       (#j < #k)) ∧
@@ -1796,7 +2748,7 @@ guarded formula characterizing all satisfying traces:
   (Broadcast( x, t, 'async', 'early' ) @ #i) ∧
   (K( t ) @ #j) ∧
   (SettledErgo( x ) @ #k) ∧
-  (Csv36( x ) @ #l) ∧
+  (CsvCliff35( x ) @ #l) ∧
   (RefundedBTC( x ) @ #h)
  ∧
   (#i < #j) ∧ (#j < #k) ∧ (#k < #l) ∧ (#l < #h)"
@@ -1863,36 +2815,29 @@ summary of summaries:
 
 analyzed: v100_protocols.spthy
 
-  processing time: 6.36s
+  processing time: 11.35s
   
   no_leak_before_completion (all-traces): verified (50 steps)
   principal_and_vault_bound (all-traces): verified (17 steps)
   early_publication (all-traces): verified (20 steps)
+  CrossChain_Timelock_Ordering (all-traces): verified (20 steps)
+  Adaptor_NonIdentity_R4_R5 (all-traces): verified (2 steps)
   Taproot_0x83_Adaptor_Atomicity (all-traces): verified (8 steps)
   no_double_collection_with_priority (all-traces): verified (7 steps)
   ergo_single_spend (all-traces): verified (17 steps)
   reverse_no_early_leak (all-traces): verified (12 steps)
+  FrostCand_3rdReplica_Observe_No_Share_Extraction (all-traces): verified (4 steps)
+  frost_cand_replay_blocked_reachable (exists-trace): verified (5 steps)
   reverse_extraction (exists-trace): verified (10 steps)
   two_fee_choices (exists-trace): verified (9 steps)
   extraction_before_confirmation (exists-trace): verified (19 steps)
-  both_refunds (exists-trace): verified (6 steps)
+  both_refunds (exists-trace): verified (7 steps)
   no_cutoff_race (exists-trace): verified (16 steps)
   cutoff_alone_insufficient (exists-trace): verified (16 steps)
 
 ==============================================================================
 
 === proof VAULT ===
-maude tool: 'maude'
- checking version: 3.5.1. OK.
- checking installation: OK.
-[Theory V100_Protocols] Theory loaded
-[Theory V100_Protocols] Theory translated
-[Theory V100_Protocols] Derivation checks started
-[Theory V100_Protocols] Derivation checks ended
-[Theory V100_Protocols] Theory closed
-[Saturating Sources] Step 1 (Max 5)
-[Saturating Sources] Step 2 (Max 5)
-[Saturating Sources] Done
 theory V100_Protocols
 
 begin
@@ -1912,6 +2857,36 @@ equations:
     snd(<x.1, x.2>) = x.2,
     verify_bearer(sig(b, d), d, pk(b)) = ok
 
+tactic: bill_unique
+presort: S
+prio: {id}
+  regex"BillConsumed"
+  regex"BilateralCleared"
+  regex"PoolRegistered"
+prio: {id}
+  regex"UniqueBill"
+deprio: {id}
+  regex"Vault"
+  regex"Bill\("
+  regex"Pool\("
+  regex"PoolClaimed"
+tactic: reach_vault
+presort: S
+prio: {id}
+  regex"Step\("
+  regex"BillIssued\("
+  regex"Frozen\("
+  regex"PoolRegistered\("
+  regex"PoolSettled\("
+  regex"Stagger9360Bridge\("
+  regex"BilateralCleared\("
+prio: {id}
+  regex"UniqueBill\("
+prio: {id}
+  regex"Vault\("
+  regex"Pool"
+  regex"Bill\("
+
 /* looping facts with injective instances: Vault/8 */
 
 restriction Equality:
@@ -1921,6 +2896,24 @@ restriction Equality:
   /*
   expanded formula:
   "∀ x y #i. (Eq( x, y ) @ #i) ⇒ (x = y)"
+  */
+
+restriction DistinctValues:
+  "∀ a b #i. (Distinct( a, b ) @ #i) ⇒ (¬(a = b))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ a b #i. (Distinct( a, b ) @ #i) ⇒ (¬(a = b))"
+  */
+
+restriction NonIdentityGuard:
+  "∀ p #i. (NonIdentity( p ) @ #i) ⇒ (¬(p = 'ID_POINT'))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ p #i. (NonIdentity( p ) @ #i) ⇒ (¬(p = 'ID_POINT'))"
   */
 
 rule (modulo E) Genesis:
@@ -1933,7 +2926,7 @@ rule (modulo E) Genesis:
    [
    !Roster( pk_group(~s1, ~s2, ~s3), ~s2, ~s3, ~cold ), Out( <~s1, ~ak1> ),
    Out( <~local, pk_group(~s1, ~s2, ~s3), pk(~cold)> ),
-   !Role( 'V20_ISSUE' ), !Role( 'STATE_RECEIPT' ), !Role( 'V18_CYCLE' )
+   !Role( 'V20_ISSUE' ), !Role( 'STATE_RECEIPT_V2' ), !Role( 'V18_CYCLE' )
    ]
 
   /* has exactly the trivial AC variant */
@@ -1998,7 +2991,7 @@ rule (modulo E) Public_Amounts:
    [ Fr( ~y ) ]
   -->
    [
-   !Amount( floorplus(~y) ), Out( floorplus(~y) ), !Count( 'live' ),
+   !Amount( ~y ), Out( ~y ), Out( floorplus(~y) ), !Count( 'live' ),
    !Count( 'empty' )
    ]
 
@@ -2046,57 +3039,73 @@ rule (modulo E) Issue:
    [
    Vault( n, t, c, g, r, st, p, prev )[no_precomp],
    In( <g, p, 
-        tx(slot_zero, 'MOD_UNDERWRITE', 'issue', t, r, 'live', boxes), boxes>
+        tx(slot_zero, 'MOD_UNDERWRITE', 'issue', t, r, 'live',
+           <bearer, face, mat>), 
+        bearer, face, mat>
    ),
-   Fr( ~q )
+   Fr( ~q ), Fr( ~bid )
    ]
   --[
   Eq( select_pin(t, slot_zero), hash_script('MOD_UNDERWRITE') ),
   Dispatch( n, p, slot_zero, 'MOD_UNDERWRITE' ),
   Applied( g, p,
-           tx(slot_zero, 'MOD_UNDERWRITE', 'issue', t, r, 'live', boxes)
+           tx(slot_zero, 'MOD_UNDERWRITE', 'issue', t, r, 'live',
+              <bearer, face, mat>)
   ),
-  Step( n, p, ~q, prev, 'issue' ), Live( n, ~q, t, r, adequate(r) )
+  Step( n, p, ~q, prev, 'issue' ), Live( n, ~q, t, r, adequate(r) ),
+  BillIssued( n, ~bid, bearer, face, mat )
   ]->
-   [ Vault( n, t, c, g, r, 'live', ~q, 'issue' ), Out( ~q ) ]
+   [
+   Vault( n, t, c, g, r, 'live', ~q, 'issue' ),
+   Bill( n, ~bid, t, bearer, face, mat ), UniqueBill( ~bid ),
+   Out( <~q, ~bid> )
+   ]
 
   /*
   rule (modulo AC) Issue:
      [
      Vault( n, t, c, g, r, st, p, prev )[no_precomp],
      In( <g, p, 
-          tx(slot_zero, 'MOD_UNDERWRITE', 'issue', t, r, 'live', boxes), boxes>
+          tx(slot_zero, 'MOD_UNDERWRITE', 'issue', t, r, 'live',
+             <bearer, face, mat>), 
+          bearer, face, mat>
      ),
-     Fr( ~q )
+     Fr( ~q ), Fr( ~bid )
      ]
     --[
     Eq( z, hash_script('MOD_UNDERWRITE') ),
     Dispatch( n, p, slot_zero, 'MOD_UNDERWRITE' ),
     Applied( g, p,
-             tx(slot_zero, 'MOD_UNDERWRITE', 'issue', t, r, 'live', boxes)
+             tx(slot_zero, 'MOD_UNDERWRITE', 'issue', t, r, 'live',
+                <bearer, face, mat>)
     ),
-    Step( n, p, ~q, prev, 'issue' ), Live( n, ~q, t, r, z.1 )
+    Step( n, p, ~q, prev, 'issue' ), Live( n, ~q, t, r, z.1 ),
+    BillIssued( n, ~bid, bearer, face, mat )
     ]->
-     [ Vault( n, t, c, g, r, 'live', ~q, 'issue' ), Out( ~q ) ]
+     [
+     Vault( n, t, c, g, r, 'live', ~q, 'issue' ),
+     Bill( n, ~bid, t, bearer, face, mat ), UniqueBill( ~bid ),
+     Out( <~q, ~bid> )
+     ]
     variants (modulo AC)
-    1. r     = r.19
-       t     = t.21
-       z     = select_pin(t.21, slot_zero)
-       z.1   = adequate(r.19)
+    1. r     = r.22
+       t     = t.24
+       z     = select_pin(t.24, slot_zero)
+       z.1   = adequate(r.22)
     
-    2. r     = r.35
-       t     = r7_table(z.41, x.60, x.61)
-       z     = z.41
-       z.1   = adequate(r.35)
+    2. r     = r.38
+       t     = r7_table(z.44, x.63, x.64)
+       z     = z.44
+       z.1   = adequate(r.38)
     
-    3. r     = floorplus(x.31)
-       t     = r7_table(z.25, x.34, x.35)
-       z     = z.25
+    3. r     = floorplus(x.34)
+       t     = r7_table(z.28, x.37, x.38)
+       z     = z.28
        z.1   = ok
     
-    4. r     = floorplus(x.47)
-       t     = t.29
-       z     = select_pin(t.29, slot_zero)
+    4. r     = floorplus(x.50)
+       t     = t.32
+       z     = select_pin(t.32, slot_zero)
        z.1   = ok
   */
 
@@ -2104,16 +3113,16 @@ rule (modulo E) Redeem:
    [
    Vault( n, t, c, g, r, 'live', p, prev )[no_precomp],
    In( <g, p, 
-        tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t, v, post,
+        tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t, floorplus(yv), post,
            <bearer, opening, rest>), 
-        opening, rest, bearer, auth>
+        yv, opening, rest, bearer, auth>
    ),
-   !Amount( v ), !Count( post ), Fr( ~q )
+   !Amount( yv ), !Count( post ), Fr( ~q )
    ]
   --[
   Eq( verify_bearer(auth,
                     <p, 
-                     tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t, v, post,
+                     tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t, floorplus(yv), post,
                         <bearer, opening, rest>), 
                      opening>,
                     bearer),
@@ -2122,267 +3131,199 @@ rule (modulo E) Redeem:
   Eq( select_pin(t, slot_zero), hash_script('MOD_UNDERWRITE') ),
   Dispatch( n, p, slot_zero, 'MOD_UNDERWRITE' ),
   Applied( g, p,
-           tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t, v, post,
+           tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t, floorplus(yv), post,
               <bearer, opening, rest>)
   ),
-  Step( n, p, ~q, prev, 'redeem' ), Live( n, ~q, t, v, adequate(v) )
+  Step( n, p, ~q, prev, 'redeem' ),
+  Live( n, ~q, t, floorplus(yv), adequate(floorplus(yv)) )
   ]->
-   [ Vault( n, t, c, g, v, post, ~q, 'redeem' ), Out( ~q ) ]
+   [ Vault( n, t, c, g, floorplus(yv), post, ~q, 'redeem' ), Out( ~q ) ]
 
   /*
   rule (modulo AC) Redeem:
      [
      Vault( n, t, c, g, r, 'live', p, prev )[no_precomp],
      In( <g, p, 
-          tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t, v, post,
+          tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t, floorplus(yv), post,
              <bearer, opening, rest>), 
-          opening, rest, bearer, auth>
+          yv, opening, rest, bearer, auth>
      ),
-     !Amount( v ), !Count( post ), Fr( ~q )
+     !Amount( yv ), !Count( post ), Fr( ~q )
      ]
     --[
     Eq( z, ok ), Eq( z.1, hash_script('MOD_UNDERWRITE') ),
     Dispatch( n, p, slot_zero, 'MOD_UNDERWRITE' ),
     Applied( g, p,
-             tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t, v, post,
+             tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t, floorplus(yv), post,
                 <bearer, opening, rest>)
     ),
-    Step( n, p, ~q, prev, 'redeem' ), Live( n, ~q, t, v, z.2 )
+    Step( n, p, ~q, prev, 'redeem' ), Live( n, ~q, t, floorplus(yv), ok )
     ]->
-     [ Vault( n, t, c, g, v, post, ~q, 'redeem' ), Out( ~q ) ]
+     [ Vault( n, t, c, g, floorplus(yv), post, ~q, 'redeem' ), Out( ~q ) ]
     variants (modulo AC)
-    1. auth  = auth.34
+    1. auth  = auth.33
        bearer
-             = bearer.35
+             = bearer.34
        opening
-             = opening.39
-       p     = p.40
-       post  = post.41
-       rest  = rest.44
-       t     = t.45
-       v     = v.46
-       z     = verify_bearer(auth.34,
-                             <p.40, 
-                              tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t.45, v.46, post.41,
-                                 <bearer.35, opening.39, rest.44>), 
-                              opening.39>,
-                             bearer.35)
-       z.1   = select_pin(t.45, slot_zero)
-       z.2   = adequate(v.46)
+             = opening.38
+       p     = p.39
+       post  = post.40
+       rest  = rest.43
+       t     = t.44
+       yv    = yv.45
+       z     = verify_bearer(auth.33,
+                             <p.39, 
+                              tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t.44, floorplus(yv.45),
+                                 post.40, <bearer.34, opening.38, rest.43>), 
+                              opening.38>,
+                             bearer.34)
+       z.1   = select_pin(t.44, slot_zero)
     
-    2. auth  = auth.60
+    2. auth  = auth.77
        bearer
-             = bearer.61
+             = bearer.78
        opening
-             = opening.65
-       p     = p.66
-       post  = post.67
-       rest  = rest.70
-       t     = t.71
-       v     = floorplus(x.117)
-       z     = verify_bearer(auth.60,
-                             <p.66, 
-                              tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t.71, floorplus(x.117),
-                                 post.67, <bearer.61, opening.65, rest.70>), 
-                              opening.65>,
-                             bearer.61)
-       z.1   = select_pin(t.71, slot_zero)
-       z.2   = ok
+             = opening.82
+       p     = p.83
+       post  = post.84
+       rest  = rest.87
+       t     = r7_table(z.94, x.150, x.151)
+       yv    = yv.89
+       z     = verify_bearer(auth.77,
+                             <p.83, 
+                              tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', r7_table(z.94, x.150, x.151),
+                                 floorplus(yv.89), post.84, <bearer.78, opening.82, rest.87>), 
+                              opening.82>,
+                             bearer.78)
+       z.1   = z.94
     
-    3. auth  = auth.62
+    3. auth  = sig(x.112,
+                   <p.61, 
+                    tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t.66, floorplus(yv.67),
+                       post.62, <pk(x.112), opening.60, rest.65>), 
+                    opening.60>)
        bearer
-             = bearer.63
+             = pk(x.112)
        opening
-             = opening.67
-       p     = p.68
-       post  = post.69
-       rest  = rest.72
-       t     = r7_table(z.79, x.120, x.121)
-       v     = v.74
-       z     = verify_bearer(auth.62,
-                             <p.68, 
-                              tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', r7_table(z.79, x.120, x.121),
-                                 v.74, post.69, <bearer.63, opening.67, rest.72>), 
-                              opening.67>,
-                             bearer.63)
-       z.1   = z.79
-       z.2   = adequate(v.74)
-    
-    4. auth  = auth.63
-       bearer
-             = bearer.64
-       opening
-             = opening.68
-       p     = p.69
-       post  = post.70
-       rest  = rest.73
-       t     = r7_table(z.80, x.121, x.122)
-       v     = floorplus(x.123)
-       z     = verify_bearer(auth.63,
-                             <p.69, 
-                              tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', r7_table(z.80, x.121, x.122),
-                                 floorplus(x.123), post.70, <bearer.64, opening.68, rest.73>), 
-                              opening.68>,
-                             bearer.64)
-       z.1   = z.80
-       z.2   = ok
-    
-    5. auth  = sig(x.92,
-                   <p.51, 
-                    tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t.56, v.57, post.52,
-                       <pk(x.92), opening.50, rest.55>), 
-                    opening.50>)
-       bearer
-             = pk(x.92)
-       opening
-             = opening.50
-       p     = p.51
-       post  = post.52
-       rest  = rest.55
-       t     = t.56
-       v     = v.57
+             = opening.60
+       p     = p.61
+       post  = post.62
+       rest  = rest.65
+       t     = t.66
+       yv    = yv.67
        z     = ok
-       z.1   = select_pin(t.56, slot_zero)
-       z.2   = adequate(v.57)
+       z.1   = select_pin(t.66, slot_zero)
     
-    6. auth  = sig(x.95,
-                   <p.54, 
-                    tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', t.59, floorplus(x.98), post.55,
-                       <pk(x.95), opening.53, rest.58>), 
-                    opening.53>)
+    4. auth  = sig(x.116,
+                   <p.65, 
+                    tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', r7_table(z.76, x.119, x.120),
+                       floorplus(yv.71), post.66, <pk(x.116), opening.64, rest.69>), 
+                    opening.64>)
        bearer
-             = pk(x.95)
+             = pk(x.116)
        opening
-             = opening.53
-       p     = p.54
-       post  = post.55
-       rest  = rest.58
-       t     = t.59
-       v     = floorplus(x.98)
+             = opening.64
+       p     = p.65
+       post  = post.66
+       rest  = rest.69
+       t     = r7_table(z.76, x.119, x.120)
+       yv    = yv.71
        z     = ok
-       z.1   = select_pin(t.59, slot_zero)
-       z.2   = ok
-    
-    7. auth  = sig(x.96,
-                   <p.55, 
-                    tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', r7_table(z.66, x.99, x.100),
-                       v.61, post.56, <pk(x.96), opening.54, rest.59>), 
-                    opening.54>)
-       bearer
-             = pk(x.96)
-       opening
-             = opening.54
-       p     = p.55
-       post  = post.56
-       rest  = rest.59
-       t     = r7_table(z.66, x.99, x.100)
-       v     = v.61
-       z     = ok
-       z.1   = z.66
-       z.2   = adequate(v.61)
-    
-    8. auth  = sig(x.97,
-                   <p.56, 
-                    tx(slot_zero, 'MOD_UNDERWRITE', 'redeem', r7_table(z.67, x.100, x.101),
-                       floorplus(x.102), post.57, <pk(x.97), opening.55, rest.60>), 
-                    opening.55>)
-       bearer
-             = pk(x.97)
-       opening
-             = opening.55
-       p     = p.56
-       post  = post.57
-       rest  = rest.60
-       t     = r7_table(z.67, x.100, x.101)
-       v     = floorplus(x.102)
-       z     = ok
-       z.1   = z.67
-       z.2   = ok
+       z.1   = z.76
   */
 
 rule (modulo E) Pair_Clear:
    [
-   Vault( n, t, c, g, r, 'live', p, prev )[no_precomp],
-   In( <g, p, 
-        tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, v, post,
-           <peer, other, openings>), 
-        openings>
+   Vault( nA, t, cA, gA, rA, 'live', pA, prevA )[no_precomp],
+   Vault( nB, t, cB, gB, rB, 'live', pB, prevB )[no_precomp],
+   Bill( nA, bidX, t, gB, u, mA )[no_precomp],
+   Bill( nB, bidY, t, gA, v, mB )[no_precomp], UniqueBill( bidX ),
+   UniqueBill( bidY ),
+   In( <gA, pA, 
+        tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, floorplus(yA), postA,
+           <nB, bidX, bidY>), 
+        yA, gB, pB, 
+        tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, floorplus(yB), postB,
+           <nA, bidY, bidX>), 
+        yB>
    ),
-   In( <peer, other, 
-        tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, v, post,
-           <peer, other, openings>)
-       >
-   ),
-   !Amount( v ), !Count( post ), Fr( ~q )
+   !Amount( yA ), !Amount( yB ), !Count( postA ), !Count( postB ),
+   Fr( ~qA ), Fr( ~qB )
    ]
   --[
   Eq( select_pin(t, slot_two), hash_script('MOD_PAIR_CLEAR') ),
-  Dispatch( n, p, slot_two, 'MOD_PAIR_CLEAR' ), Distinct( g, peer ),
-  Distinct( p, other ),
-  Applied( g, p,
-           tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, v, post,
-              <peer, other, openings>)
+  Dispatch( nA, pA, slot_two, 'MOD_PAIR_CLEAR' ),
+  Dispatch( nB, pB, slot_two, 'MOD_PAIR_CLEAR' ), Distinct( nA, nB ),
+  Distinct( gA, gB ), Distinct( pA, pB ), Distinct( bidX, bidY ),
+  Applied( gA, pA,
+           tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, floorplus(yA), postA,
+              <nB, bidX, bidY>)
   ),
-  Step( n, p, ~q, prev, 'clear' ), Live( n, ~q, t, v, adequate(v) )
+  Applied( gB, pB,
+           tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, floorplus(yB), postB,
+              <nA, bidY, bidX>)
+  ),
+  BilateralCleared( nA, nB, gA, gB, bidX, bidY ),
+  BillConsumed( bidX, 'pair_clear' ), BillConsumed( bidY, 'pair_clear' ),
+  Step( nA, pA, ~qA, prevA, 'clear' ), Step( nB, pB, ~qB, prevB, 'clear' ),
+  Live( nA, ~qA, t, floorplus(yA), adequate(floorplus(yA)) ),
+  Live( nB, ~qB, t, floorplus(yB), adequate(floorplus(yB)) )
   ]->
-   [ Vault( n, t, c, g, v, post, ~q, 'clear' ), Out( ~q ) ]
+   [
+   Vault( nA, t, cA, gA, floorplus(yA), postA, ~qA, 'clear' ),
+   Vault( nB, t, cB, gB, floorplus(yB), postB, ~qB, 'clear' ),
+   Out( <~qA, ~qB> )
+   ]
 
   /*
   rule (modulo AC) Pair_Clear:
      [
-     Vault( n, t, c, g, r, 'live', p, prev )[no_precomp],
-     In( <g, p, 
-          tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, v, post,
-             <peer, other, openings>), 
-          openings>
+     Vault( nA, t, cA, gA, rA, 'live', pA, prevA )[no_precomp],
+     Vault( nB, t, cB, gB, rB, 'live', pB, prevB )[no_precomp],
+     Bill( nA, bidX, t, gB, u, mA )[no_precomp],
+     Bill( nB, bidY, t, gA, v, mB )[no_precomp], UniqueBill( bidX ),
+     UniqueBill( bidY ),
+     In( <gA, pA, 
+          tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, floorplus(yA), postA,
+             <nB, bidX, bidY>), 
+          yA, gB, pB, 
+          tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, floorplus(yB), postB,
+             <nA, bidY, bidX>), 
+          yB>
      ),
-     In( <peer, other, 
-          tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, v, post,
-             <peer, other, openings>)
-         >
-     ),
-     !Amount( v ), !Count( post ), Fr( ~q )
+     !Amount( yA ), !Amount( yB ), !Count( postA ), !Count( postB ),
+     Fr( ~qA ), Fr( ~qB )
      ]
     --[
     Eq( z, hash_script('MOD_PAIR_CLEAR') ),
-    Dispatch( n, p, slot_two, 'MOD_PAIR_CLEAR' ), Distinct( g, peer ),
-    Distinct( p, other ),
-    Applied( g, p,
-             tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, v, post,
-                <peer, other, openings>)
+    Dispatch( nA, pA, slot_two, 'MOD_PAIR_CLEAR' ),
+    Dispatch( nB, pB, slot_two, 'MOD_PAIR_CLEAR' ), Distinct( nA, nB ),
+    Distinct( gA, gB ), Distinct( pA, pB ), Distinct( bidX, bidY ),
+    Applied( gA, pA,
+             tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, floorplus(yA), postA,
+                <nB, bidX, bidY>)
     ),
-    Step( n, p, ~q, prev, 'clear' ), Live( n, ~q, t, v, z.1 )
+    Applied( gB, pB,
+             tx(slot_two, 'MOD_PAIR_CLEAR', 'clear', t, floorplus(yB), postB,
+                <nA, bidY, bidX>)
+    ),
+    BilateralCleared( nA, nB, gA, gB, bidX, bidY ),
+    BillConsumed( bidX, 'pair_clear' ), BillConsumed( bidY, 'pair_clear' ),
+    Step( nA, pA, ~qA, prevA, 'clear' ), Step( nB, pB, ~qB, prevB, 'clear' ),
+    Live( nA, ~qA, t, floorplus(yA), ok ),
+    Live( nB, ~qB, t, floorplus(yB), ok )
     ]->
-     [ Vault( n, t, c, g, v, post, ~q, 'clear' ), Out( ~q ) ]
+     [
+     Vault( nA, t, cA, gA, floorplus(yA), postA, ~qA, 'clear' ),
+     Vault( nB, t, cB, gB, floorplus(yB), postB, ~qB, 'clear' ),
+     Out( <~qA, ~qB> )
+     ]
     variants (modulo AC)
-    1. t     = t.21
-       v     = v.22
-       z     = select_pin(t.21, slot_two)
-       z.1   = adequate(v.22)
+    1. t     = t.31
+       z     = select_pin(t.31, slot_two)
     
-    2. t     = t.34
-       v     = floorplus(x.55)
-       z     = select_pin(t.34, slot_two)
-       z.1   = ok
-    
-    3. t     = r7_table(x.33, x.34, z.27)
-       v     = floorplus(x.36)
-       z     = z.27
-       z.1   = ok
-    
-    4. t     = r7_table(x.51, x.52, z.37)
-       v     = v.33
-       z     = z.37
-       z.1   = adequate(v.33)
-  */
-
-restriction DistinctValues:
-  "∀ a b #i. (Distinct( a, b ) @ #i) ⇒ (¬(a = b))"
-  // safety formula
-
-  /*
-  expanded formula:
-  "∀ a b #i. (Distinct( a, b ) @ #i) ⇒ (¬(a = b))"
+    2. t     = r7_table(x.57, x.58, z.44)
+       z     = z.44
   */
 
 rule (modulo E) Top_Up:
@@ -2420,7 +3361,7 @@ rule (modulo E) Freeze_Timeout:
   Dispatch( n, p, slot_one, 'MOD_FREEZE_OPTION' ),
   Frozen( n, p, prev, 'due' )
   ]->
-   [ Pool( n, r ) ]
+   [ Pool( n, p, r, 'due', 'OPEN_7200' ) ]
 
   /*
   rule (modulo AC) Freeze_Timeout:
@@ -2430,13 +3371,13 @@ rule (modulo E) Freeze_Timeout:
     Dispatch( n, p, slot_one, 'MOD_FREEZE_OPTION' ),
     Frozen( n, p, prev, 'due' )
     ]->
-     [ Pool( n, r ) ]
+     [ Pool( n, p, r, 'due', 'OPEN_7200' ) ]
     variants (modulo AC)
-    1. t     = t.12
-       z     = select_pin(t.12, slot_one)
+    1. t     = t.13
+       z     = select_pin(t.13, slot_one)
     
-    2. t     = r7_table(x.19, z.16, x.21)
-       z     = z.16
+    2. t     = r7_table(x.24, z.19, x.26)
+       z     = z.19
   */
 
 rule (modulo E) Freeze_Hot:
@@ -2449,7 +3390,7 @@ rule (modulo E) Freeze_Hot:
   Dispatch( n, p, slot_one, 'MOD_FREEZE_OPTION' ),
   Frozen( n, p, prev, 'bond' )
   ]->
-   [ Pool( n, r ) ]
+   [ Pool( n, p, r, 'bond', 'OPEN_7200' ) ]
 
   /*
   rule (modulo AC) Freeze_Hot:
@@ -2462,13 +3403,13 @@ rule (modulo E) Freeze_Hot:
     Dispatch( n, p, slot_one, 'MOD_FREEZE_OPTION' ),
     Frozen( n, p, prev, 'bond' )
     ]->
-     [ Pool( n, r ) ]
+     [ Pool( n, p, r, 'bond', 'OPEN_7200' ) ]
     variants (modulo AC)
-    1. t     = t.14
-       z     = select_pin(t.14, slot_one)
+    1. t     = t.15
+       z     = select_pin(t.15, slot_one)
     
-    2. t     = r7_table(x.25, z.20, x.27)
-       z     = z.20
+    2. t     = r7_table(x.30, z.23, x.32)
+       z     = z.23
   */
 
 rule (modulo E) Freeze_Cold:
@@ -2481,7 +3422,7 @@ rule (modulo E) Freeze_Cold:
   Dispatch( n, p, slot_one, 'MOD_FREEZE_OPTION' ),
   Frozen( n, p, prev, 'bond' )
   ]->
-   [ Pool( n, r ) ]
+   [ Pool( n, p, r, 'bond', 'OPEN_7200' ) ]
 
   /*
   rule (modulo AC) Freeze_Cold:
@@ -2494,14 +3435,124 @@ rule (modulo E) Freeze_Cold:
     Dispatch( n, p, slot_one, 'MOD_FREEZE_OPTION' ),
     Frozen( n, p, prev, 'bond' )
     ]->
-     [ Pool( n, r ) ]
+     [ Pool( n, p, r, 'bond', 'OPEN_7200' ) ]
     variants (modulo AC)
-    1. t     = t.14
-       z     = select_pin(t.14, slot_one)
+    1. t     = t.15
+       z     = select_pin(t.15, slot_one)
     
-    2. t     = r7_table(x.25, z.20, x.27)
-       z     = z.20
+    2. t     = r7_table(x.30, z.23, x.32)
+       z     = z.23
   */
+
+rule (modulo E) Pool_TopUp:
+   [ Pool( n, p, r, kind, 'OPEN_7200' )[no_precomp], !Amount( y_new ) ]
+  --[ PoolToppedUp( n, floorplus(y_new) ) ]->
+   [ Pool( n, p, floorplus(y_new), kind, 'TOPPED_7200' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Pool_Register:
+   [
+   Pool( n, p, r, kind, 'OPEN_7200' )[no_precomp],
+   Bill( n, bid, t, bearer, face, mat )[no_precomp], UniqueBill( bid ),
+   In( auth )
+   ]
+  --[
+  Eq( verify_bearer(auth, <n, bid, face>, bearer), ok ),
+  PoolRegistered( n, p, kind, bid, bearer ),
+  BillConsumed( bid, 'pool_register' )
+  ]->
+   [ PoolClaimed( n, r, bid, 'HAS_CLAIMS' ) ]
+
+  /*
+  rule (modulo AC) Pool_Register:
+     [
+     Pool( n, p, r, kind, 'OPEN_7200' )[no_precomp],
+     Bill( n, bid, t, bearer, face, mat )[no_precomp], UniqueBill( bid ),
+     In( auth )
+     ]
+    --[
+    Eq( z, ok ), PoolRegistered( n, p, kind, bid, bearer ),
+    BillConsumed( bid, 'pool_register' )
+    ]->
+     [ PoolClaimed( n, r, bid, 'HAS_CLAIMS' ) ]
+    variants (modulo AC)
+    1. auth  = auth.21
+       bearer
+             = bearer.22
+       bid   = bid.23
+       face  = face.24
+       n     = n.27
+       z     = verify_bearer(auth.21, <n.27, bid.23, face.24>, bearer.22)
+    
+    2. auth  = sig(x.74, <n.43, bid.39, face.40>)
+       bearer
+             = pk(x.74)
+       bid   = bid.39
+       face  = face.40
+       n     = n.43
+       z     = ok
+  */
+
+rule (modulo E) Pool_Register_After_TopUp:
+   [
+   Pool( n, p, r, kind, 'TOPPED_7200' )[no_precomp],
+   Bill( n, bid, t, bearer, face, mat )[no_precomp], UniqueBill( bid ),
+   In( auth )
+   ]
+  --[
+  Eq( verify_bearer(auth, <n, bid, face>, bearer), ok ),
+  PoolRegistered( n, p, kind, bid, bearer ),
+  BillConsumed( bid, 'pool_register' )
+  ]->
+   [ PoolClaimed( n, r, bid, 'HAS_CLAIMS' ) ]
+
+  /*
+  rule (modulo AC) Pool_Register_After_TopUp:
+     [
+     Pool( n, p, r, kind, 'TOPPED_7200' )[no_precomp],
+     Bill( n, bid, t, bearer, face, mat )[no_precomp], UniqueBill( bid ),
+     In( auth )
+     ]
+    --[
+    Eq( z, ok ), PoolRegistered( n, p, kind, bid, bearer ),
+    BillConsumed( bid, 'pool_register' )
+    ]->
+     [ PoolClaimed( n, r, bid, 'HAS_CLAIMS' ) ]
+    variants (modulo AC)
+    1. auth  = auth.21
+       bearer
+             = bearer.22
+       bid   = bid.23
+       face  = face.24
+       n     = n.27
+       z     = verify_bearer(auth.21, <n.27, bid.23, face.24>, bearer.22)
+    
+    2. auth  = sig(x.74, <n.43, bid.39, face.40>)
+       bearer
+             = pk(x.74)
+       bid   = bid.39
+       face  = face.40
+       n     = n.43
+       z     = ok
+  */
+
+rule (modulo E) Pool_Settle:
+   [ PoolClaimed( n, r, bid, 'HAS_CLAIMS' )[no_precomp] ]
+  --[ PoolSettled( n, bid, 'M_A_PLUS_9360' ) ]->
+   [ !PoolClosed( n, bid, 'M_A_PLUS_9360' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) BankB_Stagger_9360_Bridge:
+   [ !PoolClosed( nA, bid, 'M_A_PLUS_9360' ), !GenesisTable( nB, t ) ]
+  --[
+  Distinct( nA, nB ),
+  Stagger9360Bridge( nA, nB, bid, 'M_A_PLUS_9360', 'M_B_PLUS_2160' )
+  ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
 
 rule (modulo E) Authorize_Rotation:
    [ !Roster( g, s2, s3, ~k ), !Roster( h, a, b, l ), In( <p, boxes> ) ]
@@ -2600,24 +3651,24 @@ solve( Step( n, p, q, 'genesis', 'issue' ) @ #i )
     solve( !KU( tx(slot_zero, 'MOD_UNDERWRITE', 'issue',
                    r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
                             hash_script('MOD_PAIR_CLEAR')),
-                   floorplus(~z), 'live', boxes)
+                   floorplus(~z), 'live', <bearer, face, mat>)
            ) @ #vk.5 )
       case c_tx
       solve( !KU( ~p ) @ #vk.4 )
         case Create_Vault
         solve( !KU( r7_table(hash_script('MOD_UNDERWRITE'),
                              hash_script('MOD_FREEZE_OPTION'), hash_script('MOD_PAIR_CLEAR'))
-               ) @ #vk.10 )
+               ) @ #vk.14 )
           case c_r7_table
-          solve( !KU( hash_script('MOD_UNDERWRITE') ) @ #vk.13 )
+          solve( !KU( hash_script('MOD_UNDERWRITE') ) @ #vk.17 )
             case c_hash_script
-            solve( !KU( hash_script('MOD_FREEZE_OPTION') ) @ #vk.14 )
+            solve( !KU( hash_script('MOD_FREEZE_OPTION') ) @ #vk.18 )
               case c_hash_script
-              solve( !KU( hash_script('MOD_PAIR_CLEAR') ) @ #vk.15 )
+              solve( !KU( hash_script('MOD_PAIR_CLEAR') ) @ #vk.19 )
                 case c_hash_script
                 solve( !KU( pk_group(~s1, ~s2, ~s3) ) @ #vk.9 )
                   case Genesis
-                  solve( !KU( floorplus(~z) ) @ #vk.14 )
+                  solve( !KU( floorplus(~z) ) @ #vk.18 )
                     case Create_Vault
                     SOLVED // trace found
                   qed
@@ -2695,6 +3746,24 @@ next
           case Pair_Clear_case_2
           by contradiction /* from formulas */
         next
+          case Pair_Clear_case_3
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_4
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_5
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_6
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_7
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_8
+          by contradiction /* from formulas */
+        next
           case Redeem_case_1
           by contradiction /* from formulas */
         next
@@ -2708,14 +3777,52 @@ next
           by contradiction /* from formulas */
         qed
       next
-        case Pair_Clear
-        solve( Vault( n, r7_table(x, x.1, hash_script('MOD_PAIR_CLEAR')), c, g,
-                      r, 'live', p, prev
+        case Pair_Clear_case_1
+        solve( Vault( n, r7_table(x, x.1, hash_script('MOD_PAIR_CLEAR')), cA, gA,
+                      rA, 'live', pA, prevA
                )[no_precomp] ▶₀ #i )
           case Issue
           by contradiction /* from formulas */
         next
-          case Pair_Clear
+          case Pair_Clear_case_1
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_2
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_3
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_4
+          by contradiction /* from formulas */
+        next
+          case Redeem
+          by contradiction /* from formulas */
+        next
+          case Rotate
+          by contradiction /* from formulas */
+        next
+          case Top_Up
+          by contradiction /* from formulas */
+        qed
+      next
+        case Pair_Clear_case_2
+        solve( Vault( nA, r7_table(x, x.1, hash_script('MOD_PAIR_CLEAR')), cA,
+                      gA, rA, 'live', pA, prevA
+               )[no_precomp] ▶₀ #i )
+          case Issue
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_1
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_2
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_3
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_4
           by contradiction /* from formulas */
         next
           case Redeem
@@ -2735,7 +3842,16 @@ next
           case Issue
           by contradiction /* from formulas */
         next
-          case Pair_Clear
+          case Pair_Clear_case_1
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_2
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_3
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_4
           by contradiction /* from formulas */
         next
           case Redeem
@@ -2767,6 +3883,24 @@ next
                 by contradiction /* non-normal terms */
               next
                 case Pair_Clear_case_2
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_3
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_4
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_5
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_6
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_7
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_8
                 by contradiction /* non-normal terms */
               next
                 case Redeem_case_1
@@ -2804,6 +3938,24 @@ next
                 case Pair_Clear_case_2
                 by contradiction /* from formulas */
               next
+                case Pair_Clear_case_3
+                by contradiction /* from formulas */
+              next
+                case Pair_Clear_case_4
+                by contradiction /* from formulas */
+              next
+                case Pair_Clear_case_5
+                by contradiction /* from formulas */
+              next
+                case Pair_Clear_case_6
+                by contradiction /* from formulas */
+              next
+                case Pair_Clear_case_7
+                by contradiction /* from formulas */
+              next
+                case Pair_Clear_case_8
+                by contradiction /* from formulas */
+              next
                 case Redeem_case_1
                 by contradiction /* from formulas */
               next
@@ -2835,6 +3987,24 @@ next
           by contradiction /* from formulas */
         next
           case Pair_Clear_case_2
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_3
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_4
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_5
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_6
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_7
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_8
           by contradiction /* from formulas */
         next
           case Redeem_case_1
@@ -2882,6 +4052,24 @@ next
           case Pair_Clear_case_2
           by contradiction /* from formulas */
         next
+          case Pair_Clear_case_3
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_4
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_5
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_6
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_7
+          by contradiction /* from formulas */
+        next
+          case Pair_Clear_case_8
+          by contradiction /* from formulas */
+        next
           case Redeem_case_1
           by contradiction /* from formulas */
         next
@@ -2895,75 +4083,14 @@ next
           by contradiction /* from formulas */
         qed
       next
-        case Pair_Clear
-        solve( Vault( n, r7_table(x, x.1, hash_script('MOD_PAIR_CLEAR')), c, g,
-                      r, 'live', p, prev
-               )[no_precomp] ▶₀ #i )
-          case Issue
-          solve( !Amount( r ) ▶₃ #i )
-            case Public_Amounts
-            by contradiction /* from formulas */
-          qed
-        next
-          case Pair_Clear
-          solve( !Amount( r ) ▶₃ #i )
-            case Public_Amounts
-            by contradiction /* from formulas */
-          qed
-        next
-          case Redeem
-          solve( !Amount( r ) ▶₃ #i )
-            case Public_Amounts
-            by contradiction /* from formulas */
-          qed
-        next
-          case Rotate
-          solve( !Amount( r ) ▶₃ #i )
-            case Public_Amounts
-            by contradiction /* from formulas */
-          qed
-        next
-          case Top_Up
-          solve( !Amount( r ) ▶₃ #i )
-            case Public_Amounts
-            by contradiction /* from formulas */
-          qed
-        qed
+        case Pair_Clear_case_1
+        by contradiction /* from formulas */
+      next
+        case Pair_Clear_case_2
+        by contradiction /* from formulas */
       next
         case Redeem
-        solve( Vault( n, r7_table(hash_script('MOD_UNDERWRITE'), x, x.1), c, g,
-                      r, 'live', p, prev
-               )[no_precomp] ▶₀ #i )
-          case Issue
-          solve( !Amount( r ) ▶₂ #i )
-            case Public_Amounts
-            by contradiction /* from formulas */
-          qed
-        next
-          case Pair_Clear
-          solve( !Amount( r ) ▶₂ #i )
-            case Public_Amounts
-            by contradiction /* from formulas */
-          qed
-        next
-          case Redeem
-          solve( !Amount( r ) ▶₂ #i )
-            case Public_Amounts
-            by contradiction /* from formulas */
-          qed
-        next
-          case Rotate
-          solve( !Amount( r ) ▶₂ #i )
-            case Public_Amounts
-            by contradiction /* from formulas */
-          qed
-        next
-          case Top_Up
-          solve( !Amount( r ) ▶₂ #i )
-            case Public_Amounts
-            by contradiction /* from formulas */
-          qed
-        qed
+        by contradiction /* from formulas */
       next
         case Rotate
         solve( !Rotation( ~c, p, h, boxes )[+] ▶₁ #i )
@@ -2984,6 +4111,24 @@ next
                 by contradiction /* non-normal terms */
               next
                 case Pair_Clear_case_2
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_3
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_4
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_5
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_6
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_7
+                by contradiction /* non-normal terms */
+              next
+                case Pair_Clear_case_8
                 by contradiction /* non-normal terms */
               next
                 case Redeem_case_1
@@ -3069,7 +4214,10 @@ solve( (¬(a = slot_zero))  ∥ (¬(s = 'MOD_UNDERWRITE')) )
           qed
         qed
       next
-        case Pair_Clear
+        case Pair_Clear_case_1
+        by contradiction /* from formulas */
+      next
+        case Pair_Clear_case_2
         by contradiction /* from formulas */
       next
         case Redeem
@@ -3105,7 +4253,10 @@ solve( (¬(a = slot_zero))  ∥ (¬(s = 'MOD_UNDERWRITE')) )
           qed
         qed
       next
-        case Pair_Clear
+        case Pair_Clear_case_1
+        by contradiction /* from formulas */
+      next
+        case Pair_Clear_case_2
         by contradiction /* from formulas */
       next
         case Redeem
@@ -3144,7 +4295,10 @@ solve( (¬(a = slot_zero))  ∥ (¬(s = 'MOD_UNDERWRITE')) )
           qed
         qed
       next
-        case Pair_Clear
+        case Pair_Clear_case_1
+        by contradiction /* from formulas */
+      next
+        case Pair_Clear_case_2
         by contradiction /* from formulas */
       next
         case Redeem
@@ -3180,7 +4334,10 @@ solve( (¬(a = slot_zero))  ∥ (¬(s = 'MOD_UNDERWRITE')) )
           qed
         qed
       next
-        case Pair_Clear
+        case Pair_Clear_case_1
+        by contradiction /* from formulas */
+      next
+        case Pair_Clear_case_2
         by contradiction /* from formulas */
       next
         case Redeem
@@ -3222,7 +4379,10 @@ next
           qed
         qed
       next
-        case Pair_Clear
+        case Pair_Clear_case_1
+        by contradiction /* from formulas */
+      next
+        case Pair_Clear_case_2
         by contradiction /* from formulas */
       next
         case Redeem
@@ -3258,7 +4418,10 @@ next
           qed
         qed
       next
-        case Pair_Clear
+        case Pair_Clear_case_1
+        by contradiction /* from formulas */
+      next
+        case Pair_Clear_case_2
         by contradiction /* from formulas */
       next
         case Redeem
@@ -3297,7 +4460,10 @@ next
           qed
         qed
       next
-        case Pair_Clear
+        case Pair_Clear_case_1
+        by contradiction /* from formulas */
+      next
+        case Pair_Clear_case_2
         by contradiction /* from formulas */
       next
         case Redeem
@@ -3333,7 +4499,10 @@ next
           qed
         qed
       next
-        case Pair_Clear
+        case Pair_Clear_case_1
+        by contradiction /* from formulas */
+      next
+        case Pair_Clear_case_2
         by contradiction /* from formulas */
       next
         case Redeem
@@ -3413,6 +4582,243 @@ next
   qed
 qed
 
+lemma No_Double_Clearing_Bill [reuse, heuristic={bill_unique}]:
+  all-traces
+  "∀ bid m1 m2 #i #j.
+    ((BillConsumed( bid, m1 ) @ #i) ∧ (BillConsumed( bid, m2 ) @ #j)) ⇒
+    ((#i = #j) ∧ (m1 = m2))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ bid m1 m2 #i #j.
+  (BillConsumed( bid, m1 ) @ #i) ∧ (BillConsumed( bid, m2 ) @ #j)
+ ∧
+  ((¬(#i = #j)) ∨ (¬(m1 = m2)))"
+*/
+simplify
+solve( BillConsumed( bid, m1 ) @ #i )
+  case Pair_Clear_case_1
+  solve( BillConsumed( bid, m2 ) @ #j )
+    case Pair_Clear_case_1
+    solve( UniqueBill( bid ) ▶₄ #i )
+      case Issue
+      solve( UniqueBill( bidY ) ▶₅ #i )
+        case Issue
+        solve( UniqueBill( ~bid ) ▶₄ #j )
+          case Issue
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  next
+    case Pair_Clear_case_2
+    solve( UniqueBill( bid ) ▶₄ #i )
+      case Issue
+      solve( UniqueBill( bidY ) ▶₅ #i )
+        case Issue
+        solve( UniqueBill( bidX ) ▶₄ #j )
+          case Issue
+          by solve( UniqueBill( ~bid ) ▶₅ #j )
+        qed
+      qed
+    qed
+  next
+    case Pool_Register
+    solve( UniqueBill( bid ) ▶₄ #i )
+      case Issue
+      solve( UniqueBill( bidY ) ▶₅ #i )
+        case Issue
+        by solve( UniqueBill( ~bid ) ▶₂ #j )
+      qed
+    qed
+  next
+    case Pool_Register_After_TopUp
+    solve( UniqueBill( bid ) ▶₄ #i )
+      case Issue
+      solve( UniqueBill( bidY ) ▶₅ #i )
+        case Issue
+        by solve( UniqueBill( ~bid ) ▶₂ #j )
+      qed
+    qed
+  qed
+next
+  case Pair_Clear_case_2
+  solve( BillConsumed( bid, m2 ) @ #j )
+    case Pair_Clear_case_1
+    solve( UniqueBill( bidX ) ▶₄ #i )
+      case Issue
+      solve( UniqueBill( bid.1 ) ▶₅ #i )
+        case Issue
+        by solve( UniqueBill( ~bid.1 ) ▶₄ #j )
+      qed
+    qed
+  next
+    case Pair_Clear_case_2
+    solve( UniqueBill( bidX ) ▶₄ #i )
+      case Issue
+      solve( UniqueBill( bid.1 ) ▶₅ #i )
+        case Issue
+        solve( UniqueBill( bidX ) ▶₄ #j )
+          case Issue
+          solve( UniqueBill( ~bid.1 ) ▶₅ #j )
+            case Issue
+            by contradiction /* from formulas */
+          qed
+        qed
+      qed
+    qed
+  next
+    case Pool_Register
+    solve( UniqueBill( bidX ) ▶₄ #i )
+      case Issue
+      solve( UniqueBill( bid.1 ) ▶₅ #i )
+        case Issue
+        by solve( UniqueBill( ~bid.1 ) ▶₂ #j )
+      qed
+    qed
+  next
+    case Pool_Register_After_TopUp
+    solve( UniqueBill( bidX ) ▶₄ #i )
+      case Issue
+      solve( UniqueBill( bid.1 ) ▶₅ #i )
+        case Issue
+        by solve( UniqueBill( ~bid.1 ) ▶₂ #j )
+      qed
+    qed
+  qed
+next
+  case Pool_Register
+  solve( BillConsumed( bid, m2 ) @ #j )
+    case Pair_Clear_case_1
+    solve( UniqueBill( bid ) ▶₂ #i )
+      case Issue
+      by solve( UniqueBill( ~bid ) ▶₄ #j )
+    qed
+  next
+    case Pair_Clear_case_2
+    solve( UniqueBill( bid ) ▶₂ #i )
+      case Issue
+      solve( UniqueBill( bidX ) ▶₄ #j )
+        case Issue
+        by solve( UniqueBill( ~bid ) ▶₅ #j )
+      qed
+    qed
+  next
+    case Pool_Register
+    solve( UniqueBill( bid ) ▶₂ #i )
+      case Issue
+      solve( UniqueBill( ~bid ) ▶₂ #j )
+        case Issue
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Pool_Register_After_TopUp
+    solve( UniqueBill( bid ) ▶₂ #i )
+      case Issue
+      by solve( UniqueBill( ~bid ) ▶₂ #j )
+    qed
+  qed
+next
+  case Pool_Register_After_TopUp
+  solve( BillConsumed( bid, m2 ) @ #j )
+    case Pair_Clear_case_1
+    solve( UniqueBill( bid ) ▶₂ #i )
+      case Issue
+      by solve( UniqueBill( ~bid ) ▶₄ #j )
+    qed
+  next
+    case Pair_Clear_case_2
+    solve( UniqueBill( bid ) ▶₂ #i )
+      case Issue
+      solve( UniqueBill( bidX ) ▶₄ #j )
+        case Issue
+        by solve( UniqueBill( ~bid ) ▶₅ #j )
+      qed
+    qed
+  next
+    case Pool_Register
+    solve( UniqueBill( bid ) ▶₂ #i )
+      case Issue
+      by solve( UniqueBill( ~bid ) ▶₂ #j )
+    qed
+  next
+    case Pool_Register_After_TopUp
+    solve( UniqueBill( bid ) ▶₂ #i )
+      case Issue
+      solve( UniqueBill( ~bid ) ▶₂ #j )
+        case Issue
+        by contradiction /* from formulas */
+      qed
+    qed
+  qed
+qed
+
+lemma No_Cross_Path_PairClear_Vs_PoolRegister [heuristic={bill_unique}]:
+  all-traces
+  "¬(∃ nA nB gA gB bx by p kind bearer #c #r.
+      (BilateralCleared( nA, nB, gA, gB, bx, by ) @ #c) ∧
+      (PoolRegistered( nA, p, kind, bx, bearer ) @ #r))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ nA nB gA gB bx by p kind bearer #c #r.
+  (BilateralCleared( nA, nB, gA, gB, bx, by ) @ #c) ∧
+  (PoolRegistered( nA, p, kind, bx, bearer ) @ #r)"
+*/
+simplify
+by solve( PoolRegistered( nA, p, kind, bx, bearer ) @ #r )
+
+lemma Bilateral_Pair_Clear_Distinct_Banks_And_Bills:
+  all-traces
+  "∀ nA nB gA gB bx by #i.
+    (BilateralCleared( nA, nB, gA, gB, bx, by ) @ #i) ⇒
+    (((¬(nA = nB)) ∧ (¬(gA = gB))) ∧ (¬(bx = by)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ nA nB gA gB bx by #i.
+  (BilateralCleared( nA, nB, gA, gB, bx, by ) @ #i)
+ ∧
+  ((nA = nB) ∨ (gA = gB) ∨ (bx = by))"
+*/
+simplify
+solve( (nA = nB)  ∥ (gA = gB)  ∥ (bx = by) )
+  case case_1
+  by contradiction /* from formulas */
+next
+  case case_2
+  by contradiction /* from formulas */
+next
+  case case_3
+  by contradiction /* from formulas */
+qed
+
+lemma Stagger_9360_PoolA_Precedes_BankB_Deadline:
+  all-traces
+  "∀ nA nB bid #i.
+    (Stagger9360Bridge( nA, nB, bid, 'M_A_PLUS_9360', 'M_B_PLUS_2160'
+     ) @ #i) ⇒
+    ((¬(nA = nB)) ∧
+     (∃ #s. (PoolSettled( nA, bid, 'M_A_PLUS_9360' ) @ #s) ∧ (#s < #i)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ nA nB bid #i.
+  (Stagger9360Bridge( nA, nB, bid, 'M_A_PLUS_9360', 'M_B_PLUS_2160' ) @ #i)
+ ∧
+  ((nA = nB) ∨
+   (∀ #s. (PoolSettled( nA, bid, 'M_A_PLUS_9360' ) @ #s) ⇒ ¬(#s < #i)))"
+*/
+simplify
+solve( (nA = nB)  ∥
+       (∀ #s. (PoolSettled( nA, bid, 'M_A_PLUS_9360' ) @ #s) ⇒ ¬(#s < #i)) )
+  case case_1
+  by contradiction /* from formulas */
+next
+  case case_2
+  solve( !PoolClosed( nA, bid, 'M_A_PLUS_9360' ) ▶₀ #i )
+    case Pool_Settle
+    by contradiction /* from formulas */
+  qed
+qed
+
 lemma custom_true_reachable:
   exists-trace
   "∃ n p t r code test #i #j.
@@ -3472,7 +4878,7 @@ solve( Step( n, p, q, 'genesis', 'issue' ) @ #i )
     case Create_Vault
     solve( Step( ~n, ~q, r, 'issue', 'rotate' ) @ #j )
       case Rotate
-      solve( !Rotation( ~cold, ~q, h, boxes.1 )[+] ▶₁ #j )
+      solve( !Rotation( ~cold, ~q, h, boxes )[+] ▶₁ #j )
         case Check_Rotation
         solve( Step( ~n, ~q.1, s, 'rotate', 'topup' ) @ #k )
           case Top_Up
@@ -3483,7 +4889,7 @@ solve( Step( n, p, q, 'genesis', 'issue' ) @ #i )
                  )[no_precomp] ▶₀ #k )
             case Rotate
             solve( ColdApproval( pk(~cold), ~q, '8',
-                                 rotate(~q, pk_group(~s1.1, ~s2.1, ~s3.1), boxes.1)
+                                 rotate(~q, pk_group(~s1.1, ~s2.1, ~s3.1), boxes)
                    ) @ #j.1 )
               case Authorize_Rotation
               solve( !Roster( g.1, s2.2, s3.2, ~cold ) ▶₀ #j.1 )
@@ -3491,7 +4897,7 @@ solve( Step( n, p, q, 'genesis', 'issue' ) @ #i )
                 solve( !Roster( pk_group(~s1.1, ~s2.1, ~s3.1), a, b, l ) ▶₁ #j.1 )
                   case Genesis
                   solve( ColdApproval( pk(~cold), ~q, '8',
-                                       rotate(~q, pk_group(~s1.1, ~s2.1, ~s3.1), boxes.1)
+                                       rotate(~q, pk_group(~s1.1, ~s2.1, ~s3.1), boxes)
                          ) @ #j.2 )
                     case Authorize_Rotation
                     solve( !Roster( g.1, s2.2, s3.2, ~cold ) ▶₀ #j.2 )
@@ -3502,7 +4908,7 @@ solve( Step( n, p, q, 'genesis', 'issue' ) @ #i )
                                        r7_table(hash_script('MOD_UNDERWRITE'),
                                                 hash_script('MOD_FREEZE_OPTION'),
                                                 hash_script('MOD_PAIR_CLEAR')),
-                                       floorplus(~z), 'live', boxes)
+                                       floorplus(~z), 'live', <bearer, face, mat>)
                                ) @ #vk.5 )
                           case c_tx
                           solve( Vault( ~n,
@@ -3514,12 +4920,12 @@ solve( Step( n, p, q, 'genesis', 'issue' ) @ #i )
                             case Issue
                             solve( !KU( ~p ) @ #vk.5 )
                               case Create_Vault
-                              solve( !KU( ~q ) @ #vk.8 )
+                              solve( !KU( ~q ) @ #vk.12 )
                                 case Issue
-                                solve( !KU( ~q.1 ) @ #vk.14 )
+                                solve( !KU( ~q.1 ) @ #vk.18 )
                                   case Rotate
                                   solve( ColdApproval( pk(~cold), ~q, '8',
-                                                       rotate(~q, pk_group(~s1.1, ~s2.1, ~s3.1), boxes.1)
+                                                       rotate(~q, pk_group(~s1.1, ~s2.1, ~s3.1), boxes)
                                          ) @ #j.3 )
                                     case Authorize_Rotation
                                     solve( !Roster( g, s2.2, s3.2, ~cold ) ▶₀ #j.3 )
@@ -3529,22 +4935,22 @@ solve( Step( n, p, q, 'genesis', 'issue' ) @ #i )
                                         solve( !KU( r7_table(hash_script('MOD_UNDERWRITE'),
                                                              hash_script('MOD_FREEZE_OPTION'),
                                                              hash_script('MOD_PAIR_CLEAR'))
-                                               ) @ #vk.19 )
+                                               ) @ #vk.23 )
                                           case c_r7_table
-                                          solve( !KU( hash_script('MOD_UNDERWRITE') ) @ #vk.22 )
+                                          solve( !KU( hash_script('MOD_UNDERWRITE') ) @ #vk.26 )
                                             case c_hash_script
-                                            solve( !KU( hash_script('MOD_FREEZE_OPTION') ) @ #vk.23 )
+                                            solve( !KU( hash_script('MOD_FREEZE_OPTION') ) @ #vk.27 )
                                               case c_hash_script
-                                              solve( !KU( hash_script('MOD_PAIR_CLEAR') ) @ #vk.24 )
+                                              solve( !KU( hash_script('MOD_PAIR_CLEAR') ) @ #vk.28 )
                                                 case c_hash_script
                                                 solve( !KU( pk_group(~s1, ~s2, ~s3) ) @ #vk.14 )
                                                   case Genesis
                                                   solve( !KU( sig(~cold,
                                                                   rotate(~q, pk_group(~s1.1, ~s2.1, ~s3.1),
-                                                                         boxes.1))
-                                                         ) @ #vk.18 )
+                                                                         boxes))
+                                                         ) @ #vk.22 )
                                                     case Authorize_Rotation
-                                                    solve( !KU( floorplus(~z) ) @ #vk.23 )
+                                                    solve( !KU( floorplus(~z) ) @ #vk.27 )
                                                       case Create_Vault
                                                       SOLVED // trace found
                                                     qed
@@ -3605,21 +5011,21 @@ solve( Step( n, u, p, 'genesis', 'issue' ) @ #j )
                     ~cold, g, r, 'live', ~q, 'issue'
              )[no_precomp] ▶₀ #i )
         case Issue
-        solve( !Amount( floorplus(x) ) ▶₂ #i )
+        solve( !Amount( yv ) ▶₂ #i )
           case Public_Amounts
           solve( !Count( post ) ▶₃ #i )
             case Public_Amounts_case_1
             solve( !KU( tx(slot_zero, 'MOD_UNDERWRITE', 'issue',
                            r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
                                     hash_script('MOD_PAIR_CLEAR')),
-                           floorplus(~z), 'live', boxes)
+                           floorplus(~z), 'live', <bearer, face, mat>)
                    ) @ #vk.6 )
               case c_tx
               solve( !KU( tx(slot_zero, 'MOD_UNDERWRITE', 'redeem',
                              r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
                                       hash_script('MOD_PAIR_CLEAR')),
                              floorplus(~y), 'live', <pk(x), opening, rest>)
-                     ) @ #vk.11 )
+                     ) @ #vk.15 )
                 case c_tx
                 solve( !KU( sig(x,
                                 <~q, 
@@ -3628,31 +5034,35 @@ solve( Step( n, u, p, 'genesis', 'issue' ) @ #j )
                                              hash_script('MOD_PAIR_CLEAR')),
                                     floorplus(~y), 'live', <pk(x), opening, rest>), 
                                  opening>)
-                       ) @ #vk.20 )
+                       ) @ #vk.26 )
                   case c_sig
-                  solve( !KU( pk(x) ) @ #vk.22 )
+                  solve( !KU( pk(x) ) @ #vk.28 )
                     case c_pk
                     solve( !KU( ~p ) @ #vk.14 )
                       case Create_Vault
-                      solve( !KU( ~q ) @ #vk.18 )
+                      solve( !KU( ~q ) @ #vk.22 )
                         case Issue
-                        solve( !KU( r7_table(hash_script('MOD_UNDERWRITE'),
-                                             hash_script('MOD_FREEZE_OPTION'), hash_script('MOD_PAIR_CLEAR'))
-                               ) @ #vk.26 )
-                          case c_r7_table
-                          solve( !KU( hash_script('MOD_UNDERWRITE') ) @ #vk.32 )
-                            case c_hash_script
-                            solve( !KU( hash_script('MOD_FREEZE_OPTION') ) @ #vk.33 )
+                        solve( !KU( ~y ) @ #vk.25 )
+                          case Public_Amounts
+                          solve( !KU( r7_table(hash_script('MOD_UNDERWRITE'),
+                                               hash_script('MOD_FREEZE_OPTION'),
+                                               hash_script('MOD_PAIR_CLEAR'))
+                                 ) @ #vk.32 )
+                            case c_r7_table
+                            solve( !KU( hash_script('MOD_UNDERWRITE') ) @ #vk.38 )
                               case c_hash_script
-                              solve( !KU( hash_script('MOD_PAIR_CLEAR') ) @ #vk.34 )
+                              solve( !KU( hash_script('MOD_FREEZE_OPTION') ) @ #vk.39 )
                                 case c_hash_script
-                                solve( !KU( pk_group(~s1, ~s2, ~s3) ) @ #vk.22 )
-                                  case Genesis
-                                  solve( !KU( floorplus(~z) ) @ #vk.30 )
-                                    case Create_Vault
-                                    solve( !KU( floorplus(~y) ) @ #vk.33 )
-                                      case Public_Amounts
-                                      SOLVED // trace found
+                                solve( !KU( hash_script('MOD_PAIR_CLEAR') ) @ #vk.40 )
+                                  case c_hash_script
+                                  solve( !KU( pk_group(~s1, ~s2, ~s3) ) @ #vk.24 )
+                                    case Genesis
+                                    solve( !KU( floorplus(~z) ) @ #vk.36 )
+                                      case Create_Vault
+                                      solve( !KU( floorplus(~y) ) @ #vk.39 )
+                                        case Public_Amounts
+                                        SOLVED // trace found
+                                      qed
                                     qed
                                   qed
                                 qed
@@ -3673,73 +5083,316 @@ solve( Step( n, u, p, 'genesis', 'issue' ) @ #j )
   qed
 qed
 
-lemma clear_reachable:
+lemma clear_reachable [heuristic={reach_vault}]:
   exists-trace
-  "∃ n p q u #i #j.
-    ((Step( n, u, p, 'genesis', 'issue' ) @ #j) ∧ (#j < #i)) ∧
-    (Step( n, p, q, 'issue', 'clear' ) @ #i)"
+  "∃ nA nB gA gB bx by uA pA qA uB pB qB fA mA fB mB #jA #jB #i.
+    ((((((((Step( nA, uA, pA, 'genesis', 'issue' ) @ #jA) ∧
+           (BillIssued( nA, bx, gB, fA, mA ) @ #jA)) ∧
+          (#jA < #i)) ∧
+         (Step( nB, uB, pB, 'genesis', 'issue' ) @ #jB)) ∧
+        (BillIssued( nB, by, gA, fB, mB ) @ #jB)) ∧
+       (#jB < #i)) ∧
+      (Step( nA, pA, qA, 'issue', 'clear' ) @ #i)) ∧
+     (Step( nB, pB, qB, 'issue', 'clear' ) @ #i)) ∧
+    (BilateralCleared( nA, nB, gA, gB, bx, by ) @ #i)"
 /*
 guarded formula characterizing all satisfying traces:
-"∃ n p q u #i #j.
-  (Step( n, u, p, 'genesis', 'issue' ) @ #j) ∧
-  (Step( n, p, q, 'issue', 'clear' ) @ #i)
+"∃ nA nB gA gB bx by uA pA qA uB pB qB fA mA fB mB #jA #jB #i.
+  (Step( nA, uA, pA, 'genesis', 'issue' ) @ #jA) ∧
+  (BillIssued( nA, bx, gB, fA, mA ) @ #jA) ∧
+  (Step( nB, uB, pB, 'genesis', 'issue' ) @ #jB) ∧
+  (BillIssued( nB, by, gA, fB, mB ) @ #jB) ∧
+  (Step( nA, pA, qA, 'issue', 'clear' ) @ #i) ∧
+  (Step( nB, pB, qB, 'issue', 'clear' ) @ #i) ∧
+  (BilateralCleared( nA, nB, gA, gB, bx, by ) @ #i)
  ∧
-  #j < #i"
+  (#jA < #i) ∧ (#jB < #i)"
 */
 simplify
-solve( Step( n, u, p, 'genesis', 'issue' ) @ #j )
+solve( Step( nA, uA, pA.1, 'genesis', 'issue' ) @ #jA )
   case Issue
-  solve( Vault( n,
-                r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
-                         hash_script('MOD_PAIR_CLEAR')),
-                c, g, floorplus(x), st, u, 'genesis'
-         )[no_precomp] ▶₀ #j )
-    case Create_Vault
-    solve( Step( ~n, ~q, q.1, 'issue', 'clear' ) @ #i )
-      case Pair_Clear
-      solve( Vault( ~n,
-                    r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
-                             hash_script('MOD_PAIR_CLEAR')),
-                    ~cold, g, r, 'live', ~q, 'issue'
-             )[no_precomp] ▶₀ #i )
-        case Issue
-        solve( !Amount( floorplus(x) ) ▶₃ #i )
-          case Public_Amounts
-          solve( !Count( post ) ▶₄ #i )
-            case Public_Amounts_case_1
-            solve( !KU( tx(slot_zero, 'MOD_UNDERWRITE', 'issue',
-                           r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
-                                    hash_script('MOD_PAIR_CLEAR')),
-                           floorplus(~z), 'live', boxes)
-                   ) @ #vk.6 )
-              case c_tx
-              solve( !KU( tx(slot_two, 'MOD_PAIR_CLEAR', 'clear',
-                             r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
-                                      hash_script('MOD_PAIR_CLEAR')),
-                             floorplus(~y), 'live', <peer, other, openings>)
-                     ) @ #vk.11 )
-                case c_tx
-                solve( !KU( ~p ) @ #vk.7 )
-                  case Create_Vault
-                  solve( !KU( ~q ) @ #vk.12 )
+  solve( Step( nB, uB, pB.1, 'genesis', 'issue' ) @ #jB )
+    case Issue
+    solve( Step( nA, ~q, qA.1, 'issue', 'clear' ) @ #i )
+      case Pair_Clear_case_1
+      solve( Step( nB, ~q.1, qB.1, 'issue', 'clear' ) @ #i )
+        case Pair_Clear_case_2
+        solve( UniqueBill( ~bid ) ▶₄ #i )
+          case Issue
+          solve( UniqueBill( ~bid.1 ) ▶₅ #i )
+            case Issue
+            solve( Vault( nA,
+                          r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
+                                   hash_script('MOD_PAIR_CLEAR')),
+                          c, g, floorplus(x), st, p, 'genesis'
+                   )[no_precomp] ▶₀ #jA )
+              case Create_Vault
+              solve( Vault( nB,
+                            r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
+                                     hash_script('MOD_PAIR_CLEAR')),
+                            c, g, floorplus(x), st, uB, 'genesis'
+                     )[no_precomp] ▶₀ #jB )
+                case Create_Vault
+                solve( Vault( ~n,
+                              r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
+                                       hash_script('MOD_PAIR_CLEAR')),
+                              ~cold, gA, rA, 'live', ~q, 'issue'
+                       )[no_precomp] ▶₀ #i )
+                  case Issue
+                  solve( Vault( ~n.1,
+                                r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
+                                         hash_script('MOD_PAIR_CLEAR')),
+                                ~cold.1, gB, rB, 'live', ~q.1, 'issue'
+                         )[no_precomp] ▶₁ #i )
                     case Issue
-                    solve( !KU( r7_table(hash_script('MOD_UNDERWRITE'),
-                                         hash_script('MOD_FREEZE_OPTION'), hash_script('MOD_PAIR_CLEAR'))
-                           ) @ #vk.22 )
-                      case c_r7_table
-                      solve( !KU( hash_script('MOD_UNDERWRITE') ) @ #vk.29 )
-                        case c_hash_script
-                        solve( !KU( hash_script('MOD_FREEZE_OPTION') ) @ #vk.30 )
-                          case c_hash_script
-                          solve( !KU( hash_script('MOD_PAIR_CLEAR') ) @ #vk.31 )
-                            case c_hash_script
-                            solve( !KU( pk_group(~s1, ~s2, ~s3) ) @ #vk.16 )
-                              case Genesis
-                              solve( !KU( floorplus(~z) ) @ #vk.26 )
-                                case Create_Vault
-                                solve( !KU( floorplus(~y) ) @ #vk.31 )
-                                  case Public_Amounts
-                                  SOLVED // trace found
+                    solve( Bill( ~n, ~bid,
+                                 r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
+                                          hash_script('MOD_PAIR_CLEAR')),
+                                 pk_group(~s1.1, ~s2.1, ~s3.1), u, mA
+                           )[no_precomp] ▶₂ #i )
+                      case Issue
+                      solve( Bill( ~n.1, ~bid.1,
+                                   r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
+                                            hash_script('MOD_PAIR_CLEAR')),
+                                   pk_group(~s1, ~s2, ~s3), v, mB
+                             )[no_precomp] ▶₃ #i )
+                        case Issue
+                        solve( !Amount( yA ) ▶₇ #i )
+                          case Public_Amounts
+                          solve( !Amount( yB ) ▶₈ #i )
+                            case Public_Amounts
+                            solve( !Count( postA ) ▶₉ #i )
+                              case Public_Amounts_case_1
+                              solve( !Count( postB ) ▶₁₀ #i )
+                                case Public_Amounts_case_1
+                                solve( !KU( tx(slot_zero, 'MOD_UNDERWRITE', 'issue',
+                                               r7_table(hash_script('MOD_UNDERWRITE'),
+                                                        hash_script('MOD_FREEZE_OPTION'),
+                                                        hash_script('MOD_PAIR_CLEAR')),
+                                               floorplus(~z), 'live', <pk_group(~s1.1, ~s2.1, ~s3.1), fA, mA>)
+                                       ) @ #vk.10 )
+                                  case c_tx
+                                  solve( !KU( tx(slot_zero, 'MOD_UNDERWRITE', 'issue',
+                                                 r7_table(hash_script('MOD_UNDERWRITE'),
+                                                          hash_script('MOD_FREEZE_OPTION'),
+                                                          hash_script('MOD_PAIR_CLEAR')),
+                                                 floorplus(~z.1), 'live', <pk_group(~s1, ~s2, ~s3), fB, mB>)
+                                         ) @ #vk.21 )
+                                    case c_tx
+                                    solve( !KU( tx(slot_two, 'MOD_PAIR_CLEAR', 'clear',
+                                                   r7_table(hash_script('MOD_UNDERWRITE'),
+                                                            hash_script('MOD_FREEZE_OPTION'),
+                                                            hash_script('MOD_PAIR_CLEAR')),
+                                                   floorplus(~y), 'live', <~n.1, ~bid, ~bid.1>)
+                                           ) @ #vk.26 )
+                                      case c_tx
+                                      solve( !KU( tx(slot_two, 'MOD_PAIR_CLEAR', 'clear',
+                                                     r7_table(hash_script('MOD_UNDERWRITE'),
+                                                              hash_script('MOD_FREEZE_OPTION'),
+                                                              hash_script('MOD_PAIR_CLEAR')),
+                                                     floorplus(~y.1), 'live', <~n, ~bid.1, ~bid>)
+                                             ) @ #vk.31 )
+                                        case c_tx
+                                        solve( !KU( ~q ) @ #vk.27 )
+                                          case Issue
+                                          solve( !KU( ~q.1 ) @ #vk.31 )
+                                            case Issue
+                                            solve( !KU( ~p ) @ #vk.19 )
+                                              case Create_Vault
+                                              solve( !KU( ~p.1 ) @ #vk.27 )
+                                                case Create_Vault
+                                                solve( !KU( ~y ) @ #vk.31 )
+                                                  case Public_Amounts
+                                                  solve( !KU( ~y.1 ) @ #vk.32 )
+                                                    case Public_Amounts
+                                                    solve( !KU( ~n.1 ) @ #vk.45 )
+                                                      case Create_Vault
+                                                      solve( !KU( ~bid ) @ #vk.47 )
+                                                        case Issue
+                                                        solve( !KU( ~bid.1 ) @ #vk.50 )
+                                                          case Issue
+                                                          solve( !KU( ~n ) @ #vk.52 )
+                                                            case Create_Vault
+                                                            solve( !KU( r7_table(hash_script('MOD_UNDERWRITE'),
+                                                                                 hash_script('MOD_FREEZE_OPTION'),
+                                                                                 hash_script('MOD_PAIR_CLEAR'))
+                                                                   ) @ #vk.44 )
+                                                              case c_r7_table
+                                                              solve( !KU( hash_script('MOD_UNDERWRITE')
+                                                                     ) @ #vk.53 )
+                                                                case c_hash_script
+                                                                solve( !KU( hash_script('MOD_FREEZE_OPTION')
+                                                                       ) @ #vk.54 )
+                                                                  case c_hash_script
+                                                                  solve( !KU( hash_script('MOD_PAIR_CLEAR')
+                                                                         ) @ #vk.55 )
+                                                                    case c_hash_script
+                                                                    solve( !KU( pk_group(~s1, ~s2, ~s3)
+                                                                           ) @ #vk.35 )
+                                                                      case Genesis
+                                                                      solve( !KU( pk_group(~s1.1, ~s2.1,
+                                                                                           ~s3.1)
+                                                                             ) @ #vk.38 )
+                                                                        case Genesis
+                                                                        solve( !KU( floorplus(~z) ) @ #vk.48 )
+                                                                          case Create_Vault
+                                                                          solve( !KU( floorplus(~z.1)
+                                                                                 ) @ #vk.50 )
+                                                                            case Create_Vault
+                                                                            solve( !KU( floorplus(~y)
+                                                                                   ) @ #vk.54 )
+                                                                              case Public_Amounts
+                                                                              solve( !KU( floorplus(~y.1)
+                                                                                     ) @ #vk.55 )
+                                                                                case Public_Amounts
+                                                                                SOLVED // trace found
+                                                                              qed
+                                                                            qed
+                                                                          qed
+                                                                        qed
+                                                                      qed
+                                                                    qed
+                                                                  qed
+                                                                qed
+                                                              qed
+                                                            qed
+                                                          qed
+                                                        qed
+                                                      qed
+                                                    qed
+                                                  qed
+                                                qed
+                                              qed
+                                            qed
+                                          qed
+                                        qed
+                                      qed
+                                    qed
+                                  qed
+                                qed
+                              qed
+                            qed
+                          qed
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma pool_register_and_stagger9360_reachable [heuristic={reach_vault}]:
+  exists-trace
+  "∃ nA nB uA pA bid bearer face mat #j #f #r #s #b.
+    (((((((((Step( nA, uA, pA, 'genesis', 'issue' ) @ #j) ∧
+            (BillIssued( nA, bid, bearer, face, mat ) @ #j)) ∧
+           (Frozen( nA, pA, 'issue', 'due' ) @ #f)) ∧
+          (PoolRegistered( nA, pA, 'due', bid, bearer ) @ #r)) ∧
+         (PoolSettled( nA, bid, 'M_A_PLUS_9360' ) @ #s)) ∧
+        (Stagger9360Bridge( nA, nB, bid, 'M_A_PLUS_9360', 'M_B_PLUS_2160'
+         ) @ #b)) ∧
+       (#j < #f)) ∧
+      (#f < #r)) ∧
+     (#r < #s)) ∧
+    (#s < #b)"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ nA nB uA pA bid bearer face mat #j #f #r #s #b.
+  (Step( nA, uA, pA, 'genesis', 'issue' ) @ #j) ∧
+  (BillIssued( nA, bid, bearer, face, mat ) @ #j) ∧
+  (Frozen( nA, pA, 'issue', 'due' ) @ #f) ∧
+  (PoolRegistered( nA, pA, 'due', bid, bearer ) @ #r) ∧
+  (PoolSettled( nA, bid, 'M_A_PLUS_9360' ) @ #s) ∧
+  (Stagger9360Bridge( nA, nB, bid, 'M_A_PLUS_9360', 'M_B_PLUS_2160' ) @ #b)
+ ∧
+  (#j < #f) ∧ (#f < #r) ∧ (#r < #s) ∧ (#s < #b)"
+*/
+simplify
+solve( Step( nA, uA, pA, 'genesis', 'issue' ) @ #j )
+  case Issue
+  solve( Frozen( nA, ~q, 'issue', 'due' ) @ #f )
+    case Freeze_Timeout
+    solve( PoolRegistered( nA, ~q, 'due', ~bid, bearer ) @ #r.2 )
+      case Pool_Register
+      solve( UniqueBill( ~bid ) ▶₂ #r.2 )
+        case Issue
+        solve( Vault( nA,
+                      r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
+                               hash_script('MOD_PAIR_CLEAR')),
+                      c, g.1, floorplus(x), st.1, p, 'genesis'
+               )[no_precomp] ▶₀ #j )
+          case Create_Vault
+          solve( PoolClaimed( ~n, r.1, ~bid, 'HAS_CLAIMS' )[no_precomp] ▶₀ #s )
+            case Pool_Register
+            solve( !PoolClosed( ~n, ~bid, 'M_A_PLUS_9360' ) ▶₀ #b )
+              case Pool_Settle
+              solve( Vault( ~n,
+                            r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
+                                     hash_script('MOD_PAIR_CLEAR')),
+                            ~cold, g, r, st, ~q, 'issue'
+                     )[no_precomp] ▶₀ #f )
+                case Issue
+                solve( Pool( ~n, ~q, r, 'due', 'OPEN_7200' )[no_precomp] ▶₀ #r.1 )
+                  case Freeze_Timeout
+                  solve( PoolClaimed( ~n, r.2, ~bid, 'HAS_CLAIMS' )[no_precomp] ▶₀ #vr.2 )
+                    case Pool_Register
+                    solve( Vault( ~n,
+                                  r7_table(hash_script('MOD_UNDERWRITE'), hash_script('MOD_FREEZE_OPTION'),
+                                           hash_script('MOD_PAIR_CLEAR')),
+                                  ~cold, g, r, st, ~q, prev
+                           )[no_precomp] ▶₀ #vr.2 )
+                      case Issue
+                      solve( !GenesisTable( nB, t ) ▶₁ #b )
+                        case Create_Vault
+                        solve( !KU( tx(slot_zero, 'MOD_UNDERWRITE', 'issue',
+                                       r7_table(hash_script('MOD_UNDERWRITE'),
+                                                hash_script('MOD_FREEZE_OPTION'),
+                                                hash_script('MOD_PAIR_CLEAR')),
+                                       floorplus(~z), 'live', <pk(x), face, mat>)
+                               ) @ #vk.5 )
+                          case c_tx
+                          solve( !KU( sig(x, <~n, ~bid, face>) ) @ #vk.14 )
+                            case c_sig
+                            solve( !KU( pk(x) ) @ #vk.8 )
+                              case c_pk
+                              solve( !KU( ~q ) @ #vk.15 )
+                                case Issue
+                                solve( !KU( ~p ) @ #vk.9 )
+                                  case Create_Vault
+                                  solve( !KU( ~n ) @ #vk.24 )
+                                    case Create_Vault
+                                    solve( !KU( ~bid ) @ #vk.25 )
+                                      case Issue
+                                      solve( !KU( r7_table(hash_script('MOD_UNDERWRITE'),
+                                                           hash_script('MOD_FREEZE_OPTION'),
+                                                           hash_script('MOD_PAIR_CLEAR'))
+                                             ) @ #vk.22 )
+                                        case c_r7_table
+                                        solve( !KU( hash_script('MOD_UNDERWRITE') ) @ #vk.26 )
+                                          case c_hash_script
+                                          solve( !KU( hash_script('MOD_FREEZE_OPTION') ) @ #vk.27 )
+                                            case c_hash_script
+                                            solve( !KU( hash_script('MOD_PAIR_CLEAR') ) @ #vk.28 )
+                                              case c_hash_script
+                                              solve( !KU( pk_group(~s1, ~s2, ~s3) ) @ #vk.18 )
+                                                case Genesis
+                                                solve( !KU( floorplus(~z) ) @ #vk.26 )
+                                                  case Create_Vault
+                                                  SOLVED // trace found
+                                                qed
+                                              qed
+                                            qed
+                                          qed
+                                        qed
+                                      qed
+                                    qed
+                                  qed
                                 qed
                               qed
                             qed
@@ -3846,20 +5499,434 @@ summary of summaries:
 
 analyzed: v100_protocols.spthy
 
-  processing time: 5.78s
+  processing time: 41.78s
   
   issue_reachable (exists-trace): verified (12 steps)
   cold_isolation (all-traces): verified (2 steps)
-  R7_immutable_and_floor (all-traces): verified (111 steps)
-  V20_Sidecar_Dispatch_Integrity (all-traces): verified (104 steps)
+  R7_immutable_and_floor (all-traces): verified (143 steps)
+  V20_Sidecar_Dispatch_Integrity (all-traces): verified (112 steps)
   cold_verified (all-traces): verified (11 steps)
   cold_only (all-traces): verified (6 steps)
+  No_Double_Clearing_Bill (all-traces): verified (54 steps)
+  No_Cross_Path_PairClear_Vs_PoolRegister (all-traces): verified (2 steps)
+  Bilateral_Pair_Clear_Distinct_Banks_And_Bills (all-traces): verified (5 steps)
+  Stagger_9360_PoolA_Precedes_BankB_Deadline (all-traces): verified (5 steps)
   custom_true_reachable (exists-trace): verified (5 steps)
   three_live_hops (exists-trace): verified (29 steps)
-  redeem_reachable (exists-trace): verified (21 steps)
-  clear_reachable (exists-trace): verified (19 steps)
+  redeem_reachable (exists-trace): verified (22 steps)
+  clear_reachable (exists-trace): verified (42 steps)
+  pool_register_and_stagger9360_reachable (exists-trace): verified (27 steps)
   timeout_reachable (exists-trace): verified (5 steps)
   option_reachable (exists-trace): verified (6 steps)
   exit_reachable (exists-trace): verified (8 steps)
+
+==============================================================================
+
+=== proof V182 ===
+theory V100_Protocols
+
+begin
+
+// Function signature and definition of the equational theory E
+
+functions: agg12/2, agg13/2, agg23/2, fst/1, ok/0, pair/2, partial/5,
+           pk/1, pk_group/3, sig/2, snd/1
+equations: fst(<x.1, x.2>) = x.1, snd(<x.1, x.2>) = x.2
+
+restriction Equality:
+  "∀ x y #i. (Eq( x, y ) @ #i) ⇒ (x = y)"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ x y #i. (Eq( x, y ) @ #i) ⇒ (x = y)"
+  */
+
+restriction DistinctValues:
+  "∀ a b #i. (Distinct( a, b ) @ #i) ⇒ (¬(a = b))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ a b #i. (Distinct( a, b ) @ #i) ⇒ (¬(a = b))"
+  */
+
+restriction NonIdentityGuard:
+  "∀ p #i. (NonIdentity( p ) @ #i) ⇒ (¬(p = 'ID_POINT'))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ p #i. (NonIdentity( p ) @ #i) ⇒ (¬(p = 'ID_POINT'))"
+  */
+
+rule (modulo E) Genesis:
+   [ Fr( ~s1 ), Fr( ~s2 ), Fr( ~s3 ), Fr( ~ak1 ), Fr( ~local ), Fr( ~cold )
+   ]
+  --[
+  Disclosed( pk_group(~s1, ~s2, ~s3), ~s1, ~ak1, ~local ),
+  Isolated( ~s2, ~s3, ~cold )
+  ]->
+   [
+   !Roster( pk_group(~s1, ~s2, ~s3), ~s2, ~s3, ~cold ), Out( <~s1, ~ak1> ),
+   Out( <~local, pk_group(~s1, ~s2, ~s3), pk(~cold)> ),
+   !Role( 'V20_ISSUE' ), !Role( 'STATE_RECEIPT_V2' ), !Role( 'V18_CYCLE' )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) V182_Genesis:
+   [ Fr( ~bid ), Fr( ~sk_d ), Fr( ~sk_c ), Fr( ~ret_h ), Fr( ~clm_h ) ]
+  --[ V182Secret( ~sk_d, ~sk_c ) ]->
+   [
+   V182Box( ~bid, ~sk_d, ~sk_c, ~ret_h, ~clm_h ),
+   !V182Keys( ~bid, ~sk_d, ~sk_c, ~ret_h, ~clm_h ),
+   Out( <~bid, pk(~sk_d), pk(~sk_c), ~ret_h, ~clm_h> )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) V182_Endpoints_Sign_Shuffle:
+   [
+   !V182Keys( bid, ~sk_d, ~sk_c, ret_h, clm_h ), Fr( ~tid ), Fr( ~sk_dn ),
+   Fr( ~sk_cn )
+   ]
+  --[
+  V182EndpointSigned( ~tid, bid, pk(~sk_d) ),
+  V182EndpointSigned( ~tid, bid, pk(~sk_c) )
+  ]->
+   [
+   Out( <~tid, pk(~sk_dn), pk(~sk_cn), 
+         sig(~sk_d,
+             <'V182_A0', ~tid, bid, pk(~sk_dn), pk(~sk_cn), 'COVER_SLACK_POS'>), 
+         sig(~sk_c,
+             <'V182_A0', ~tid, bid, pk(~sk_dn), pk(~sk_cn), 'COVER_SLACK_POS'>)
+        >
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) V182_Endpoints_Sign_Claim:
+   [ !V182Keys( bid, ~sk_d, ~sk_c, ret_h, clm_h ) ]
+  --[ V182ClaimSigned( bid, clm_h ) ]->
+   [ Out( sig(~sk_c, <'V182_A1_CLAIM', bid, clm_h>) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) V182_Action0_Shuffle:
+   [
+   V182Box( bid, ~sk_d, ~sk_c, ret_h, clm_h )[no_precomp],
+   In( <tid, d_out, c_out, 
+        sig(~sk_d, <'V182_A0', tid, bid, d_out, c_out, 'COVER_SLACK_POS'>), 
+        sig(~sk_c, <'V182_A0', tid, bid, d_out, c_out, 'COVER_SLACK_POS'>)>
+   )
+   ]
+  --[
+  NonIdentity( d_out ), NonIdentity( c_out ), Distinct( d_out, c_out ),
+  Distinct( ret_h, clm_h ),
+  V182Shuffled( tid, bid, pk(~sk_d), pk(~sk_c), d_out, c_out )
+  ]->
+   [ V182ShuffledBox( bid, d_out, c_out, ret_h, clm_h ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) V182_Action1_Claim:
+   [
+   V182Box( bid, ~sk_d, ~sk_c, ret_h, clm_h )[no_precomp],
+   In( sig(~sk_c, <'V182_A1_CLAIM', bid, clm_h>) )
+   ]
+  --[ Distinct( ret_h, clm_h ), V182Closed( bid, clm_h ) ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) V182_Action1_Return:
+   [
+   V182Box( bid, ~sk_d, ~sk_c, ret_h, clm_h )[no_precomp],
+   In( sig(~sk_d, <'V182_A1_RETURN', bid, ret_h>) )
+   ]
+  --[ Distinct( ret_h, clm_h ), V182Closed( bid, ret_h ) ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+lemma V182_Key_Isolation [reuse]:
+  all-traces
+  "∀ kd kc #i.
+    (V182Secret( kd, kc ) @ #i) ⇒
+    ((¬(∃ #j. K( kd ) @ #j)) ∧ (¬(∃ #j. K( kc ) @ #j)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ kd kc #i.
+  (V182Secret( kd, kc ) @ #i)
+ ∧
+  ((∃ #j. (K( kd ) @ #j)) ∨ (∃ #j. (K( kc ) @ #j)))"
+*/
+simplify
+solve( (∃ #j. (K( ~sk_d ) @ #j))  ∥ (∃ #j. (K( ~sk_c ) @ #j)) )
+  case case_1
+  by solve( !KU( ~sk_d ) @ #vk )
+next
+  case case_2
+  by solve( !KU( ~sk_c ) @ #vk )
+qed
+
+lemma V182_Dual_Consent_And_NonIdentity_R4:
+  all-traces
+  "∀ tid bid pd pc d_out c_out #i.
+    (V182Shuffled( tid, bid, pd, pc, d_out, c_out ) @ #i) ⇒
+    ((((∃ #a #b.
+         (((V182EndpointSigned( tid, bid, pd ) @ #a) ∧
+           (V182EndpointSigned( tid, bid, pc ) @ #b)) ∧
+          (#a < #i)) ∧
+         (#b < #i)) ∧
+       (¬(d_out = 'ID_POINT'))) ∧
+      (¬(c_out = 'ID_POINT'))) ∧
+     (¬(d_out = c_out)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ tid bid pd pc d_out c_out #i.
+  (V182Shuffled( tid, bid, pd, pc, d_out, c_out ) @ #i)
+ ∧
+  ((∀ #a #b.
+     (V182EndpointSigned( tid, bid, pd ) @ #a) ∧
+     (V182EndpointSigned( tid, bid, pc ) @ #b)
+    ⇒
+     ((¬(#a < #i)) ∨ (¬(#b < #i)))) ∨
+   (d_out = 'ID_POINT') ∨
+   (c_out = 'ID_POINT') ∨
+   (d_out = c_out))"
+*/
+simplify
+solve( (∀ #a #b.
+         (V182EndpointSigned( tid, bid, pk(~sk_d) ) @ #a) ∧
+         (V182EndpointSigned( tid, bid, pk(~sk_c) ) @ #b)
+        ⇒
+         ((¬(#a < #i)) ∨ (¬(#b < #i))))  ∥
+       (d_out = 'ID_POINT')  ∥ (c_out = 'ID_POINT')  ∥ (d_out = c_out) )
+  case case_1
+  solve( V182Box( bid, ~sk_d, ~sk_c, ret_h, clm_h )[no_precomp] ▶₀ #i )
+    case V182_Genesis
+    solve( !KU( sig(~sk_d,
+                    <'V182_A0', tid, ~bid, d_out, c_out, 'COVER_SLACK_POS'>)
+           ) @ #vk.7 )
+      case V182_Endpoints_Sign_Shuffle
+      by contradiction /* from formulas */
+    next
+      case c_sig
+      by solve( !KU( ~sk_d ) @ #vk.12 )
+    qed
+  qed
+next
+  case case_2
+  by contradiction /* from formulas */
+next
+  case case_3
+  by contradiction /* from formulas */
+next
+  case case_4
+  by contradiction /* from formulas */
+qed
+
+lemma V182_Single_Close_NonShadowing:
+  all-traces
+  "∀ bid h1 h2 #i #j.
+    ((V182Closed( bid, h1 ) @ #i) ∧ (V182Closed( bid, h2 ) @ #j)) ⇒
+    ((#i = #j) ∧ (h1 = h2))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ bid h1 h2 #i #j.
+  (V182Closed( bid, h1 ) @ #i) ∧ (V182Closed( bid, h2 ) @ #j)
+ ∧
+  ((¬(#i = #j)) ∨ (¬(h1 = h2)))"
+*/
+simplify
+solve( (¬(#i = #j))  ∥ (¬(h1 = h2)) )
+  case case_1
+  solve( (#i < #j)  ∥ (#j < #i) )
+    case case_1
+    solve( V182Closed( bid, h1 ) @ #i )
+      case V182_Action1_Claim
+      solve( V182Box( bid, ~sk_d, ~sk_c, ret_h, h1 )[no_precomp] ▶₀ #i )
+        case V182_Genesis
+        solve( V182Closed( ~bid, h2 ) @ #j )
+          case V182_Action1_Claim
+          solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, ret_h.1, h2 )[no_precomp] ▶₀ #j )
+            case V182_Genesis
+            by contradiction /* cyclic */
+          qed
+        next
+          case V182_Action1_Return
+          by solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, h2, clm_h.1
+                    )[no_precomp] ▶₀ #j )
+        qed
+      qed
+    next
+      case V182_Action1_Return
+      solve( V182Box( bid, ~sk_d, ~sk_c, h1, clm_h )[no_precomp] ▶₀ #i )
+        case V182_Genesis
+        solve( V182Closed( ~bid, h2 ) @ #j )
+          case V182_Action1_Claim
+          by solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, ret_h.1, h2
+                    )[no_precomp] ▶₀ #j )
+        next
+          case V182_Action1_Return
+          solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, h2, clm_h.1 )[no_precomp] ▶₀ #j )
+            case V182_Genesis
+            by contradiction /* cyclic */
+          qed
+        qed
+      qed
+    qed
+  next
+    case case_2
+    solve( V182Closed( bid, h1 ) @ #i )
+      case V182_Action1_Claim
+      solve( V182Box( bid, ~sk_d, ~sk_c, ret_h, h1 )[no_precomp] ▶₀ #i )
+        case V182_Genesis
+        solve( V182Closed( ~bid, h2 ) @ #j )
+          case V182_Action1_Claim
+          solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, ret_h.1, h2 )[no_precomp] ▶₀ #j )
+            case V182_Genesis
+            by contradiction /* cyclic */
+          qed
+        next
+          case V182_Action1_Return
+          by solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, h2, clm_h.1
+                    )[no_precomp] ▶₀ #j )
+        qed
+      qed
+    next
+      case V182_Action1_Return
+      solve( V182Box( bid, ~sk_d, ~sk_c, h1, clm_h )[no_precomp] ▶₀ #i )
+        case V182_Genesis
+        solve( V182Closed( ~bid, h2 ) @ #j )
+          case V182_Action1_Claim
+          by solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, ret_h.1, h2
+                    )[no_precomp] ▶₀ #j )
+        next
+          case V182_Action1_Return
+          solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, h2, clm_h.1 )[no_precomp] ▶₀ #j )
+            case V182_Genesis
+            by contradiction /* cyclic */
+          qed
+        qed
+      qed
+    qed
+  qed
+next
+  case case_2
+  solve( V182Closed( bid, h1 ) @ #i )
+    case V182_Action1_Claim
+    solve( V182Box( bid, ~sk_d, ~sk_c, ret_h, h1 )[no_precomp] ▶₀ #i )
+      case V182_Genesis
+      solve( V182Closed( ~bid, h2 ) @ #j )
+        case V182_Action1_Claim
+        solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, ret_h.1, h2 )[no_precomp] ▶₀ #j )
+          case V182_Genesis
+          by contradiction /* from formulas */
+        qed
+      next
+        case V182_Action1_Return
+        by solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, h2, clm_h.1
+                  )[no_precomp] ▶₀ #j )
+      qed
+    qed
+  next
+    case V182_Action1_Return
+    solve( V182Box( bid, ~sk_d, ~sk_c, h1, clm_h )[no_precomp] ▶₀ #i )
+      case V182_Genesis
+      solve( V182Closed( ~bid, h2 ) @ #j )
+        case V182_Action1_Claim
+        by solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, ret_h.1, h2
+                  )[no_precomp] ▶₀ #j )
+      next
+        case V182_Action1_Return
+        solve( V182Box( ~bid, ~sk_d.1, ~sk_c.1, h2, clm_h.1 )[no_precomp] ▶₀ #j )
+          case V182_Genesis
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma v182_shuffle_reachable:
+  exists-trace
+  "∃ tid bid pd pc d_out c_out #i.
+    V182Shuffled( tid, bid, pd, pc, d_out, c_out ) @ #i"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ tid bid pd pc d_out c_out #i.
+  (V182Shuffled( tid, bid, pd, pc, d_out, c_out ) @ #i)"
+*/
+simplify
+solve( V182Box( bid, ~sk_d, ~sk_c, ret_h, clm_h )[no_precomp] ▶₀ #i )
+  case V182_Genesis
+  solve( !KU( sig(~sk_d,
+                  <'V182_A0', tid, ~bid, d_out, c_out, 'COVER_SLACK_POS'>)
+         ) @ #vk.7 )
+    case V182_Endpoints_Sign_Shuffle
+    solve( !KU( ~tid ) @ #vk.2 )
+      case V182_Endpoints_Sign_Shuffle
+      solve( !KU( sig(~sk_c,
+                      <'V182_A0', ~tid, ~bid, pk(~sk_dn), pk(~sk_cn), 'COVER_SLACK_POS'>)
+             ) @ #vk.8 )
+        case V182_Endpoints_Sign_Shuffle
+        solve( !KU( pk(~sk_dn) ) @ #vk.7 )
+          case V182_Endpoints_Sign_Shuffle
+          solve( !KU( pk(~sk_cn) ) @ #vk.8 )
+            case V182_Endpoints_Sign_Shuffle
+            SOLVED // trace found
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma v182_close_reachable:
+  exists-trace "∃ bid h #i. V182Closed( bid, h ) @ #i"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ bid h #i. (V182Closed( bid, h ) @ #i)"
+*/
+simplify
+solve( V182Closed( bid, h ) @ #i )
+  case V182_Action1_Claim
+  solve( V182Box( bid, ~sk_d, ~sk_c, ret_h, h )[no_precomp] ▶₀ #i )
+    case V182_Genesis
+    solve( !KU( sig(~sk_c, <'V182_A1_CLAIM', ~bid, ~clm_h>) ) @ #vk )
+      case V182_Endpoints_Sign_Claim
+      SOLVED // trace found
+    qed
+  qed
+qed
+
+/* All wellformedness checks were successful. */
+
+/*
+Generated from:
+Tamarin version 1.12.0
+Maude version 3.5.1
+Git revision: 82780bbaf3328a45f624ddb41e51bf75425f851c (with uncommited changes), branch: master
+Compiled at: 2026-03-07 14:22:39.174278293 UTC
+*/
+
+end
+
+==============================================================================
+summary of summaries:
+
+analyzed: v100_protocols.spthy
+
+  processing time: 1.51s
+  
+  V182_Key_Isolation (all-traces): verified (4 steps)
+  V182_Dual_Consent_And_NonIdentity_R4 (all-traces): verified (9 steps)
+  V182_Single_Close_NonShadowing (all-traces): verified (36 steps)
+  v182_shuffle_reachable (exists-trace): verified (8 steps)
+  v182_close_reachable (exists-trace): verified (5 steps)
 
 ==============================================================================

@@ -28,7 +28,7 @@ from valun_core.schnorr import encode_point, _point_mul
 from valun_core.taproot_adaptor import adaptor_lock_registers
 
 JAR_SHA256 = "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346"
-TREE_DIGEST = "1c426a782a4803b83cf60b2a69c6f901d18050cce8fb4367a4ad03a6023ce743"
+TREE_DIGEST = "3dd272d93833a64a8254b930a5650299a9b4161883a5b25bce5ca15ee96250c7"
 SOURCE = (HERE / "v100_adaptor_lock.es").read_text("ascii")
 DEADLINE, VALUE, PAD = 1_944_300, 300_000_000_000, 1_000_000
 # Public test scalars only, shared with the local Scala proof driver.
@@ -142,6 +142,7 @@ def fixtures(tree):
     check("equal_keys", regs={"R4": cb(P0 * 2)})
     check("zero_first", regs={"R4": cb(bytes(33) + P1)})
     check("zero_second", regs={"R4": cb(P0 + bytes(33))})
+    check("identity_refund", regs={"R5": "07" + "00" * 33}, **refund)
     check("noncanonical_point", regs={"R4": cb(b"\0" + P0[1:] + P1)})
     check("short_keys", regs={"R4": cb(P0 + P1[:-1])})
     check("bad_targets", regs={"R7": cb(TARGETS + b"x")})

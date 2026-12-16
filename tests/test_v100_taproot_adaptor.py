@@ -257,11 +257,13 @@ def test_frost_cand_frozen_rng_binds_both_nonces_to_session(monkeypatch):
         sids.add(req.sid(group))
         with f.NonceJournal(":memory:") as journal:
             journal.initialize_parent(p)
-            signer = a.FrostCandSigner(f.KeyShare(group, 1, 30), journal)
-            row, _ = signer.commit(req)
+            signer = a.FrostCandSigner(f.KeyShare(group, 1, 30), journal, identity_secret=1)
+            row = signer.commit(req)
+            assert f._authenticated(group, req.sid(group), row)
             coords.update((row.hiding[1:], row.binding[1:]))
             with pytest.raises(f.NonceReuse):
                 signer.commit(req)
+            signer.abort(req)
     assert len(sids) == 3 and len(coords) == 6
 
 
@@ -272,28 +274,46 @@ def test_ergo_first_threshold_extraction_and_direct_claim(vault, pair):
     t = 6  # odd-Y adaptor
     point, keys = pub(t), (group.key, pub(12))
     assert point[0] == 3
-    with f.NonceJournal(":memory:") as j1, f.NonceJournal(":memory:") as j2:
+    with f.NonceJournal(":memory:") as j1, f.NonceJournal(":memory:") as j2, f.NonceJournal(":memory:") as j3:
+        journals = {1: j1, 2: j2, 3: j3}
         signers = []
-        for i, journal in zip(pair, (j1, j2)):
-            journal.initialize_parent(p)
-            signers.append(a.FrostCandSigner(f.KeyShare(group, i, 11 + 19 * i), journal))
+        for i in f.IDS:
+            journals[i].initialize_parent(p)
+            signers.append(a.FrostCandSigner(f.KeyShare(group, i, 11 + 19 * i), journals[i], identity_secret=i))
+        # Reject 2-signer bypasses (mandatory 3-domain roster + 3rd-replica observe).
+        with pytest.raises(ValueError, match="incomplete signer roster"):
+            a.frost_cand_pre_sign(tuple(signers[:2]), p, msg, point, be(12))
         with pytest.raises(ValueError):
-            a.frost_cand_pre_sign(tuple(signers), p, flip(msg), point, be(12))
-        pre = a.frost_cand_pre_sign(tuple(signers), p, msg, point, be(12))
-        assert len(j1.consumed_x_coords) == 4 and j1.consumed_x_coords == j2.consumed_x_coords
+            a.frost_cand_pre_sign(signers, p, flip(msg), point, be(12), pair=pair)
+        pre = a.frost_cand_pre_sign(signers, p, msg, point, be(12), pair=pair)
+        # ALL THREE journals (including the 3rd non-signing observer!) recorded both signers' x-coords.
+        assert len(j1.consumed_x_coords) == 4
+        assert j1.consumed_x_coords == j2.consumed_x_coords == j3.consumed_x_coords
         # Even on a retry of the same authorized parent and message, a domain
         # cannot answer a second challenge with an already published nonce.
         aux = a._FROST_TAG + point + keys[1] + pub(123)
         req = f.Request(p, b"cand", msg, aux, be(321), pair)
-        rows, responses = zip(*(signer.commit(req) for signer in signers))
+        active = [signers[i - 1] for i in pair]
+        rows = tuple(s.commit(req) for s in active)
+        for row in rows:
+            for s in signers:
+                if s.id != row.id:
+                    s.observe(req, row)
         with pytest.raises(ValueError):
-            responses[0](rows[::-1])
-        responses[0](rows)
-        assert j1.nonce_state(rows[0]) == "CONSUMED"
+            active[0].respond(req, rows[::-1])
+        # Failed respond wiped live nonce so replay fails closed; fresh session can still consume cleanly.
+        req2 = f.Request(p, b"cand", msg, aux, be(322), pair)
+        rows2 = tuple(s.commit(req2) for s in active)
+        for row in rows2:
+            for s in signers:
+                if s.id != row.id:
+                    s.observe(req2, row)
+        active[0].respond(req2, rows2)
+        assert journals[pair[0]].nonce_state(rows2[0]) == "CONSUMED"
+        with pytest.raises(ValueError, match="no live nonce"):
+            active[0].respond(req2, rows2)
         with pytest.raises(f.NonceReuse):
-            responses[0](rows)
-        with pytest.raises(f.NonceReuse):
-            signers[0].commit(req)
+            active[0].commit(req2)
         assert a.cand_pre_verify(keys, msg, point, pre) and not a.cand_verify(keys, msg, pre)
         proof = a.cand_complete(keys, msg, point, pre, t)
         assert sigma.verify_cand_dlog_sigma(keys, msg, proof)
@@ -303,6 +323,70 @@ def test_ergo_first_threshold_extraction_and_direct_claim(vault, pair):
     w = btc.bip340_sign(be(recovered), v.claim_sighash(), be(0)) + b"\x83"
     spend = a.build_claim(v, w, draw(b"dynamic", 2), fee_coin(), be(7), rate_sat_vb=50, **policy(50))
     assert spend.wire[243:308] == w and spend.fee_sats == 13100
+
+
+def test_frost_cand_3rd_replica_observe_blocks_rollback_and_lying_observer():
+    """Close V100-P5-HIGH-01: 3rd replica blocks (1,2)->(2,3) rollback replay & lying observer is quarantined."""
+    msg = ergo_message()
+    group, p = cand_fixture(msg)
+    point = pub(6)
+    aux = a._FROST_TAG + point + pub(12) + pub(123)
+    with f.NonceJournal(":memory:") as j1, f.NonceJournal(":memory:") as j2, f.NonceJournal(":memory:") as j3:
+        for j in (j1, j2, j3):
+            j.initialize_parent(p)
+        s1 = a.FrostCandSigner(f.KeyShare(group, 1, 30), j1, identity_secret=1)
+        s2 = a.FrostCandSigner(f.KeyShare(group, 2, 49), j2, identity_secret=2)
+        s3 = a.FrostCandSigner(f.KeyShare(group, 3, 68), j3, identity_secret=3)
+        # Session 1 on (1, 2): 3rd replica (Domain 3) observes Domain 2's signed commitment.
+        req1 = f.Request(p, b"cand", msg, aux, be(101), (1, 2))
+        row1 = s1.commit(req1)
+        row2 = s2.commit(req1)
+        s3.observe(req1, row1)
+        s3.observe(req1, row2)
+        assert row2.hiding[1:] in j3.consumed_x_coords and row2.binding[1:] in j3.consumed_x_coords
+
+        # Rolled-back Domain 2 tries to reuse the exact (hiding, binding) points with Domain 3 in a new session!
+        req2 = f.Request(p, b"cand", msg, aux, be(102), (2, 3))
+        s3.commit(req2)
+        sid2 = req2.sid(group)
+        replayed = f.Commitment(2, row2.hiding, row2.binding)
+        sig2 = a.schnorr_sign(f._row_message(group.context.digest, sid2, replayed), be(2))
+        replayed = replace(replayed, signature=sig2)
+        with pytest.raises(f.NonceReuse) as exc_info:
+            s3.observe(req2, replayed)
+        assert exc_info.value.proof is not None
+        assert f.verify_replay_fraud_proof(group, exc_info.value.proof)
+        assert exc_info.value.proof.offender_id == 2
+
+    # Lying 3rd observer raising unproven NonceReuse gets quarantined; honest {1, 2} succeeds!
+    with f.NonceJournal(":memory:") as j1, f.NonceJournal(":memory:") as j2, f.NonceJournal(":memory:") as j3:
+        for j in (j1, j2, j3):
+            j.initialize_parent(p)
+        s1 = a.FrostCandSigner(f.KeyShare(group, 1, 30), j1, identity_secret=1)
+        s2 = a.FrostCandSigner(f.KeyShare(group, 2, 49), j2, identity_secret=2)
+        s3 = a.FrostCandSigner(f.KeyShare(group, 3, 68), j3, identity_secret=3)
+
+        class LyingObserver:
+            def __init__(self, inner):
+                self._inner, self.group, self.id = inner, inner.group, inner.id
+            def commit(self, req): return self._inner.commit(req)
+            def observe(self, req, row): raise f.NonceReuse("forged replay accusation")
+            def respond(self, req, rows): return self._inner.respond(req, rows)
+            def abort(self, req): return self._inner.abort(req)
+
+        coord = a.FrostCandCoordinator([s1, s2, LyingObserver(s3)])
+        pre = coord.pre_sign(p, msg, point, be(12), pair=(1, 2))
+        assert coord.quarantined == frozenset({3})
+        assert a.cand_pre_verify((group.key, pub(12)), msg, point, pre)
+
+
+def test_btc_pre_verify_rejects_point_at_infinity(vault, monkeypatch):
+    """Close V100-P5-LOW-02: btc_pre_verify must fail closed if add() yields None (point at infinity)."""
+    m, point = vault.claim_sighash(), pub(6)
+    pre = a.btc_pre_sign(draw(b"dynamic", 1), m, point, aux_rand=be(0))
+    assert a.btc_pre_verify(vault.x, m, point, pre) is True
+    monkeypatch.setattr(a, "add", lambda *args: None)
+    assert a.btc_pre_verify(vault.x, m, point, pre) is False
 
 
 @pytest.mark.parametrize("bad", [None, b"", bytes(33), b"\x04" + be(1), b"\x02" + be(P),
@@ -578,8 +662,9 @@ def test_vm_receipt_and_package_parity():
         assert row["result"]["value"]["condition"] is True
         assert f"SELF.bytes.size == {row['full_box_bytes']}" in row["check_script"]
     cases = {c["name"]: c for c in receipt["cases"]}
-    assert receipt["cases_total"] == receipt["cases_passed"] == len(cases) >= 25
-    assert receipt["positive_cases"] == 5 and receipt["adversarial_rejections"] == len(cases) - 5
+    assert receipt["cases_total"] == receipt["cases_passed"] == len(cases) == 40
+    assert receipt["positive_cases"] == 5 and receipt["adversarial_rejections"] == 35
+    assert cases["identity_refund"]["expected"] == "reject"
     assert cases["claim_31"]["tokens"] == cases["refund_31"]["tokens"] == 31
     for case in cases.values():
         if case["expected"] == "reject":

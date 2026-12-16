@@ -316,3 +316,36 @@ def test_frost_repeated_signing_under_frozen_entropy(frozen_frost, profile):
                 weight = frost.lagrange(signed.signers)[row.id]
                 unique(_rx(z, session.challenge * weight, shares[row.id - 1]))
         assert not coord.quarantined
+
+
+def test_frost_cand_adaptor_repeated_presign_under_frozen_entropy(frozen_frost):
+    """Close V100-P5-HIGH-01: FrostCandSigner + frost_cand_pre_sign hedge nonces under frozen RNG."""
+    from valun_core import taproot_adaptor as ta
+
+    ctx = frozen_frost
+    msg = b"ergo-adaptor-bytes-to-sign"
+    shares = [73 + i * 19 for i in frost.IDS]
+    group = frost.Group(ctx, _key(73).pubkey, tuple(_key(x).pubkey for x in shares))
+    p = frost.Proposal(ZERO, ZERO, 1, 0, ZERO, G33, H33, ZERO, ZERO, blake2b256(msg), profile=b"cand")
+    point = _key(6).pubkey
+    sibling_sk = (79).to_bytes(32, "big")
+    keys = (group.key, _key(79).pubkey)
+
+    with ExitStack() as stack:
+        journals = [stack.enter_context(frost.NonceJournal(":memory:")) for _ in frost.IDS]
+        for j in journals:
+            j.initialize_parent(p)
+        signers = [
+            ta.FrostCandSigner(frost.KeyShare(group, i, x), j, identity_secret=i)
+            for i, x, j in zip(frost.IDS, shares, journals, strict=True)
+        ]
+        coord = ta.FrostCandCoordinator(signers)
+        pre1 = ta.frost_cand_pre_sign(coord, p, msg, point, sibling_sk, pair=(1, 2))
+        pre2 = ta.frost_cand_pre_sign(coord, p, msg, point, sibling_sk, pair=(1, 2))
+        assert pre1 != pre2
+        assert ta.cand_pre_verify(keys, msg, point, pre1)
+        assert ta.cand_pre_verify(keys, msg, point, pre2)
+        # All 3 journals (including 3rd non-signing replica) recorded 4 distinct x-coords per call = 8 total.
+        assert len(journals[0].consumed_x_coords) == 8
+        assert journals[0].consumed_x_coords == journals[1].consumed_x_coords == journals[2].consumed_x_coords
+        assert not coord.quarantined

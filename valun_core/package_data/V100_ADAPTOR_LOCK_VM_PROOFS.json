@@ -2,11 +2,11 @@
   "engine": "ergo-6.0.8 offline /script/executeWithContext",
   "jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
   "compiled": {
-    "source_sha256": "ae014ea7eee3f607b03a1937acda3440aafeedab567323f95553725c83e40b17",
-    "p2s_address": "6i6n7W5i2rwEoeDDQAw9hMjTUSBGWQg1CjsUtyYdKEqZbvuQ3sy2kuFSdU3S5BmKVhuwxaLYFNo8hjzpRQtLbF2LcF5oXBDkgbNXKa4maLfrTuwvFdQgQvPJH1jJ3e45co3y3YpuazP22zGxR97Zgfha2L44Cxvfu4TTtUUsUQKuoKfwHwwKgnsbwvjsxYpdHM27oJ44TCJMTP8CqKQC9GBJaYATdvtYrhEYZWsGeED88iDrC6Nw21GcZkjbvuSQs7yJoRfh9tGzEAis3f4bJJK1XXRUd27pTLfyNpFuRRgY88fZxuWnxX3bS6CvRmVRXJcm7qtjv8i11LLAcNqL4JXjDvdaiGfp5yQHis8zPQb37jCPEA9MPmsByRSFEBjcY8Qa7G6rrJYzs3EeAcjqmRF1gVfG3Q2fmWZ5FnSJc9F6b38CBef2p5Y2d4QxL81VoHperhYUpzifXx2mca1zdLMGxZWARHBhMZtZFTcd6E7fSQ8Y7r9q2DG4sjgAgpCkiScvZtE5kuQuixPEaL9sJkpho6wc3m9qCXNM6incMAVHDgkkv4Zye8hBy1fDgdeEtjsJb9MuHmjQqiihBN6QtfX2uaBT32BSY7RsSscSqieMQ7Zfn5k9eQkDE5Fv4unGyeJzdnDLjNHVSYs",
-    "ergo_tree_hex": "19d8032402ff040404040400048401048001040004400440040004020402040004000448040004060e030008cd0580897a04000e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb3750200040004420442048401040004400400020004420200020104400480010100d804d601e4c6a7040ed602e4c6a7070ed603e4c6a70604d604e5e30002730095ededededededed93b1a4730193b1a5730293b1db6501fe730393b17201730493b172027305917203730693b1e4c6a7080e730793b1e4c6a7090e7308d805d605b2a5730900d606cbc27205d607b2a4730a00d608b2a5730b00d609ededededededededed93c5b2a4730c00c5a793b1db63087207730d93b1c27207730e93b4c27207730f7310731193c17207731293c17208c1720793b1db63087208731393cbc27208731493c17205c1a793db63087205db6308a795ed93720473158fa37203d804d60ab4720173167317d60bee720ad60cb4720173187319d60dee720cea02ea02d1edededededed7209937206b47202731a731b94720b720d93db0702720b720a93db0702720d720c94b27201731c00731d94b27201731e00731fcd720bcd720dea02d1ededed7209937204732092a37203937206b4720273217322cde4c6a70507d17323",
+    "source_sha256": "0224e84fa4d6061e8c45d3bef10344c367b9f54b59f6cbad321d027d3ac8980d",
+    "p2s_address": "6i6n7W5i2rwEoeDEGU6g1hpKh7Tguh8uVFBmjUwTYnZ8gMmqhuskhtLjTj88Mb6zkLFqdPg5M5GCNcnY3P3AgQMqJLn4cfL3qWxqmbek7tVsnSpe52dgCQHqeqp2ScvAcKLMn8kC3ntRQUBN3buziaUTWgLsf2g3h5BwpagXVYKaKQrfKbdSEe9gX8kwaocwD8ZYiUPCwBtkPVqjba4v3Rw4rZG2Bc8faHdFRSPWGrpNguLmiRJpLqbMnZBiXZecxPwNnxQYjiqQ97g94fgAdLCknmyn3KYTaFhsBUsY1fyhWjwFbJBt8qry3eL3FBSKKH3wdmPU61qX9kAeQx2SQsCf2tGH6QZqVRwWguv5tPAzWCUXZzVbPHbh1rGxoxHVitWmAqfXTXzz6zeKtDDNAFt8Lf1ry6F81nLjLZjZwgMWRoVYhbUrjskUk4CYB5cEKuqPP5GgfkH46QP4KDdo9uevEApitbGyZo6mao1htjcr6Ryzyn1E2VnRuMrKcK91zQNXtyY9epRvtK5dJFazWTscF8kk7CvxJ4EU96CdbRRd2kJ8i23RGufBsJ4vFRaFBVN1GhaCgFZn8S89xsJg7fDUp1A6DXQzysBUpEJikzRrcwxTVYd3uCD3Po67GZFkFDZB3uvZw5z23UT",
+    "ergo_tree_hex": "19d8032402ff04040404048401048001040004400440040004020402040004000448040004060e030008cd0580897a0e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375020004000442044204840104000440040002000442020002010400020004400480010100d805d601e4c6a7040ed602e4c6a7070ed603e4c6a70604d604e5e300027300d605e4c6a7050795edededededed93b1a4730193b1a5730293b17201730393b172027304917203730593b1e4c6a7080e730693b1e4c6a7090e7307d805d606b2a5730800d607cbc27206d608b2a4730900d609b2a5730a00d60aedededededededed93c5b2a4730b00c5a7939a9ab1db6501feb1db63087208b1db63087209730c93b1c27208730d93b4c27208730e730f731093c17208731193c17209c1720893cbc27209731293c17206c1a793db63087206db6308a795ed93720473138fa37203d802d60beeb4720173147315d60ceeb4720173167317ea02ea02d1ededededed720a937207b472027318731994720b720c93b3db0702720bdb0702720c720194b27201731a00731b94b27201731c00731dcd720bcd720cea02d1edededed720a937204731e92a3720394b2db07027205731f007320937207b4720273217322cd7205d17323",
     "ergo_tree_bytes": 475,
-    "ergo_tree_blake2b256": "1c426a782a4803b83cf60b2a69c6f901d18050cce8fb4367a4ad03a6023ce743"
+    "ergo_tree_blake2b256": "3dd272d93833a64a8254b930a5650299a9b4161883a5b25bce5ca15ee96250c7"
   },
   "stress": [
     {
@@ -20,7 +20,7 @@
         },
         "cost": 11
       },
-      "box_id": "9b71fd00f6748ef0b1ef2e88e7a22b5f63d8cef2bb5a5352eca04a2ed2e69cca",
+      "box_id": "01bf352175a8a84e22b23be6291fb919020425b46a9344e8fcf4f44ab4665d20",
       "within_budget": true
     },
     {
@@ -34,7 +34,7 @@
         },
         "cost": 11
       },
-      "box_id": "07335d291ce469d3dc077f5602d60197d1849b3529a1b14bc0b514c3c1946ffb",
+      "box_id": "e125082d21b4eb3f1f856d5c762ed120649a45f81f29cb5e087dcc17fda7dc19",
       "within_budget": true
     },
     {
@@ -48,14 +48,14 @@
         },
         "cost": 11
       },
-      "box_id": "8023a529d11dc5d9164c3145e0fcd9fdd2388c4c2c05d8ee821c5d602022e97b",
+      "box_id": "93b83ad823f7029f938b15c88b9682658fd54254ed00150830ea2b1b626553ff",
       "within_budget": false
     }
   ],
-  "cases_total": 39,
-  "cases_passed": 39,
+  "cases_total": 40,
+  "cases_passed": 40,
   "positive_cases": 5,
-  "adversarial_rejections": 34,
+  "adversarial_rejections": 35,
   "cases": [
     {
       "name": "claim_before",
@@ -76,11 +76,11 @@
           }
         ]
       },
-      "cost": 344,
-      "context_sha256": "762279aac14f6be9530f9ec86581f98d3ef1e7b0f93807d1cf40bd0f4c829e49",
+      "cost": 346,
+      "context_sha256": "46fc108648a3c01b5ced002b91259d29f2da23d00875a8ba4941072816cfa0de",
       "verification": {
         "verified_costs": [
-          1141,
+          1143,
           403
         ],
         "max_tx_bytes": 98304,
@@ -91,14 +91,14 @@
         ],
         "max_tx_cost": 4900000,
         "transaction_bytes": 379,
-        "stateful_cost": 15744,
+        "stateful_cost": 15746,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
           1
         ],
         "reduction_costs": [
-          344,
+          346,
           5
         ]
       }
@@ -113,11 +113,11 @@
         "op": -51,
         "h": "03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8"
       },
-      "cost": 193,
-      "context_sha256": "42aa87cee1c3e8a9ac20d894e2630a3df2f15981509eb275383142deaba9689c",
+      "cost": 224,
+      "context_sha256": "b40e525508b85bb41eb2c92bf2b484f413d46852530805dab36a572fe71b5942",
       "verification": {
         "verified_costs": [
-          591,
+          622,
           403
         ],
         "max_tx_bytes": 98304,
@@ -128,14 +128,14 @@
         ],
         "max_tx_cost": 4900000,
         "transaction_bytes": 347,
-        "stateful_cost": 15194,
+        "stateful_cost": 15225,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
           1
         ],
         "reduction_costs": [
-          193,
+          224,
           5
         ]
       }
@@ -150,11 +150,11 @@
         "op": -51,
         "h": "03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8"
       },
-      "cost": 193,
-      "context_sha256": "ee43220ca35fd92de7e3249f51e3fc5883a0e7c4eeef2f94bb71a99e2d370d3a",
+      "cost": 224,
+      "context_sha256": "3d23233ca3b1d93129122aebd7ea447576c1696e8306c75d2e040e6918b5a34d",
       "verification": {
         "verified_costs": [
-          591,
+          622,
           403
         ],
         "max_tx_bytes": 98304,
@@ -165,14 +165,14 @@
         ],
         "max_tx_cost": 4900000,
         "transaction_bytes": 347,
-        "stateful_cost": 15194,
+        "stateful_cost": 15225,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
           1
         ],
         "reduction_costs": [
-          193,
+          224,
           5
         ]
       }
@@ -196,11 +196,11 @@
           }
         ]
       },
-      "cost": 427,
-      "context_sha256": "236dc7db7f5d03f44eaff224d0ea7eb80b21c0ccf2a8ccaea69a34fd77ea9bd9",
+      "cost": 429,
+      "context_sha256": "243a933c6d506e07ad516e650cd947beba3ee13b38532fd9a4a5dc48872c3dc4",
       "verification": {
         "verified_costs": [
-          1224,
+          1226,
           403
         ],
         "max_tx_bytes": 98304,
@@ -211,14 +211,14 @@
         ],
         "max_tx_cost": 4900000,
         "transaction_bytes": 1433,
-        "stateful_cost": 28227,
+        "stateful_cost": 28229,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
           1
         ],
         "reduction_costs": [
-          427,
+          429,
           5
         ]
       }
@@ -233,11 +233,11 @@
         "op": -51,
         "h": "03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8"
       },
-      "cost": 277,
-      "context_sha256": "c05eba71d1152e1ff9ff0ac05ffa9f3d545c47c57f0f96529c4ddc7421be7d8a",
+      "cost": 307,
+      "context_sha256": "1623dea08cd5fae84a845c685ca3cdaa45320f8c8d70287a34e1bfbd42662079",
       "verification": {
         "verified_costs": [
-          675,
+          705,
           403
         ],
         "max_tx_bytes": 98304,
@@ -248,14 +248,14 @@
         ],
         "max_tx_cost": 4900000,
         "transaction_bytes": 1401,
-        "stateful_cost": 27678,
+        "stateful_cost": 27708,
         "max_block_bytes": 524288,
         "extension_bytes": [
           4,
           1
         ],
         "reduction_costs": [
-          277,
+          307,
           5
         ]
       }
@@ -270,8 +270,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 189,
-      "context_sha256": "1f377e2c3d161bfe03625da618ced0e113fb58db14e0ef690521f199f48f4b35"
+      "cost": 190,
+      "context_sha256": "20e81a8c0a9e232bbb366caa2e57d9f4f19b31a68371ef8c296fc20463bf655d"
     },
     {
       "name": "claim_after",
@@ -283,8 +283,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 189,
-      "context_sha256": "eaf8af2380dd742c987ed6890f92e60d159c7c70fcfa0f6c31371befd9d67cab"
+      "cost": 190,
+      "context_sha256": "9c7a4326d243cfcc69234c36779d880d9bda14f72c918c5b8711da270d04eeff"
     },
     {
       "name": "refund_before",
@@ -296,8 +296,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 189,
-      "context_sha256": "c9f3142b44cf1799549b9f9987e576ab22dc7c77feaf3d45ec66d8fb5968c2cf"
+      "cost": 190,
+      "context_sha256": "0c7b3d2bbfea5169dea965795c95c62bebb6945a6b3646cd9692d8c22064f197"
     },
     {
       "name": "wrong_claim_destination",
@@ -309,8 +309,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 261,
-      "context_sha256": "3de1dd6265449af023609f8da7f5f90599888697122a9a640e459405f30d6ccb"
+      "cost": 263,
+      "context_sha256": "3e83e600a0b0b6955b210e080693734114bd700b63336b318dd62f76b144556e"
     },
     {
       "name": "wrong_refund_destination",
@@ -322,8 +322,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 193,
-      "context_sha256": "f20ef8a2c09669d862008ddf593a879e7f707fd5f8089162faeb3729cfb79c56"
+      "cost": 224,
+      "context_sha256": "d64aaeb6162d509c9c960f13d4253eba705544abcb6f04273026d6054abd5055"
     },
     {
       "name": "equal_keys",
@@ -335,8 +335,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 279,
-      "context_sha256": "fa0278a58fba2ea26e7796aa3b24555d4960af876af3a157954adea58ed52c91"
+      "cost": 281,
+      "context_sha256": "f714814f3965dce6f8d9492e53b4c1c273d10597f6b6e6c9096fbc0552948941"
     },
     {
       "name": "zero_first",
@@ -348,8 +348,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 340,
-      "context_sha256": "010f6b36fc42af695fcb4c4259323052dda34a1c03a24ab0c9944748d047decb"
+      "cost": 342,
+      "context_sha256": "1e3f9a599d70003b17ef51503596f337d25edcea806284cc350a84a11603ed61"
     },
     {
       "name": "zero_second",
@@ -361,8 +361,21 @@
         "op": -46,
         "condition": false
       },
-      "cost": 344,
-      "context_sha256": "4959602f1925225854a4c6d674a59325d04e690f1cc303089f9ef8baa82d35ee"
+      "cost": 346,
+      "context_sha256": "6c4e6f994bc56d9a10c9ea899b313684282ca08fbc795ef78621b5e37188a43d"
+    },
+    {
+      "name": "identity_refund",
+      "height": 1944300,
+      "action": 1,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 219,
+      "context_sha256": "8fae8193b566a330aaa34d77a619b292063e11099f02dc4c8d90c33127d3c4c9"
     },
     {
       "name": "noncanonical_point",
@@ -374,8 +387,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 307,
-      "context_sha256": "9dc9ab834c0844872d57575e86179e21698b790e0a31cb79333ca5afa3528f25"
+      "cost": 338,
+      "context_sha256": "7311b633def0f69c3d8f3a0730f763590cabd84d433fbeb8817d813dadd6e1a6"
     },
     {
       "name": "short_keys",
@@ -387,8 +400,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 56,
-      "context_sha256": "4fbda83ec730f64a289233115776757d9e9919bb8148f72d32e6e94bb3fbc95f"
+      "cost": 58,
+      "context_sha256": "18902a2efb8acc26be9c657cc0d7662a7de6b777eed4dd0c58256c3deb8b3fb6"
     },
     {
       "name": "bad_targets",
@@ -400,8 +413,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 58,
-      "context_sha256": "21cdf300a13da61da43d6f9b3dd2f77e9a41c58663a766dae19d188ac7af6fdb"
+      "cost": 60,
+      "context_sha256": "524145852e22dffd0416bc1344428eddf112114c71a8af34bb4bf9d39a9914f4"
     },
     {
       "name": "zero_deadline",
@@ -413,8 +426,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 61,
-      "context_sha256": "61721ae69f06334c6b7e478379f31c437a22ea76cb478ce5f81db652586b9936"
+      "cost": 63,
+      "context_sha256": "47d4f290ad0825656c44a267a6e44f5bdcfdebed3a166ba041a836f8feed5e97"
     },
     {
       "name": "R8_31",
@@ -426,8 +439,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 70,
-      "context_sha256": "46aecab1f897bbc02d4c6cf469685af53095470f4f3765c8c909e81098b4faf0"
+      "cost": 72,
+      "context_sha256": "5d942caa555b7c41bf23e1e135958cca9793c721e63e39621cdf7f15a57a3fcc"
     },
     {
       "name": "R8_33",
@@ -439,8 +452,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 70,
-      "context_sha256": "865d80f86c9e4760ac59cc2f3582dd04251fcbbc46ec744d7e1cc2dd9a563e78"
+      "cost": 72,
+      "context_sha256": "3455909fac8a53cd07453c456d0fa5bfc9fa6bc247ff736eb79d103f7e9073e1"
     },
     {
       "name": "R9_31",
@@ -452,8 +465,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 79,
-      "context_sha256": "49bef928c01e29e038a8c6858b80996f8164ed483b9acbc113775757c173736f"
+      "cost": 81,
+      "context_sha256": "0637e763c34ac97ffa240c849784faf8936188c3eaa94ed207c3404f9af45d27"
     },
     {
       "name": "R9_33",
@@ -465,8 +478,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 79,
-      "context_sha256": "bd6ecef7a404d9b682acadc842edcd32ab7f1f98b1da8d8b83f5591fb04b5f52"
+      "cost": 81,
+      "context_sha256": "333b9ce184c84debd23f6a5bbc2be5c9dd07d5785c9f4c36644c269d3bda386e"
     },
     {
       "name": "drop_token",
@@ -478,8 +491,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 256,
-      "context_sha256": "86332d8e810e21111b542c4c99898904ca75d8686c2a73e4469945ec664d12d4"
+      "cost": 258,
+      "context_sha256": "1c03a731cca5f08e7a82078ef96f432035fe6e2eae57b2365f73554ee1c4118e"
     },
     {
       "name": "skim_token",
@@ -491,8 +504,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 260,
-      "context_sha256": "f1bfd8d478f042b5e0a0d67ed451598aaa225861fe1adf39e0f778c4d5ea7399"
+      "cost": 262,
+      "context_sha256": "da56d40fd841c3fe844746ac7e90d2a1e0619c789235d055070fbafca3de8bda"
     },
     {
       "name": "reorder_tokens",
@@ -504,8 +517,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 259,
-      "context_sha256": "395c68623412aeb4d3b4fd6dbd7f3ee47edd875abcaa00b98bc904acfe393d3d"
+      "cost": 261,
+      "context_sha256": "2af7cae2e28a998e8719edfab44267efb4997f617b8fd78a6dd9dad9944d59a2"
     },
     {
       "name": "refund_token_theft",
@@ -517,8 +530,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 182,
-      "context_sha256": "6c99be422d392ce12ece0682338f577bd9dc98f4d3de9043a51cb37d45ebdbb0"
+      "cost": 183,
+      "context_sha256": "e6ed983af2048118535535229026a38ab40fe6bc6fa1dbd01c913716e7df7f2e"
     },
     {
       "name": "skim_value",
@@ -530,8 +543,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 250,
-      "context_sha256": "88eadb8ebd95a66ff8383c31320c995765c34ab5dfae48a64f70fc56b0ac9a2f"
+      "cost": 253,
+      "context_sha256": "db3bf32fe764813208b14d6ac4e408e4cc311cf5eed4b8a5b2ba8522c586e735"
     },
     {
       "name": "refund_skim",
@@ -543,8 +556,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 176,
-      "context_sha256": "0d9ab346e0b714ab822717e752af633e716004881e52b0bb1a95986335179f38"
+      "cost": 178,
+      "context_sha256": "3811d6e1ac4933d2f6406105c30a7f922e2376a3c254644aa37a7edce65791d8"
     },
     {
       "name": "wrong_fee_tree",
@@ -556,8 +569,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 247,
-      "context_sha256": "4974e4f027713160d3eae113225596cbdcaad08dbc525e3610e6155dce01426b"
+      "cost": 249,
+      "context_sha256": "ed45df611ca339266d841c9e3c2f1a82cee710ea499ba8b56897f0a3c875279c"
     },
     {
       "name": "wrong_fee_amount",
@@ -569,8 +582,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 237,
-      "context_sha256": "c00a2dc5acaef00cfac4cf7e2d84a859d7e4a84cd0b52d861473d9eeada80ce5"
+      "cost": 243,
+      "context_sha256": "fadb02093ade6ffea8d90ee6117a6159c2cc3b42977a38348dd63ffc0c297ed3"
     },
     {
       "name": "wrong_funding",
@@ -582,8 +595,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 234,
-      "context_sha256": "38c39f04bdbae0cb5b411c640f377bf0491f2335fa0d04febe5a4efe10d18904"
+      "cost": 240,
+      "context_sha256": "01a90cb0522de218e388cceca45e13bdb4270ff624f153452fb2c6cea70fafd1"
     },
     {
       "name": "token_fee",
@@ -595,8 +608,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 241,
-      "context_sha256": "1def8f9a8d7201f1b2431fb55973f7d72b4fd03ad3a3a3860b42b660e7310572"
+      "cost": 230,
+      "context_sha256": "8e1a071a03f40f897d32809e62dfce57a80c540ae35fd8202df2bc6b6272d1ed"
     },
     {
       "name": "token_sponsor",
@@ -608,8 +621,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 224,
-      "context_sha256": "39f529c8f173f1852fbbc35356928d8bafdb866674d8f66d10acefa08cd50194"
+      "cost": 230,
+      "context_sha256": "99e10ea00ab6557af74043cc84131a577bd4b47232ee5dbd644d5d2502c42f94"
     },
     {
       "name": "wrong_sponsor",
@@ -621,8 +634,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 227,
-      "context_sha256": "61363ed172b92252cf2aef814b530138ea5075a25d192b2f05a5dcc9901b4082"
+      "cost": 234,
+      "context_sha256": "a154662bce369056115deb5e52ab7834a4f436a1aeb9dcab49215a952395a941"
     },
     {
       "name": "wrong_input_slot",
@@ -634,8 +647,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 220,
-      "context_sha256": "23ea198ba67c9b5cdb770008115a7cc449e620b5a8978fb404dc1184e8ac7596"
+      "cost": 216,
+      "context_sha256": "0c47c16e9543f41f34824f5e2824ebc6c7a8bda0db924880b0ce2c56edc926ab"
     },
     {
       "name": "extra_input",
@@ -647,8 +660,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 47,
-      "context_sha256": "39ef0f3db782d3f004981fbc354ce52ffa5e50e7e3b2e314ca7443e16f91c6ea"
+      "cost": 53,
+      "context_sha256": "53d4e9571802b05432ca6a3829c7a88e4835fae5ad6978fb92899836c8459dd8"
     },
     {
       "name": "extra_output",
@@ -660,8 +673,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 50,
-      "context_sha256": "cec17222e6adac69d054d673152d29cb208abf6232caf7a60e69742d9aa6e133"
+      "cost": 56,
+      "context_sha256": "f417ef2d000a96b32b5992b7aaa583b8aa1093ee023e99b2370e0786249430b9"
     },
     {
       "name": "data_input",
@@ -673,8 +686,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 53,
-      "context_sha256": "8d51aaefa2a74caa7a70d940ebfe35edfb2fa889bd1671550a12171944613531"
+      "cost": 230,
+      "context_sha256": "589ed2c71f0d7dc27173438abfb9311ba25c9e850ef8d8c275177e5ebf3274c9"
     },
     {
       "name": "missing_action",
@@ -686,8 +699,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 184,
-      "context_sha256": "610077d0617999725585c7145c2112a9a4afdd4a1390d0cfce2f83b4c45ae457"
+      "cost": 185,
+      "context_sha256": "e96eeaf0c8df9680b380864be9961897684eb2a858467d60e2f584a958790187"
     },
     {
       "name": "unknown_action",
@@ -699,8 +712,8 @@
         "op": -46,
         "condition": false
       },
-      "cost": 184,
-      "context_sha256": "1fa6f47d53fa25d737697ab667dcde6a5e35983ba78547f735829b83c8ee073e"
+      "cost": 185,
+      "context_sha256": "b28e73724176b97e00602bc29b8cdcba7a10dce3542ef57ca0bfbabcadfffaeb"
     }
   ]
 }

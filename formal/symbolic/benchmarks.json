@@ -1,44 +1,49 @@
 {
   "status": "PASS",
   "errors": [],
-  "completed_utc": "2026-12-16T05:17:27.281110+00:00",
-  "runner_sha256": "5fb0bf4512d04501222eaf6e10ce354e2422474f572f5efab02fbb52cf28f612",
+  "completed_utc": "2026-12-16T07:21:04.918249+00:00",
+  "runner_sha256": "a527fbe3a654a61ddc5511a388abec34f101136f47f4e1c4647c75700fdddf6b",
   "environment": "WSL Ubuntu",
   "timing_scope": "Windows wall time including WSL launch. Tamarin groups overlap.",
   "runner": {
-    "wall_ns": 7431606100,
-    "wall_ms": 7431.6061,
-    "wall_seconds": 7.4316061
+    "wall_ns": 97894637800,
+    "wall_ms": 97894.6378,
+    "wall_seconds": 97.8946378
   },
   "proofs": {
-    "wall_ns": 7200029400,
-    "wall_ms": 7200.0294,
-    "wall_seconds": 7.2000294
+    "wall_ns": 84676770800,
+    "wall_ms": 84676.7708,
+    "wall_seconds": 84.6767708
   },
   "timeouts": 0,
-  "total": 70,
+  "total": 110,
   "proverif": {
     "command": "/usr/local/bin/proverif v100_protocols.pv",
     "exit_code": 0,
     "timed_out": false,
-    "wall_ns": 258563500,
-    "wall_ms": 258.5635,
-    "wall_seconds": 0.2585635,
+    "wall_ns": 42652534900,
+    "wall_ms": 42652.5349,
+    "wall_seconds": 42.6525349,
     "warnings": 0,
     "open_chain_warnings": 0,
     "version": "2.05",
     "log": "proverif_v100.log",
     "model": "v100_protocols.pv",
-    "model_sha256": "9e6731b1578fb37c2895fd90ca4972cd2483426e098bfa02d166a423acf3b5ea",
-    "log_sha256": "f2064785b78b5a417563b963f006cf7d5387d5345df617cba4112b589795afe6",
-    "total": 38,
+    "model_sha256": "f6507898b340d79a0a5086496209dc5852aaf70caab4db6af3f90a1ad7db75d6",
+    "log_sha256": "577a5d656b0bd61631319141f5a09e1fd8f6e4377167727e779a2d878b29a012",
+    "total": 58,
     "counts": {
-      "true": 16,
-      "false": 22
+      "true": 28,
+      "false": 30
     },
     "results": [
       {
-        "query": "event(Confirmed(x,v,p))@i && event(Csv36(x))@j ==> j > i",
+        "query": "event(Confirmed(x,v,p))@i && event(CsvCliff35(x))@j ==> j > i",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(CsvCliff35(x))@i && event(ExpiredErgo(x))@j ==> j > i",
         "verdict": "true",
         "expected": "true"
       },
@@ -48,7 +53,27 @@
         "expected": "true"
       },
       {
+        "query": "event(HonestAuthorized(D2,STATE_RECEIPT_V2,p,m)) && event(HonestAuthorized(D2,STATE_RECEIPT_V2,p,n)) ==> m = n",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(HonestAuthorized(D3,STATE_RECEIPT_V2,p,m)) && event(HonestAuthorized(D3,STATE_RECEIPT_V2,p,n)) ==> m = n",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
         "query": "event(AcceptedFinalState(p,m)) && event(AcceptedFinalState(p,n)) ==> m = n",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(AcceptedReceiptV2(p,vn,r8,ah,ablk,ppk,au)) ==> event(HonestProposalV2(p,vn,r8,ah,ablk,ppk,au))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(Quarantined(d)) ==> d = D1",
         "verdict": "true",
         "expected": "true"
       },
@@ -83,12 +108,17 @@
         "expected": "false"
       },
       {
+        "query": "not event(FalseAccuserQuarantined(D1))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
         "query": "event(Learned(x,t)) ==> event(Broadcast(x,t,q,s))",
         "verdict": "true",
         "expected": "true"
       },
       {
-        "query": "event(ValidClaim(x,v,p,f,h)) ==> event(Commitment(x,v,p))",
+        "query": "event(ValidClaim(x,v,p,f,h,cf)) ==> event(Commitment(x,v,p)) && cf = CONF_GE_1",
         "verdict": "true",
         "expected": "true"
       },
@@ -99,6 +129,16 @@
       },
       {
         "query": "event(SettledErgo(x,priority)) ==> event(Confirmed(x,v,p)) && event(Commitment(x,v,p))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(ExpiredErgo(x)) ==> event(CsvCliff35(x))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(AdaptorNonIdChecked(x,f,h,a)) ==> f ≠ ID_POINT && h ≠ ID_POINT && a ≠ ID_POINT && f ≠ h",
         "verdict": "true",
         "expected": "true"
       },
@@ -116,6 +156,21 @@
         "query": "event(ReverseLearned(x,t)) ==> event(ReverseBroadcast(x,t))",
         "verdict": "true",
         "expected": "true"
+      },
+      {
+        "query": "not event(FrostCandShareLeaked)",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not event(FrostCandObservedBy3rd(D2,h))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(FrostCandReplayBlocked(h))",
+        "verdict": "false",
+        "expected": "false"
       },
       {
         "query": "not event(ReversePaid(x))",
@@ -183,6 +238,16 @@
         "expected": "true"
       },
       {
+        "query": "event(BilateralCleared(n,nB,g,ppk,bx,by)) ==> n ≠ nB && g ≠ ppk && bx ≠ by && event(BillIssued(n,bx,ppk,v,ah)) && event(BillIssued(nB,by,g,f,ablk))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(PoolRegistered(n,bx,h)) ==> event(PoolFrozen(n)) && event(BillIssued(n,bx,h,v,ah))",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
         "query": "not event(CustomTrue)",
         "verdict": "false",
         "expected": "false"
@@ -226,6 +291,41 @@
         "query": "not event(Route(a9))",
         "verdict": "false",
         "expected": "false"
+      },
+      {
+        "query": "not event(BilateralCleared(n,nB,g,ppk,bx,by))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(PoolRegistered(n,bx,h))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(Stagger9360BridgeOk(n,STAGGER_9360,BANK_B_DEADLINE_M_PLUS_2160))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "event(V182Shuffled(i,bx,pd,pc,d_out,c_out)) ==> event(V182EndpointSigned(i,bx,pd)) && event(V182EndpointSigned(i,bx,pc)) && d_out ≠ ID_POINT && c_out ≠ ID_POINT && d_out ≠ c_out",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "event(V182Closed(bx,h1)) && event(V182Closed(bx,h2)) ==> h1 = h2",
+        "verdict": "true",
+        "expected": "true"
+      },
+      {
+        "query": "not event(V182Shuffled(i,bx,pd,pc,d_out,c_out))",
+        "verdict": "false",
+        "expected": "false"
+      },
+      {
+        "query": "not event(V182Closed(bx,h1))",
+        "verdict": "false",
+        "expected": "false"
       }
     ]
   },
@@ -233,41 +333,52 @@
     "version": "1.12.0",
     "model": "v100_protocols.spthy",
     "log": "tamarin_v100.log",
-    "model_sha256": "30ebfb970659ee31a069dd11bc53f27557d5d12153592d7c0be322db531e5e20",
+    "model_sha256": "2bb398d9e3e26533244695f017bb3a37c21e432c4b461dce73ca1ea5aa3228f1",
     "unbounded": true,
     "groups": {
       "FROST": {
-        "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --prove +RTS -N4 -RTS v100_protocols.spthy -D=FROST",
+        "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --prove +RTS -N4 -RTS v100_protocols.spthy -D=FROST",
         "exit_code": 0,
         "timed_out": false,
-        "wall_ns": 6940593100,
-        "wall_ms": 6940.5931,
-        "wall_seconds": 6.9405931,
+        "wall_ns": 25195459600,
+        "wall_ms": 25195.4596,
+        "wall_seconds": 25.1954596,
         "warnings": 0,
         "open_chain_warnings": 0,
-        "total": 6
+        "total": 12
       },
       "SWAPS": {
-        "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --prove +RTS -N4 -RTS v100_protocols.spthy -D=SWAPS",
+        "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --prove +RTS -N4 -RTS v100_protocols.spthy -D=SWAPS",
         "exit_code": 0,
         "timed_out": false,
-        "wall_ns": 6504443800,
-        "wall_ms": 6504.4438,
-        "wall_seconds": 6.5044438,
+        "wall_ns": 11564055400,
+        "wall_ms": 11564.0554,
+        "wall_seconds": 11.5640554,
         "warnings": 0,
         "open_chain_warnings": 0,
-        "total": 13
+        "total": 17
       },
       "VAULT": {
-        "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --prove +RTS -N4 -RTS v100_protocols.spthy -D=VAULT",
+        "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --prove +RTS -N4 -RTS v100_protocols.spthy -D=VAULT",
         "exit_code": 0,
         "timed_out": false,
-        "wall_ns": 5937523700,
-        "wall_ms": 5937.5237,
-        "wall_seconds": 5.9375237,
+        "wall_ns": 42020562100,
+        "wall_ms": 42020.5621,
+        "wall_seconds": 42.0205621,
         "warnings": 0,
         "open_chain_warnings": 0,
-        "total": 13
+        "total": 18
+      },
+      "V182": {
+        "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --prove +RTS -N4 -RTS v100_protocols.spthy -D=V182",
+        "exit_code": 0,
+        "timed_out": false,
+        "wall_ns": 1692353500,
+        "wall_ms": 1692.3535,
+        "wall_seconds": 1.6923535,
+        "warnings": 0,
+        "open_chain_warnings": 0,
+        "total": 5
       }
     },
     "results": [
@@ -280,10 +391,38 @@
       },
       {
         "group": "FROST",
+        "lemma": "identity_key_isolation",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 6
+      },
+      {
+        "group": "FROST",
         "lemma": "FROST_Unforgeability_Under_Single_Vendor_Disclosure",
         "kind": "all-traces",
         "verdict": "verified",
         "steps": 50
+      },
+      {
+        "group": "FROST",
+        "lemma": "Single_Domain_No_Conflicting_Receipt_On_Retry",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 20
+      },
+      {
+        "group": "FROST",
+        "lemma": "Receipt_V2_L1_Fields_Bound",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 36
+      },
+      {
+        "group": "FROST",
+        "lemma": "No_False_Quarantine_Of_Honest_Domain",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 16
       },
       {
         "group": "FROST",
@@ -294,10 +433,24 @@
       },
       {
         "group": "FROST",
+        "lemma": "retry_same_proposal_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 8
+      },
+      {
+        "group": "FROST",
+        "lemma": "false_accuser_quarantined_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 4
+      },
+      {
+        "group": "FROST",
         "lemma": "split_without_finality",
         "kind": "exists-trace",
         "verdict": "verified",
-        "steps": 36
+        "steps": 48
       },
       {
         "group": "FROST",
@@ -336,6 +489,20 @@
       },
       {
         "group": "SWAPS",
+        "lemma": "CrossChain_Timelock_Ordering",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 20
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "Adaptor_NonIdentity_R4_R5",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 2
+      },
+      {
+        "group": "SWAPS",
         "lemma": "Taproot_0x83_Adaptor_Atomicity",
         "kind": "all-traces",
         "verdict": "verified",
@@ -364,6 +531,20 @@
       },
       {
         "group": "SWAPS",
+        "lemma": "FrostCand_3rdReplica_Observe_No_Share_Extraction",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 4
+      },
+      {
+        "group": "SWAPS",
+        "lemma": "frost_cand_replay_blocked_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 5
+      },
+      {
+        "group": "SWAPS",
         "lemma": "reverse_extraction",
         "kind": "exists-trace",
         "verdict": "verified",
@@ -388,7 +569,7 @@
         "lemma": "both_refunds",
         "kind": "exists-trace",
         "verdict": "verified",
-        "steps": 6
+        "steps": 7
       },
       {
         "group": "SWAPS",
@@ -423,14 +604,14 @@
         "lemma": "R7_immutable_and_floor",
         "kind": "all-traces",
         "verdict": "verified",
-        "steps": 111
+        "steps": 143
       },
       {
         "group": "VAULT",
         "lemma": "V20_Sidecar_Dispatch_Integrity",
         "kind": "all-traces",
         "verdict": "verified",
-        "steps": 104
+        "steps": 112
       },
       {
         "group": "VAULT",
@@ -445,6 +626,34 @@
         "kind": "all-traces",
         "verdict": "verified",
         "steps": 6
+      },
+      {
+        "group": "VAULT",
+        "lemma": "No_Double_Clearing_Bill",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 54
+      },
+      {
+        "group": "VAULT",
+        "lemma": "No_Cross_Path_PairClear_Vs_PoolRegister",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 2
+      },
+      {
+        "group": "VAULT",
+        "lemma": "Bilateral_Pair_Clear_Distinct_Banks_And_Bills",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 5
+      },
+      {
+        "group": "VAULT",
+        "lemma": "Stagger_9360_PoolA_Precedes_BankB_Deadline",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 5
       },
       {
         "group": "VAULT",
@@ -465,14 +674,21 @@
         "lemma": "redeem_reachable",
         "kind": "exists-trace",
         "verdict": "verified",
-        "steps": 21
+        "steps": 22
       },
       {
         "group": "VAULT",
         "lemma": "clear_reachable",
         "kind": "exists-trace",
         "verdict": "verified",
-        "steps": 19
+        "steps": 42
+      },
+      {
+        "group": "VAULT",
+        "lemma": "pool_register_and_stagger9360_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 27
       },
       {
         "group": "VAULT",
@@ -494,16 +710,118 @@
         "kind": "exists-trace",
         "verdict": "verified",
         "steps": 8
+      },
+      {
+        "group": "V182",
+        "lemma": "V182_Key_Isolation",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 4
+      },
+      {
+        "group": "V182",
+        "lemma": "V182_Dual_Consent_And_NonIdentity_R4",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 9
+      },
+      {
+        "group": "V182",
+        "lemma": "V182_Single_Close_NonShadowing",
+        "kind": "all-traces",
+        "verdict": "verified",
+        "steps": 36
+      },
+      {
+        "group": "V182",
+        "lemma": "v182_shuffle_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 8
+      },
+      {
+        "group": "V182",
+        "lemma": "v182_close_reachable",
+        "kind": "exists-trace",
+        "verdict": "verified",
+        "steps": 5
       }
     ],
-    "wall_ns": 6941465900,
-    "wall_ms": 6941.4659,
-    "wall_seconds": 6.9414659,
-    "log_sha256": "b6888136e3c70896a075fa7aa36f0a9f10aec74dc26ce81cb823aed345519c5d",
-    "total": 32,
+    "source_audit": {
+      "wall_ns": 12488533200,
+      "wall_ms": 12488.5332,
+      "wall_seconds": 12.4885332,
+      "groups": {
+        "FROST": {
+          "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --precompute-only +RTS -N4 -RTS v100_protocols.spthy -D=FROST",
+          "exit_code": 0,
+          "timed_out": false,
+          "wall_ns": 4757912200,
+          "wall_ms": 4757.9122,
+          "wall_seconds": 4.7579122,
+          "warnings": 0,
+          "open_chain_warnings": 0,
+          "complete_cases": {
+            "raw": 23,
+            "refined": 23
+          },
+          "open_chains": 0
+        },
+        "SWAPS": {
+          "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --precompute-only +RTS -N4 -RTS v100_protocols.spthy -D=SWAPS",
+          "exit_code": 0,
+          "timed_out": false,
+          "wall_ns": 3473355200,
+          "wall_ms": 3473.3552,
+          "wall_seconds": 3.4733552,
+          "warnings": 0,
+          "open_chain_warnings": 0,
+          "complete_cases": {
+            "raw": 38,
+            "refined": 38
+          },
+          "open_chains": 0
+        },
+        "VAULT": {
+          "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --precompute-only +RTS -N4 -RTS v100_protocols.spthy -D=VAULT",
+          "exit_code": 0,
+          "timed_out": false,
+          "wall_ns": 12487486800,
+          "wall_ms": 12487.4868,
+          "wall_seconds": 12.4874868,
+          "warnings": 0,
+          "open_chain_warnings": 0,
+          "complete_cases": {
+            "raw": 35,
+            "refined": 35
+          },
+          "open_chains": 0
+        },
+        "V182": {
+          "command": "env GHCRTS=-A64m /usr/local/bin/tamarin-prover --derivcheck-timeout=30 --precompute-only +RTS -N4 -RTS v100_protocols.spthy -D=V182",
+          "exit_code": 0,
+          "timed_out": false,
+          "wall_ns": 1177215100,
+          "wall_ms": 1177.2151,
+          "wall_seconds": 1.1772151,
+          "warnings": 0,
+          "open_chain_warnings": 0,
+          "complete_cases": {
+            "raw": 15,
+            "refined": 15
+          },
+          "open_chains": 0
+        }
+      }
+    },
+    "wall_ns": 42024235900,
+    "wall_ms": 42024.2359,
+    "wall_seconds": 42.0242359,
+    "log_sha256": "c440aeefe2b3425e8a5b9d5855d6339e95d192df7d7ecdb3cea883c9eb605e08",
+    "total": 52,
     "counts": {
-      "all-traces": 15,
-      "exists-trace": 17
+      "all-traces": 29,
+      "exists-trace": 23
     },
     "open_chain_warnings": 0
   }

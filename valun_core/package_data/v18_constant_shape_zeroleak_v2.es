@@ -108,7 +108,8 @@
           })
           val fresh = hidden.indices.forall({ (a: Int) => hidden.indexOf(hidden(a),0) == a }) &&
             tags.indices.forall({ (a: Int) =>
-              tags.indexOf(tags(a),0) == a && decodePoint(tags(a)).getEncoded == tags(a)
+              val tg = tags(a)
+              tg(0) != 0.toByte && tags.indexOf(tg,0) == a && decodePoint(tg).getEncoded == tg
             }) &&
             marks.indices.forall({ (a: Int) => marks.indexOf(marks(a),0) == a })
           if (!fresh || picks.size != k || sum != negH) sigmaProp(false) else {

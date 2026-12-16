@@ -30,7 +30,7 @@ SIZES = {
 }
 V100_PHASE35_SIZES = {
     "v20_pair_clear.es": (1433, 1478),
-    "v18_constant_shape_zeroleak_v2.es": (1808, 2253),
+    "v18_constant_shape_zeroleak_v2.es": (1822, 2267),
     "v100_adaptor_lock.es": (475, 2044),
 }
 UNIT = 100_000

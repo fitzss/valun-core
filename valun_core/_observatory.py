@@ -209,7 +209,7 @@ function setTxLink(el,txId,label){
 def _adversarial_rejections(sc: dict[str, Any]) -> int:
     counts = [n for key, n in sc.items()
               if key.endswith("_adversarial_rejections") and type(n) is int and n >= 0]
-    return sum(counts) if counts else 5 + 7 + 62 + 37 + 110 + 87 + 100 + 45 + 167 + 48 + 47 + 34
+    return sum(counts) if counts else 5 + 7 + 62 + 37 + 110 + 87 + 100 + 45 + 167 + 48 + 49 + 35
 
 
 def observatory(status: dict[str, Any], card: Any) -> bytes:
@@ -252,7 +252,7 @@ def observatory(status: dict[str, Any], card: Any) -> bytes:
     version = str(status.get("version") or __version__)[:24]
     sc = status.get("smart_contracts", {})
     total_adv = _adversarial_rejections(sc)
-    total_vm = esc(str(sc.get("total_ergo6_vm_proofs", "1106/1106")))
+    total_vm = esc(str(sc.get("total_ergo6_vm_proofs", "1109/1109")))
 
     head = _page_head(
         "/",
@@ -747,7 +747,7 @@ def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
         "v03r_anti_omission_reserve": "V03R Reserve",
         "v03c_prepaid_channel": "V03C Channel",
     }
-    total_vm = str(sc.get("total_ergo6_vm_proofs", "1106/1106"))
+    total_vm = str(sc.get("total_ergo6_vm_proofs", "1109/1109"))
     total_adv = _adversarial_rejections(sc)
     tx_count = _confirmed_tx_count(bank_status)
 
@@ -1559,7 +1559,7 @@ def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     v15v = sc.get("v15_zk_solvency_vault", {})
     nums_h = str(sc.get("v15_nums_pedersen_h_hex") or "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53")
     v15_proofs = str(sc.get("v15_vm_proofs_passed", "155/155"))
-    total_vm = str(sc.get("total_ergo6_vm_proofs", "1106/1106"))
+    total_vm = str(sc.get("total_ergo6_vm_proofs", "1109/1109"))
     raw_tdx_digest = os.environ.get("VALUN_TDX_PINNED_DIGEST", "").strip()
     tdx_pinned_digest = raw_tdx_digest if re.fullmatch(r"sha256:[a-f0-9]{64}", raw_tdx_digest) else ""
     tx_count = _confirmed_tx_count(bank_status)

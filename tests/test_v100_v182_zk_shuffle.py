@@ -35,16 +35,16 @@ def test_bundle_and_tree(receipt):
     assert (
         hashlib.sha256(meta["source"].encode()).hexdigest()
         == receipt["source_sha256"]
-        == ("3cc1ca9f28e3b4c855f633daa631b5c11c90b5cab0d8a8f77173ee540aeb5a4f")
+        == ("a9cc009a0ba3300526de034dddaa63d1ec1651167c260a73c8f96bf902d0f7aa")
     )
     tree = bytes.fromhex(meta["ergo_tree_hex"])
-    assert len(tree) == receipt["ergo_tree_bytes"] == 1808
+    assert len(tree) == receipt["ergo_tree_bytes"] == 1822
     assert (
         blake2b256(tree).hex()
         == receipt["ergo_tree_blake2b256"]
-        == ("66c02bca15c07b1862eda6ff04feb6e377cbd46377e3d19825392f3b593a5369")
+        == ("d613aaaa34c80b4218607a473755e6b9b5a6d301fe14295ad6532168de66fa76")
     )
-    assert receipt["stress"]["full_box_bytes"] == receipt["worst_case_serialized_box_bytes"] == 2253
+    assert receipt["stress"]["full_box_bytes"] == receipt["worst_case_serialized_box_bytes"] == 2267
     assert receipt["worst_case_serialized_box_bytes"] <= receipt["limits"]["max_box_bytes"] == 4096
     assert receipt["stress"]["index"] == 32767 and receipt["stress"]["api_cost"] > 0
     assert receipt["compiler"] == "ergo-6.0.8.jar" and receipt["offline"]
@@ -56,9 +56,9 @@ def test_vm_reductions_and_close_branches(receipt):
     bad = receipt["action0_negative"]
     closes = receipt["action1"]
     rejected = {name for name, row in closes.items() if row.get("prover_rejected")}
-    assert len(bad) == receipt["action0_rejections"] >= 31
+    assert len(bad) == receipt["action0_rejections"] >= 35
     assert len(rejected) == receipt["action1_rejections"] >= 14
-    assert len(bad) + len(rejected) == receipt["adversarial_rejections"] >= 45
+    assert len(bad) + len(rejected) == receipt["adversarial_rejections"] >= 49
     assert (
         receipt["cases_passed"]
         == receipt["cases_total"]
@@ -88,6 +88,8 @@ def test_vm_reductions_and_close_branches(receipt):
         *(f"reused_R{i}" for i in (4, 5, 6, 8, 9)),
     } <= bad.keys()
     assert all(row["prover_rejected"] and row["api_cost"] > 0 for row in bad.values())
+    for name in ("identity_r4_out", "identity_r4_in"):
+        assert bad[name]["reduced_false"] and bad[name]["prover_rejected"]
     assert bad["duplicate_selector"]["reduced_false"] and not bad["digit4"]["reduced_false"]
     assert {
         "v2_early_creditor",
@@ -120,14 +122,14 @@ def check_signed(row, expected_size, sponsor_length):
 def test_jni_widest_sponsors_and_gate_controls(receipt):
     wire = receipt["jni_signed_wire"]
     assert wire["k4_control"]["all_inputs_verified"]
-    for key, size, n, sponsor in (("max_p2pk", 98035, 56, "p2pk"), ("max_threshold", 98124, 144, "2-of-3")):
+    for key, size, n, sponsor in (("max_p2pk", 98147, 56, "p2pk"), ("max_threshold", 98236, 144, "2-of-3")):
         row = wire[key]
         check_signed(row, size, n)
         assert row["sponsor"] == sponsor
         assert row["components"]["fee_candidate"] == 115
-        assert row["output_box_bytes"][:-1] == [2250] * 8
+        assert row["output_box_bytes"][:-1] == [2264] * 8
     assert wire["one_over_relay"]["transaction_bytes"] == CAP + 1
-    assert wire["one_over_relay"]["extra_extension_bytes"] == 181
+    assert wire["one_over_relay"]["extra_extension_bytes"] == wire["max_threshold"]["headroom"] + 1
     for key in ("one_over_relay", "unused_sponsor", "unused_bill", "unused_close_range"):
         row = wire[key]
         assert row["all_inputs_verified"] and row["stateful"] and not row["gate_accepted"]
@@ -150,10 +152,10 @@ def balances(edges):
 @pytest.mark.parametrize("k", range(2, 9))
 def test_padded_roll_and_signed_shape(k, receipt):
     row = receipt["jni_signed_wire"]["padded"][str(k)]
-    check_signed(row, 97847, 56)
+    check_signed(row, 97959, 56)
     assert row["real"] == k and row["covers"] == 8 - k
     assert row["distinct"] == [32, 64, 64] and row["net"]["before"] == row["net"]["after"]
-    assert row["output_box_bytes"][:-1] == [2227] * 8
+    assert row["output_box_bytes"][:-1] == [2241] * 8
     original = tuple(map(zk.Lot, real_cycle(k)))
     lots = zk.pad_cycle_to_k8(original, delta=1000)
     assert len(lots) == zk.V182_TARGET_K == 8
@@ -164,7 +166,7 @@ def test_padded_roll_and_signed_shape(k, receipt):
     assert len({x.edge.debtor for x in covers}) == min(k, 8 - k)
     for lot in covers:
         a, b, _ = lot.r9
-        assert lot.edge.amount >= 1000 and lot.masks[0] != lot.masks[1] and a != b
+        assert lot.edge.amount > 1000 and lot.masks[0] != lot.masks[1] and a != b
         assert a == fast_pedersen_commit(lot.edge.debtor, lot.masks[0])[0]
         assert b == fast_pedersen_commit(lot.edge.debtor, lot.masks[1])[0]
     roll = zk.build_roll_witness(lots, 1000)
@@ -178,6 +180,49 @@ def test_padded_roll_and_signed_shape(k, receipt):
     for i, slot in enumerate(roll.shuffle.slots):
         e = lots[i].edge
         assert roll.outputs[slot].edge == replace(e, amount=e.amount - 1000)
+
+
+@pytest.mark.parametrize("k", range(2, 8))
+def test_cover_residuals_net_to_zero_and_support_mature_claims(k, receipt):
+    delta = 1000
+    real = real_cycle(k)
+    positive = {e.amount - delta for e in real if e.amount > delta}
+    lots = zk.pad_cycle_to_k8(real, delta)
+    roll = zk.build_roll_witness(lots, delta)
+    covers = [(i, lot.edge) for i, lot in enumerate(lots) if lot.edge.debtor == lot.edge.creditor]
+    assert len(covers) == 8 - k
+    assert receipt["action1"]["v2_mature_creditor"]["proof_bytes"][0] == 6456
+    for i, edge in covers:
+        out = roll.outputs[roll.shuffle.slots[i]]
+        assert edge.amount > delta
+        assert out.edge == replace(edge, amount=edge.amount - delta)
+        assert out.edge.amount in positive and out.edge.amount > 0
+        assert balances([edge]) == balances([out.edge]) == {edge.debtor: 0}
+        # Action 1 proves the opening of R5 - H at the claim destination.
+        target = encode_point(_point_add(decode_point(out.r5), _point_neg(H_POINT)))
+        proof = zk.prove_quaternary_range64(out.edge.amount - 1, out.masks[3])
+        assert zk.verify_quaternary_range64(proof, commitment=target)
+
+
+@pytest.mark.parametrize("delta", [1000, MAX - 1])
+def test_fully_cancelled_cycle_has_bounded_positive_cover_slack(delta):
+    real = [replace(e, amount=delta) for e in real_cycle(2)]
+    lots = zk.pad_cycle_to_k8(real, delta)
+    roll = zk.build_roll_witness(lots, delta)
+    assert balances(real) == balances(x.edge for x in lots) == balances(x.edge for x in roll.outputs)
+    for i, lot in enumerate(lots):
+        residual = roll.outputs[roll.shuffle.slots[i]].edge.amount
+        if lot.edge.debtor == lot.edge.creditor:
+            assert 1 <= residual == lot.edge.amount - delta <= min(delta, MAX - delta)
+        else:
+            assert residual == 0
+
+
+def test_uint64_max_delta_requires_a_full_bucket():
+    with pytest.raises(ValueError, match="positive cover slack"):
+        zk.pad_cycle_to_k8([replace(e, amount=MAX) for e in real_cycle(7)], MAX)
+    full = tuple(zk.Lot(replace(e, amount=MAX)) for e in real_cycle(8))
+    assert zk.pad_cycle_to_k8(full, MAX) == full
 
 
 def test_bad_walk_and_amounts():

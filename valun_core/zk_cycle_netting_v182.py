@@ -42,7 +42,7 @@ V182_SHUFFLE_ENTROPY_BITS = math.log2(math.factorial(V182_TARGET_K))
 V182_MAX_MATURITY = 2_147_481_487
 V182_COVENANT_FILENAME = "v18_constant_shape_zeroleak_v2.es"
 V182_VM_PROOFS_FILENAME = "V182_ZK_SHUFFLE_VM_PROOFS.json"
-V182_TREE_HASH = "66c02bca15c07b1862eda6ff04feb6e377cbd46377e3d19825392f3b593a5369"
+V182_TREE_HASH = "d613aaaa34c80b4218607a473755e6b9b5a6d301fe14295ad6532168de66fa76"
 _U64 = 2**64 - 1
 _DOMAIN = b"valun/v18.2/range64/1"
 
@@ -261,20 +261,28 @@ def _check_walk(lots, delta):
 def pad_cycle_to_k8(cycle: Sequence[Lot | Obligation], delta: int) -> tuple[Lot, ...]:
     """Preserve existing openings. Splice self-edges immediately before real outflows.
 
-    New lots need authenticated issuance before spending. Their two ID masks
-    are independent, and their net contribution stays zero even at face=delta.
+    New lots need authenticated issuance before spending. Each self-edge
+    nets to zero but retains a positive residual for a mature creditor claim.
     """
     real = tuple(x if isinstance(x, Lot) else Lot(x) for x in cycle)
     k = len(real)
     if not 2 <= k <= V182_TARGET_K or len({lot.edge.debtor for lot in real}) != k:
         raise ValueError("expected 2..8 distinct real vertices")
     _check_walk(real, delta)
+    if k == V182_TARGET_K:
+        return real
+    if delta == _U64:
+        raise ValueError("no room for positive cover slack at uint64 maximum")
+    residuals = [lot.edge.amount - delta for lot in real if lot.edge.amount > delta]
+    # A fully cancelled cycle has no positive residuals to sample.
+    slack_limit = min(delta, _U64 - delta)
     count, extra = divmod(V182_TARGET_K - k, k)
     result = []
     for i, lot in enumerate(real):
         u = lot.edge.debtor
         for _ in range(count + int(i < extra)):
-            result.append(Lot(Obligation(u, u, delta, _scalar())))
+            slack = secrets.choice(residuals) if residuals else 1 + secrets.randbelow(slack_limit)
+            result.append(Lot(Obligation(u, u, delta + slack, _scalar())))
         result.append(lot)
     _check_walk(result, delta)
     return tuple(result)

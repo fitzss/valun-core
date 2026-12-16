@@ -598,12 +598,12 @@ def run_theorem() -> TheoremReport:
         ),
     )
 
-    # Seam B. The option pool opens after grace and deferral. Timing gives
-    # a deposit window only if the award arrives in time. Funding is separate.
+    # Seam B. Include settlement at the close of A's registration window.
+    # Prove B's full grace window before assuming a timely, funded deposit.
     ma, mb, delay = bv("maturityA maturityB awardDelay")
     clocks = [between(ma, 1, 2147474287), between(mb, 1, 2147474287)]
     opening, due = ma + 2160 + 5040, mb + 2160
-    ladder = clocks + [mb >= ma + 7200, between(delay, 0, 2159)]
+    ladder = clocks + [mb >= ma + 9360, between(delay, 0, 2160)]
     query(
         "bridge.stagger",
         ladder,
@@ -612,6 +612,11 @@ def run_theorem() -> TheoremReport:
             opening + delay < due,
             w(opening + delay) == w(ma) + 7200 + w(delay),
         ),
+    )
+    query(
+        "bridge.full_grace_window",
+        ladder + [ht == opening + delay],
+        z.And(opening + 2160 <= mb, ht <= mb, mb < due, due - ht >= 2160),
     )
     query("bridge.same_maturity_too_late", clocks + [ma == mb], opening - due == 5040)
     query(

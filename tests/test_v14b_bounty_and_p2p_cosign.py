@@ -125,8 +125,8 @@ def test_v14b_vm_proofs_and_manifest() -> None:
 
 def test_global_vm_ledger_totals() -> None:
     bundled = verify_bundled_contracts()
-    assert bundled["total_ergo6_vm_proofs_passed"] == "1106/1106"
-    assert bundled["total_adversarial_rejections"] == 749
+    assert bundled["total_ergo6_vm_proofs_passed"] == "1109/1109"
+    assert bundled["total_adversarial_rejections"] == 752
     assert bundled["v14b_bounty_vm_proofs_passed"] == "53/53"
     assert bundled["v14b_relay_tip_bounty_ergotree_bytes"] == 1166
 
@@ -266,5 +266,5 @@ def test_cli_p2p_batch_cosign_and_contracts_exit_zero(capsys: pytest.CaptureFixt
 
     assert cli_main(["contracts", "--json"]) == 0
     out_c = json.loads(capsys.readouterr().out)
-    assert out_c["total_ergo6_vm_proofs_passed"] == "1106/1106"
-    assert out_c["total_adversarial_rejections"] == 749
+    assert out_c["total_ergo6_vm_proofs_passed"] == "1109/1109"
+    assert out_c["total_adversarial_rejections"] == 752

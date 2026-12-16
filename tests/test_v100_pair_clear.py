@@ -198,9 +198,12 @@ def test_only_debtor_needs_residual_coverage():
 
 def test_seam_b_stagger_and_actual_liquidity():
     opening, option, _ = kernel.freeze_terms(M, M, 2)
-    assert option == 1 and opening - M == pair.V20_STAGGER_MIN_BLOCKS == 7200
-    assert pair.validate_maturity_ladder(M, opening)
-    for maturity in (M, M - 1, opening - 1, kernel.V20_MAX_MATURITY + 1, True):
+    assert option == 1 and opening == M + 7200
+    close = opening + kernel.V20_GRACE_BLOCKS
+    assert close - M == pair.V20_STAGGER_MIN_BLOCKS == 9360
+    assert pair.validate_maturity_ladder(M, M + 9360)
+    assert pair.validate_maturity_ladder(M, kernel.V20_MAX_MATURITY)
+    for maturity in (M, M - 1, opening - 1, M + 7200, M + 9359, kernel.V20_MAX_MATURITY + 1, True):
         with pytest.raises(ValueError):
             pair.validate_maturity_ladder(M, maturity)
     # A's option award is too late for same-maturity B. A bridge advance
@@ -225,10 +228,17 @@ def test_seam_b_stagger_and_actual_liquidity():
     ):
         with pytest.raises(ValueError):
             check(**{**bridge, **updates})
-    late = dict(bridge, maturity_b=opening, height=opening + 3, sponsor_value=659_555_870_000)
-    assert check(**late) == FLOOR + 1200 * E + late["sponsor_value"] - PAD
+    # Lane 4 settles at A's close, exactly when B's grace window begins.
+    late = dict(bridge, maturity_b=M + 9360, height=close, sponsor_value=659_555_870_000)
+    due = late["maturity_b"] + kernel.V20_GRACE_BLOCKS
+    assert due - close == 2160
+    expected = FLOOR + 1200 * E + late["sponsor_value"] - PAD
+    assert check(**late) == expected
+    assert check(**dict(late, height=due - 1)) == expected
     with pytest.raises(ValueError):
-        check(**dict(late, height=opening + 2160))
+        check(**dict(late, height=due))
+    with pytest.raises(ValueError):
+        check(**dict(late, maturity_b=opening))
 
 
 HOT_A, HOT_B = point(22), point(24)
@@ -460,6 +470,7 @@ assert len(checks) >= 60
 assert all(c.status == 'UNSAT' for c in checks), [(c.check_id, c.status) for c in checks if c.status != 'UNSAT']
 names = {c.check_id for c in checks}
 assert {'T5.pair.gross_non_recycling', 'T5.pair.zero_net_no_self', 'T5.bridge.stagger',
+        'T5.bridge.full_grace_window', 'T5.bridge.staggered_recovery',
         'T5.bridge.live_vault_topup', 'T5.bridge.short_one'} <= names
 """
     subprocess.run([*python, "-B", "-c", script], cwd=ROOT, timeout=240, check=True)

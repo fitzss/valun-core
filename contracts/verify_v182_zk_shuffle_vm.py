@@ -701,8 +701,11 @@ def fixture(tree, real=8, k=8, *, info=TYPICAL, height=1, broken="", **options):
                 amount -= 1
             if broken == "underflow":
                 amount = d - 1
+        debtor = pub(role(t, i, 0))
+        if i == 0 and broken == ("identity_r4_out" if t else "identity_r4_in"):
+            debtor = bytes(33)
         return dict(
-            R4=blob(b"".join(pub(role(t, i, r)) for r in range(2))),
+            R4=blob(debtor + pub(role(t, i, 1))),
             R5=point(commit(amount, lot.masks[3])),
             R6=blob(b"".join(digest(f"{label}/handle/{t}/{i}/{r}") for r in range(2))),
             R7=sigma_coll_long(info),
@@ -907,6 +910,7 @@ def net_check(meta):
     before = net([x + meta["delta"] for x in meta["residuals"]])
     assert before == after
     assert len({a for a, b in edges if a == b}) == min(real, k - real)
+    assert all(x > 0 for (a, b), x in zip(edges, meta["residuals"], strict=True) if a == b)
     return dict(before=before, after=after)
 
 
@@ -1025,6 +1029,8 @@ def negative_tests(signer, src, tree):
     deny("equal_dest_fresh_action0", fixture(tree, 2, broken="equal")[0])
     deny("k9_production", fixture(tree, 8, 9)[0])
     deny("k3_production", fixture(tree, 4, 3)[0])
+    deny("identity_r4_out", small(broken="identity_r4_out"))
+    deny("identity_r4_in", small(broken="identity_r4_in"))
     deny("duplicate_selector", small(broken="duplicate"))
     data = copy.deepcopy(ctx)
     ext_of(data, 0)["3"] = points([pub(999 + i) for i in range(4)])
@@ -1088,9 +1094,9 @@ def stress_box(tree, sample):
     bill = make_ergo_box(**kwargs)
     size = len(serialize_ergo_box(**kwargs))
     ctx = make_ergo_like_context(height=HIGH, boxes_to_spend=[bill], outputs=[bill])
-    probe = f"{{ sigmaProp(SELF.bytes.size == {size} && SELF.propositionBytes.size == 1808) }}"
+    probe = f"{{ sigmaProp(SELF.bytes.size == {size} && SELF.propositionBytes.size == 1822) }}"
     prop, cost = reduce_vm(probe, ctx, 0)
-    assert v.assert_sigma_prop_exact(prop, expect_trivial=True) and size == 2253
+    assert v.assert_sigma_prop_exact(prop, expect_trivial=True) and size == 2267
     return dict(full_box_bytes=size, index=32767, height=HIGH, api_cost=cost)
 
 
@@ -1098,7 +1104,7 @@ def verify(version, signer):
     src = SOURCE.read_text(encoding="ascii")
     meta = v.compile_script(src)
     del meta["p2s_address"]
-    assert meta["ergo_tree_blake2b256"] == V182_TREE_HASH and meta["ergo_tree_bytes"] == 1808
+    assert meta["ergo_tree_blake2b256"] == V182_TREE_HASH and meta["ergo_tree_bytes"] == 1822
     assert signer.limits["max_transaction_bytes"] == CAP
     tree = meta["ergo_tree_hex"]
     wide = dict(info=MAXIMUM, fee=FEE, height=HIGH)
@@ -1111,10 +1117,13 @@ def verify(version, signer):
         "k4_control": measure(signer, *fixture(tree, 4, 4)[0], "k4_control"),
         "padded": profile_padding(signer, tree),
     }
-    assert wire["max_p2pk"]["transaction_bytes"] == 98035
-    assert wire["max_threshold"]["transaction_bytes"] == 98124
-    assert wire["padded"]["8"]["transaction_bytes"] == 97847
-    for name, idx, n in (("one_over_relay", -1, 177), ("unused_sponsor", -1, 1), ("unused_bill", 1, 1)):
+    assert wire["max_p2pk"]["transaction_bytes"] == 98147 < CAP
+    assert wire["max_threshold"]["transaction_bytes"] == 98236 < CAP
+    assert wire["padded"]["8"]["transaction_bytes"] == 97959
+    # One key, one collection type byte and a one-byte length precede the payload.
+    over_payload = wire["max_threshold"]["headroom"] + 1 - 3
+    assert 0 < over_payload < 128
+    for name, idx, n in (("one_over_relay", -1, over_payload), ("unused_sponsor", -1, 1), ("unused_bill", 1, 1)):
         ctx = copy.deepcopy(high)
         ext_of(ctx, idx)["10"] = blob(bytes(n))
         wire[name] = measure(signer, ctx, keys, name, canonical=False)
@@ -1127,7 +1136,7 @@ def verify(version, signer):
     closes = branch_tests(signer, src, tree)
     rejected = negative_tests(signer, src, tree)
     bad_closes = sum(bool(row.get("prover_rejected")) for row in closes.values())
-    assert len(rejected) >= 31 and bad_closes >= 14
+    assert len(rejected) >= 35 and bad_closes >= 14
     # Count each signed canonical transaction or hostile reduction once.
     # Consensus-valid assembly rejections are reported separately.
     positive = 3 + len(wire["padded"]) + len(closes) - bad_closes

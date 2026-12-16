@@ -10,9 +10,13 @@ from __future__ import annotations
 import json
 import re
 import secrets
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from importlib.resources import files
+from threading import RLock
+from time import time_ns
+from typing import Protocol
 
 from . import ergo_sigma_prover as sigma
 from . import frost_threshold as frost
@@ -20,7 +24,7 @@ from . import taproot as btc
 from .cbor import blake2b256
 from .ergo_tx import sigma_coll_byte, sigma_group_element, vlq_encode
 from .frost_threshold import _mul
-from .schnorr import G, N, _point_add as add, decode_point, encode_point, hedged_nonce_scalar
+from .schnorr import G, N, _point_add as add, decode_point, encode_point, hedged_nonce_scalar, schnorr_sign
 
 V100_MAX_LOCKED_TOKENS = 31
 CSV_BLOCKS = 36
@@ -40,7 +44,7 @@ P2A_SCRIPT_PUBKEY = bytes.fromhex("51024e73")
 P2A_DUST_SATS = 240
 MAX_MONEY = 21_000_000 * 100_000_000
 SINGLE_ACP = b"\x83"
-TREE_DIGEST = "1c426a782a4803b83cf60b2a69c6f901d18050cce8fb4367a4ad03a6023ce743"
+TREE_DIGEST = "3dd272d93833a64a8254b930a5650299a9b4161883a5b25bce5ca15ee96250c7"
 
 
 class SlotAlignmentError(ValueError):
@@ -139,7 +143,7 @@ def load_v100_adaptor_lock_metadata() -> dict:
     compiled = receipt["compiled"]
     tree = bytes.fromhex(compiled["ergo_tree_hex"])
     _require(_sha(source.encode("ascii")).hex() == compiled["source_sha256"]
-             == "ae014ea7eee3f607b03a1937acda3440aafeedab567323f95553725c83e40b17"
+             == "0224e84fa4d6061e8c45d3bef10344c367b9f54b59f6cbad321d027d3ac8980d"
              and blake2b256(tree).hex() == compiled["ergo_tree_blake2b256"] == TREE_DIGEST
              and len(tree) == compiled["ergo_tree_bytes"] == 475
              and receipt["cases_passed"] == receipt["cases_total"] == len(receipt["cases"]) >= 25,
@@ -210,7 +214,9 @@ def btc_pre_verify(pub: bytes, msg: bytes, point: bytes, pre: bytes) -> bool:
         nonce = btc._lift_x(pre[:32])
         key, shift = btc._lift_x(pub), _point(point)
         e = btc._challenge(pre[:32], pub, msg)
-        return nonce != shift and add(_mul(z), shift) == add(nonce, _mul(e, key))
+        lhs = add(_mul(z), shift)
+        rhs = add(nonce, _mul(e, key))
+        return nonce != shift and lhs is not None and rhs is not None and lhs == rhs
     except ValueError:
         return False
 
@@ -328,48 +334,107 @@ def cand_extract(keys, msg: bytes, point: bytes, pre: bytes, proof: bytes) -> in
     return t
 
 
-@dataclass(frozen=True, slots=True)
+class FrostCandEndpoint(Protocol):
+    @property
+    def group(self) -> frost.Group: ...
+    @property
+    def id(self) -> int: ...
+    def commit(self, request: frost.Request) -> frost.Commitment: ...
+    def observe(self, request: frost.Request, row: frost.Commitment) -> None: ...
+    def respond(self, request: frost.Request, rows: frost.Rows) -> int: ...
+    def abort(self, request: frost.Request) -> None: ...
+
+
 class FrostCandSigner:
-    """One Phase 1 domain. Each signer must have a separate initialized journal."""
+    """One Phase 1 domain participating in shifted CAND pre-signing.
 
-    _share: frost.KeyShare = field(repr=False)
-    journal: frost.NonceJournal = field(repr=False)
+    Mirrors `frost_threshold.Signer`: hedged nonces, identity-signed Round-1 rows,
+    mandatory 3rd-replica observation, bounded pending RAM, thread lock, and abort wipe.
+    """
 
-    @property
-    def group(self) -> frost.Group:
-        return self._share.group
+    def __init__(self, share: frost.KeyShare, journal: frost.NonceJournal,
+                 identity_secret: int | bytes):
+        self.group, self.id = share.group, share.id
+        identity = (
+            _int(identity_secret, 1, N - 1)
+            if type(identity_secret) is int
+            else _scalar(identity_secret)
+        )
+        _require(encode_point(_mul(identity)) == self.group.context.roster[self.id - 1].identity_key,
+                 "wrong identity secret")
+        self._identity_secret = _be(identity)
+        self._share = share
+        self.journal = journal
+        self._pending: dict[bytes, tuple[frost.Request, frost.Commitment, int, int]] = {}
+        self._peers: dict[bytes, frost.Commitment] = {}
+        self._lock = RLock()
 
-    @property
-    def id(self) -> int:
-        return self._share.id
+    def __repr__(self) -> str:
+        return f"FrostCandSigner(id={self.id})"
 
-    def commit(self, request: frost.Request):
-        """Return a public row and a one-use local response function."""
+    def commit(self, request: frost.Request) -> frost.Commitment:
+        """Reserve/publish a hedged, identity-signed Round-1 commitment."""
         group, i = self.group, self.id
         request.validate(group)
         _require(request.profile == b"cand" and i in request.pair, "wrong CAND signer")
         _frost_statement(group, request)
         sid = request.sid(group)
-        self.journal.lock_parent(request.proposal)
-        d = hedged_nonce_scalar(_be(self._share.secret), group.verification_keys[i - 1], sid,
-                                domain=b"valun/v100/frost-cand/d/1", salt=request.salt)
-        b = hedged_nonce_scalar(_be(self._share.secret), group.verification_keys[i - 1], sid,
-                                domain=b"valun/v100/frost-cand/b/1", salt=request.salt)
-        row = frost.Commitment(i, encode_point(_mul(d)), encode_point(_mul(b)))
-        self.journal.reserve(sid, row)
-        self.journal.publish(sid, row)
+        with self._lock:
+            _require(len(self._pending) < frost.MAX_PENDING_SESSIONS, "pending session limit")
+            self.journal.lock_parent(request.proposal, profile=b"cand")
+            d = hedged_nonce_scalar(_be(self._share.secret), group.verification_keys[i - 1], sid,
+                                    domain=b"valun/v100/frost-cand/d/1", salt=request.salt)
+            b = hedged_nonce_scalar(_be(self._share.secret), group.verification_keys[i - 1], sid,
+                                    domain=b"valun/v100/frost-cand/b/1", salt=request.salt)
+            row = frost.Commitment(i, encode_point(_mul(d)), encode_point(_mul(b)))
+            digest = group.context.digest
+            sig = schnorr_sign(frost._row_message(digest, sid, row), self._identity_secret)
+            row = replace(row, signature=sig)
+            _require(frost._authenticated(group, sid, row), "invalid local commitment signature")
+            self.journal.reserve(sid, row)
+            self.journal.publish(sid, row, context=digest)
+            self._pending[sid] = (request, row, d, b)
+        return row
 
-        def respond(rows):
-            pos = request.pair.index(i)
-            _require(type(rows) is tuple and len(rows) == 2 and rows[pos] == row,
-                     "changed local commitment")
-            rho, _, challenge = _frost_round(group, request, rows)
-            self.journal.observe(rows[1 - pos])
-            self.journal.consume(sid, row, request.proposal)
-            weight = frost.lagrange(request.pair)[i]
-            return (d + rho[i] * b + _num(challenge) * weight * self._share.secret) % N
+    def observe(self, request: frost.Request, row: frost.Commitment) -> None:
+        """Record any peer commitment (including when acting as the 3rd non-signing replica)."""
+        group = self.group
+        request.validate(group)
+        _require(request.profile == b"cand", "wrong CAND profile")
+        _frost_statement(group, request)
+        sid = request.sid(group)
+        _require(frost._authenticated(group, sid, row), "invalid commitment signature")
+        _require(row.id != self.id and row.id in request.pair, "wrong peer")
+        with self._lock:
+            if self.id in request.pair:
+                _require(sid in self._pending and self._pending[sid][0] == request
+                         and sid not in self._peers, "unexpected peer broadcast")
+            self.journal.observe(sid, row, context=group.context.digest)
+            if self.id in request.pair:
+                self._peers[sid] = row
 
-        return row, respond
+    def abort(self, request: frost.Request) -> None:
+        with self._lock:
+            sid = request.sid(self.group)
+            self._pending.pop(sid, None)
+            self._peers.pop(sid, None)
+
+    def respond(self, request: frost.Request, rows: frost.Rows) -> int:
+        sid = request.sid(self.group)
+        with self._lock:
+            pending = self._pending.pop(sid, None)
+            peer = self._peers.pop(sid, None)
+        if pending is None:
+            raise ValueError("no live nonce")
+        original, row, d, b = pending
+        pos = original.pair.index(self.id)
+        _require(original == request and type(rows) is tuple and len(rows) == 2 and rows[pos] == row,
+                 "changed local commitment")
+        _require(peer == rows[1 - pos], "missing or changed peer commitment")
+        rho, _, challenge = _frost_round(self.group, original, rows)
+        self.journal.consume(sid, row, request.proposal)
+        weight = frost.lagrange(original.pair)[self.id]
+        return (d + rho[self.id] * b + _num(challenge) * weight * self._share.secret) % N
 
 
 _FROST_TAG = b"valun/v100/shifted-cand/"
@@ -392,37 +457,131 @@ def _frost_round(group, request, rows):
                                 request.message, request.aux, rows)
     nonces = [add(_point(r.hiding), _mul(rho[r.id], _point(r.binding))) for r in rows]
     raw = add(*nonces)
-    _require(all(rho.values()) and all(nonces) and raw is not None, "degenerate FROST nonce")
-    return rho, nonces, _cand_challenge(keys, request.message, add(raw, shift), sibling)
+    shifted = None if raw is None else add(raw, shift)
+    if not (all(rho.values()) and all(nonces) and raw is not None and shifted is not None):
+        raise frost.DegenerateNonceError("degenerate FROST nonce")
+    return rho, nonces, _cand_challenge(keys, request.message, shifted, sibling)
 
 
-def frost_cand_pre_sign(signers: tuple[FrostCandSigner, FrostCandSigner], proposal: frost.Proposal,
-                        msg: bytes, point: bytes, sibling_secret: bytes) -> bytes:
-    """Coordinate two shares of P0 and a local P1 without recovering P0's scalar."""
-    a, b = signers
-    group = a.group
-    _require(group == b.group, "foreign group")
-    pair = (a.id, b.id)
-    weights = frost.lagrange(pair)
-    x = _scalar(sibling_secret)
-    keys = group.key, encode_point(_mul(x))
-    salt = secrets.token_bytes(32)
-    statement = _FROST_TAG + _fixed(point, 33) + keys[1]
-    k = hedged_nonce_scalar(sibling_secret, keys[1], msg, domain=b"valun/v100/frost-sibling",
-                            salt=salt + statement + group.key + bytes(pair))
-    request = frost.Request(proposal, b"cand", msg, statement + encode_point(_mul(k)), salt, pair)
-    rows, responders = zip(*(signer.commit(request) for signer in signers))
-    _, nonces, challenge = _frost_round(group, request, rows)
-    e = _num(challenge)
-    total = 0
-    for i, nonce, respond in zip(pair, nonces, responders):
-        partial = _int(respond(rows), 1, N - 1)
-        vk = _point(group.verification_keys[i - 1])
-        _require(_mul(partial) == add(nonce, _mul(e * weights[i], vk)), "bad FROST partial")
-        total += partial
-    pre = challenge + _be(total % N) + _be((k + e * x) % N)
-    _require(cand_pre_verify(keys, msg, point, pre), "bad aggregate CAND pre-response")
-    return pre
+class FrostCandCoordinator:
+    """3-domain coordinator for shifted FROST CAND pre-signing with mandatory 3rd-replica observe."""
+
+    def __init__(self, endpoints: Sequence[FrostCandEndpoint]):
+        self._members = {s.id: s for s in endpoints}
+        _require(len(endpoints) == 3 and set(self._members) == set(frost.IDS), "incomplete signer roster")
+        self.group = self._members[1].group
+        _require(all(s.group == self.group for s in endpoints), "inconsistent DKG")
+        self._excluded: set[int] = set()
+        self._lock = RLock()
+
+    def quarantine(self, i: int) -> None:
+        _int(i, 1, 3)
+        with self._lock:
+            self._excluded.add(i)
+
+    @property
+    def quarantined(self) -> frozenset[int]:
+        with self._lock:
+            return frozenset(self._excluded)
+
+    def _commit(self, i: int, req: frost.Request) -> frost.Commitment:
+        try:
+            row = self._members[i].commit(req)
+        except (TimeoutError, frost.NonceReuse) as exc:
+            raise frost.DomainFault(i, "commitment unavailable or reused") from exc
+        if (type(row) is not frost.Commitment or row.id != i
+                or not frost._authenticated(self.group, req.sid(self.group), row)):
+            raise frost.DomainFault(i, "invalid commitment")
+        return row
+
+    def pre_sign(self, proposal: frost.Proposal, msg: bytes, point: bytes,
+                 sibling_secret: bytes, *, pair: frost.Pair = (1, 2)) -> bytes:
+        frost.lagrange(pair)
+        group = self.group
+        x = _scalar(sibling_secret)
+        keys = group.key, encode_point(_mul(x))
+        statement = _FROST_TAG + _fixed(point, 33) + keys[1]
+        for _ in range(256):
+            excluded = self.quarantined
+            healthy = [i for i in frost.IDS if i not in excluded]
+            _require(len(healthy) >= 2, "insufficient healthy domains")
+            active = pair if not excluded else (healthy[0], healthy[1])
+            salt = blake2b256(
+                b"valun/v100/cand-attempt/" + secrets.token_bytes(32)
+                + time_ns().to_bytes(8, "big") + next(frost._ATTEMPTS).to_bytes(8, "big")
+                + group.context.digest + group.key + bytes(active) + proposal.wire()
+            )
+            k = hedged_nonce_scalar(sibling_secret, keys[1], msg, domain=b"valun/v100/frost-sibling",
+                                    salt=salt + statement + group.key + bytes(active))
+            req = frost.Request(proposal, b"cand", msg, statement + encode_point(_mul(k)), salt, active)
+            req.validate(group)
+            try:
+                result = self._attempt(req, keys, point, x, k)
+            except frost.DomainFault as exc:
+                self.quarantine(exc.domain)
+                continue
+            finally:
+                for i in active:
+                    try:
+                        self._members[i].abort(req)
+                    except TimeoutError:
+                        self.quarantine(i)
+            if result is not None:
+                return result
+        raise ValueError("signing retry limit")
+
+    def _attempt(self, req: frost.Request, keys: tuple[bytes, bytes], point: bytes,
+                 x: int, k: int) -> bytes | None:
+        a, b = req.pair
+        rows = (self._commit(a, req), self._commit(b, req))
+        # Broadcast to EVERY healthy replica including the 3rd non-signing observer.
+        for row in rows:
+            for i, member in self._members.items():
+                if i == row.id or i in self.quarantined:
+                    continue
+                try:
+                    member.observe(req, row)
+                except frost.NonceReuse as exc:
+                    if (exc.proof is not None and frost.verify_replay_fraud_proof(self.group, exc.proof)
+                            and exc.proof.offender_id == row.id):
+                        raise frost.DomainFault(row.id, "peer detected replay") from exc
+                    raise frost.DomainFault(i, "unproven replay accusation") from exc
+                except TimeoutError as exc:
+                    raise frost.DomainFault(i, "observer timeout") from exc
+        _require(self.quarantined.isdisjoint(req.pair), "signer quarantined during session")
+        try:
+            _, nonces, challenge = _frost_round(self.group, req, rows)
+        except frost.DegenerateNonceError:
+            return None
+        e = _num(challenge)
+        weights = frost.lagrange(req.pair)
+        total = 0
+        for i, nonce in zip(req.pair, nonces):
+            try:
+                partial = self._members[i].respond(req, rows)
+            except TimeoutError as exc:
+                raise frost.DomainFault(i, "response timeout") from exc
+            if type(partial) is not int or not 1 <= partial < N:
+                raise frost.DomainFault(i, "invalid FROST partial")
+            vk = _point(self.group.verification_keys[i - 1])
+            if _mul(partial) != add(nonce, _mul(e * weights[i], vk)):
+                raise frost.DomainFault(i, "bad FROST partial")
+            total += partial
+        pre_z0 = total % N
+        pre_z1 = (k + e * x) % N
+        if pre_z0 == 0 or pre_z1 == 0:
+            return None
+        pre = challenge + _be(pre_z0) + _be(pre_z1)
+        _require(cand_pre_verify(keys, req.message, point, pre), "bad aggregate CAND pre-response")
+        return pre
+
+
+def frost_cand_pre_sign(signers: Sequence[FrostCandEndpoint] | FrostCandCoordinator,
+                        proposal: frost.Proposal, msg: bytes, point: bytes,
+                        sibling_secret: bytes, *, pair: frost.Pair = (1, 2)) -> bytes:
+    """Coordinate a full 3-domain FROST roster for P0 and local P1 without recovering P0's scalar."""
+    coord = signers if isinstance(signers, FrostCandCoordinator) else FrostCandCoordinator(signers)
+    return coord.pre_sign(proposal, msg, point, sibling_secret, pair=pair)
 
 
 def csv_mempool_eligible_height(funding_height: int) -> int:

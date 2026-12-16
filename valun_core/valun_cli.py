@@ -9,7 +9,7 @@ Subcommands:
   valun node card --url <URL>      Fetch & cryptographically verify a peer's signed PeerCard.
   valun mcp [--db <PATH>]          Run the canonical 6-tool `valun-bank/1` stdio MCP server.
   valun verify [--json]            Check Ergo, Bitcoin SPV and V18 cycle netting offline.
-  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 1,106 VM records,
+  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 1,109 VM records,
                                    and side-by-side upstream `basis.es` vs Valun `V03R` proof.
   valun audit <DB_PATH>            Read-only forensic audit of a node's SQLite WAL ledger.
   valun manifest                   Display denomination staging status (USE disabled by default).
@@ -371,9 +371,9 @@ def run_live_demo() -> dict[str, Any]:
 
 # SHA-256 of the 27 binary ErgoTree SHA-256 digests, in filename order.
 # Pin the compiled set independently of the manifest shipped beside the sources.
-_COMPILED_TREES_SHA256 = "7fe7c301306f8f6e87285361c5f48859656fe75b745b76d97a982b82f4ac64d1"
+_COMPILED_TREES_SHA256 = "7dfc5603414fb7576106c2953268f17b8d8d2df3fc2d34443c784fbced5c01ac"
 # Compact, key-sorted JSON of the reference VM reports in _VM_SUITES order.
-_VM_LEDGER_SHA256 = "97417f4424a7f719130d3930ff99e5642f15163dc096662018a97b05e920f8ca"
+_VM_LEDGER_SHA256 = "0b6a49af85f2e5bc53e66e185b986083a228879dd37d49b99efdf7e0bcdd7b47"
 _TAPROOT_TXID = "8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41"
 _V14B_MAINNET_TXID = "bac88f554103b9209f3d6c8c1d3ffd1b41dfa8544aaa2b120fae964f42a63c0b"
 _MAX_PROPOSITION_BYTES = 4096
@@ -477,8 +477,8 @@ _VM_SUITES = (
     ),
     ("v20_microkernel", "V20_MICROKERNEL_VM_PROOFS.json", "cases", "sigma_result", 253, 167, ()),
     ("v20_pair_clear", "V20_PAIR_CLEAR_VM_PROOFS.json", "cases", "sigma_result", 55, 48, ()),
-    ("v182_zk_shuffle", "V182_ZK_SHUFFLE_VM_PROOFS.json", None, None, 63, 47, ()),
-    ("v100_adaptor_lock", "V100_ADAPTOR_LOCK_VM_PROOFS.json", "cases", "result", 39, 34, ()),
+    ("v182_zk_shuffle", "V182_ZK_SHUFFLE_VM_PROOFS.json", None, None, 65, 49, ()),
+    ("v100_adaptor_lock", "V100_ADAPTOR_LOCK_VM_PROOFS.json", "cases", "result", 40, 35, ()),
 )
 
 _V18_GATED_SIG_CASES = frozenset({
@@ -681,7 +681,7 @@ def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
             results[f"{key}_vm_proofs_passed"] = f"{suite_total}/{suite_total}"
             results[f"{key}_adversarial_rejections"] = suite_rejected
 
-    if total != 1106 or hostile != {"script_false": 726, "gated_sig": 22, "parse_error": 1}:
+    if total != 1109 or hostile != {"script_false": 729, "gated_sig": 22, "parse_error": 1}:
         raise ValueError("unexpected Ergo VM ledger totals")
     # Bind the full transcripts, including positive results and costs. Ignore
     # OS-specific newlines and whitespace in packaged copies of the reports.
@@ -2463,7 +2463,7 @@ def main(argv: list[str] | None = None) -> int:
     p_priv_cn.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_cn.set_defaults(func=_cmd_privacy)
 
-    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 1,106/1,106 VM proofs")
+    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 1,109/1,109 VM proofs")
     p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")
     p_contracts.set_defaults(func=_cmd_contracts)
 

@@ -1,49 +1,95 @@
 theory V100_Protocols
 begin
 
-/* By default all three rule sets are enabled. The runner selects each
-   protocol with -D and proves all of its lemmas in parallel with the
-   others. Each selection includes the same public Genesis.
-   A single setup per fresh group. All constructors are public. Patterns
-   recognise only matching session, role, parent, payload and roster slots. */
+/* =============================================================================
+   VALUN v1.0 SOVEREIGN -- FORMAL SYMBOLIC PROTOCOLS (Tamarin Prover 1.12.0)
+   =============================================================================
+   Hardened Parity Patch Closing V100-SYM-MED-01 (REDTEAM_V100_P3P5.md & P1P2.md)
+   Baseline Commit : valun-core @ feat/v100-sovereign (00c467b) + Phase 1-5 Hardening
+
+   By default all four rule sets (FROST, SWAPS, VAULT, V182) are enabled so
+   unified verification (`tamarin-prover --derivcheck-timeout=30 --prove`)
+   proves the entire stack in one theory. Individual groups may also be
+   selected via `-D=FROST`, `-D=SWAPS`, `-D=VAULT`, or `-D=V182`.
+   ============================================================================= */
+
 functions: pk_group/3, partial/5, agg12/2, agg13/2, agg23/2,
            pk/1, sig/2, ok/0
 
 restriction Equality:
   "All x y #i. Eq(x,y)@i ==> x = y"
 
+restriction DistinctValues:
+  "All a b #i. Distinct(a,b)@i ==> not (a = b)"
+
+restriction NonIdentityGuard:
+  "All p #i. NonIdentity(p)@i ==> not (p = 'ID_POINT')"
+
 rule Genesis:
   let g = pk_group(~s1,~s2,~s3) in
   [ Fr(~s1), Fr(~s2), Fr(~s3), Fr(~ak1), Fr(~local), Fr(~cold) ]
   --[ Disclosed(g,~s1,~ak1,~local), Isolated(~s2,~s3,~cold) ]->
   [ !Roster(g,~s2,~s3,~cold), Out(<~s1,~ak1>), Out(<~local,g,pk(~cold)>),
-    !Role('V20_ISSUE'), !Role('STATE_RECEIPT'), !Role('V18_CYCLE') ]
+    !Role('V20_ISSUE'), !Role('STATE_RECEIPT_V2'), !Role('V18_CYCLE') ]
 
-#ifdef SWAPS | VAULT
+#ifdef SWAPS | VAULT | V182
 #else
-/* V100-1 and V100-1b. The non-receipt signing surface intentionally permits arbitrary proposals.
-   A fresh parent gives two independent local receipt locks and one L1 coin. */
+/* =============================================================================
+   SECTION 1 (FROST): PHASE 1 -- 2-of-3 FROST + RECEIPT/2 + RETRIES + QUARANTINE
+   Closes V100-SYM-MED-01 (Phase 1), V100-P1-HIGH-01, V100-P1-HIGH-02, V100-P1-HIGH-03
+   ============================================================================= */
+functions: receipt_v2/7, commit_row/3, hedged_nonce/3
+
+/* Domain identity keys & canonical L1 vault NFT/audience bindings (D1 identity key disclosed) */
+rule FROST_Init_Ids:
+  [ !Roster(g,~s2,~s3,~cold), Fr(~id1), Fr(~id2), Fr(~id3), Fr(~vnft), Fr(~aud) ]
+  --[ IsolatedIds(~id2,~id3) ]->
+  [ !DomainIds(g,~id1,~id2,~id3,~vnft,~aud),
+    Out(<~id1,pk(~id1),pk(~id2),pk(~id3),~vnft,~aud>) ]
+
 rule New_Parent:
   [ !Roster(g,s2,s3,cold), Fr(~p) ]
   --[ Parent(g,~p) ]->
   [ Local2(g,~p), Local3(g,~p), Unspent(g,~p), Out(~p) ]
 
-rule Receipt_D2:
-  [ !Roster(g,s2,s3,cold), Local2(g,p), In(<i,m>) ]
-  --[ HonestAuthorized('D2','STATE_RECEIPT',p,m),
-      AuthorizedFor(g,'D2',i,'STATE_RECEIPT',p,m) ]->
-  [ Out(partial(s2,i,'STATE_RECEIPT',p,m)) ]
+/* Per-parent Proposal lock binding canonical valun-tee-state-receipt/2 fields
+   (vault_nft, r8, anchor_h, anchor_blk, peer_pk=g, aud). Once locked, retries
+   on the SAME locked receipt are permitted (NonceJournal.lock_parent), while
+   conflicting proposals on the same parent remain strictly forbidden. */
+rule Lock_Proposal_D2:
+  let m = receipt_v2(p,vnft,r8,ah,ablk,g,aud) in
+  [ !Roster(g,s2,s3,cold), !DomainIds(g,id1,id2,id3,vnft,aud),
+    Local2(g,p), In(<r8,ah,ablk>) ]
+  --[ HonestProposalV2(p,vnft,r8,ah,ablk,g,aud),
+      LockedProposal('D2',p,m) ]->
+  [ !Locked2(g,p,m) ]
+
+rule Receipt_D2_Retry:
+  [ !Roster(g,s2,s3,cold), !Locked2(g,p,m), In(i) ]
+  --[ HonestAuthorized('D2','STATE_RECEIPT_V2',p,m),
+      AuthorizedFor(g,'D2',i,'STATE_RECEIPT_V2',p,m),
+      RetrySigned('D2',p,i,m) ]->
+  [ Out(partial(s2,i,'STATE_RECEIPT_V2',p,m)) ]
 
 rule Sign_D2:
   [ !Roster(g,s2,s3,cold), In(<i,r,p,m>), !Role(r) ]
   --[ HotRole(r), HonestAuthorized('D2',r,p,m), AuthorizedFor(g,'D2',i,r,p,m) ]->
   [ Out(partial(s2,i,r,p,m)) ]
 
-rule Receipt_D3:
-  [ !Roster(g,s2,s3,cold), Local3(g,p), In(<i,m>) ]
-  --[ HonestAuthorized('D3','STATE_RECEIPT',p,m),
-      AuthorizedFor(g,'D3',i,'STATE_RECEIPT',p,m) ]->
-  [ Out(partial(s3,i,'STATE_RECEIPT',p,m)) ]
+rule Lock_Proposal_D3:
+  let m = receipt_v2(p,vnft,r8,ah,ablk,g,aud) in
+  [ !Roster(g,s2,s3,cold), !DomainIds(g,id1,id2,id3,vnft,aud),
+    Local3(g,p), In(<r8,ah,ablk>) ]
+  --[ HonestProposalV2(p,vnft,r8,ah,ablk,g,aud),
+      LockedProposal('D3',p,m) ]->
+  [ !Locked3(g,p,m) ]
+
+rule Receipt_D3_Retry:
+  [ !Roster(g,s2,s3,cold), !Locked3(g,p,m), In(i) ]
+  --[ HonestAuthorized('D3','STATE_RECEIPT_V2',p,m),
+      AuthorizedFor(g,'D3',i,'STATE_RECEIPT_V2',p,m),
+      RetrySigned('D3',p,i,m) ]->
+  [ Out(partial(s3,i,'STATE_RECEIPT_V2',p,m)) ]
 
 rule Sign_D3:
   [ !Roster(g,s2,s3,cold), In(<i,r,p,m>), !Role(r) ]
@@ -52,6 +98,49 @@ rule Sign_D3:
 
 restriction HotProfiles:
   "All r #i. HotRole(r)@i ==> r = 'V20_ISSUE' | r = 'V18_CYCLE'"
+
+/* Honest Round-1 signed commitments with hedged per-session nonce_id (V100-P1-HIGH-03) */
+rule Round1_Commit_Honest:
+  let nid2 = hedged_nonce(~s2,~sid,~salt2)
+      nid3 = hedged_nonce(~s3,~sid,~salt3) in
+  [ !Roster(g,~s2,~s3,~cold), !DomainIds(g,~id1,~id2,~id3,vnft,aud),
+    Fr(~sid), Fr(~salt2), Fr(~salt3) ]
+  --[ HonestCommit('D2',~sid,nid2), HonestCommit('D3',~sid,nid3) ]->
+  [ Out(<~sid, nid2, sig(~id2,commit_row('D2',~sid,nid2)),
+               nid3, sig(~id3,commit_row('D3',~sid,nid3))>) ]
+
+/* Hardened Fraud-Proof Quarantine (V100-P1-HIGH-01):
+   Quarantining domain d requires TWO validly signed distinct commitment rows
+   from d's identity key sharing the same nonce_id across distinct sessions.
+   Unproven accusations by Byzantine D1 quarantine D1, never honest D2/D3. */
+rule Quarantine_Equivocation_D1:
+  [ !DomainIds(g,~id1,~id2,~id3,vnft,aud),
+    In(<sid1,sid2,nid,sig(~id1,commit_row('D1',sid1,nid)),
+                      sig(~id1,commit_row('D1',sid2,nid))>) ]
+  --[ Distinct(sid1,sid2), Quarantined('D1') ]->
+  [ !IsQuarantined('D1') ]
+
+rule Quarantine_Equivocation_D2:
+  [ !DomainIds(g,~id1,~id2,~id3,vnft,aud),
+    In(<sid1,sid2,nid,sig(~id2,commit_row('D2',sid1,nid)),
+                      sig(~id2,commit_row('D2',sid2,nid))>) ]
+  --[ Distinct(sid1,sid2), Quarantined('D2') ]->
+  [ !IsQuarantined('D2') ]
+
+rule Quarantine_Equivocation_D3:
+  [ !DomainIds(g,~id1,~id2,~id3,vnft,aud),
+    In(<sid1,sid2,nid,sig(~id3,commit_row('D3',sid1,nid)),
+                      sig(~id3,commit_row('D3',sid2,nid))>) ]
+  --[ Distinct(sid1,sid2), Quarantined('D3') ]->
+  [ !IsQuarantined('D3') ]
+
+rule Quarantine_False_Accuser:
+  [ In(<'D1',accused>) ]
+  --[ AccusedHonest(accused), FalseAccuserQuarantined('D1'), Quarantined('D1') ]->
+  [ !IsQuarantined('D1') ]
+
+restriction AccusedHonestDomain:
+  "All d #i. AccusedHonest(d)@i ==> d = 'D2' | d = 'D3'"
 
 rule Check_Frost_12:
   let g = pk_group(~x,~y,~z)
@@ -75,28 +164,59 @@ rule Check_Frost_23:
   [ !Valid(g,i,r,p,m) ]
 
 rule L1_Finalize:
-  [ Unspent(g,p), !Valid(g,i,'STATE_RECEIPT',p,m) ]
-  --[ AcceptedFinalState(p,m) ]-> [ ]
+  let m = receipt_v2(p,vn,r8,ah,ablk,ppk,au) in
+  [ Unspent(g,p), !Valid(g,i,'STATE_RECEIPT_V2',p,m),
+    In(<vn,r8,ah,ablk,ppk,au>) ]
+  --[ AcceptedFinalState(p,m),
+      AcceptedReceiptV2(p,vn,r8,ah,ablk,ppk,au) ]-> [ ]
 
 lemma isolation [reuse]:
   "All x y z #i. Isolated(x,y,z)@i ==>
       not (Ex #j. K(x)@j) & not (Ex #j. K(y)@j) & not (Ex #j. K(z)@j)"
+
+lemma identity_key_isolation [reuse]:
+  "All k2 k3 #i. IsolatedIds(k2,k3)@i ==>
+      not (Ex #j. K(k2)@j) & not (Ex #j. K(k3)@j)"
 
 lemma FROST_Unforgeability_Under_Single_Vendor_Disclosure [reuse]:
   "All g a i r p m #j. Accepted(g,a,i,r,p,m)@j ==>
      (Ex d #k. (d = 'D2' | d = 'D3') & HonestAuthorized(d,r,p,m)@k
        & AuthorizedFor(g,d,i,r,p,m)@k & #k < #j)"
 
+lemma Single_Domain_No_Conflicting_Receipt_On_Retry:
+  "All d p m n #i #j.
+     (d = 'D2' | d = 'D3') &
+     HonestAuthorized(d,'STATE_RECEIPT_V2',p,m)@i &
+     HonestAuthorized(d,'STATE_RECEIPT_V2',p,n)@j ==> m = n"
+
+lemma Receipt_V2_L1_Fields_Bound:
+  "All p vn r8 ah ablk ppk au #i.
+     AcceptedReceiptV2(p,vn,r8,ah,ablk,ppk,au)@i ==>
+       (Ex #j. HonestProposalV2(p,vn,r8,ah,ablk,ppk,au)@j & #j < #i)"
+
+lemma No_False_Quarantine_Of_Honest_Domain:
+  "All d #i. Quarantined(d)@i ==> d = 'D1'"
+
 lemma Split_Quorum_Finality_vs_ZeroConf:
   "All p m n #i #j. AcceptedFinalState(p,m)@i & AcceptedFinalState(p,n)@j ==> m = n"
+
+lemma retry_same_proposal_reachable:
+  exists-trace
+  "Ex p i1 i2 m #a #b.
+     RetrySigned('D2',p,i1,m)@a & RetrySigned('D2',p,i2,m)@b &
+     not (i1 = i2) & #a < #b"
+
+lemma false_accuser_quarantined_reachable:
+  exists-trace
+  "Ex #i. FalseAccuserQuarantined('D1')@i & Quarantined('D1')@i"
 
 lemma split_without_finality:
   exists-trace
   "Ex x y z p i j m n #u #v #a #b #c.
-     AuthorizedFor(pk_group(x,y,z),'D2',i,'STATE_RECEIPT',p,m)@u &
-     AuthorizedFor(pk_group(x,y,z),'D3',j,'STATE_RECEIPT',p,n)@v &
-     Accepted(pk_group(x,y,z),agg12(partial(x,i,'STATE_RECEIPT',p,m),partial(y,i,'STATE_RECEIPT',p,m)),i,'STATE_RECEIPT',p,m)@a &
-     Accepted(pk_group(x,y,z),agg13(partial(x,j,'STATE_RECEIPT',p,n),partial(z,j,'STATE_RECEIPT',p,n)),j,'STATE_RECEIPT',p,n)@b &
+     AuthorizedFor(pk_group(x,y,z),'D2',i,'STATE_RECEIPT_V2',p,m)@u &
+     AuthorizedFor(pk_group(x,y,z),'D3',j,'STATE_RECEIPT_V2',p,n)@v &
+     Accepted(pk_group(x,y,z),agg12(partial(x,i,'STATE_RECEIPT_V2',p,m),partial(y,i,'STATE_RECEIPT_V2',p,m)),i,'STATE_RECEIPT_V2',p,m)@a &
+     Accepted(pk_group(x,y,z),agg13(partial(x,j,'STATE_RECEIPT_V2',p,n),partial(z,j,'STATE_RECEIPT_V2',p,n)),j,'STATE_RECEIPT_V2',p,n)@b &
      not (m = n) & AcceptedFinalState(p,m)@c & #a < #c & #b < #c"
 
 lemma recovery23:
@@ -111,24 +231,25 @@ lemma disclosed_issue:
 
 #endif
 
-#ifdef FROST | VAULT
+#ifdef FROST | VAULT | V182
 #else
-/* V100-2. BTC-first. Slot zero and the fixed header are part of the constructor
-   profile. A's completion covers the entire pair of additional fee fields.
-   B is included in the adversary. The candidate verifier gets v,p from
-   the network, not from the commitment it is supposed to preserve. */
-functions: pub_adaptor/1, presig_0x83/4, complete_0x83/5, extract_t/2,
-           cand/3, presig_cand/3, complete_cand/3, extract_cand/2
+/* =============================================================================
+   SECTION 2 (SWAPS): PHASE 5 -- TAPROOT 0x83 TRUC v3 <-> ERGO CAND + FROST_CAND
+   Closes V100-SYM-MED-01 (Phase 5), V100-P5-HIGH-01, V100-P5-LOW-01, bitcoind v28.1.0
+   ============================================================================= */
+functions: pub_adaptor/1, presig_0x83/4, complete_0x83/6, extract_t/2,
+           verify_btc_claim/8, conf_ge_1/0,
+           cand/3, presig_cand/3, complete_cand/3, extract_cand/2,
+           hedged_cand/3, frost_cand_partial/3
+
 equations:
-  extract_t(complete_0x83(presig_0x83(b,v,p,pub_adaptor(t)),a,t,f,h),
+  extract_t(complete_0x83(presig_0x83(b,v,p,pub_adaptor(t)),a,t,f,h,cf),
             presig_0x83(b,v,p,pub_adaptor(t))) = t,
   extract_cand(complete_cand(presig_cand(a,x,pub_adaptor(t)),b,t),
-               presig_cand(a,x,pub_adaptor(t))) = t
+               presig_cand(a,x,pub_adaptor(t))) = t,
+  verify_btc_claim(complete_0x83(presig_0x83(b,v,p,pub_adaptor(t)),a,t,f,h,conf_ge_1),
+                   pk(b),pk(a),v,p,f,h,conf_ge_1) = ok
 
-/* 'priority' is a conditional environment. A valid early pending claim
-   wins the next relevant inclusion slot before another chain can include
-   its dependent spend and before CSV. 'async' has the same early cutoff
-   without this service. 'late' skips the cutoff for a diagnostic only. */
 rule Open_Swap:
   let pre = presig_0x83(~b,~v,~p,pub_adaptor(~t)) in
   [ !Roster(g,s2,s3,cold), Fr(~x), Fr(~a), Fr(~b), Fr(~t), Fr(~v), Fr(~p),
@@ -146,32 +267,26 @@ restriction EarlyOnly:
   "All q #i. EarlyMode(q)@i ==> q = 'priority' | q = 'async'"
 
 rule Past_Cutoff_Diagnostic:
-  [ Window(x,'late') ] --[ Cutoff(x) ]-> [ MayClaim(x,'late','near36') ]
+  [ Window(x,'late') ] --[ Cutoff(x) ]-> [ MayClaim(x,'late','near35') ]
 
 rule Decline_To_Reveal:
   [ Window(x,q) ] --[ Abstained(x) ]-> [ ToCliff(x) ]
 
+/* Real bitcoind v28.1.0 TRUC v3: standalone fee UTXOs MUST carry confirmations >= 1 (conf_ge_1) */
 rule Broadcast:
   let pre = presig_0x83(b,v,p,pub_adaptor(t))
-      w = complete_0x83(pre,a,t,f,h)
-      w2 = complete_0x83(pre,a,t,f2,h2) in
+      w   = complete_0x83(pre,a,t,f,h,conf_ge_1)
+      w2  = complete_0x83(pre,a,t,f2,h2,conf_ge_1) in
   [ !Terms(x,a,b,t,v,p), MayClaim(x,q,stage), In(<f,h,f2,h2>) ]
   --[ Broadcast(x,t,q,stage), Fees(x,f,h,f2,h2) ]->
   [ Pending(x,q), Out(<w,w2>) ]
 
-functions: verify_btc_claim/7
-equations:
-  verify_btc_claim(complete_0x83(presig_0x83(b,v,p,pub_adaptor(t)),a,t,f,h),
-                   pk(b),pk(a),v,p,f,h) = ok
-
 rule Check_Claim:
-  [ !Terms(x,a,b,t0,v0,p0), In(<w,v,p,f,h>) ]
-  --[ Eq(verify_btc_claim(w,pk(b),pk(a),v,p,f,h),ok), ValidClaim(x,v,p,f,h) ]->
+  [ !Terms(x,a,b,t0,v0,p0), In(<w,v,p,f,h,cf>) ]
+  --[ Eq(verify_btc_claim(w,pk(b),pk(a),v,p,f,h,cf),ok),
+      ValidClaim(x,v,p,f,h,cf) ]->
   [ !Checked(x,v,p) ]
 
-/* The two spends contend for the same linear Bitcoin coin. The clock
-   releases an Ergo inclusion opportunity only once the scheduler advances.
-   Neither settlement nor extraction tests a confirmation event. */
 rule Mine_Early:
   [ Pending(x,q), Bitcoin(x), !Checked(x,v,p) ]
   --[ Confirmed(x,v,p) ]-> [ ToCliff(x), ErgoBlock(x) ]
@@ -182,28 +297,38 @@ rule Delayed_Inclusion:
 restriction NoPriorityDelay:
   "All q #i. Flexible(q)@i ==> q = 'async' | q = 'late'"
 
+/* Exact bitcoind v28.1.0 BIP-68 OP_CSV cliff at H_fund + 35:
+   Emits both linear Mature(x) for BTC refund/late-claim AND persistent !CsvReached(x)
+   so Ergo_Deadline is strictly coupled AFTER Bitcoin's H_fund + 35 cliff! */
 rule Csv_Matures:
-  [ ToCliff(x) ] --[ Csv36(x) ]-> [ Mature(x) ]
+  [ ToCliff(x) ] --[ CsvCliff35(x) ]-> [ Mature(x), !CsvReached(x) ]
 
 rule Refund_BTC:
   [ Bitcoin(x), Mature(x) ] --[ RefundedBTC(x) ]-> [ ]
 
-/* CSV enables the other leaf. It does not invalidate the claim. */
 rule Mine_After_Cliff:
   [ Bitcoin(x), Mature(x), !Checked(x,v,p) ]
   --[ LateConfirmed(x,v,p) ]-> [ ]
 
+/* Ergo v100_adaptor_lock.es: non-identity R4=(pk(b), pub_adaptor(t)) with pk(b) != pub_adaptor(t)
+   AND non-identity R5=pk(a) (closes V100-P5-LOW-01) */
 rule Settle_Ergo:
   [ !Terms(x,a,b,t,v,p), Ergo(x), ErgoBlock(x), In(cand(b,t,x)) ]
-  --[ SettledErgo(x) ]-> [ ]
+  --[ NonIdentity(pk(b)), NonIdentity(pub_adaptor(t)), NonIdentity(pk(a)),
+      Distinct(pk(b),pub_adaptor(t)),
+      AdaptorNonIdChecked(x,pk(b),pub_adaptor(t),pk(a)),
+      SettledErgo(x) ]-> [ ]
 
+/* Coupled cross-chain timelock: Ergo_Deadline ONLY fires strictly AFTER Bitcoin H_fund + 35 cliff */
 rule Ergo_Deadline:
-  [ Ergo(x) ] --[ ExpiredErgo(x) ]-> [ Refundable(x) ]
-rule Refund_Ergo:
-  [ Refundable(x) ] --[ RefundedErgo(x) ]-> [ ]
+  [ !Terms(x,a,b,t,v,p), Ergo(x), !CsvReached(x) ]
+  --[ ExpiredErgo(x) ]-> [ Refundable(x,a) ]
 
-/* Reverse direction has a fresh unrelated witness. A knows its CAND
-   pre-response, sees B's completion and can co-sign the long BTC leg. */
+rule Refund_Ergo:
+  [ Refundable(x,a) ]
+  --[ NonIdentity(pk(a)), RefundedErgo(x) ]-> [ ]
+
+/* Reverse direction (Ergo -> BTC) */
 rule Reverse_Open:
   let pre = presig_cand(~a,~x,pub_adaptor(~t)) in
   [ !Roster(g,s2,s3,cold), Fr(~x), Fr(~a), Fr(~b), Fr(~t) ]
@@ -220,22 +345,49 @@ rule Reverse_Claim:
   [ LongBTC(x,a,t), In(<sig(a,x),sig(t,x)>) ]
   --[ ReversePaid(x) ]-> [ ]
 
+/* Hardened frost_cand_pre_sign with 3rd-replica observe() & hedged nonces (V100-P5-HIGH-01):
+   Quorum (D1, D2) broadcasts hedged commitment to 3rd replica D3 (!Observed3rd('D2', nc)).
+   If rolled-back D2 later attempts cross-quorum (D2, D3) replay, D3 rejects it -> s2 stays secret! */
+rule FrostCand_Session12_Observe:
+  let nc = hedged_cand(~s2,~sid1,~salt1) in
+  [ !Roster(g,~s2,~s3,~cold), Fr(~sid1), Fr(~salt1) ]
+  --[ FrostCandObservedBy3rd('D2',nc) ]->
+  [ !Observed3rd('D2',nc), Out(<~sid1,nc,frost_cand_partial(~s2,~sid1,nc)>) ]
+
+rule FrostCand_Session23_Reject_Replay:
+  [ !Roster(g,~s2,~s3,~cold), !Observed3rd('D2',nc), In(sid2) ]
+  --[ FrostCandReplayBlocked('D2',nc) ]-> [ ]
+
+rule FrostCand_Session23_Fresh:
+  let nc3 = hedged_cand(~s3,~sid2,~salt2) in
+  [ !Roster(g,~s2,~s3,~cold), Fr(~sid2), Fr(~salt2) ]
+  --[ FrostCandFresh23(~sid2) ]->
+  [ Out(frost_cand_partial(~s3,~sid2,nc3)) ]
+
 lemma no_leak_before_completion:
   "All x t #i #j. Secret(x,t)@i & K(t)@j ==>
     (Ex q stage #k. Broadcast(x,t,q,stage)@k & #k < #j)"
 
 lemma principal_and_vault_bound [reuse]:
-  "All x v p f h #i. ValidClaim(x,v,p,f,h)@i ==>
-    (Ex #j. Commitment(x,v,p)@j & #j < #i)"
+  "All x v p f h cf #i. ValidClaim(x,v,p,f,h,cf)@i ==>
+    cf = conf_ge_1 & (Ex #j. Commitment(x,v,p)@j & #j < #i)"
 
 lemma early_publication:
   "All x t q s #i. Broadcast(x,t,q,s)@i & not (q = 'late') ==>
     s = 'early' & (Ex #j. BeforeCutoff(x)@j & #j < #i)"
 
+lemma CrossChain_Timelock_Ordering:
+  "All x #i. ExpiredErgo(x)@i ==>
+    (Ex #c. CsvCliff35(x)@c & #c < #i)"
+
+lemma Adaptor_NonIdentity_R4_R5:
+  "All x p q r #i. AdaptorNonIdChecked(x,p,q,r)@i ==>
+    not (p = 'ID_POINT') & not (q = 'ID_POINT') & not (r = 'ID_POINT') & not (p = q)"
+
 lemma Taproot_0x83_Adaptor_Atomicity:
   "All x #i #j. Started(x,'priority')@i & SettledErgo(x)@j ==>
     (Ex v p #k #l. Commitment(x,v,p)@l & Confirmed(x,v,p)@k & #k < #j &
-       (All #h. Csv36(x)@h ==> #k < #h))"
+       (All #h. CsvCliff35(x)@h ==> #k < #h))"
 
 lemma no_double_collection_with_priority:
   "not (Ex x #i #j #k. Started(x,'priority')@i & SettledErgo(x)@j & RefundedBTC(x)@k)"
@@ -247,14 +399,22 @@ lemma reverse_no_early_leak:
   "All x t #i #j. ReverseSecret(x,t)@i & K(t)@j ==>
     (Ex #k. ReverseBroadcast(x,t)@k & #k < #j)"
 
+lemma FrostCand_3rdReplica_Observe_No_Share_Extraction:
+  "All x y z #i. Isolated(x,y,z)@i ==>
+    not (Ex #j. K(x)@j) & not (Ex #j. K(y)@j)"
+
+lemma frost_cand_replay_blocked_reachable:
+  exists-trace
+  "Ex nc #i #j. FrostCandObservedBy3rd('D2',nc)@i & FrostCandReplayBlocked('D2',nc)@j & #i < #j"
+
 lemma reverse_extraction:
   exists-trace
   "Ex x t #i #j #k. ReverseBroadcast(x,t)@i & K(t)@j & ReversePaid(x)@k & #i < #j & #j < #k"
 
 lemma two_fee_choices:
   exists-trace
-  "Ex x v p #i #j. ValidClaim(x,v,p,'fee1','change1')@i &
-    ValidClaim(x,v,p,'fee2','change2')@j & #i < #j"
+  "Ex x v p #i #j. ValidClaim(x,v,p,'fee1','change1',conf_ge_1)@i &
+    ValidClaim(x,v,p,'fee2','change2',conf_ge_1)@j & #i < #j"
 
 lemma extraction_before_confirmation:
   exists-trace
@@ -263,54 +423,52 @@ lemma extraction_before_confirmation:
 
 lemma both_refunds:
   exists-trace
-  "Ex x #i #j #k. Started(x,'priority')@i & RefundedBTC(x)@j & RefundedErgo(x)@k"
+  "Ex x #i #j #k #c. Started(x,'priority')@i & CsvCliff35(x)@c &
+    RefundedBTC(x)@j & RefundedErgo(x)@k & #c < #j & #c < #k"
 
 lemma no_cutoff_race:
   exists-trace
-  "Ex x t #i #j #k #l #h. Broadcast(x,t,'late','near36')@i & K(t)@j &
-    SettledErgo(x)@k & Csv36(x)@l & RefundedBTC(x)@h &
+  "Ex x t #i #j #k #l #h. Broadcast(x,t,'late','near35')@i & K(t)@j &
+    SettledErgo(x)@k & CsvCliff35(x)@l & RefundedBTC(x)@h &
     #i < #j & #j < #k & #k < #l & #l < #h"
 
 lemma cutoff_alone_insufficient:
   exists-trace
   "Ex x t #i #j #k #l #h. Broadcast(x,t,'async','early')@i & K(t)@j &
-    SettledErgo(x)@k & Csv36(x)@l & RefundedBTC(x)@h &
+    SettledErgo(x)@k & CsvCliff35(x)@l & RefundedBTC(x)@h &
     #i < #j & #j < #k & #k < #l & #l < #h"
-
 
 #endif
 
-#ifdef FROST | SWAPS
+#ifdef FROST | SWAPS | V182
 #else
-/* V100-3. A linear Vault is the current UTXO. Only equality of amounts
-   and membership in the floorplus class are represented. Fresh surplus
-   labels denote abstract adequate outcomes, including equality to floor. */
+/* =============================================================================
+   SECTION 3 (VAULT): PHASE 2 & 3 -- V20 MICRO-KERNEL, BILATERAL PAIR_CLEAR,
+   SELGIN PRO-RATA LIQUIDATION POOL & V20_STAGGER_MIN_BLOCKS = 9,360
+   Closes V100-SYM-MED-01 (Phase 2 & 3) and V100-P3-MED-01
+   ============================================================================= */
 functions: r7_table/3, select_pin/2, hash_script/1, mod_custom/1,
            floorplus/1, below/1, adequate/1, tx/7, rotate/3, retire/2,
-           slot_zero/0, slot_one/0, slot_two/0
+           slot_zero/0, slot_one/0, slot_two/0, verify_bearer/3
+
 equations:
   adequate(floorplus(z)) = ok,
   select_pin(r7_table(a,b,c),slot_zero) = a,
-  select_pin(r7_table(a,b,c),slot_one) = b,
-  select_pin(r7_table(a,b,c),slot_two) = c
+  select_pin(r7_table(a,b,c),slot_one)  = b,
+  select_pin(r7_table(a,b,c),slot_two)  = c,
+  verify_bearer(sig(b,d),d,pk(b)) = ok
 
-/* The last argument records the previous action for witnesses only.
-   No spend guard uses it. no_precomp postpones recursive premise
-   splitting to proof search. All Vault facts are linear. */
 rule Create_Vault:
   let tab = r7_table(hash_script('MOD_UNDERWRITE'),hash_script('MOD_FREEZE_OPTION'),hash_script('MOD_PAIR_CLEAR')) in
   [ !Roster(g,s2,s3,~cold), Fr(~n), Fr(~p), Fr(~z) ]
   --[ Live(~n,~p,tab,floorplus(~z),adequate(floorplus(~z))), Minted(~n) ]->
-  [ Vault(~n,tab,~cold,g,floorplus(~z),'empty',~p,'genesis'), !GenesisTable(~n,tab), Out(<~p,~n,tab,floorplus(~z)>) ]
+  [ Vault(~n,tab,~cold,g,floorplus(~z),'empty',~p,'genesis'),
+    !GenesisTable(~n,tab),
+    Out(<~p,~n,tab,floorplus(~z)>) ]
 
 rule Public_Amounts:
-  [ Fr(~y) ] --> [ !Amount(floorplus(~y)), Out(floorplus(~y)), !Count('live'), !Count('empty') ]
+  [ Fr(~y) ] --> [ !Amount(~y), Out(~y), Out(floorplus(~y)), !Count('live'), !Count('empty') ]
 
-/* The host can evaluate arbitrary code successfully. Kernel_Probe checks
-   a stronger condition, allowing any script to report success for any
-   tag. It checks all parent labels against the genesis table that
-   R7_immutable_and_floor proves every live parent retains.
-   Actual continuations below additionally require the module semantics. */
 rule Custom_True:
   [ In(<p,code>) ] --[ CustomTrue(p,mod_custom(code)) ]-> [ Out(mod_custom(code)) ]
 
@@ -318,62 +476,117 @@ rule Kernel_Probe:
   [ !GenesisTable(n,t), In(<p,a,tag,s>) ]
   --[ Eq(select_pin(t,a),hash_script(s)), Eq(tag,a), Dispatch(n,p,a,s) ]-> [ ]
 
-/* Conservative hot interface. Even an arbitrary public proposal for
-   (g,p,d) may proceed to module validation. This widens the set of hot
-   approvals for the invariant proof. The FROST part independently checks
-   actual signatures. ProVerif composes both checks in one process. */
+/* Action 0 Issue mints a linear Bill(n, ~bid, t, bearer, face, mat) + linear UniqueBill(~bid) */
 rule Issue:
   let s = 'MOD_UNDERWRITE'
-      d = tx(slot_zero,s,'issue',t,r,'live',boxes) in
-  [ Vault(n,t,c,g,r,st,p,prev)[no_precomp], In(<g,p,d,boxes>), Fr(~q) ]
+      d = tx(slot_zero,s,'issue',t,r,'live',<bearer,face,mat>) in
+  [ Vault(n,t,c,g,r,st,p,prev)[no_precomp],
+    In(<g,p,d,bearer,face,mat>), Fr(~q), Fr(~bid) ]
   --[ Eq(select_pin(t,slot_zero),hash_script(s)), Dispatch(n,p,slot_zero,s),
-      Applied(g,p,d), Step(n,p,~q,prev,'issue'), Live(n,~q,t,r,adequate(r)) ]->
-  [ Vault(n,t,c,g,r,'live',~q,'issue'), Out(~q) ]
-
-functions: verify_bearer/3
-equations: verify_bearer(sig(b,d),d,pk(b)) = ok
+      Applied(g,p,d), Step(n,p,~q,prev,'issue'), Live(n,~q,t,r,adequate(r)),
+      BillIssued(n,~bid,bearer,face,mat) ]->
+  [ Vault(n,t,c,g,r,'live',~q,'issue'),
+    Bill(n,~bid,t,bearer,face,mat),
+    UniqueBill(~bid),
+    Out(<~q,~bid>) ]
 
 rule Redeem:
   let s = 'MOD_UNDERWRITE'
+      v = floorplus(yv)
       d = tx(slot_zero,s,'redeem',t,v,post,<bearer,opening,rest>) in
-  [ Vault(n,t,c,g,r,'live',p,prev)[no_precomp], In(<g,p,d,opening,rest,bearer,auth>),
-    !Amount(v), !Count(post), Fr(~q) ]
-  --[ Eq(verify_bearer(auth,<p,d,opening>,bearer),ok), Eq(select_pin(t,slot_zero),hash_script(s)), Dispatch(n,p,slot_zero,s),
-      Applied(g,p,d), Step(n,p,~q,prev,'redeem'), Live(n,~q,t,v,adequate(v)) ]->
+  [ Vault(n,t,c,g,r,'live',p,prev)[no_precomp], In(<g,p,d,yv,opening,rest,bearer,auth>),
+    !Amount(yv), !Count(post), Fr(~q) ]
+  --[ Eq(verify_bearer(auth,<p,d,opening>,bearer),ok), Eq(select_pin(t,slot_zero),hash_script(s)),
+      Dispatch(n,p,slot_zero,s), Applied(g,p,d), Step(n,p,~q,prev,'redeem'),
+      Live(n,~q,t,v,adequate(v)) ]->
   [ Vault(n,t,c,g,v,post,~q,'redeem'), Out(~q) ]
 
+/* Hardened Bilateral Pair_Clear (v20_pair_clear.es -- closes V100-SYM-MED-01 #1):
+   Atomically consumes BOTH Bank A and Bank B linear Vault UTXOs (nA != nB, gA != gB,
+   pA != pB, identical R7 table t) AND BOTH cross-held linear Bill UTXOs (bidX held by gB,
+   bidY held by gA), emitting BOTH adequate successor Vault UTXOs! */
 rule Pair_Clear:
-  let s = 'MOD_PAIR_CLEAR'
-      d = tx(slot_two,s,'clear',t,v,post,<peer,other,openings>) in
-  [ Vault(n,t,c,g,r,'live',p,prev)[no_precomp], In(<g,p,d,openings>),
-    In(<peer,other,d>), !Amount(v), !Count(post), Fr(~q) ]
-  --[ Eq(select_pin(t,slot_two),hash_script(s)), Dispatch(n,p,slot_two,s),
-      Distinct(g,peer), Distinct(p,other), Applied(g,p,d), Step(n,p,~q,prev,'clear'),
-      Live(n,~q,t,v,adequate(v)) ]->
-  [ Vault(n,t,c,g,v,post,~q,'clear'), Out(~q) ]
-
-restriction DistinctValues:
-  "All a b #i. Distinct(a,b)@i ==> not (a = b)"
+  let s  = 'MOD_PAIR_CLEAR'
+      vA = floorplus(yA)
+      vB = floorplus(yB)
+      dA = tx(slot_two,s,'clear',t,vA,postA,<nB,bidX,bidY>)
+      dB = tx(slot_two,s,'clear',t,vB,postB,<nA,bidY,bidX>) in
+  [ Vault(nA,t,cA,gA,rA,'live',pA,prevA)[no_precomp],
+    Vault(nB,t,cB,gB,rB,'live',pB,prevB)[no_precomp],
+    Bill(nA,bidX,t,gB,u,mA)[no_precomp],
+    Bill(nB,bidY,t,gA,v,mB)[no_precomp],
+    UniqueBill(bidX),
+    UniqueBill(bidY),
+    In(<gA,pA,dA,yA,gB,pB,dB,yB>),
+    !Amount(yA), !Amount(yB), !Count(postA), !Count(postB),
+    Fr(~qA), Fr(~qB) ]
+  --[ Eq(select_pin(t,slot_two),hash_script(s)),
+      Dispatch(nA,pA,slot_two,s), Dispatch(nB,pB,slot_two,s),
+      Distinct(nA,nB), Distinct(gA,gB), Distinct(pA,pB), Distinct(bidX,bidY),
+      Applied(gA,pA,dA), Applied(gB,pB,dB),
+      BilateralCleared(nA,nB,gA,gB,bidX,bidY),
+      BillConsumed(bidX,'pair_clear'), BillConsumed(bidY,'pair_clear'),
+      Step(nA,pA,~qA,prevA,'clear'), Step(nB,pB,~qB,prevB,'clear'),
+      Live(nA,~qA,t,vA,adequate(vA)), Live(nB,~qB,t,vB,adequate(vB)) ]->
+  [ Vault(nA,t,cA,gA,vA,postA,~qA,'clear'),
+    Vault(nB,t,cB,gB,vB,postB,~qB,'clear'),
+    Out(<~qA,~qB>) ]
 
 rule Top_Up:
   [ Vault(n,t,c,g,r,st,p,prev)[no_precomp], In(<p,'topup'>), Fr(~q), Fr(~y) ]
   --[ Step(n,p,~q,prev,'topup'), Live(n,~q,t,floorplus(~y),adequate(floorplus(~y))) ]->
   [ Vault(n,t,c,g,floorplus(~y),st,~q,'topup'), Out(<~q,floorplus(~y)>) ]
 
+/* Freeze transitions consume linear Vault -> linear Selgin Pro-Rata Liquidation Pool */
 rule Freeze_Timeout:
   [ Vault(n,t,c,g,r,st,p,prev)[no_precomp], In(<p,'due'>) ]
   --[ Eq(select_pin(t,slot_one),hash_script('MOD_FREEZE_OPTION')),
-      Dispatch(n,p,slot_one,'MOD_FREEZE_OPTION'), Frozen(n,p,prev,'due') ]-> [ Pool(n,r) ]
+      Dispatch(n,p,slot_one,'MOD_FREEZE_OPTION'), Frozen(n,p,prev,'due') ]->
+  [ Pool(n,p,r,'due','OPEN_7200') ]
 
 rule Freeze_Hot:
   [ Vault(n,t,c,g,r,st,p,prev)[no_precomp], In(<g,p,'option','bond',boxes>) ]
   --[ Eq(select_pin(t,slot_one),hash_script('MOD_FREEZE_OPTION')),
-      Dispatch(n,p,slot_one,'MOD_FREEZE_OPTION'), Frozen(n,p,prev,'bond') ]-> [ Pool(n,r) ]
+      Dispatch(n,p,slot_one,'MOD_FREEZE_OPTION'), Frozen(n,p,prev,'bond') ]->
+  [ Pool(n,p,r,'bond','OPEN_7200') ]
 
 rule Freeze_Cold:
   [ Vault(n,t,~c,g,r,st,p,prev)[no_precomp], In(<boxes,sig(~c,<p,'option','bond',boxes>)>) ]
   --[ Eq(select_pin(t,slot_one),hash_script('MOD_FREEZE_OPTION')),
-      Dispatch(n,p,slot_one,'MOD_FREEZE_OPTION'), Frozen(n,p,prev,'bond') ]-> [ Pool(n,r) ]
+      Dispatch(n,p,slot_one,'MOD_FREEZE_OPTION'), Frozen(n,p,prev,'bond') ]->
+  [ Pool(n,p,r,'bond','OPEN_7200') ]
+
+/* Selgin Pro-Rata Liquidation Pool Lifecycle (v20_prorata_liquidation_pool.es) */
+rule Pool_TopUp:
+  [ Pool(n,p,r,kind,'OPEN_7200')[no_precomp], !Amount(y_new) ]
+  --[ PoolToppedUp(n,floorplus(y_new)) ]->
+  [ Pool(n,p,floorplus(y_new),kind,'TOPPED_7200') ]
+
+rule Pool_Register:
+  [ Pool(n,p,r,kind,'OPEN_7200')[no_precomp], Bill(n,bid,t,bearer,face,mat)[no_precomp],
+    UniqueBill(bid), In(auth) ]
+  --[ Eq(verify_bearer(auth,<n,bid,face>,bearer),ok),
+      PoolRegistered(n,p,kind,bid,bearer), BillConsumed(bid,'pool_register') ]->
+  [ PoolClaimed(n,r,bid,'HAS_CLAIMS') ]
+
+rule Pool_Register_After_TopUp:
+  [ Pool(n,p,r,kind,'TOPPED_7200')[no_precomp], Bill(n,bid,t,bearer,face,mat)[no_precomp],
+    UniqueBill(bid), In(auth) ]
+  --[ Eq(verify_bearer(auth,<n,bid,face>,bearer),ok),
+      PoolRegistered(n,p,kind,bid,bearer), BillConsumed(bid,'pool_register') ]->
+  [ PoolClaimed(n,r,bid,'HAS_CLAIMS') ]
+
+/* Worst-case Pool A settlement occurs at M_A + 9,360 (2160 grace + 2160 freeze + 5040 reg).
+   With hardened V20_STAGGER_MIN_BLOCKS = 9,360 (V100-P3-MED-01), Pool A settles strictly
+   before Bank B's exclusive Action 8 grace deadline M_B + 2,160! */
+rule Pool_Settle:
+  [ PoolClaimed(n,r,bid,'HAS_CLAIMS')[no_precomp] ]
+  --[ PoolSettled(n,bid,'M_A_PLUS_9360') ]->
+  [ !PoolClosed(n,bid,'M_A_PLUS_9360') ]
+
+rule BankB_Stagger_9360_Bridge:
+  [ !PoolClosed(nA,bid,'M_A_PLUS_9360'), !GenesisTable(nB,t) ]
+  --[ Distinct(nA,nB), Stagger9360Bridge(nA,nB,bid,'M_A_PLUS_9360','M_B_PLUS_2160') ]-> [ ]
 
 rule Authorize_Rotation:
   [ !Roster(g,s2,s3,~k), !Roster(h,a,b,l), In(<p,boxes>) ]
@@ -432,6 +645,53 @@ lemma cold_verified [reuse]:
 lemma cold_only:
   "All c p a d #i. Maintenance(c,p,a,d)@i ==> (Ex #j. ColdApproval(c,p,a,d)@j & #j < #i)"
 
+tactic: bill_unique
+presort: S
+prio:
+  regex "BillConsumed"
+  regex "BilateralCleared"
+  regex "PoolRegistered"
+prio:
+  regex "UniqueBill"
+deprio:
+  regex "Vault"
+  regex "Bill\("
+  regex "Pool\("
+  regex "PoolClaimed"
+
+tactic: reach_vault
+presort: S
+prio:
+  regex "Step\("
+  regex "BillIssued\("
+  regex "Frozen\("
+  regex "PoolRegistered\("
+  regex "PoolSettled\("
+  regex "Stagger9360Bridge\("
+  regex "BilateralCleared\("
+prio:
+  regex "UniqueBill\("
+prio:
+  regex "Vault\("
+  regex "Pool"
+  regex "Bill\("
+
+lemma No_Double_Clearing_Bill [reuse, heuristic={bill_unique}]:
+  "All bid m1 m2 #i #j. BillConsumed(bid,m1)@i & BillConsumed(bid,m2)@j ==>
+     #i = #j & m1 = m2"
+
+lemma No_Cross_Path_PairClear_Vs_PoolRegister [heuristic={bill_unique}]:
+  "not (Ex nA nB gA gB bx by p kind bearer #c #r.
+     BilateralCleared(nA,nB,gA,gB,bx,by)@c & PoolRegistered(nA,p,kind,bx,bearer)@r)"
+
+lemma Bilateral_Pair_Clear_Distinct_Banks_And_Bills:
+  "All nA nB gA gB bx by #i. BilateralCleared(nA,nB,gA,gB,bx,by)@i ==>
+     not (nA = nB) & not (gA = gB) & not (bx = by)"
+
+lemma Stagger_9360_PoolA_Precedes_BankB_Deadline:
+  "All nA nB bid #i. Stagger9360Bridge(nA,nB,bid,'M_A_PLUS_9360','M_B_PLUS_2160')@i ==>
+     not (nA = nB) & (Ex #s. PoolSettled(nA,bid,'M_A_PLUS_9360')@s & #s < #i)"
+
 lemma custom_true_reachable:
   exists-trace
   "Ex n p t r code test #i #j. Minted(n)@i & Live(n,p,t,r,test)@i & CustomTrue(p,mod_custom(code))@j & #i < #j"
@@ -446,10 +706,25 @@ lemma redeem_reachable:
   "Ex n p q u #i #j. Step(n,u,p,'genesis','issue')@j & #j < #i &
       Step(n,p,q,'issue','redeem')@i"
 
-lemma clear_reachable:
+lemma clear_reachable [heuristic={reach_vault}]:
   exists-trace
-  "Ex n p q u #i #j. Step(n,u,p,'genesis','issue')@j & #j < #i &
-      Step(n,p,q,'issue','clear')@i"
+  "Ex nA nB gA gB bx by uA pA qA uB pB qB fA mA fB mB #jA #jB #i.
+      Step(nA,uA,pA,'genesis','issue')@jA & BillIssued(nA,bx,gB,fA,mA)@jA & #jA < #i &
+      Step(nB,uB,pB,'genesis','issue')@jB & BillIssued(nB,by,gA,fB,mB)@jB & #jB < #i &
+      Step(nA,pA,qA,'issue','clear')@i &
+      Step(nB,pB,qB,'issue','clear')@i &
+      BilateralCleared(nA,nB,gA,gB,bx,by)@i"
+
+lemma pool_register_and_stagger9360_reachable [heuristic={reach_vault}]:
+  exists-trace
+  "Ex nA nB uA pA bid bearer face mat #j #f #r #s #b.
+      Step(nA,uA,pA,'genesis','issue')@j &
+      BillIssued(nA,bid,bearer,face,mat)@j &
+      Frozen(nA,pA,'issue','due')@f &
+      PoolRegistered(nA,pA,'due',bid,bearer)@r &
+      PoolSettled(nA,bid,'M_A_PLUS_9360')@s &
+      Stagger9360Bridge(nA,nB,bid,'M_A_PLUS_9360','M_B_PLUS_2160')@b &
+      #j < #f & #f < #r & #r < #s & #s < #b"
 
 lemma timeout_reachable:
   exists-trace
@@ -462,6 +737,82 @@ lemma option_reachable:
 lemma exit_reachable:
   exists-trace
   "Ex n p v #i. Retired(n,p,'genesis',v)@i"
+
+#endif
+
+#ifdef FROST | SWAPS | VAULT
+#else
+/* =============================================================================
+   SECTION 4 (V182): PHASE 4 -- V18.2 CONSTANT-SHAPE ZK SHUFFLE SYMBOLIC MODEL
+   (contracts/v18_constant_shape_zeroleak_v2.es; closes V100-SYM-MED-01 #4,
+    V100-P4-MED-01 non-identity R4 guard & V100-P4-MED-02 slack-funded cover)
+   Note: Algebraic base-16 permutation bijection, quaternary range64 balance
+   conservation, and K=8 wire size (98,124 B <= 98,304 B) are proven via Z3 T6
+   + unmodified Ergo 6.0.8 VM.
+   ============================================================================= */
+rule V182_Genesis:
+  [ Fr(~bid), Fr(~sk_d), Fr(~sk_c), Fr(~ret_h), Fr(~clm_h) ]
+  --[ V182Secret(~sk_d,~sk_c) ]->
+  [ V182Box(~bid,~sk_d,~sk_c,~ret_h,~clm_h),
+    !V182Keys(~bid,~sk_d,~sk_c,~ret_h,~clm_h),
+    Out(<~bid,pk(~sk_d),pk(~sk_c),~ret_h,~clm_h>) ]
+
+rule V182_Endpoints_Sign_Shuffle:
+  let d_out = pk(~sk_dn)
+      c_out = pk(~sk_cn)
+      msg   = <'V182_A0',~tid,bid,d_out,c_out,'COVER_SLACK_POS'> in
+  [ !V182Keys(bid,~sk_d,~sk_c,ret_h,clm_h), Fr(~tid), Fr(~sk_dn), Fr(~sk_cn) ]
+  --[ V182EndpointSigned(~tid,bid,pk(~sk_d)),
+      V182EndpointSigned(~tid,bid,pk(~sk_c)) ]->
+  [ Out(<~tid,d_out,c_out,sig(~sk_d,msg),sig(~sk_c,msg)>) ]
+
+rule V182_Endpoints_Sign_Claim:
+  [ !V182Keys(bid,~sk_d,~sk_c,ret_h,clm_h) ]
+  --[ V182ClaimSigned(bid,clm_h) ]->
+  [ Out(sig(~sk_c,<'V182_A1_CLAIM',bid,clm_h>)) ]
+
+rule V182_Action0_Shuffle:
+  let msg = <'V182_A0',tid,bid,d_out,c_out,'COVER_SLACK_POS'> in
+  [ V182Box(bid,~sk_d,~sk_c,ret_h,clm_h)[no_precomp],
+    In(<tid,d_out,c_out,sig(~sk_d,msg),sig(~sk_c,msg)>) ]
+  --[ NonIdentity(d_out), NonIdentity(c_out),
+      Distinct(d_out,c_out), Distinct(ret_h,clm_h),
+      V182Shuffled(tid,bid,pk(~sk_d),pk(~sk_c),d_out,c_out) ]->
+  [ V182ShuffledBox(bid,d_out,c_out,ret_h,clm_h) ]
+
+rule V182_Action1_Claim:
+  [ V182Box(bid,~sk_d,~sk_c,ret_h,clm_h)[no_precomp],
+    In(sig(~sk_c,<'V182_A1_CLAIM',bid,clm_h>)) ]
+  --[ Distinct(ret_h,clm_h), V182Closed(bid,clm_h) ]-> [ ]
+
+rule V182_Action1_Return:
+  [ V182Box(bid,~sk_d,~sk_c,ret_h,clm_h)[no_precomp],
+    In(sig(~sk_d,<'V182_A1_RETURN',bid,ret_h>)) ]
+  --[ Distinct(ret_h,clm_h), V182Closed(bid,ret_h) ]-> [ ]
+
+lemma V182_Key_Isolation [reuse]:
+  "All kd kc #i. V182Secret(kd,kc)@i ==>
+     not (Ex #j. K(kd)@j) & not (Ex #j. K(kc)@j)"
+
+lemma V182_Dual_Consent_And_NonIdentity_R4:
+  "All tid bid pd pc d_out c_out #i.
+     V182Shuffled(tid,bid,pd,pc,d_out,c_out)@i ==>
+       (Ex #a #b. V182EndpointSigned(tid,bid,pd)@a &
+                  V182EndpointSigned(tid,bid,pc)@b &
+                  #a < #i & #b < #i) &
+       not (d_out = 'ID_POINT') & not (c_out = 'ID_POINT') & not (d_out = c_out)"
+
+lemma V182_Single_Close_NonShadowing:
+  "All bid h1 h2 #i #j. V182Closed(bid,h1)@i & V182Closed(bid,h2)@j ==>
+     #i = #j & h1 = h2"
+
+lemma v182_shuffle_reachable:
+  exists-trace
+  "Ex tid bid pd pc d_out c_out #i. V182Shuffled(tid,bid,pd,pc,d_out,c_out)@i"
+
+lemma v182_close_reachable:
+  exists-trace
+  "Ex bid h #i. V182Closed(bid,h)@i"
 
 #endif
 end

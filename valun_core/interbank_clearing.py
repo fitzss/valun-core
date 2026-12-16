@@ -49,7 +49,7 @@ from .v20_microkernel import (
 )
 from .zk_privacy import H_POINT, _point_sub
 
-V20_STAGGER_MIN_BLOCKS = V20_GRACE_BLOCKS + V20_OPTION_DEFER_BLOCKS
+V20_STAGGER_MIN_BLOCKS = 2 * V20_GRACE_BLOCKS + V20_OPTION_DEFER_BLOCKS
 PAIR = "v20_pair_clear.es"
 KERNEL, UNDERWRITE, FREEZE, POOL, BILL = V20_CONTRACTS
 
@@ -79,10 +79,10 @@ def load_v20_pair_clear_metadata() -> dict:
 
 
 def validate_maturity_ladder(maturity_a: int, maturity_b: int) -> bool:
-    """Require A's option registration to open by B's maturity.
+    """Require A's option registration to close by B's maturity.
 
-    This does not promise a payout. Waiting the entire registration window
-    can still miss B's exclusive deadline at the minimum stagger.
+    A's pool opens 7,200 blocks after maturity and closes 2,160 blocks later.
+    Even settlement at close leaves B's full grace window for a funded action 8.
     """
     _bounded(maturity_a, 1, V20_MAX_MATURITY, "maturity A")
     _bounded(maturity_b, 1, V20_MAX_MATURITY, "maturity B")
