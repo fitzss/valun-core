@@ -1,0 +1,37 @@
+{
+  "schema": "valun-v12-mainnet-bank-genesis/1",
+  "status": "STAGED_AWAITING_OWNER_COLD_KEY_FUNDING",
+  "mainnet_funds_spent_nanoerg": 0,
+  "compiler": "ergo-6.0.8 (sigmastate offline /script/p2sAddress)",
+  "contracts": {
+    "v12_autonomous_bank_vault": {
+      "p2s_address": "5uJbHkdsm1XLe7yye8LMZhRdTc7N37wpCxbx9ktiphHf7uVi2h3sR7R9pU453xreJ5gaaJyyX9Hxm34N5Gip7FVGjYjEqwtjcemfusXQkUeMtDjC8nHTtSs6ZArJZjxDHYnEAQSCA6odFk44X4zGPzDPoYzdgTdR7J739jMADAMipC35hCi7E6mdfx6sAS65JZekmuAAd2L6asUV2X4LkoLJP4HvCG7FX5Cj2fVbZ3EzTZ1N5VKDJiAqwBzqPcAiHNtKHKFXTvP8cKYAEx9wWToRccUnkzb8tvnQg14f96xE3aNJc5u8JgnVyxfd9dETpz9CGFHRmjkeoEdEc95rsNBQwgLBcfJyAjpt4pgZbgD7HZxd7RSourQtgriDYaSAtpcibfLWsonJqHVCj6G3ja3Fi46JNCvKnAtNHhm4KkkUTGu7qEWfCsiPauft25BhNHMnsfndscpuaTxxxWGang5vr9PVi92BbAWeorYUNgDxwB94j6KUfPce8u2SyWd2aLKKzAzJFfMPtgzyVEhvWAiW7qzgVEB8yxuz7NJKNCicxwLBL738FXzj7kQjarp3eJ4NtEAJQtPvNpwgWHeTme2XqvQxS6Ma9w1gvoCFAQQ4eVPNKrebUgX9BymVwTmp383Y8tntFLJN6SHrAWqvxu7bMbtr3FSWLQWpsyHp6Fx8puJwW1NJhHqMCTzk4iH233Up7B3pmLSQRtkEQTno14MNejzyDsnaSpiNQZ6aTEmDPmmeMk85py6LKp4uivtDfBS3i2BhZzbnvqoKj5Li7mobUjhauwcXYADMFTwgfShsuUmTjNRmPdvzhE2K4WxQsudMSPk2RMTHTcgHGJi9Rp2LZeh8A7KAcs7MD9Ty647zU4MMFE8n8qXzQYkwDGhFb4P1MPMEPpxQ2qGU29Zoe3PExTTFiXb1ZQzoMZ9QHJpZ14isf5PHeYE1wcUuT1k5xBA2Zek1DEKH9SdwJ6972Aq4Q8x14JAAUCBSTLsqUgeieuXdCbn6PizP3yCx4j1Mvxv1h6ZjVnyrsie7irzRFWgMxT3MLSV7WKEK3Dw2yV89VUgR6kkExxcLbnh3nJRQZzqr7UCMW9FEPeZ6AL1wTtTYHUwQwBN2iawpvF9N9SrAcFgpVPJYagMKsX1ugvoN4Zndy75AYrPmwG6mGYP4n2WDLqWVC7hkFmMr9kdHZZEGQVSiCVyBUGn1ppCJBVWkmRj8zUwG2t2UyStXUqvcGAWUWzpaKdfWBxTh3qn7qaknEZVsYzAUGvccWPu8DohJiRaHjHAEkmyB6fiqXsxc6fSUMV8HFFviQtLJ2xWe9HJMNuwBeVhZX7JmSVz93RHbD4Q7qJFxEDerNm9FcQZYPPTjXzpBhsS6VQ2rz5hM8Y8ip9RkTBc1GzMygbA5Xw4AA5AajqK69V6FY74tBkyB",
+      "ergo_tree_bytes": 1041,
+      "ergo_tree_blake2b256": "c6029678a3456e0145130935b46ba869a0ebee18c6fea280d9a5f6e44a88aa30"
+    },
+    "v12_discount_claim": {
+      "p2s_address": "3erp7eWnBR6d2KTvMXD4ZY58wRxgafMJU89cBtiqhBUVaPsNUk46JwYAcZiusSXCJnSAHJ9pmhW5GZwLtsw8jLBkMe9MjafiyX",
+      "ergo_tree_bytes": 67,
+      "ergo_tree_blake2b256": "686d2cabdd8229b583c754af4eed79d62cff90fa16e95c5a87065b76ae31fae2"
+    },
+    "v09_acceptance_vault": {
+      "p2s_address": "2nnASJ6sHuQv2QmqbgBUrt2iezXWpiSPTDjgf9VbkrutA4ZBH477JEkgNzAUZmfsBh8PVtjUcxqUNPWCSfzPXestBZRJPW",
+      "ergo_tree_bytes": 64,
+      "ergo_tree_blake2b256": "72bb635a57020b8c85a16ed1852176ea79945d66a60cbc57e0be9ebc9f46edf7"
+    }
+  },
+  "recommended_genesis_risk_params": {
+    "min_reserve_floor_nanoerg": 1000000000,
+    "max_single_bill_cap_nanoerg": 2000000000,
+    "max_aggregate_exposure_nanoerg": 5000000000,
+    "min_fee_bps": 50,
+    "max_drawdown_cap_nanoerg": 500000000
+  },
+  "pinned_r5_tree_hashes_hex": "72bb635a57020b8c85a16ed1852176ea79945d66a60cbc57e0be9ebc9f46edf7686d2cabdd8229b583c754af4eed79d62cff90fa16e95c5a87065b76ae31fae2",
+  "security_guarantees": [
+    "Two-key separation: hot bank server key CANNOT withdraw principal or sweep profits (Action 4 = ownerColdPk only).",
+    "R5 blake2b256 covenant pinning: hot key can ONLY move reserve into canonical V09 BillVault or V12 DiscountClaim.",
+    "On-chain revenue floor: L1 consensus rejects any underwriting or discount purchase below minFeeBps.",
+    "On-chain drawdown circuit breaker: cumulativeLosses >= maxDrawdownCap cryptographically halts new exposure while keeping runoff open."
+  ]
+}

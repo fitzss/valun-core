@@ -24,6 +24,10 @@ def test_valun_contracts_bundled_verification() -> None:
     assert res["v03r_ergotree_bytes"] == 869
     assert res["v03c_ergotree_bytes"] == 310
     assert res["vm_proofs_passed"] == "14/14"
+    assert res["covenants_verified"] == 24
+    assert res["v20_microkernel_vm_proofs_passed"] == "228/228"
+    assert res["v20_microkernel_adversarial_rejections"] == 148
+    assert res["v20_box_bytes"]["v20_prorata_liquidation_pool.es"] == 2590
     assert res["chain_proofs_mined_txs"] == 16
     assert res["chain_proofs_negative_rejected"] == 5
     assert res["v03r_tracker_free_exit_cost"] == 712
@@ -34,7 +38,7 @@ def test_valun_contracts_bundled_verification() -> None:
         [sys.executable, "-m", "valun_core", "contracts"],
         cwd=REPO_ROOT, capture_output=True, check=True,
     )
-    assert b"+ V17 144/144 + V18 95/95)" in result.stdout
+    assert b"+ V17 144/144 + V18 95/95 + V20 228/228)" in result.stdout
 
 
 def test_verify_ascii_receipt() -> None:
@@ -51,8 +55,8 @@ def test_verify_ascii_receipt() -> None:
     assert all(len(line) == len(lines[0]) <= 78 for line in lines)
     assert all(line.startswith("| ") and line.endswith(" |") for line in lines[1:-1])
     for value in (
-        "OFFLINE", "3/3 PASS", "19/19 SHA-256 (all <= 4,096 B)", "696/696 unmodified ergo-6.0.8.jar",
-        "453 hostile rejections", "443 script-false + 9 gated-sig + 1 parse-error",
+        "OFFLINE", "3/3 PASS", "24/24 SHA-256 (all <= 4,096 B)", "924/924 unmodified ergo-6.0.8.jar",
+        "601 hostile rejections", "589 script-false + 11 gated-sig + 1 parse-error",
         "5 base rejections", "1,166 B  8bd4bd92073d0747", "1,761 B  ae40797bf7bb7c85",
         "Bitcoin Mainnet Taproot SPV", "5,671 sats", "double-SHA256 PoW #978,288..#978,290",
         "SegWit Merkle depth 12", "CVE-2017-12842 coinbase", "Scorex AVL+",
@@ -84,11 +88,11 @@ def test_verify_json_offline(monkeypatch, capsys) -> None:
         assert check["ok"] is True and 0 <= check["elapsed_ms"] <= report["elapsed_ms"]
 
     ergo = checks["ergo"]
-    assert ergo["covenants_verified"] == 19 and ergo["vm_proofs_passed"] == "696/696"
+    assert ergo["covenants_verified"] == 24 and ergo["vm_proofs_passed"] == "924/924"
     assert ergo["all_within_4096_bytes"] is True and ergo["max_covenant_bytes"] == 3425
     assert ergo["max_serialized_box_bytes"] == 3889
-    assert ergo["hostile_rejections"] == 453 and ergo["base_rejections"] == 5
-    assert ergo["rejection_breakdown"] == {"script_false": 443, "gated_sig": 9, "parse_error": 1}
+    assert ergo["hostile_rejections"] == 601 and ergo["base_rejections"] == 5
+    assert ergo["rejection_breakdown"] == {"script_false": 589, "gated_sig": 11, "parse_error": 1}
     assert ergo["v14b"]["ergo_tree_blake2b256"].startswith("8bd4bd92073d0747")
     assert ergo["v18"]["ergo_tree_blake2b256"].startswith("ae40797bf7bb7c85")
 

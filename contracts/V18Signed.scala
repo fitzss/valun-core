@@ -46,6 +46,17 @@ object V18Signed extends App {
       val prover = new AppkitProvingInterpreter(Vector.empty, secrets, Vector.empty, params)
       prover.prove(c.self.ergoTree, c, msg)
     }
+    // V20 custody controls reduce to the cold key. Check the positive
+    // witness on these exact bytes before trying the hot witness alone.
+    if (data.get[Option[Boolean]]("reject_hot_only").right.get.contains(true)) {
+      val c = context(0, tx)
+      val control = data.get[String]("cold_control").right.get
+      val coldProof = prove(0, c, Some(control)).get
+      require(verifier.verify(c.self.ergoTree, c, coldProof, msg).get._1)
+      require(prove(0, c, None).isFailure)
+      println("V18 " + Map("hot_only_rejected" -> true.asJson).asJson.noSpaces)
+      return
+    }
     // Keep every blinding and range witness. Change only this input's signer.
     val rejectConsent = data.get[Option[Int]]("reject_consent").right.get
     if (rejectConsent.isDefined) {
@@ -102,7 +113,12 @@ object V18Signed extends App {
       require(valid)
       cost
     }
-    val total = decoded.statefulValidity(ctx.boxesToSpend, ctx.dataBoxes, state, 0L)(verifier).get
+    // V20 spans multiple synthetic heights, including grace and deferral boundaries.
+    val validationState = if (data.get[Option[Boolean]]("v20").right.get.contains(true)) {
+      val header = state.copy$default$3.asInstanceOf[org.ergoplatform.modifiers.history.CPreHeader]
+      state.copy(state.copy$default$1, state.copy$default$2, header.copy(height = ctx.preHeader.height))(settings.chainSettings)
+    } else state
+    val total = decoded.statefulValidity(ctx.boxesToSpend, ctx.dataBoxes, validationState, 0L)(verifier).get
     println("V18 " + Map(
       "transaction_bytes" -> bytes.length.asJson,
       "proof_bytes" -> decoded.inputs.map(_.spendingProof.proof.length).asJson,

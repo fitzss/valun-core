@@ -31,6 +31,11 @@ EXPECTED_CONTRACTS = (
     "v19_demo1_backed_redemption.es",
     "v19_demo3_customer_order.es",
     "v19_demo3_house_guarantee.es",
+    "v20_microkernel_vault.es",
+    "v20_prorata_liquidation_pool.es",
+    "v20_mod_underwrite_quota.es",
+    "v20_mod_freeze_option.es",
+    "v20_dark_bill.es",
 )
 
 
@@ -40,7 +45,7 @@ def test_compiled_ergo6_manifest_matches_all_sources_and_size_bounds() -> None:
     assert "6.0.8" in manifest["compiler"]
     assert manifest["network"] == "mainnet"
     contracts = manifest["contracts"]
-    assert len(contracts) == 19
+    assert len(contracts) == 24
 
     for name in EXPECTED_CONTRACTS:
         assert name in contracts, f"missing {name} in compiled manifest"

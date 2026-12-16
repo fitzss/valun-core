@@ -497,7 +497,7 @@ ERGO_MAX_BOX_BYTES = 4096
 
 
 def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int:
-    """Compute exact worst-case serialized ErgoBox.bytes length for any of the 19 Valun covenants.
+    """Compute exact worst-case serialized ErgoBox.bytes length for the bundled Valun covenants.
 
     Uses consensus-maximum VLQ encodings (`Long.MaxValue` value/token amounts/R5 longs,
     `Int.MaxValue` creationHeight, `index = 32767`, maximum register byte sizes per covenant ABI)
@@ -679,12 +679,46 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
             {"R4": sigma_coll_byte(b"\xaa" * 66), "R5": sigma_long(max_long)},
         ),
     }
+    # V20 uses fixed deposits, one-byte auth quantities and bounded clocks.
+    # Use independent maximum widths even when they cannot coexist in a series.
+    value = max_long
+    if contract_name.startswith("v20_"):
+        from .v20_microkernel import V20_MAX_FACE_NANOERG, V20_MAX_MATURITY, V20_VAULT_LIMIT
+
+        high = V20_MAX_MATURITY
+        limit = V20_VAULT_LIMIT
+        two = [*tok1, {"tokenId": "bb" * 32, "amount": 33}]
+        point = sigma_group_element(pk33)
+        digest = sigma_coll_byte(bytes(32))
+        value = 2_000_000
+        if contract_name == "v20_microkernel_vault.es":
+            value = limit
+            profiles[contract_name] = (two, {
+                "R4": sigma_coll_group_element([pk33] * 3),
+                "R5": sigma_coll_long([limit, high, 32, high // 720, 32, 32]),
+                "R6": point, "R7": sigma_coll_byte(bytes(96)), "R8": digest, "R9": digest,
+            })
+        elif contract_name in ("v20_mod_underwrite_quota.es", "v20_mod_freeze_option.es"):
+            profiles[contract_name] = ([], {})
+        elif contract_name == "v20_prorata_liquidation_pool.es":
+            value = 10**17 + 32_000_000
+            faces = [V20_MAX_FACE_NANOERG] * 32
+            profiles[contract_name] = (two, {
+                "R4": point, "R5": sigma_coll_long([high + 7200, 32, sum(faces), limit, 1]),
+                "R6": sigma_coll_group_element([pk33] * 32), "R7": digest,
+                "R8": sigma_coll_long(faces),
+            })
+        elif contract_name == "v20_dark_bill.es":
+            profiles[contract_name] = (tok1, {
+                "R4": sigma_long(high), "R5": point, "R6": point, "R7": point,
+                "R8": digest, "R9": sigma_coll_byte(bytes(72)),
+            })
     if contract_name not in profiles:
         raise KeyError(f"missing worst-case ErgoBox ABI profile for covenant {contract_name!r}")
     assets, regs = profiles[contract_name]
     return len(
         serialize_ergo_box(
-            value=max_long,
+            value=value,
             ergo_tree_hex=ergo_tree_hex,
             creation_height=max_int,
             assets=assets,

@@ -9,7 +9,7 @@ Subcommands:
   valun node card --url <URL>      Fetch & cryptographically verify a peer's signed PeerCard.
   valun mcp [--db <PATH>]          Run the canonical 6-tool `valun-bank/1` stdio MCP server.
   valun verify [--json]            Check Ergo, Bitcoin SPV and V18 cycle netting offline.
-  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 696 VM records,
+  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 924 VM records,
                                    and side-by-side upstream `basis.es` vs Valun `V03R` proof.
   valun audit <DB_PATH>            Read-only forensic audit of a node's SQLite WAL ledger.
   valun manifest                   Display denomination staging status (USE disabled by default).
@@ -369,11 +369,11 @@ def run_live_demo() -> dict[str, Any]:
                 n.stop()
 
 
-# SHA-256 of the 19 binary ErgoTree SHA-256 digests, in filename order.
+# SHA-256 of the 24 binary ErgoTree SHA-256 digests, in filename order.
 # Pin the compiled set independently of the manifest shipped beside the sources.
-_COMPILED_TREES_SHA256 = "28e55a731465666af00ec2b3952ca1fdbcdfae9ccbeb3323d45923b0afa9b500"
+_COMPILED_TREES_SHA256 = "eaffc26bbb7153c569a4afb1fd91ab3af107f76daf4de7b28fba059f8cdd6386"
 # Compact, key-sorted JSON of the reference VM reports in _VM_SUITES order.
-_VM_LEDGER_SHA256 = "78b47c182ddebbb5d33930bba2e225d05b4ad233492581bc64bf8b013492abbb"
+_VM_LEDGER_SHA256 = "078fbcaf3ad6c8e6b6e2c8915db54f4d5f9c3d6e9c57f2bf64642269ab5ede42"
 _TAPROOT_TXID = "8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41"
 _V14B_MAINNET_TXID = "bac88f554103b9209f3d6c8c1d3ffd1b41dfa8544aaa2b120fae964f42a63c0b"
 _MAX_PROPOSITION_BYTES = 4096
@@ -385,10 +385,10 @@ def _verify_manifest() -> dict[str, Any]:
     manifest = _load_package_json("COMPILED_MANIFEST.json")
     contracts = manifest["contracts"]
     if not (
-        len(contracts) == 19 and manifest["network"] == "mainnet"
+        len(contracts) == 24 and manifest["network"] == "mainnet"
         and manifest["compiler"].startswith("ergo-6.0.8 ")
     ):
-        raise ValueError("expected 19 Ergo 6.0.8 mainnet covenants")
+        raise ValueError("expected 24 Ergo 6.0.8 mainnet covenants")
 
     compiled = hashlib.sha256()
     max_box_bytes = 0
@@ -475,6 +475,7 @@ _VM_SUITES = (
             ("recovery", "results", "sigma_result", 10, 7),
         ),
     ),
+    ("v20_microkernel", "V20_MICROKERNEL_VM_PROOFS.json", "cases", "sigma_result", 228, 148, ()),
 )
 
 _V18_GATED_SIG_CASES = frozenset({
@@ -496,6 +497,8 @@ def _classify_vm_rejection(case: str, sigma: Any, sigma_key: str) -> str | None:
         return "script_false"
     if case == "v13_bill_block_witness_diversion_without_beneficiary_sig" and isinstance(sigma, str) and sigma.startswith("Compound(-106;"):
         return "gated_sig"
+    if case in {"rotate.hot_only", "retire.hot_only"} and isinstance(sigma, dict) and sigma.get("op") == -51:
+        return "gated_sig"
     if case in _V18_GATED_SIG_CASES and isinstance(sigma, dict) and sigma.get("op") == -106:
         return "gated_sig"
     if case == "v14_relay_t2_03_reject_tampered_reorg_avl_proof" and isinstance(sigma, str) and sigma.startswith("HTTP_400:"):
@@ -504,7 +507,7 @@ def _classify_vm_rejection(case: str, sigma: Any, sigma_key: str) -> str | None:
 
 
 def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
-    """Recount the bundled VM records across all 9 suites + 9 disjoint extensions. No JVM is started."""
+    """Recount the bundled VM records across all 10 suites + 9 disjoint extensions. No JVM is started."""
     results: dict[str, Any] = {}
     reports = []
     total = 0
@@ -518,6 +521,20 @@ def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
             len(rows) == report["cases_passed"] == report["cases_total"] == expected
         ):
             raise ValueError(f"{filename} VM version or case count mismatch")
+        if key == "v20_microkernel":
+            from .ergo_tx import worst_case_covenant_box_bytes
+            from .v20_microkernel import V20_CONTRACTS
+
+            if set(report["contracts"]) != set(V20_CONTRACTS):
+                raise ValueError("V20 VM report has an incomplete contract set")
+            for name, probe in report["contracts"].items():
+                entry = contracts[name]
+                if (probe["tree_bytes"] != entry["ergo_tree_bytes"]
+                        or probe["ergo_tree_blake2b256"] != entry["ergo_tree_blake2b256"]
+                        or probe["full_box_bytes"] != worst_case_covenant_box_bytes(name, entry["ergo_tree_hex"])
+                        or probe["result"]["value"] != {"op": -45, "condition": True}):
+                    raise ValueError(f"{name} VM size or digest mismatch")
+            results["v20_box_bytes"] = {k: v["full_box_bytes"] for k, v in report["contracts"].items()}
         if key in ("v14b_bounty", "v18_cycle_netting"):
             tree = report if key == "v14b_bounty" else report["contract"]
             name = report["contract"] if key == "v14b_bounty" else tree["file"]
@@ -532,6 +549,8 @@ def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError(f"{filename} missing, duplicate or failed VM case")
             seen.add(case)
             kind = _classify_vm_rejection(case, row[sigma_key], sigma_key)
+            if key == "v20_microkernel" and row["expected"] != ("reject" if kind else "accept"):
+                raise ValueError(f"{case} V20 verdict mismatch")
             if kind is None:
                 continue
             rejected += 1
@@ -573,7 +592,7 @@ def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
             results[f"{key}_vm_proofs_passed"] = f"{suite_total}/{suite_total}"
             results[f"{key}_adversarial_rejections"] = suite_rejected
 
-    if total != 696 or hostile != {"script_false": 443, "gated_sig": 9, "parse_error": 1}:
+    if total != 924 or hostile != {"script_false": 589, "gated_sig": 11, "parse_error": 1}:
         raise ValueError("unexpected Ergo VM ledger totals")
     # Bind the full transcripts, including positive results and costs. Ignore
     # OS-specific newlines and whitespace in packaged copies of the reports.
@@ -618,6 +637,7 @@ def verify_bundled_contracts() -> dict[str, Any]:
     return {
         "ok": True,
         "compiler": manifest["compiler"],
+        "covenants_verified": len(manifest["contracts"]),
         "all_covenants_within_4096_bytes": max_bytes <= _MAX_PROPOSITION_BYTES,
         "all_serialized_boxes_within_4096_bytes": max_box_bytes <= _MAX_PROPOSITION_BYTES,
         "max_covenant_bytes": max_bytes,
@@ -668,6 +688,8 @@ def _verify_ergo() -> dict[str, Any]:
         "compiled_sha256": _COMPILED_TREES_SHA256,
         "vm_ledger_sha256": _VM_LEDGER_SHA256,
         "vm_proofs_passed": ledger["total_ergo6_vm_proofs_passed"],
+        "v20_microkernel_vm_proofs_passed": ledger["v20_microkernel_vm_proofs_passed"],
+        "v20_box_bytes": ledger["v20_box_bytes"],
         "hostile_rejections": ledger["total_adversarial_rejections"],
         "rejection_breakdown": ledger["rejection_breakdown"],
         "base_rejections": ledger["base_rejections"],
@@ -777,9 +799,9 @@ def _verify_receipt(report: dict[str, Any]) -> str:
         timed("valun-core verify  |  OFFLINE  |  3/3 PASS", report),
         "",
         timed("PASS  Ergo 6.0.8 covenants + recorded VM proofs", ergo),
-        f"  {ergo['covenants_verified']}/19 SHA-256 (all <= 4,096 B)  |  {ergo['vm_proofs_passed']} unmodified ergo-6.0.8.jar",
+        f"  {ergo['covenants_verified']}/24 SHA-256 (all <= 4,096 B)  |  {ergo['vm_proofs_passed']} unmodified ergo-6.0.8.jar",
         f"  {ergo['hostile_rejections']} hostile rejections  |  {ergo['base_rejections']} base rejections counted separately",
-        f"  V12-V18  |  {counts['script_false']} script-false + {counts['gated_sig']} gated-sig + {counts['parse_error']} parse-error",
+        f"  V12-V20  |  {counts['script_false']} script-false + {counts['gated_sig']} gated-sig + {counts['parse_error']} parse-error",
         f"  {tree('v14b')}  |  {tree('v18')}",
         "",
         timed("PASS  Bitcoin Mainnet Taproot SPV", btc),
@@ -893,7 +915,7 @@ def _cmd_contracts(args: argparse.Namespace) -> int:
         f"(base {res['vm_proofs_passed']} + V12 {res['v12_bank_vm_proofs_passed']} + V13 {res['v13_industrial_vm_proofs_passed']} "
         f"+ V14 {res['v14_btc_spv_vm_proofs_passed']} + V14B {res['v14b_bounty_vm_proofs_passed']} "
         f"+ V15 {res['v15_zk_privacy_vm_proofs_passed']} + V16 {res['v16_dark_bank_vm_proofs_passed']} "
-        f"+ V17 {res['v17_batch_btc_vm_proofs_passed']} + V18 {res['v18_cycle_netting_vm_proofs_passed']})"
+        f"+ V17 {res['v17_batch_btc_vm_proofs_passed']} + V18 {res['v18_cycle_netting_vm_proofs_passed']} + V20 {res['v20_microkernel_vm_proofs_passed']})"
     )
     print(f"Full-Chain PoW Proofs   : {res['chain_proofs_mined_txs']} mined txs + {res['chain_proofs_negative_rejected']} attacks rejected ({res['chain_proofs_network']})")
     print(f"Public Ergo Testnet     : {res['public_testnet_mined_txs']}/16 mined txs confirmed (heights {res['public_testnet_heights']}, third-party peer verified={res['public_testnet_peer_verified']})")
@@ -2343,7 +2365,7 @@ def main(argv: list[str] | None = None) -> int:
     p_priv_cn.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_cn.set_defaults(func=_cmd_privacy)
 
-    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 696/696 VM proofs")
+    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 924/924 VM proofs")
     p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")
     p_contracts.set_defaults(func=_cmd_contracts)
 

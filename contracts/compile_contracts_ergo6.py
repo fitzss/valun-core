@@ -47,6 +47,11 @@ REQUIRED_CONTRACTS = (
     "v19_demo1_backed_redemption.es",
     "v19_demo3_customer_order.es",
     "v19_demo3_house_guarantee.es",
+    "v20_microkernel_vault.es",
+    "v20_prorata_liquidation_pool.es",
+    "v20_mod_underwrite_quota.es",
+    "v20_mod_freeze_option.es",
+    "v20_dark_bill.es",
 )
 
 
@@ -73,7 +78,8 @@ def main() -> int:
         return 2
 
     api_key_hash = hashlib.blake2b(API_KEY.encode("utf-8"), digest_size=32).hexdigest()
-    es_files = sorted(CONTRACTS_DIR.glob("*.es"))
+    # Compile the two digest dependencies before checking the bill's source pins.
+    es_files = sorted(CONTRACTS_DIR.glob("*.es"), key=lambda f: (f.name == "v20_dark_bill.es", f.name))
     if not es_files:
         print("ERROR: No .es files found", file=sys.stderr)
         return 2
@@ -153,6 +159,12 @@ scorex {{
             failed = []
             for es_file in es_files:
                 src = es_file.read_text(encoding="utf-8")
+                if es_file.name == "v20_dark_bill.es":
+                    for field, name in (("kernel", "v20_microkernel_vault.es"),
+                                        ("pool", "v20_prorata_liquidation_pool.es")):
+                        pin = compiled.get(name, {}).get("ergo_tree_blake2b256")
+                        if not pin or f'val {field} = fromBase16("{pin}")' not in src:
+                            raise ValueError(f"missing or stale V20 {field} pin")
                 src_sha256 = hashlib.sha256(src.encode("utf-8")).hexdigest()
                 tree_ver = 3 if es_file.name.startswith("v14_") else 1
                 code, res = http_json("POST", "/script/p2sAddress", {"source": src, "treeVersion": tree_ver})
@@ -212,7 +224,9 @@ scorex {{
             package_data = CONTRACTS_DIR.parent / "valun_core" / "package_data"
             package_data.mkdir(parents=True, exist_ok=True)
             for source in (*es_files, MANIFEST_PATH):
-                shutil.copy2(source, package_data / source.name)
+                target = package_data / source.name
+                if not target.exists() or target.read_bytes() != source.read_bytes():
+                    shutil.copy2(source, target)
             print(f"WROTE {MANIFEST_PATH} ({len(compiled)} contracts compiled cleanly!)")
             return 0
         finally:

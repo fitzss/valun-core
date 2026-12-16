@@ -1,6 +1,6 @@
 """Unified Z3 SMT Formal Verification Suite for Valun Core L1 Covenants.
 
-Executes Theorems 1-4 directly against exact Ergo 6.0.8 bit-vector models of:
+Executes Theorems 1-5 directly against exact Ergo 6.0.8 bit-vector models of:
   - Theorem 1: Reserve Conservation & Cold-Sweep Invariant
                (`v15_zk_solvency_vault.es`, `v15_zk_dark_pool_bill.es`,
                 `v16_dark_pool_clearing_bank.es`, `v17_btc_spv_batch_dark_bank.es`,
@@ -11,13 +11,14 @@ Executes Theorems 1-4 directly against exact Ergo 6.0.8 bit-vector models of:
                (`v18_zk_cycle_netting.es`, all K in [2, 16])
   - Theorem 4: V14B Gasless Relay Tip-Bounty Conservation
                (`v14b_relay_tip_bounty.es` + `v14_bitcoin_header_relay.es`)
+  - Theorem 5: V20 micro-kernel, gross quota and pro-rata settlement
 
-Optional `--vm` flag invokes Theorem 5 (`vm_counterexample_runner.py`), compiling every
+Optional `--vm` flag invokes the VM replay (`vm_counterexample_runner.py`), compiling every
 real-semantics Z3 SAT counterexample into concrete Ergo boxes/contexts and executing
 them against unmodified `ergo-6.0.8.jar` (`/script/executeWithContext`).
 
 Usage:
-    python verify_all_invariants.py              # Run Z3 SMT suite (Theorems 1-4)
+    python verify_all_invariants.py              # Run Z3 SMT suite (Theorems 1-5)
     python verify_all_invariants.py --vm         # Also run Ergo 6.0.8 VM counterexample loop
     python verify_all_invariants.py --json out.json
 """
@@ -45,10 +46,11 @@ from formal.z3 import (
     theorem2_v14_header_relay,
     theorem3_v18_cycle_netting,
     theorem4_v14b_tip_bounty,
+    theorem5_v20_microkernel,
 )
 
 # Classification of real-semantics SAT checks vs non-exploit behavioral boundaries
-# (Synced to RC2 774b4c2 and confirmed by Theorem 5 against unmodified ergo-6.0.8.jar):
+# (Synced to RC2 774b4c2 and confirmed by VM replay against unmodified ergo-6.0.8.jar):
 CONFIRMED_0DAY_IDS = {
     # RC2 Brand-New 0-Day #1: mode-0 append preserves R9 (line 274), desyncing stagedDigest keys from tipHeight on resume!
     "T2.3.e.append_desync",
@@ -81,6 +83,7 @@ def run_all_theorems() -> tuple[list[TheoremReport], float]:
         theorem2_v14_header_relay.run_theorem(),
         theorem3_v18_cycle_netting.run_theorem(),
         theorem4_v14b_tip_bounty.run_theorem(),
+        theorem5_v20_microkernel.run_theorem(),
     ]
     total_ms = (time.perf_counter() - t0) * 1000.0
     return reports, total_ms
@@ -103,7 +106,7 @@ def summarize_theorem(rep: TheoremReport) -> dict[str, Any]:
     unknowns = [c.check_id for c in rep.checks if c.status == "UNKNOWN"]
     if unknowns:
         verdict = "UNKNOWN"
-    elif zero_days or secondary:
+    elif zero_days or secondary or (rep.theorem_id == "T5" and rep.sat_count):
         verdict = "SAT (CONCRETE EXPLOIT)"
     else:
         verdict = "UNSAT (PROVEN)"
@@ -127,7 +130,7 @@ def summarize_theorem(rep: TheoremReport) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Valun Core Z3 SMT Formal Verification Suite")
-    parser.add_argument("--vm", action="store_true", help="Run Theorem 5 Ergo 6.0.8 VM counterexample loop")
+    parser.add_argument("--vm", action="store_true", help="Run Ergo 6.0.8 VM counterexample loop")
     parser.add_argument("--json", type=pathlib.Path, default=None, help="Write machine-readable JSON summary")
     parser.add_argument("--verbose", action="store_true", help="Print every individual check")
     args = parser.parse_args(argv)
@@ -187,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         from formal.z3.vm_counterexample_runner import run_vm_counterexample_loop
 
         print("\n" + "=" * 92)
-        print("THEOREM 5: SMT-TO-REAL-VM COUNTEREXAMPLE LOOP (UNMODIFIED ergo-6.0.8.jar)")
+        print("SMT-TO-REAL-VM COUNTEREXAMPLE LOOP (UNMODIFIED ergo-6.0.8.jar)")
         print("=" * 92)
         vm_summary = run_vm_counterexample_loop(reports)
 
@@ -211,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
         args.json.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         print(f"\nWrote JSON report: {args.json}")
 
-    return 1 if total_unknown > 0 else 0
+    return 1 if total_unknown or theorems_sat else 0
 
 
 if __name__ == "__main__":

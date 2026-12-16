@@ -1,0 +1,600 @@
+"""V20 safety under authenticated genesis, binding commitments and sound Sigma proofs.
+
+Port of the Wave 2 BV64 obligations. BV128 models widened products, BV256
+models digest equality, and integer lemmas establish exact division and dust.
+"""
+
+import time
+
+import z3 as z
+
+from formal.z3.common import TheoremReport, run_z3_check
+from valun_core.ergo_tx import worst_case_covenant_box_bytes
+from valun_core.v20_microkernel import V20_CONTRACTS, load_v20_covenant_metadata
+
+MAX = 1677721500000
+LIM = 32 * MAX
+C = 33554430000
+PAD = 1000000
+CAP = 10**17
+VAULT = 99 * 10**15
+LONG = (1 << 63) - 1
+w = lambda x: z.SignExt(64, x)
+bv = lambda names: z.BitVecs(names, 64)
+between = lambda a, lo, hi: z.And(a >= lo, a <= hi)
+
+
+def width(x):
+    return 1 + sum(z.If(x >= 1 << (7 * i), z.BitVecVal(1, 64), z.BitVecVal(0, 64)) for i in range(1, 9))
+
+
+def run_theorem() -> TheoremReport:
+    started = time.perf_counter()
+    vault, underwrite, freeze, pool, _bill = V20_CONTRACTS
+    report = TheoremReport("T5", "V20 vault, gross quota and pro-rata settlement", list(V20_CONTRACTS))
+    metadata = load_v20_covenant_metadata()
+    # Sidecar 2 is reserved for Phase 3. Quantify over every distinct third pin.
+    pins = [
+        z.BitVecVal(int(metadata[name]["ergo_tree_blake2b256"], 16), 256) for name in (underwrite, freeze)
+    ] + [z.BitVec("pairPin", 256)]
+    base_bytes = worst_case_covenant_box_bytes(pool, metadata[pool]["ergo_tree_hex"]) - 32 * 39
+
+    def query(name, hyp, goal):
+        # An impossible transition must never pass a safety check vacuously.
+        premise = z.Solver()
+        premise.set(timeout=60000)
+        premise.add(*hyp)
+        if premise.check() != z.sat:
+            raise RuntimeError(f"could not establish premises for {name}: {premise.reason_unknown()}")
+
+        def build(solver):
+            solver.add(*hyp, z.Not(goal))
+            variables = z.z3util.get_vars(z.And(*hyp, goal))
+            return {str(v): v for v in variables}
+
+        family = name.split(".")[0]
+        target = {
+            "issue": underwrite,
+            "retire": underwrite,
+            "redeem": underwrite,
+            "freeze": freeze,
+            "clock": freeze,
+            "cold": vault,
+            "pair": vault,
+            "dispatch": vault,
+            "custody": vault,
+            "range": underwrite,
+        }.get(family, pool)
+        report.checks.append(
+            run_z3_check(
+                check_id="T5." + name,
+                title=name.replace(".", " ").replace("_", " "),
+                contract=target,
+                property_kind="safety",
+                semantics="ergo6_checked",
+                build_fn=build,
+                timeout_ms=60000,
+            )
+        )
+
+    n, live, L, v, F, T, flag, _step, extra, ht, M, inp, out, action, local = bv(
+        "n live L v floor reserve option delta extra height maturity inputCount outputCount action local"
+    )
+    a, b, x, y, k, g, q, ep, prev, actual, paid = bv("a b x y k gross quota epoch previous actual paid")
+    # Byte lengths from the full serializer. Two token amounts each take one byte.
+    query(
+        "pool.topup",
+        [between(T, 2000000, CAP), actual <= CAP, actual >= T + 10**8],
+        z.And(w(T) + 10**8 == w(T + 10**8), actual - T >= 10**8, actual > T),
+    )
+    query(
+        "pool.register_count",
+        [
+            between(T, 2000000, CAP + 32 * PAD),
+            between(ht, 0, 2147483647),
+            between(live, 0, 32),
+            between(extra, 0, 1),
+            actual == 5 + extra,
+            actual == 5,
+        ],
+        z.And(extra == 0, width(33 - live) == 1, width(T) <= 9, width(ht) <= 5),
+    )
+    count = [between(n, 0, 32)]
+    # 1342 at tree=1128. The floor, sum and clock use maximal VLQs independently.
+    if not 0 < base_bytes <= 1350:
+        raise ValueError("pool base exceeds budget")
+    query(
+        "pool.all_widths",
+        count,
+        z.And(
+            base_bytes + 39 * n <= 1350 + n * 45,
+            1350 + (n + 1) * 45 <= 4096,
+            base_bytes + 39 * n <= 4096,
+        ),
+    )
+    query(
+        "pool.accepted_bytes",
+        count + [actual > 0, actual <= 1350 + (n + 1) * 45],
+        actual <= 4096,
+    )
+    query(
+        "pool.face_width",
+        [between(v, 100000, MAX), between(L, 0, LIM)],
+        z.And(width(2 * v) <= 6, width(2 * L) <= 7),
+    )
+    query(
+        "clock.grace",
+        [between(M, 1, 2147474287), between(ht, 0, 2147483647)],
+        z.And(
+            M + 9360 <= 2147483647,
+            M + 2160 > M,
+            (ht >= M + 2160) == (ht - M >= 2160),
+            z.Not(z.And(ht >= M + 2160, ht < M + 2160)),
+        ),
+    )
+    query(
+        "pool.registration_window",
+        [
+            between(M, 1, 2147474287),
+            between(ht, M + 2160, 2147481487),
+            between(actual, ht, ht + 2159),
+        ],
+        z.And(actual >= M + 2160, actual < ht + 2160, ht + 2160 <= 2147483647),
+    )
+
+    # Pins are immutable after authenticated genesis. Use the actual 256-bit digests.
+    d = z.BitVec("moduleDigest", 256)
+    idx = lambda i: z.If(i == 0, pins[0], z.If(i == 1, pins[1], pins[2]))
+    selected = [
+        pins[2] != pins[0],
+        pins[2] != pins[1],
+        between(action, 0, 2),
+        between(local, 0, 2),
+        d == idx(action),
+        d == idx(local),
+    ]
+    query(
+        "dispatch.unique_digest",
+        selected,
+        z.And(local == action, z.Distinct(*pins), action * 32 >= 0, action * 32 + 32 <= 96),
+    )
+    shapes = z.Or(
+        z.And(local == 0, inp == 3, between(k, 1, 8), out == 3 + k),
+        z.And(local == 1, inp == 3, out == 3),
+        z.And(local == 2, inp == 6, out == 6),
+    )
+    query(
+        "dispatch.cardinality",
+        selected + [shapes],
+        z.And(
+            z.Implies(action == 0, z.And(inp == 3, out - k == 3, between(out, 4, 11))),
+            z.Implies(action == 1, z.And(inp == 3, out == 3)),
+            z.Implies(action == 2, z.And(inp == 6, out == 6)),
+        ),
+    )
+    query(
+        "dispatch.other_bank",
+        selected + [action == 2, between(b, 0, 2), d == idx(b)],
+        b == 2,
+    )
+    query(
+        "pool.cardinality",
+        count + [inp == 2, out == n + 2],
+        z.And(out - 2 == n, out <= 34),
+    )
+
+    # Auth stock, gross issue over 720-block epochs, additive face projection
+    # of commitments. Assume binding and knowledge soundness of the range proof.
+    issue = [
+        between(live, 0, 32),
+        between(k, 1, 8),
+        live + k <= 32,
+        between(q, 1, 32),
+        between(g, 0, q),
+        between(prev, 0, ep),
+        between(ep, 0, 3000000),
+        between(L, 0, live * MAX),
+        between(v, 100000 * k, k * MAX),
+        actual == z.If(prev == ep, g, 0) + k,
+        actual <= q,
+        between(F, 2000000, VAULT),
+        between(T, F, VAULT),
+        a == 33 - live,
+        b == a - k,
+        x == L + v,
+        y == T,
+    ]
+    query(
+        "issue.liability_auth",
+        issue,
+        z.And(
+            w(x) == w(L) + w(v),
+            x <= MAX * (live + k),
+            x <= LIM,
+            b >= 1,
+            b + live + k == 33,
+            y == T,
+            y >= F,
+        ),
+    )
+    query(
+        "issue.gross_quota",
+        issue,
+        z.And(
+            actual >= k,
+            actual <= 32,
+            v <= q * MAX,
+            z.Implies(prev == ep, actual - g == k),
+            z.Implies(prev < ep, actual == k),
+        ),
+    )
+    query(
+        "retire.no_recycle",
+        [
+            between(live, 1, 32),
+            between(g, 0, q),
+            between(q, 1, 32),
+            actual == g,
+            between(k, 1, 8),
+            actual + k <= q,
+        ],
+        g + k <= q,
+    )
+    redeem = [
+        between(live, 1, 32),
+        between(v, 100000, MAX),
+        between(L, v, live * MAX),
+        between(F, 2000000, VAULT),
+        between(T, F, VAULT),
+        a == T - v,
+        a - F >= (live - 1) * MAX,
+        b == 33 - live + 1,
+        x == L - v,
+        paid == v + PAD,
+    ]
+    query(
+        "redeem.conservation",
+        redeem,
+        z.And(
+            w(a) + w(paid) + PAD == w(T) + 2 * PAD,
+            x + v == L,
+            a >= F,
+            b + live - 1 == 33,
+            w(x) == w(L) - w(v),
+            w(a) == w(T) - w(v),
+        ),
+    )
+    query("cold.zero_debt", [live == 0, between(L, 0, live * MAX)], L == 0)
+
+    # Explicit signed-width checks for escrow, append, and the waterfall.
+    frozen = [
+        between(live, 1, 32),
+        between(F, 2000000, VAULT),
+        between(T, F, VAULT),
+        between(flag, 0, 1),
+    ]
+    bond = z.If(flag == 1, live * C, z.BitVecVal(0, 64))
+    query(
+        "freeze.bond",
+        frozen,
+        z.And(
+            w(live) * C == w(live * C),
+            w(T + bond) == w(T) + w(bond),
+            T + bond <= CAP,
+            T + bond >= F,
+            live * C <= 1073741760000,
+        ),
+    )
+    append = [
+        between(n, 0, 31),
+        between(L, 0, n * MAX),
+        between(v, 100000, MAX),
+        between(T, FLOOR_MIN, CAP + n * PAD),
+    ]
+    query(
+        "register.sum",
+        append,
+        z.And(
+            w(L + v) == w(L) + w(v),
+            L + v <= (n + 1) * MAX,
+            L + v <= LIM,
+            w(T + PAD) == w(T) + PAD,
+            T + PAD - (n + 1) * PAD == T - n * PAD,
+        ),
+    )
+    settlement = [
+        between(live, 1, 32),
+        between(n, 0, live),
+        between(L, n * 100000, n * MAX),
+        between(flag, 0, 1),
+        between(F, FLOOR_MIN, VAULT),
+        between(T, F + bond + n * PAD, CAP + n * PAD),
+    ]
+    # Faces are on the 100000 lattice. Use the exact quotient relation in BV64,
+    # with division justified by the integer lemma and signed range below.
+    dividend = z.Int("units")
+    query(
+        "coupon.exact_division",
+        [dividend >= 0, dividend <= LIM // 100000],
+        z.And(100000 * dividend / 50 == 2000 * dividend, 2000 * dividend <= LIM // 50),
+    )
+    settlement += [between(a, 0, LIM // 50), L == a * 50]
+    query("coupon.lattice", settlement, z.And(a <= live * C, w(a) * 50 == w(L)))
+    coupon = a * flag
+    available = T - F - n * PAD - coupon
+    budget = z.If(available < L, available, L)
+    query(
+        "settle.coupon_priority",
+        [between(live, 1, 32), between(flag, 0, 1), between(a, 0, live * C)],
+        z.And(w(a) * w(flag) == w(coupon), coupon >= 0, coupon <= bond),
+    )
+    query(
+        "settle.waterfall",
+        [
+            between(n, 0, 32),
+            between(F, FLOOR_MIN, VAULT),
+            between(x, 0, 32 * C),
+            between(y, 0, x),
+            between(T, F + x + n * PAD, CAP + n * PAD),
+        ],
+        z.And(
+            between(T - F - n * PAD - y, 0, CAP),
+            w(T) - w(F) - w(n) * PAD - w(y) == w(T - F - n * PAD - y),
+        ),
+    )
+    query(
+        "settle.empty",
+        settlement + [n == 0],
+        z.And(L == 0, coupon == 0, budget == 0, T - 0 == T),
+    )
+    query("settle.full_funding", settlement + [available >= L, L > 0], budget == L)
+    # Project pad and coupon totals into a single senior amount x.
+    query(
+        "settle.senior",
+        [between(n, 0, 32), between(y, 0, 32 * C)],
+        z.And(w(n * PAD + y) == w(n) * PAD + w(y), between(n * PAD + y, 0, 32 * (C + PAD))),
+    )
+    treasury = [
+        between(F, FLOOR_MIN, VAULT),
+        between(T, F, CAP + 32 * PAD),
+        between(x, 0, 32 * (C + PAD)),
+        between(paid, 0, T - F - x),
+    ]
+    query("settle.treasury", treasury, T - paid - x >= F)
+    query(
+        "settle.reserve_conservation",
+        treasury + [T - paid - x >= F],
+        w(T - paid - x) + w(paid) + w(x) == w(T),
+    )
+    query(
+        "settle.coupon_additivity",
+        [between(a, 0, LIM // 50), between(b, 0, MAX // 50), between(flag, 0, 1)],
+        z.simplify(
+            z.And(
+                (a + b) * 50 == a * 50 + b * 50,
+                (a + b) * flag == a * flag + b * flag,
+                w(a + b) == w(a) + w(b),
+            ),
+            som=True,
+        ),
+    )
+
+    # Two independent legs. The net debtor must still cover every remaining slot.
+    ap, bp, la, lb, fa, fb, na, nb = bv("Aout Bout LA LB FA FB nA nB")
+    pair = [
+        between(fa, FLOOR_MIN, VAULT),
+        between(fb, FLOOR_MIN, VAULT),
+        between(a, fa, VAULT),
+        between(b, fb, VAULT),
+        between(x, 100000, MAX),
+        between(y, 100000, MAX),
+        ap == a + (y - x),
+        bp == b + (x - y),
+        between(ap, fa, VAULT),
+        between(bp, fb, VAULT),
+        between(na, 1, 32),
+        between(nb, 1, 32),
+        between(la, x, na * MAX),
+        between(lb, y, nb * MAX),
+        z.Or(y >= x, ap - fa >= (na - 1) * MAX),
+        z.Or(x >= y, bp - fb >= (nb - 1) * MAX),
+    ]
+    query(
+        "pair.reserves",
+        pair,
+        z.And(
+            w(ap) + w(bp) == w(a) + w(b),
+            w(ap) == w(a) + w(y) - w(x),
+            w(bp) == w(b) + w(x) - w(y),
+            ap >= 0,
+            bp >= 0,
+            z.Implies(x > y, ap - fa >= (na - 1) * MAX),
+            z.Implies(y > x, bp - fb >= (nb - 1) * MAX),
+        ),
+    )
+    query(
+        "pair.liability",
+        [
+            between(x, 100000, MAX),
+            between(y, 100000, MAX),
+            between(la, x, LIM),
+            between(lb, y, LIM),
+        ],
+        z.And(
+            w(la - x) + w(x) == w(la),
+            w(lb - y) + w(y) == w(lb),
+            la - x >= 0,
+            lb - y >= 0,
+        ),
+    )
+    nftA, nftB, billA, billB = z.BitVecs("nftA nftB billA billB", 256)
+    query(
+        "pair.provenance",
+        [nftA != nftB, billA == nftA, billB == nftB],
+        z.And(billA != nftB, billB != nftA, billA != billB),
+    )
+    query("pair.at_floor", pair + [x > y, ap == fa], na == 1)
+    payout_lemmas(query)
+
+    hot, cold, same = z.Bools("hot cold sameKeys")
+    custody = [
+        z.Or(action == 8, action == 9),
+        z.If(z.And(action == 8, same), z.Or(hot, cold), cold),
+    ]
+    query("custody.cold_rotation", custody + [action == 8, z.Not(same)], cold)
+    query("custody.cold_retirement", custody + [action == 9], cold)
+    topup = custody + [
+        action == 8,
+        same,
+        between(T, FLOOR_MIN, VAULT),
+        between(actual, T, VAULT),
+        between(paid, PAD, LONG),
+        actual - T == paid - PAD,
+    ]
+    query(
+        "custody.reserve_topup",
+        topup,
+        z.And(z.Or(hot, cold), w(actual) + PAD == w(T) + w(paid), w(actual) >= w(T)),
+    )
+    bits = z.BitVecs(" ".join(f"bit{i}" for i in range(24)), 64)
+    low = bits[1]
+    for digit in bits[2:]:
+        low = 2 * low + digit
+    units = 1 + low + ((1 << 23) - 1) * bits[0]
+    query(
+        "range.shifted_units",
+        [between(bit, 0, 1) for bit in bits],
+        between(units, 1, (1 << 24) - 1),
+    )
+    # Apply the proved bound to an arbitrary unit count before scaling to nanoERG.
+    units = z.BitVec("face_units", 64)
+    query(
+        "range.shifted_positive",
+        [between(units, 1, (1 << 24) - 1)],
+        z.And(between(units * 100000, 100000, MAX), w(units) * 100000 == w(units * 100000)),
+    )
+    report.elapsed_ms = (time.perf_counter() - started) * 1000
+    return report
+
+
+FLOOR_MIN = 2 * PAD
+
+
+def payout_lemmas(query):
+    # Every finite permutation is a sequence of adjacent swaps. The identity
+    # of the claim moves with its owner and face. No array index enters pay().
+    n, t, v, u, L, B, F, T, r, d, p, e = bv("n subtotal v u L B floor reserve remainder dust principal error")
+    swap = [
+        between(n, 0, 30),
+        between(t, 0, n * MAX),
+        between(u, 100000, MAX),
+        between(v, 100000, MAX),
+        between(T, 2000000, CAP + n * PAD),
+    ]
+    l1 = (t + u) + v
+    l2 = (t + v) + u
+    query(
+        "order.adjacent_swap",
+        swap,
+        z.And(
+            l1 == l2,
+            l1 > 0,
+            l1 <= (n + 2) * MAX,
+            w(l1) == w(t) + w(u) + w(v),
+            w(T + PAD + PAD) == w(T) + 2 * PAD,
+        ),
+    )
+    # Signed BV64 bounds lift to BV128 before multiplication, as with Sigma BigInt.
+    # The numerator has <87 bits. UDiv is exact since its arguments are nonnegative.
+    domain = [between(v, 100000, MAX), between(L, v, LIM), between(B, 0, L)]
+    num = w(B) * w(v)
+    query("payout.wide_product", domain, z.And(num >= 0, num < 2**87))
+
+    def pay(b, f, l):
+        return z.UDiv(w(b) * w(f), w(l))
+
+    # Same claim and arbitrary suffix, possibly changed indices.
+    def award(total):
+        available = T - F - (n + 2) * PAD - (total / 50) * d
+        return pay(z.If(available < total, available, total), v, total) + w(v / 50) * w(d) + PAD
+
+    query(
+        "order.same_quotient",
+        swap + [between(F, 0, T), between(d, 0, 1)],
+        award(l1) == award(l2),
+    )
+    query(
+        "order.no_index_effect",
+        [between(n, 0, 31), between(t, 0, 31), n != t, between(T, 0, CAP)],
+        (T + n * PAD) - n * PAD == (T + t * PAD) - t * PAD,
+    )
+    # Bridge to unbounded arithmetic using Euclidean division, the VM's positive
+    # BigInt semantics. Prove the quotient laws and aggregate carry invariant.
+    X, Y, Z, Q, R, I, J, A, D, C, U, V = z.Ints("X Y Z Q R I J sumP D carry U V")
+    q = X * Y / Z
+    query(
+        "division.quotient",
+        [Z > 0, X >= 0, X <= Z, Y > 0, Y <= Z],
+        z.And(q >= 0, q <= Y, X * Y - q * Z >= 0, X * Y - q * Z < Z),
+    )
+    query("division.solvent", [Z > 0, Y > 0, Y <= Z], Z * Y / Z == Y)
+    # e and r are division remainders. Each carry adds at most one dust unit.
+    carry = z.If(r + e >= L, z.BitVecVal(1, 64), z.BitVecVal(0, 64))
+    rem = r + e - carry * L
+    init = [n == 0, d == 0, r == 0, between(L, 100000, LIM), between(e, 0, L - 1)]
+    query("dust.first", init, z.And(carry == 0, rem == e, d + carry < n + 1))
+    step = [
+        between(n, 1, 31),
+        between(d, 0, n - 1),
+        between(L, 100000, LIM),
+        between(r, 0, L - 1),
+        between(e, 0, L - 1),
+    ]
+    query(
+        "dust.step",
+        step,
+        z.And(
+            w(r) + w(e) == w(r + e),
+            between(rem, 0, L - 1),
+            between(d + carry, 0, n),
+            w(rem) + w(carry * L) == w(r) + w(e),
+        ),
+    )
+    # X=B, Z=L, I=prefix face, J=next face, A=sum of prefix quotients,
+    # D=dust, R=running remainder, C=carry, U=next remainder, V=residual.
+    query(
+        "dust.init_identity",
+        [Z > 0, I == 0, A == 0, D == 0, R == 0],
+        X * I == (A + D) * Z + R,
+    )
+    query(
+        "dust.inductive_identity",
+        [Z > 0, X * I == (A + D) * Z + R, X * J == Q * Z + U, V == R + U - C * Z],
+        X * (I + J) == (A + Q + D + C) * Z + V,
+    )
+    query(
+        "dust.end_identity",
+        [Z > 0, X * Z == (A + D) * Z + R, R >= 0, R < Z],
+        z.And(R == 0, X - A == D),
+    )
+    query(
+        "dust.signed_bound",
+        [
+            between(n, 1, 32),
+            between(B, 0, LIM),
+            between(d, 0, n - 1),
+            between(p, 0, LIM),
+            p + d == B,
+        ],
+        z.And(B - p >= 0, B - p < n, w(B) - w(p) == w(d)),
+    )
+    # Output fold over nonnegative values, bounded by the ledger total.
+    query(
+        "settle.fold_width",
+        [
+            between(n, 0, 31),
+            between(t, 0, n * (MAX + MAX // 50 + PAD)),
+            between(v, PAD, MAX + MAX // 50 + PAD),
+        ],
+        z.And(w(t + v) == w(t) + w(v), t + v <= (n + 1) * (MAX + MAX // 50 + PAD)),
+    )
