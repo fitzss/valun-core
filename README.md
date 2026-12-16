@@ -15,8 +15,6 @@ For software agents, a local spending cap defaults to `$0` and stays outside the
 uvx valun-core verify
 ```
 
-(`verify` ships with `v0.9.5`. Until then, `uvx valun-core privacy cycle-net` works on PyPI `0.9.4`.)
-
 Verification runs offline with Python 3.12+ and bundled data. An uncached `uvx` install needs PyPI or a local wheel. Add `--json` for machine-readable results.
 
 Abbreviated output from `python -m valun_core.valun_cli verify` on Windows with an empty bytecode cache (3,767.29 ms wall-clock, including Python startup).
