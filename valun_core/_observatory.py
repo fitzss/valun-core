@@ -130,6 +130,7 @@ button:disabled{cursor:wait;opacity:.65}
 .verdict{font:600 13px/1.5 var(--mono);color:#ddd6fe;background:#211937;padding:9px 12px;border-radius:9px;align-self:flex-start;overflow-wrap:anywhere}
 .verdict:empty{display:none}
 .verdict.pass{color:var(--em2);background:#09251e}
+.verdict.warn{color:#fde68a;background:#332509}
 .verdict.fail{color:#fecaca;background:#351a24}
 #summary,#quote-verdict{margin-top:12px;text-align:center;border:1px solid currentColor;padding:12px}
 .txlink{margin-top:10px;font:600 13px/1.5 var(--mono)}
@@ -2325,7 +2326,11 @@ by('btn-tdx-verify').onclick=async()=>{
       ?' · L1 anchor VERIFIED (NFT '+String(res.l1_vault_nft_id||'').slice(0,12)+'… @ #'+res.l1_anchor_height+')'
       :' · L1 boot anchor: unanchored/preview (l1_anchor_verified=false)';
     meta.textContent='hwmodel='+res.hwmodel+' · '+(res.binding_formula||'valun-tee-bind/2')+' · ephemeral='+eph+' · peer='+res.peer_pubkey_hex.slice(0,18)+'… · '+srNote+l1Note+(res.pki_available?' · x5c PKI available':'');
-    verdict(pill,'VERIFIED IN BROWSER (WebCrypto RS256'+(res.state_receipt_verified?' + Schnorr state_receipt':'')+(res.l1_anchor_verified?' + L1 anchor':'')+') · '+res.hwmodel+' · '+(res.binding_formula||'valun-tee-bind/2')+' bound','pass');
+    if(res.l1_anchor_verified){
+      verdict(pill,'TDX + L1 Anchor Verified (WebCrypto RS256'+(res.state_receipt_verified?' + Schnorr state_receipt':'')+' + Ergo L1 #'+res.l1_anchor_height+') · '+res.hwmodel,'pass');
+    }else{
+      verdict(pill,'TDX Verified · Preview Mode (L1 Unanchored) · WebCrypto RS256'+(res.state_receipt_verified?' + Schnorr state_receipt':'')+' · '+res.hwmodel,'warn');
+    }
   }catch(e){
     const code=e?.code||'E_FETCH';
     const fallback={

@@ -5,6 +5,7 @@ export const GOOGLE_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/metadata/jwk/signer@confidentialspace-sign.iam.gserviceaccount.com";
 export const DEFAULT_AUDIENCE = "https://enclave.valun.tech";
 export const DEFAULT_HWMODEL = "GCP_INTEL_TDX";
+export const EMPTY_AVL_DIGEST_HEX32 = "4ec61f485b98eb87153f7c57db4f5ecd75556fddbc403b41acf8441fde8e1609";
 export const STATE_RECEIPT_SCHEMA = "valun-tee-state-receipt/1";
 export const STATE_RECEIPT_SCHEMA_V2 = "valun-tee-state-receipt/2";
 const encoder = new TextEncoder();
@@ -331,6 +332,7 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     requireL1Anchor = expectedVaultNftId !== null && expectedVaultNftId !== undefined,
     liveVault = null,
     liveChainHeight = null,
+    liveBlockHash = null,
     maxAnchorAgeBlocks = 30,
     clockSkewSec = 60,
     nowTs,
@@ -390,7 +392,7 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     }
     if (sr.caller_nonce_hex.toLowerCase() !== nonce ||
         sr.peer_pubkey_hex.toLowerCase() !== key.toLowerCase() ||
-        (verified.ephemeral_pubkey_hex && sr.ephemeral_pubkey_hex.toLowerCase() !== verified.ephemeral_pubkey_hex) ||
+        (!verified.ephemeral_pubkey_hex || sr.ephemeral_pubkey_hex.toLowerCase() !== verified.ephemeral_pubkey_hex) ||
         sr.audience !== verified.audience) {
       fail("E_STATE_RECEIPT", "State receipt binding mismatch");
     }
@@ -414,24 +416,45 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     }
   }
   if (requireL1Anchor || expectedVaultNftId != null || liveVault != null) {
-    if (evidence.state_receipt?.schema !== STATE_RECEIPT_SCHEMA_V2 || !l1AnchorVerified || !l1VaultNftId || !l1VaultR8Hex || l1AnchorHeight === null) {
+    if (evidence.state_receipt?.schema !== STATE_RECEIPT_SCHEMA_V2 || !l1AnchorVerified || !l1VaultNftId || !l1VaultR8Hex || l1AnchorHeight === null || !l1AnchorBlockHash) {
       fail("E_L1_ANCHOR_UNVERIFIED", "Verified Ergo L1 boot anchor (state_receipt/2) required");
     }
     if (expectedVaultNftId != null && l1VaultNftId !== String(expectedVaultNftId).toLowerCase()) {
       fail("E_L1_VAULT_MISMATCH", "Attested l1_vault_nft_id mismatch");
     }
-    if (liveVault != null) {
+    if (liveVault == null) {
+      if (requireL1Anchor) {
+        fail("E_L1_ANCHOR_UNVERIFIED", "Independent liveVault Ergo L1 cross-check required when requireL1Anchor is true");
+      }
+    } else {
       const liveNft = String(liveVault.vault_nft_id || "").toLowerCase();
       const liveHot = String(liveVault.bank_hot_pubkey || "").toLowerCase();
       const liveR8 = String(liveVault.avl_digest_r8 || "").toLowerCase();
       if (liveNft !== l1VaultNftId) fail("E_L1_VAULT_MISMATCH", "Live Ergo L1 vault NFT mismatch");
       if (liveHot !== key.toLowerCase()) fail("E_HOTKEY_ROTATED_OR_MISMATCH", "Live L1 bankHotPk mismatch");
       if (liveR8 !== l1VaultR8Hex) fail("E_L1_STATE_ROLLBACK", "Live L1 V17_Vault.R8 diverges from attested anchor");
-      if (stateRootHex && liveR8 !== "00".repeat(32) && stateRootHex.slice(0, 64) !== liveR8) {
+      if (liveR8 === "00".repeat(32)) {
+        if (Number(liveVault.active_bill_count ?? 0) !== 0) {
+          fail("E_L1_STATE_ROLLBACK", "Genesis zero R8 invalid with non-zero active_bill_count");
+        }
+        if (stateRootHex && stateRootHex.slice(0, 64) !== EMPTY_AVL_DIGEST_HEX32) {
+          fail("E_L1_STATE_ROLLBACK", "Genesis zero R8 requires empty Scorex AVL+ state_root_hex");
+        }
+      } else if (stateRootHex && stateRootHex.slice(0, 64) !== liveR8) {
         fail("E_L1_STATE_ROLLBACK", "Attested state_root_hex diverges from live L1 V17_Vault.R8");
       }
-      if (liveChainHeight != null && Number(liveChainHeight) - Number(l1AnchorHeight) > Number(maxAnchorAgeBlocks)) {
-        fail("E_L1_ANCHOR_STALE", "Attested l1_anchor_height is stale vs live Ergo L1 chain height");
+      if (liveChainHeight != null) {
+        if (Number(l1AnchorHeight) > Number(liveChainHeight)) {
+          fail("E_L1_ANCHOR_FUTURE", "Attested l1_anchor_height exceeds live Ergo L1 chain height");
+        }
+        if (Number(maxAnchorAgeBlocks) >= 0 && Number(liveChainHeight) - Number(l1AnchorHeight) > Number(maxAnchorAgeBlocks)) {
+          fail("E_L1_ANCHOR_STALE", "Attested l1_anchor_height is stale vs live Ergo L1 chain height");
+        }
+      }
+      const expectedBh = liveBlockHash ?? liveVault.anchor_block_hash ??
+        (liveChainHeight != null && Number(l1AnchorHeight) === Number(liveChainHeight) ? liveVault.best_block_id : null);
+      if (expectedBh != null && l1AnchorBlockHash !== String(expectedBh).toLowerCase()) {
+        fail("E_L1_BLOCK_HASH_MISMATCH", "Attested l1_anchor_block_hash does not match confirmed Ergo L1 block hash");
       }
       l1ClientCrosscheckVerified = true;
     }

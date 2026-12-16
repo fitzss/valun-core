@@ -5,6 +5,7 @@ import { webcrypto } from "node:crypto";
 import {
   DEFAULT_AUDIENCE,
   DEFAULT_HWMODEL,
+  EMPTY_AVL_DIGEST_HEX32,
   EXPECTED_ISSUER,
   STATE_RECEIPT_SCHEMA,
   STATE_RECEIPT_SCHEMA_V2,
@@ -438,6 +439,171 @@ test("13. verifyRemoteEnclave fails closed on stripped state_receipt, missing ve
         expectedVaultNftId: nft,
       }),
       (err) => err instanceof AttestationVerificationError && err.code === "E_L1_ANCHOR_UNVERIFIED",
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("14. rejects legacy v1 JWT (ephemeral_pubkey_hex: null) paired with unbound state_receipt (V095-RC3-MED-01)", async () => {
+  const { privateKey, jwks, kid } = await keyPromise;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const s = String(url);
+    if (s.includes("/valun/p2p/card.json")) {
+      return new Response(JSON.stringify({ bank_pubkey: PEER_PUBKEY }), { status: 200 });
+    }
+    const nonce = new URL(s).searchParams.get("nonce");
+    const v1Binding = await computeBindingHash(nonce, PEER_PUBKEY);
+    const token = await signJwt(privateKey, { alg: "RS256", kid }, baseClaims(v1Binding));
+    return new Response(JSON.stringify({
+      ok: true,
+      enclave_mode: true,
+      peer_pubkey_hex: PEER_PUBKEY,
+      ephemeral_pubkey_hex: null,
+      token,
+      state_receipt: {
+        schema: STATE_RECEIPT_SCHEMA,
+        audience: DEFAULT_AUDIENCE,
+        caller_nonce_hex: nonce,
+        peer_pubkey_hex: PEER_PUBKEY,
+        ephemeral_pubkey_hex: EPHEMERAL_PUBKEY,
+        state_root_hex: EMPTY_AVL_DIGEST_HEX32 + "00",
+        issued_at: NOW_TS,
+        signature_alg: "secp256k1-schnorr-v1",
+        signature_hex: "aa".repeat(65),
+      },
+    }), { status: 200 });
+  };
+  try {
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST,
+        jwks,
+        nowTs: NOW_TS,
+        verifySchnorr: () => true,
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_STATE_RECEIPT",
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("15. Lemma_1C parity: rejects future height, block-hash mismatch, unverified requireL1Anchor, and bad genesis 00..00 R8", async () => {
+  const { privateKey, jwks, kid } = await keyPromise;
+  const nft = "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16";
+  const r8 = "ab".repeat(32);
+  const bh = "cd".repeat(32);
+  let curR8 = r8;
+  let curStateRoot = r8 + "00";
+  let curHeight = 1_938_500;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const s = String(url);
+    if (s.includes("/valun/p2p/card.json")) {
+      return new Response(JSON.stringify({ bank_pubkey: PEER_PUBKEY }), { status: 200 });
+    }
+    const nonce = new URL(s).searchParams.get("nonce");
+    const binding = await computeEphemeralBindingHash(nonce, PEER_PUBKEY, EPHEMERAL_PUBKEY);
+    const token = await signJwt(privateKey, { alg: "RS256", kid }, baseClaims(binding));
+    return new Response(JSON.stringify({
+      ok: true,
+      enclave_mode: true,
+      peer_pubkey_hex: PEER_PUBKEY,
+      ephemeral_pubkey_hex: EPHEMERAL_PUBKEY,
+      token,
+      state_receipt: {
+        schema: STATE_RECEIPT_SCHEMA_V2,
+        audience: DEFAULT_AUDIENCE,
+        caller_nonce_hex: nonce,
+        peer_pubkey_hex: PEER_PUBKEY,
+        ephemeral_pubkey_hex: EPHEMERAL_PUBKEY,
+        state_root_hex: curStateRoot,
+        l1_vault_nft_id: nft,
+        l1_vault_r8_hex: curR8,
+        l1_anchor_height: curHeight,
+        l1_anchor_block_hash: bh,
+        l1_anchor_verified: true,
+        issued_at: NOW_TS,
+        signature_alg: "secp256k1-schnorr-v1",
+        signature_hex: "aa".repeat(65),
+      },
+    }), { status: 200 });
+  };
+  try {
+    // 1. requireL1Anchor without liveVault fails closed
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
+        requireL1Anchor: true, expectedVaultNftId: nft,
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_L1_ANCHOR_UNVERIFIED",
+    );
+    // 2. Future anchor height (> liveChainHeight) rejected with E_L1_ANCHOR_FUTURE
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
+        expectedVaultNftId: nft,
+        liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: r8 },
+        liveChainHeight: 1_938_499,
+        liveBlockHash: bh,
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_L1_ANCHOR_FUTURE",
+    );
+    // 3. Block hash mismatch rejected with E_L1_BLOCK_HASH_MISMATCH
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
+        expectedVaultNftId: nft,
+        liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: r8 },
+        liveChainHeight: 1_938_505,
+        liveBlockHash: "ef".repeat(32),
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_L1_BLOCK_HASH_MISMATCH",
+    );
+    // 4. Matching block hash + valid height passes
+    const okMatch = await verifyRemoteEnclave("https://enclave.valun.tech", {
+      expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
+      expectedVaultNftId: nft,
+      liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: r8 },
+      liveChainHeight: 1_938_505,
+      liveBlockHash: bh,
+    });
+    assert.equal(okMatch.l1_client_crosscheck_verified, true);
+    // 5. Genesis 00..00 R8: accepts ONLY empty AVL+ digest & active_bill_count=0
+    curR8 = "00".repeat(32);
+    curStateRoot = EMPTY_AVL_DIGEST_HEX32 + "00";
+    const okGen = await verifyRemoteEnclave("https://enclave.valun.tech", {
+      expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
+      expectedVaultNftId: nft,
+      liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: curR8, active_bill_count: 0 },
+      liveChainHeight: 1_938_505,
+      liveBlockHash: bh,
+    });
+    assert.equal(okGen.l1_client_crosscheck_verified, true);
+    // Non-zero active_bill_count with 00..00 R8 -> E_L1_STATE_ROLLBACK
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
+        expectedVaultNftId: nft,
+        liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: curR8, active_bill_count: 1 },
+        liveChainHeight: 1_938_505,
+        liveBlockHash: bh,
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_L1_STATE_ROLLBACK",
+    );
+    // Non-empty state_root with 00..00 R8 -> E_L1_STATE_ROLLBACK
+    curStateRoot = "12".repeat(32) + "00";
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
+        expectedVaultNftId: nft,
+        liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: curR8, active_bill_count: 0 },
+        liveChainHeight: 1_938_505,
+        liveBlockHash: bh,
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_L1_STATE_ROLLBACK",
     );
   } finally {
     globalThis.fetch = origFetch;

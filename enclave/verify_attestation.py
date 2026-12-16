@@ -627,6 +627,9 @@ def _verify_state_receipt(
     return state_root_norm
 
 
+EMPTY_AVL_DIGEST_HEX32 = "4ec61f485b98eb87153f7c57db4f5ecd75556fddbc403b41acf8441fde8e1609"
+
+
 def _crosscheck_l1_anchor(
     *,
     l1_meta: dict[str, Any],
@@ -636,6 +639,7 @@ def _crosscheck_l1_anchor(
     require_l1_anchor: bool = False,
     live_l1_vault: dict[str, Any] | None = None,
     live_l1_height: int | None = None,
+    live_l1_block_hash: str | None = None,
     max_anchor_age_blocks: int = 30,
 ) -> bool:
     """Enforce ProVerif/Tamarin TDX_L1_ANCHOR_SPEC §5.2 client-side anti-rollback cross-checks."""
@@ -650,13 +654,19 @@ def _crosscheck_l1_anchor(
     attested_nft = l1_meta.get("l1_vault_nft_id")
     attested_r8 = l1_meta.get("l1_vault_r8_hex")
     attested_h = l1_meta.get("l1_anchor_height")
-    if not attested_nft or not attested_r8 or type(attested_h) is not int:
+    attested_bh = l1_meta.get("l1_anchor_block_hash")
+    if not attested_nft or not attested_r8 or type(attested_h) is not int or not attested_bh:
         raise AttestationVerificationError("E_L1_ANCHOR_UNVERIFIED", "incomplete L1 anchor fields in state_receipt/2")
     if expected_vault_nft_id is not None:
         exp_nft = _opt_hex32(expected_vault_nft_id, "expected_vault_nft_id")
         if not _equal_text(attested_nft.lower(), str(exp_nft).lower()):
             raise AttestationVerificationError("E_L1_VAULT_MISMATCH", "state_receipt l1_vault_nft_id mismatch")
     if live_l1_vault is None:
+        if require_l1_anchor:
+            raise AttestationVerificationError(
+                "E_L1_ANCHOR_UNVERIFIED",
+                "independent live Ergo L1 vault cross-check required when require_l1_anchor=True",
+            )
         return False
     live_nft = str(live_l1_vault.get("vault_nft_id") or "").lower()
     live_hot_pk = str(live_l1_vault.get("bank_hot_pubkey") or "").lower()
@@ -673,17 +683,44 @@ def _crosscheck_l1_anchor(
             "E_L1_STATE_ROLLBACK",
             "attested l1_vault_r8_hex does not match current confirmed Ergo L1 V17_Vault.R8 (rollback detected)",
         )
-    if state_root_hex is not None and live_r8 != ("00" * 32):
+    if live_r8 == ("00" * 32):
+        if int(live_l1_vault.get("active_bill_count", 0)) != 0:
+            raise AttestationVerificationError(
+                "E_L1_STATE_ROLLBACK",
+                "genesis zero R8 invalid when live Ergo L1 vault has active_bill_count > 0",
+            )
+        if state_root_hex is not None and not _equal_text(state_root_hex[:64].lower(), EMPTY_AVL_DIGEST_HEX32):
+            raise AttestationVerificationError(
+                "E_L1_STATE_ROLLBACK",
+                "genesis zero R8 requires attested state_root_hex[:64] to match empty Scorex AVL+ digest",
+            )
+    elif state_root_hex is not None:
         if not _equal_text(state_root_hex[:64].lower(), live_r8):
             raise AttestationVerificationError(
                 "E_L1_STATE_ROLLBACK",
                 "attested AVL+ state_root_hex[:64] diverges from confirmed Ergo L1 V17_Vault.R8",
             )
-    if live_l1_height is not None and max_anchor_age_blocks >= 0:
-        if int(live_l1_height) - int(attested_h) > int(max_anchor_age_blocks):
+    if live_l1_height is not None:
+        if int(attested_h) > int(live_l1_height):
+            raise AttestationVerificationError(
+                "E_L1_ANCHOR_FUTURE",
+                f"attested l1_anchor_height {attested_h} exceeds live Ergo L1 height {live_l1_height}",
+            )
+        if max_anchor_age_blocks >= 0 and int(live_l1_height) - int(attested_h) > int(max_anchor_age_blocks):
             raise AttestationVerificationError(
                 "E_L1_ANCHOR_STALE",
                 f"attested l1_anchor_height {attested_h} is stale vs live Ergo L1 height {live_l1_height}",
+            )
+    expected_bh = live_l1_block_hash or live_l1_vault.get("anchor_block_hash") or (
+        live_l1_vault.get("best_block_id")
+        if live_l1_height is not None and int(attested_h) == int(live_l1_height)
+        else None
+    )
+    if expected_bh is not None:
+        if not _equal_text(str(attested_bh).lower(), str(expected_bh).lower()):
+            raise AttestationVerificationError(
+                "E_L1_BLOCK_HASH_MISMATCH",
+                "attested l1_anchor_block_hash does not match confirmed Ergo L1 block hash",
             )
     return True
 
@@ -705,6 +742,7 @@ def verify_attestation_token(
     require_l1_anchor: bool = False,
     live_l1_vault: dict[str, Any] | None = None,
     live_l1_height: int | None = None,
+    live_l1_block_hash: str | None = None,
     max_anchor_age_blocks: int = 30,
     token_type: str = "auto",
     pki_root_pem: bytes | None = None,
@@ -798,6 +836,7 @@ def verify_attestation_token(
         require_l1_anchor=require_l1_anchor,
         live_l1_vault=live_l1_vault,
         live_l1_height=live_l1_height,
+        live_l1_block_hash=live_l1_block_hash,
         max_anchor_age_blocks=max_anchor_age_blocks,
     )
 
@@ -833,8 +872,12 @@ def verify_attestation_token(
     )
 
 
-def _fetch_live_v17_vault_for_crosscheck(vault_nft_id: str) -> tuple[dict[str, Any], int | None]:
-    """Independently fetch and decode the live Ergo L1 V17 vault box for client-side anti-rollback cross-check."""
+def _fetch_live_v17_vault_for_crosscheck(
+    vault_nft_id: str,
+    *,
+    anchor_height: int | None = None,
+) -> tuple[dict[str, Any], int | None, str | None]:
+    """Independently fetch and decode the live Ergo L1 V17 vault box, tip height, and confirmed anchor block hash."""
     from valun_core.ergo_mainnet import ErgoMainnetClient, decode_v17_dark_bank_box
 
     client = ErgoMainnetClient()
@@ -849,8 +892,17 @@ def _fetch_live_v17_vault_for_crosscheck(vault_nft_id: str) -> tuple[dict[str, A
     if not decoded.get("valid_v17_dark_bank") or not decoded.get("invariants_ok"):
         raise AttestationVerificationError("E_L1_VAULT_MISMATCH", "live Ergo L1 V17 vault failed invariant decode")
     info = client.fetch_explorer_state()
-    height = info.get("full_height") if isinstance(info, dict) and info.get("reachable") else None
-    return decoded, int(height) if isinstance(height, int) else None
+    if not (isinstance(info, dict) and info.get("reachable")):
+        info = client.fetch_node_info(client.primary_url)
+    height = int(info["full_height"]) if isinstance(info, dict) and info.get("reachable") and isinstance(info.get("full_height"), int) else None
+    best_bh = info.get("best_block_id") if isinstance(info, dict) and isinstance(info.get("best_block_id"), str) and len(info["best_block_id"]) == 64 else None
+    anchor_bh: str | None = None
+    if isinstance(anchor_height, int):
+        if height is not None and anchor_height == height and best_bh:
+            anchor_bh = best_bh.lower()
+        elif height is None or anchor_height <= height:
+            anchor_bh = client.fetch_block_id_at_height(anchor_height)
+    return decoded, height, anchor_bh
 
 
 def verify_remote_enclave(
@@ -863,6 +915,7 @@ def verify_remote_enclave(
     require_l1_anchor: bool = False,
     live_l1_vault: dict[str, Any] | None = None,
     live_l1_height: int | None = None,
+    live_l1_block_hash: str | None = None,
     max_anchor_age_blocks: int = 30,
     cross_check_card: bool = True,
     cross_check_health: bool = True,
@@ -913,8 +966,20 @@ def verify_remote_enclave(
     aud = expected_audience if expected_audience is not None else DEFAULT_AUDIENCE
     resolved_vault = live_l1_vault
     resolved_height = live_l1_height
+    resolved_block_hash = live_l1_block_hash
+    if require_l1_anchor and expected_vault_nft_id is None and resolved_vault is None:
+        raise AttestationVerificationError(
+            "E_L1_ANCHOR_UNVERIFIED",
+            "--require-l1-anchor requires --expected-vault-nft-id (cannot skip independent Ergo L1 cross-check)",
+        )
     if expected_vault_nft_id is not None and resolved_vault is None:
-        resolved_vault, resolved_height = _fetch_live_v17_vault_for_crosscheck(expected_vault_nft_id)
+        sr_anchor_h = state_receipt.get("l1_anchor_height") if isinstance(state_receipt, dict) else None
+        resolved_vault, resolved_height, fetched_bh = _fetch_live_v17_vault_for_crosscheck(
+            expected_vault_nft_id,
+            anchor_height=sr_anchor_h if type(sr_anchor_h) is int else None,
+        )
+        if resolved_block_hash is None:
+            resolved_block_hash = fetched_bh
     primary = verify_attestation_token(
         token,
         expected_digest=expected_digest,
@@ -929,6 +994,7 @@ def verify_remote_enclave(
         require_l1_anchor=require_l1_anchor,
         live_l1_vault=resolved_vault,
         live_l1_height=resolved_height,
+        live_l1_block_hash=resolved_block_hash,
         max_anchor_age_blocks=max_anchor_age_blocks,
         token_type=token_type,
         pki_root_pem=pki_root_pem,
@@ -951,6 +1017,7 @@ def verify_remote_enclave(
             require_l1_anchor=require_l1_anchor,
             live_l1_vault=resolved_vault,
             live_l1_height=resolved_height,
+            live_l1_block_hash=resolved_block_hash,
             max_anchor_age_blocks=max_anchor_age_blocks,
             token_type="pki",
             pki_root_pem=pki_root_pem,
@@ -994,6 +1061,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--expected-digest is required with --token-file")
     elif not target_url or args.nonce or args.pubkey:
         parser.error("provide base_url / --url or --token-file with --nonce and --pubkey")
+    if args.require_l1_anchor and not args.expected_vault_nft_id:
+        parser.error("--require-l1-anchor requires --expected-vault-nft-id")
 
     audience = args.audience if args.audience is not None else (
         target_url.rstrip("/") if target_url and target_url.startswith("https://") else DEFAULT_AUDIENCE

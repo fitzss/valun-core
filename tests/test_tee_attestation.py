@@ -806,6 +806,182 @@ class L1AnchorAntiRollbackTests(unittest.TestCase):
             )
         self.assertEqual(err.exception.code, "E_L1_ANCHOR_STALE")
 
+        # RC3.1 (Swarm 7 Drift b/c/d): future anchor height -> E_L1_ANCHOR_FUTURE
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                tok, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=bank_kp.pubkey,
+                ephemeral_pubkey=eph_kp.pubkey, state_receipt=make_sr2(h=1_938_550),
+                expected_vault_nft_id=vault_nft, live_l1_vault=live_vault,
+                live_l1_height=1_938_500, live_l1_block_hash=block_hash,
+                jwks=JWKS, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_L1_ANCHOR_FUTURE")
+
+        # RC3.1: block hash mismatch -> E_L1_BLOCK_HASH_MISMATCH
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                tok, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=bank_kp.pubkey,
+                ephemeral_pubkey=eph_kp.pubkey, state_receipt=make_sr2(h=1_938_500),
+                expected_vault_nft_id=vault_nft, live_l1_vault=live_vault,
+                live_l1_height=1_938_510, live_l1_block_hash="ee" * 32,
+                jwks=JWKS, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_L1_BLOCK_HASH_MISMATCH")
+
+        # RC3.1: require_l1_anchor=True without live_l1_vault fails closed -> E_L1_ANCHOR_UNVERIFIED
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                tok, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=bank_kp.pubkey,
+                ephemeral_pubkey=eph_kp.pubkey, state_receipt=make_sr2(),
+                require_l1_anchor=True, jwks=JWKS, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_L1_ANCHOR_UNVERIFIED")
+
+        # RC3.1: CLI --require-l1-anchor without --expected-vault-nft-id fails closed (parser.error -> SystemExit(2))
+        with self.assertRaises(SystemExit) as sysexc:
+            verify.main(["--url", "https://enclave.valun.tech", "--require-l1-anchor"])
+        self.assertEqual(sysexc.exception.code, 2)
+
+        # RC3.1: Genesis 00..00 R8 guard accepts ONLY empty Scorex AVL+ digest + 0 active bills
+        zero_r8 = "00" * 32
+        empty_root = verify.EMPTY_AVL_DIGEST_HEX32 + "00"
+        msg_gen = tee.build_state_receipt_message(
+            caller_nonce_hex=NONCE, peer_pubkey_hex=bank_kp.pubkey.hex(),
+            ephemeral_pubkey_hex=eph_kp.pubkey.hex(), state_root_hex=empty_root,
+            audience=CLAIMS["aud"], issued_at=NOW, schema=tee.STATE_RECEIPT_SCHEMA_V2,
+            l1_vault_nft_id=vault_nft, l1_vault_r8_hex=zero_r8,
+            l1_anchor_height=1_938_500, l1_anchor_block_hash=block_hash, l1_anchor_verified=True,
+        )
+        sr_gen = {
+            "schema": tee.STATE_RECEIPT_SCHEMA_V2, "audience": CLAIMS["aud"],
+            "caller_nonce_hex": NONCE, "peer_pubkey_hex": bank_kp.pubkey.hex(),
+            "ephemeral_pubkey_hex": eph_kp.pubkey.hex(), "state_root_hex": empty_root,
+            "l1_vault_nft_id": vault_nft, "l1_vault_r8_hex": zero_r8,
+            "l1_anchor_height": 1_938_500, "l1_anchor_block_hash": block_hash,
+            "l1_anchor_verified": True, "issued_at": NOW,
+            "signature_alg": tee.EPHEMERAL_KEY_ALG,
+            "signature_hex": schnorr_sign(msg_gen, eph_kp.secret_bytes, eph_kp.pubkey).hex(),
+        }
+        gen_ok = verify.verify_attestation_token(
+            tok, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=bank_kp.pubkey,
+            ephemeral_pubkey=eph_kp.pubkey, state_receipt=sr_gen, expected_state_root=empty_root,
+            expected_vault_nft_id=vault_nft,
+            live_l1_vault={**live_vault, "avl_digest_r8": zero_r8, "active_bill_count": 0},
+            live_l1_height=1_938_505, live_l1_block_hash=block_hash, jwks=JWKS, now_ts=NOW,
+        )
+        self.assertTrue(gen_ok.l1_client_crosscheck_verified)
+        # Non-zero active_bill_count with 00..00 R8 -> E_L1_STATE_ROLLBACK
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                tok, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=bank_kp.pubkey,
+                ephemeral_pubkey=eph_kp.pubkey, state_receipt=sr_gen, expected_state_root=empty_root,
+                expected_vault_nft_id=vault_nft,
+                live_l1_vault={**live_vault, "avl_digest_r8": zero_r8, "active_bill_count": 2},
+                live_l1_height=1_938_505, live_l1_block_hash=block_hash, jwks=JWKS, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_L1_STATE_ROLLBACK")
+        # Non-empty state_root with 00..00 R8 -> E_L1_STATE_ROLLBACK
+        with self.assertRaises(verify.AttestationVerificationError) as err:
+            verify.verify_attestation_token(
+                tok, expected_digest=DIGEST, caller_nonce=NONCE, peer_pubkey=bank_kp.pubkey,
+                ephemeral_pubkey=eph_kp.pubkey, state_receipt=make_sr2(r8=zero_r8),
+                expected_vault_nft_id=vault_nft,
+                live_l1_vault={**live_vault, "avl_digest_r8": zero_r8, "active_bill_count": 0},
+                live_l1_height=1_938_505, live_l1_block_hash=block_hash, jwks=JWKS, now_ts=NOW,
+            )
+        self.assertEqual(err.exception.code, "E_L1_STATE_ROLLBACK")
+
+    def test_l1_anchor_periodic_refresh_genesis_guard_and_privacy_badge(self):
+        import tempfile
+        from valun_core._observatory import privacy_lab
+        from valun_core.ergo_mainnet import ErgoMainnetClient
+        from valun_core.ergo_tx import sigma_coll_byte, sigma_coll_long, sigma_group_element
+        from valun_core.node import ValunNode
+        from valun_core.schnorr import KeyPair
+        from valun_core.treasury import OWNER_TREASURY_PUBKEY_HEX
+        from valun_core.zk_privacy import pedersen_commit
+
+        cold_kp = KeyPair.generate()
+        hot_kp = KeyPair.generate()
+        rotated_kp = KeyPair.generate()
+        vault_nft = "df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16"
+        auth_tok = "11" * 32
+        client = ErgoMainnetClient(primary_url="", secondary_url="", explorer_api_url="")
+        v17_bill_h = bytes.fromhex(client.v17_batch_bill_meta["ergo_tree_blake2b256"])
+        v14_bill_h = bytes.fromhex(client.v14_btc_bill_meta["ergo_tree_blake2b256"])
+        relay_nft = bytes.fromhex("22" * 32)
+        c_zero, _ = pedersen_commit(0, 7)
+
+        def make_v17_box(r8_hex: str, *, active_bills: int = 0, hot_pk: bytes = hot_kp.pubkey, inc_h: int = 1_938_500):
+            return {
+                "boxId": "aa" * 32, "value": 10_000_000,
+                "ergoTree": client.v17_dark_bank_meta["ergo_tree_hex"],
+                "creationHeight": inc_h, "inclusionHeight": inc_h,
+                "assets": [{"tokenId": vault_nft, "amount": 1}, {"tokenId": auth_tok, "amount": 100}],
+                "additionalRegisters": {
+                    "R4": sigma_coll_byte(cold_kp.pubkey + hot_pk + bytes.fromhex(OWNER_TREASURY_PUBKEY_HEX)),
+                    "R5": sigma_coll_long([1_000_000, 1_000_000, 100, active_bills, 0, 0, 0]),
+                    "R6": sigma_group_element(c_zero),
+                    "R7": sigma_coll_byte(v17_bill_h + v14_bill_h + relay_nft),
+                    "R8": sigma_coll_byte(bytes.fromhex(r8_hex)),
+                },
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "refresh.db"
+            box_gen = make_v17_box("00" * 32, active_bills=0)
+            box_bad_bills = make_v17_box("00" * 32, active_bills=1)
+            box_rotated = make_v17_box("00" * 32, active_bills=0, hot_pk=rotated_kp.pubkey)
+
+            # Genesis 00..00 R8 with active_bills=1 MUST fail strict boot
+            with (
+                patch.object(client, "fetch_unspent_boxes_by_token_id", return_value=[box_bad_bills]),
+                patch.object(client, "fetch_explorer_state", return_value={"reachable": True, "full_height": 1_938_505, "best_block_id": "a1" * 32}),
+            ):
+                with self.assertRaises(RuntimeError) as err:
+                    ValunNode(
+                        peer_id="gen-bad", db_path=db_path, owner_pubkey=cold_kp.pubkey,
+                        bank_keypair=hot_kp, mainnet_client=client,
+                        l1_vault_nft_id=vault_nft, l1_anchor_mode="strict", l1_min_confirmations=2,
+                        auto_start=False,
+                    )
+                self.assertIn("E_L1_ANCHOR_MISMATCH", str(err.exception))
+
+            # Healthy genesis boot + periodic lazy refresh across > 30 blocks updates anchor height & block hash!
+            chain_state = {"full_height": 1_938_505, "best_block_id": "b1" * 32, "box": box_gen}
+            with (
+                patch.object(client, "fetch_unspent_boxes_by_token_id", side_effect=lambda *_a, **_kw: [chain_state["box"]]),
+                patch.object(client, "fetch_explorer_state", side_effect=lambda: {"reachable": True, "full_height": chain_state["full_height"], "best_block_id": chain_state["best_block_id"]}),
+            ):
+                node = ValunNode(
+                    peer_id="gen-ok", db_path=db_path, owner_pubkey=cold_kp.pubkey,
+                    bank_keypair=hot_kp, mainnet_client=client,
+                    l1_vault_nft_id=vault_nft, l1_anchor_mode="strict", l1_min_confirmations=2,
+                    l1_anchor_refresh_sec=0.0, auto_start=True,
+                )
+                try:
+                    self.assertEqual(node.l1_boot_anchor["anchor_height"], 1_938_505)
+                    self.assertEqual(node.l1_boot_anchor["anchor_block_hash"], "b1" * 32)
+                    # Advance chain by 45 blocks (> 30 block window) -> get_tee_attestation refreshes anchor automatically!
+                    chain_state["full_height"] = 1_938_550
+                    chain_state["best_block_id"] = "c2" * 32
+                    _, att = node.get_tee_attestation(f"nonce={NONCE}")
+                    self.assertEqual(att["state_receipt"]["l1_anchor_height"], 1_938_550)
+                    self.assertEqual(att["state_receipt"]["l1_anchor_block_hash"], "c2" * 32)
+                    self.assertIs(att["state_receipt"]["l1_anchor_verified"], True)
+                    # Cold key rotates bankHotPk on L1 -> next refresh immediately drops l1_anchor_verified to False!
+                    chain_state["box"] = box_rotated
+                    _, att_rot = node.get_tee_attestation(f"nonce={NONCE}")
+                    self.assertIs(att_rot["state_receipt"]["l1_anchor_verified"], False)
+
+                    # Honest /privacy badge distinguishes unanchored preview mode from L1-anchored verified mode
+                    html = privacy_lab(node.bank_engine.status(), node.get_peer_card()).decode("utf-8")
+                    self.assertIn("TDX Verified · Preview Mode (L1 Unanchored)", html)
+                    self.assertIn("TDX + L1 Anchor Verified", html)
+                    self.assertIn(".verdict.warn{", html)
+                finally:
+                    node.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

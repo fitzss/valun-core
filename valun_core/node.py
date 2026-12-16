@@ -337,6 +337,7 @@ class ValunNode:
         l1_vault_nft_id: str | None = None,
         l1_anchor_mode: str | None = None,
         l1_min_confirmations: int | None = None,
+        l1_anchor_refresh_sec: float = 600.0,
         cold_key_isolated: bool = False,
         auto_start: bool = True,
     ) -> None:
@@ -396,6 +397,12 @@ class ValunNode:
             resolved_mainnet = ErgoMainnetClient(primary_url=mp, secondary_url=ms, explorer_api_url=me)
 
         self._tee_ephemeral_pubkey33, self._tee_ephemeral_sign = _make_ephemeral_tee_signer()
+        self._l1_mainnet_client = resolved_mainnet
+        self._l1_vault_nft_id = l1_vault_nft_id
+        self._l1_anchor_mode = l1_anchor_mode
+        self._l1_min_confirmations = l1_min_confirmations
+        self._l1_anchor_refresh_sec = max(0.0, float(l1_anchor_refresh_sec))
+        self._l1_anchor_lock = threading.Lock()
         self.l1_boot_anchor = self._verify_l1_boot_anchor(
             resolved_mainnet,
             bank_pubkey_hex=bank_keypair.pubkey.hex(),
@@ -403,6 +410,7 @@ class ValunNode:
             anchor_mode=l1_anchor_mode,
             min_confirmations=l1_min_confirmations,
         )
+        self._l1_anchor_refreshed_at = time.monotonic()
         preview_only = os.environ.get("VALUN_PUBLIC_PREVIEW_ONLY", "").strip().lower() in ("1", "true", "yes")
         self._preview_only = preview_only
         has_op_token = bool(os.environ.get("VALUN_OPERATOR_TOKEN", "").strip())
@@ -670,12 +678,22 @@ class ValunNode:
                 bhash=block_hash,
             )
 
+        empty_avl32 = ScorexAvlTree().digest_hex()[:64].lower()
         local_avl32 = self.avl_digest_hex[:64].lower()
         with self.ledger._lock:
             avl_row = self.ledger._conn.execute("SELECT COUNT(*) AS c FROM node_avl_entries").fetchone()
             avl_count = int(avl_row["c"]) if avl_row else 0
-        is_genesis_empty = l1_r8 == ("00" * 32) and avl_count == 0
-        if local_avl32 != l1_r8 and not is_genesis_empty:
+        active_bill_count = int(decoded.get("active_bill_count", 0))
+        if l1_r8 == ("00" * 32):
+            if active_bill_count != 0 or avl_count != 0 or local_avl32 != empty_avl32:
+                return _fail(
+                    "E_L1_ANCHOR_MISMATCH",
+                    f"genesis zero R8 requires empty AVL+ ({empty_avl32[:16]}...) and 0 active bills (got avl={local_avl32[:16]}..., entries={avl_count}, bills={active_bill_count})",
+                    r8=l1_r8,
+                    height=tip_height,
+                    bhash=block_hash,
+                )
+        elif local_avl32 != l1_r8:
             return _fail(
                 "E_L1_ANCHOR_MISMATCH",
                 f"restored SQLite AVL+ root {local_avl32[:16]}... != confirmed Ergo L1 V17_Vault.R8 {l1_r8[:16]}... (possible GCS rollback)",
@@ -695,17 +713,47 @@ class ValunNode:
             "reason": "ok",
         }
 
+    def refresh_l1_boot_anchor(self, *, force: bool = False) -> dict[str, Any]:
+        """Refresh the Ergo L1 anchor lazily when approaching the 30-block freshness window."""
+        cur = self.l1_boot_anchor
+        if not isinstance(cur, dict) or cur.get("mode") == "off" or not cur.get("vault_nft_id"):
+            return cur
+        now_m = time.monotonic()
+        if not force and (now_m - self._l1_anchor_refreshed_at) < self._l1_anchor_refresh_sec:
+            return cur
+        with self._l1_anchor_lock:
+            now_m = time.monotonic()
+            if not force and (now_m - self._l1_anchor_refreshed_at) < self._l1_anchor_refresh_sec:
+                return self.l1_boot_anchor
+            refreshed = self._verify_l1_boot_anchor(
+                self._l1_mainnet_client,
+                bank_pubkey_hex=self.bank_pubkey33.hex(),
+                vault_nft_id=self._l1_vault_nft_id,
+                anchor_mode="audit",
+                min_confirmations=self._l1_min_confirmations,
+            )
+            refreshed["mode"] = cur.get("mode", refreshed.get("mode"))
+            self._l1_anchor_refreshed_at = now_m
+            reason = str(refreshed.get("reason") or "")
+            if refreshed.get("verified") is True:
+                self.l1_boot_anchor = refreshed
+            elif not reason.startswith("E_L1_ANCHOR_UNAVAILABLE"):
+                # Real rollback / hotkey rotation / invariant failure must immediately drop verified=True.
+                self.l1_boot_anchor = refreshed
+            return self.l1_boot_anchor
+
     def get_tee_attestation(self, query_string: str) -> tuple[int, dict[str, Any]]:
         """Serve Intel TDX Confidential Space OIDC+PKI attestation bound to RAM-only ephemeral key, live state root, and L1 boot anchor."""
         from enclave.tee_attestation import handle_bank_attestation_query
 
+        anchor = self.refresh_l1_boot_anchor(force=False)
         return handle_bank_attestation_query(
             query_string,
             self.bank_pubkey33,
             ephemeral_pubkey=self._tee_ephemeral_pubkey33,
             ephemeral_sign_fn=self._tee_ephemeral_sign,
             state_root_hex=self.avl_digest_hex,
-            l1_boot_anchor=self.l1_boot_anchor,
+            l1_boot_anchor=anchor,
         )
 
     def get_public_status(self) -> dict[str, Any]:
@@ -963,6 +1011,7 @@ class ValunNode:
         l1_vault_nft_id: str | None = None,
         l1_anchor_mode: str | None = None,
         l1_min_confirmations: int | None = None,
+        l1_anchor_refresh_sec: float = 600.0,
         cold_key_isolated: bool = False,
         auto_start: bool = True,
     ) -> ValunNode:

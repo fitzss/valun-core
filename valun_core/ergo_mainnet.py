@@ -1019,6 +1019,32 @@ class ErgoMainnetClient:
                 "checked_at": int(time.time()),
             }
 
+    def fetch_block_id_at_height(self, height: int) -> str | None:
+        """Fetch canonical confirmed Ergo Mainnet block header ID (64-hex) at `height`."""
+        h = int(height)
+        if h < 0:
+            return None
+        for node_url in (self.primary_url, self.secondary_url):
+            if not node_url:
+                continue
+            try:
+                res = self._http_req(f"{node_url}/blocks/at/{h}")
+                if isinstance(res, list) and res and isinstance(res[0], str) and len(res[0]) == 64:
+                    return res[0].lower()
+            except Exception:
+                continue
+        if self.explorer_api_url:
+            try:
+                res = self._http_req(f"{self.explorer_api_url}/blocks?minHeight={h}&maxHeight={h}&limit=1")
+                items = res.get("items") if isinstance(res, dict) else None
+                if isinstance(items, list) and items:
+                    bid = items[0].get("id")
+                    if isinstance(bid, str) and len(bid) == 64:
+                        return bid.lower()
+            except Exception:
+                pass
+        return None
+
     def fetch_unspent_boxes_by_token_id(self, token_id: str, *, limit: int = 10) -> list[dict[str, Any]]:
         """Fetch live unspent Mainnet boxes holding singleton NFT `token_id` (64-char URL, immune to long P2S URLs!)."""
         tid = str(token_id).strip().lower()

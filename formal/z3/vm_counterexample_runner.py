@@ -311,11 +311,13 @@ def _run_t1_vm_cases(
     v14_bill_hash = blake2b256(bytes.fromhex(trees["v14_btc_settled_real_bill.es"]))
     canon_relay = b"\x33" * 32
 
-    # --- T1.2.v15.a0.reserve & T1.2.v15.a0.range ---
+    # --- T1.2.v15.a0.reserve & T1.2.v15.a0.range (only executed when Z3 reports SAT; RC3 proved UNSAT) ---
     for cid, kind_label in (
         ("T1.2.v15.a0.reserve", "CONFIRMED SECONDARY L1 FINDING"),
         ("T1.2.v15.a0.range", "CONFIRMED SECONDARY L1 FINDING"),
     ):
+        if checks[cid].status != "SAT" or not checks[cid].model:
+            continue
         m = checks[cid].model or {}
         self_val = int(m.get("SELF", 10_000_000))
         out_val = int(m.get("selfOut", 10_000_000))
@@ -882,22 +884,29 @@ def _run_t2_vm_cases(
         t.generate_proof()
         return t
 
-    # --- RC2 Closure Regressions: T2.3.a, T2.3.b.prefix, T2.3.b.tip NOW REJECTED on 774b4c2! ---
+    # --- RC2 Closure Regressions: T2.3.a, T2.3.b.prefix, T2.3.b.tip NOW REJECTED (85B RC3 R9 format) ---
     canon_tree = _build_canonical_tree(old_tip)
     canon_digest = canon_tree.digest()
     now_ms = (history[winner]["n_time"] + 600) * 1000
-    occ_stage_73 = struct.pack(">Q", split) + blake2b256(b"honest-challenger") + b"\x04" + records[split][64:96]
-    occupied_canon = _relay_box(canon_digest, occ_stage_73, old_tip, tx="21" * 32)
+    occ_stage_85 = (
+        struct.pack(">Q", split)
+        + blake2b256(b"honest-challenger")
+        + b"\x04"
+        + records[split][64:96]
+        + struct.pack(">QI", old_tip, 1_937_795)
+    )
+    occupied_canon = _relay_box(canon_digest, occ_stage_85, old_tip, tx="21" * 32)
 
     for cid, parent, last, use_orphan, label in (
-        ("T2.3.a.rc2_closed", fork, fork + 4, True, "RC2 rejects lower-work 4-header fresh start overwriting 6-block R9"),
-        ("T2.3.b.prefix.rc2_closed", old_tip - 2, old_tip - 1, False, "RC2 rejects 1-header canonical prefix replay (diverges==False)"),
-        ("T2.3.b.tip.rc2_closed", old_tip - 1, old_tip, False, "RC2 rejects 1-header canonical tip replay (diverges==False)"),
+        ("T2.3.a.rc2_closed", fork, fork + 4, True, "RC2/RC3 rejects lower-work 4-header fresh start overwriting 6-block R9"),
+        ("T2.3.b.prefix.rc2_closed", old_tip - 2, old_tip - 1, False, "RC2/RC3 rejects 1-header canonical prefix replay (diverges==False)"),
+        ("T2.3.b.tip.rc2_closed", old_tip - 1, old_tip, False, "RC2/RC3 rejects 1-header canonical tip replay (diverges==False)"),
     ):
         t_try = _incumbent_tree(old_tip) if use_orphan else _build_canonical_tree(old_tip)
         orig_dig = t_try.digest()
-        before_box = _relay_box(orig_dig, occ_stage_73, old_tip, tx="21" * 32)
-        ext, new_stage = _stage_batch(t_try, parent, last, is_start=True)
+        before_box = _relay_box(orig_dig, occ_stage_85, old_tip, tx="21" * 32)
+        ext, new_stage_73 = _stage_batch(t_try, parent, last, is_start=True)
+        new_stage = new_stage_73 + struct.pack(">QI", old_tip, 1_937_800)
         after_box = _relay_box(orig_dig, new_stage, old_tip, tx="22" * 32)
         ctx = make_ergo_like_context(
             height=1_937_800, timestamp_ms=now_ms, boxes_to_spend=[before_box], outputs=[after_box], extension=ext
@@ -917,129 +926,113 @@ def _run_t2_vm_cases(
             )
         )
 
-    # --- BRAND-NEW RC2 0-DAY (T2.3.e.append_desync): mode-0 append preserving R9 bricks resume on missing AVL key! ---
-    # Step 1: Canonical R8 at tip0 = 977760 with synthetic orphan suffix 977753..977760 (so challenger diverges!).
-    #         Challenger stages 6 real mainnet headers 977753..977758 into 73B R9.
-    t_chall = _incumbent_tree(old_tip, orphan_after=fork)
-    dig_tip0 = t_chall.digest()
-    r_tip0 = _relay_box(dig_tip0, b"", old_tip, tx="41" * 32)
-    ext_stage1, stage_73 = _stage_batch(t_chall, fork, split, cur_tip=old_tip, is_start=True)
-    dig_staged = t_chall.digest()  # Highest key in dig_staged is key(977760) = 977761; key(977761) = 977762 IS ABSENT!
-    r_staged = _relay_box(dig_tip0, stage_73, old_tip, tx="42" * 32)
-    st_s1, resp_s1 = vm.execute(
-        relay_src,
-        make_ergo_like_context(height=1_937_800, timestamp_ms=now_ms, boxes_to_spend=[r_tip0], outputs=[r_staged], extension=ext_stage1),
-        tree_version=3,
-    )
-    s1_ok = st_s1 == 200 and assert_sigma_prop_exact(resp_s1["value"], expect_trivial=True)
-
-    # Step 2: Canonical mode-0 append advances tip0 (977760) -> tip1 (977761) while RC2 line 274 PRESERVES stage_73!
-    #         (Use canonical real header 977760 as tip0 so real header 977761 links to tip0 cleanly!)
-    t_app = _incumbent_tree(old_tip, orphan_after=fork)
-    # Build canonical box whose tip at 977760 has hash = history[977760] so real header 977761 appends cleanly:
-    t_canon_app = _build_canonical_tree(old_tip)
-    dig_c0 = t_canon_app.digest()
-    r_c0_occ = _relay_box(dig_c0, stage_73, old_tip, tx="43" * 32)
-    t_canon_app.insert(_key(winner), records[winner])
-    ins_61 = t_canon_app.generate_proof()
-    dig_c1 = t_canon_app.digest()
-    r_c1_occ = _relay_box(dig_c1, stage_73, winner, tx="44" * 32)  # RC2 line 274 preserves stage_73!
-    ext_app = {"0": sigma_coll_byte(hdrs_raw[winner]), "1": sigma_coll_byte(ins_61), "2": sigma_coll_long([0])}
-    st_app, resp_app = vm.execute(
-        relay_src,
-        make_ergo_like_context(height=1_937_805, timestamp_ms=now_ms, boxes_to_spend=[r_c0_occ], outputs=[r_c1_occ], extension=ext_app),
-        tree_version=3,
-    )
-    app_ok = st_app == 200 and assert_sigma_prop_exact(resp_app["value"], expect_trivial=True)
-
-    # Step 3: Challenger resumes stage_73 (stagedH=977758, dig_staged lacks key 977762!) across tip1=977761!
-    #         Line 253 computes overlap = min(count=3, tip1 - stagedH = 3) = 3 -> calls tree.update on
-    #         keys [977760, 977761, 977762], where 977762 DOES NOT EXIST in dig_staged!
-    #         Prove that EVEN updating [977760, 977761] + inserting 977762 fails because line 257 forces update on all 3!
-    t_res_bad = _incumbent_tree(old_tip, orphan_after=fork)
-    _stage_batch(t_res_bad, fork, split, cur_tip=old_tip, is_start=True)  # advance to exact dig_staged!
-    assert t_res_bad.digest() == dig_staged
-    oldest_r = max(first, split - 10)
-    win_r = split - oldest_r + 1
-    for h in range(oldest_r, split + 1):
-        assert t_res_bad.lookup(_key(h)) is not None
-    if win_r < 11:
-        t_res_bad.lookup(_key(oldest_r - 1))
-    lp_r = t_res_bad.generate_proof()
-    # Prover confirms NO 3-key update proof can exist on dig_staged (key 977762 is absent -> E_AVL_NOT_FOUND).
-    # Build the ONLY true AVL transition (2 updates + 1 insert) and pass it to unmodified ergo-6.0.8.jar:
-    # RC2 line 253 forces overlap=3, so line 257 tree.update(3 ops, ...) throws None.get in Ergo 6.0.8!
-    t_res_bad.update(_key(977759), records[977759])
-    t_res_bad.update(_key(977760), records[977760])
-    avl_not_found = False
-    try:
-        t_res_bad.update(_key(977761), records[977761])
-    except BtcSpvError:
-        avl_not_found = True
-    up_r = t_res_bad.generate_proof()
-    t_res_bad.insert(_key(977761), records[977761])
-    ins_r = t_res_bad.generate_proof()
-    packed_r = struct.pack(">H", len(lp_r)) + lp_r + struct.pack(">H", len(up_r)) + up_r + ins_r
-    ext_res = {
-        "0": sigma_coll_byte(hdrs_raw[977759] + hdrs_raw[977760] + hdrs_raw[977761]),
-        "1": sigma_coll_byte(packed_r),
-        "2": sigma_coll_long([2, win_r]),
-    }
-    r_res_out = _relay_box(dig_c1, struct.pack(">Q", winner) + t_res_bad.digest() + records[winner][64:96], winner, tx="45" * 32)
-    st_res, resp_res = vm.execute(
-        relay_src,
-        make_ergo_like_context(height=1_937_810, timestamp_ms=now_ms, boxes_to_spend=[r_c1_occ], outputs=[r_res_out], extension=ext_res),
-        tree_version=3,
-    )
-    res_crashed = avl_not_found and (st_res != 200 or assert_sigma_prop_exact(resp_res["value"], expect_trivial=False))
-    ok_desync = s1_ok and app_ok and res_crashed
-    outcomes.append(
-        VmCaseOutcome(
-            "T2.3.e.append_desync",
-            "v14_bitcoin_header_relay.es",
-            "CONFIRMED 0-DAY (REAL L1 EXPLOIT)" if ok_desync else "MODELING ARTIFACT",
-            ok_desync,
-            st_res,
-            f"Stage={_summarize_resp(st_s1, resp_s1)} | Append={_summarize_resp(st_app, resp_app)} | Resume={_summarize_resp(st_res, resp_res)}",
-            checks["T2.3.e.append_desync"].model or {},
-            "RC2 line 274 preserves R9 across mode-0 append; resuming across tip1 crashes tree.update on absent key(tip1)!",
+    # --- RC2 0-Day (T2.3.e.append_desync): only executed when Z3 reports SAT (RC3 proved UNSAT via 85B R9 stageMaxKeyH) ---
+    if checks["T2.3.e.append_desync"].status == "SAT":
+        t_chall = _incumbent_tree(old_tip, orphan_after=fork)
+        dig_tip0 = t_chall.digest()
+        r_tip0 = _relay_box(dig_tip0, b"", old_tip, tx="41" * 32)
+        ext_stage1, stage_73 = _stage_batch(t_chall, fork, split, cur_tip=old_tip, is_start=True)
+        dig_staged = t_chall.digest()
+        r_staged = _relay_box(dig_tip0, stage_73, old_tip, tx="42" * 32)
+        st_s1, resp_s1 = vm.execute(
+            relay_src,
+            make_ergo_like_context(height=1_937_800, timestamp_ms=now_ms, boxes_to_spend=[r_tip0], outputs=[r_staged], extension=ext_stage1),
+            tree_version=3,
         )
-    )
-
-    # --- BRAND-NEW RC2 LIVENESS LOCKOUT (T2.3.f.stalled_lockout): stalled 7-block R9 blocks fresh 6-header mode-2 start! ---
-    t_dead = _incumbent_tree(old_tip, orphan_after=fork)
-    dig_dead_base = t_dead.digest()
-    # Stage 7 blocks (977753..977759) in two steps so stagedWork = records[977759][64:96] (< cumWork at 977760)
-    _stage_batch(t_dead, fork, split, cur_tip=old_tip, is_start=True)
-    _, dead_stage_73 = _stage_batch(t_dead, split, 977759, cur_tip=old_tip, is_start=False)
-    r_dead_occ = _relay_box(dig_dead_base, dead_stage_73, old_tip, tx="46" * 32)
-    # Now an honest challenger tries a fresh max-batch (6-header) mode-2 start off 977752 (977753..977758):
-    t_fresh = _incumbent_tree(old_tip, orphan_after=fork)
-    ext_fresh, fresh_stage_73 = _stage_batch(t_fresh, fork, split, cur_tip=old_tip, is_start=True)
-    r_fresh_out = _relay_box(dig_dead_base, fresh_stage_73, old_tip, tx="47" * 32)
-    st_lock, resp_lock = vm.execute(
-        relay_src,
-        make_ergo_like_context(height=1_937_810, timestamp_ms=now_ms, boxes_to_spend=[r_dead_occ], outputs=[r_fresh_out], extension=ext_fresh),
-        tree_version=3,
-    )
-    ok_lock = st_lock == 200 and assert_sigma_prop_exact(resp_lock["value"], expect_trivial=False)
-    outcomes.append(
-        VmCaseOutcome(
-            "T2.3.f.stalled_lockout",
-            "v14_bitcoin_header_relay.es",
-            "CONFIRMED 0-DAY (REAL L1 EXPLOIT)" if ok_lock else "MODELING ARTIFACT",
-            ok_lock,
-            st_lock,
-            _summarize_resp(st_lock, resp_lock),
-            checks["T2.3.f.stalled_lockout"].model or {},
-            "Stalled 7-block R9 stage blocks fresh 6-header mode-2 challenge (TrivialProp(False)) indefinitely with no expiry!",
+        s1_ok = st_s1 == 200 and assert_sigma_prop_exact(resp_s1["value"], expect_trivial=True)
+        t_canon_app = _build_canonical_tree(old_tip)
+        dig_c0 = t_canon_app.digest()
+        r_c0_occ = _relay_box(dig_c0, stage_73, old_tip, tx="43" * 32)
+        t_canon_app.insert(_key(winner), records[winner])
+        ins_61 = t_canon_app.generate_proof()
+        dig_c1 = t_canon_app.digest()
+        r_c1_occ = _relay_box(dig_c1, stage_73, winner, tx="44" * 32)
+        ext_app = {"0": sigma_coll_byte(hdrs_raw[winner]), "1": sigma_coll_byte(ins_61), "2": sigma_coll_long([0])}
+        st_app, resp_app = vm.execute(
+            relay_src,
+            make_ergo_like_context(height=1_937_805, timestamp_ms=now_ms, boxes_to_spend=[r_c0_occ], outputs=[r_c1_occ], extension=ext_app),
+            tree_version=3,
         )
-    )
+        app_ok = st_app == 200 and assert_sigma_prop_exact(resp_app["value"], expect_trivial=True)
+        t_res_bad = _incumbent_tree(old_tip, orphan_after=fork)
+        _stage_batch(t_res_bad, fork, split, cur_tip=old_tip, is_start=True)
+        oldest_r = max(first, split - 10)
+        win_r = split - oldest_r + 1
+        for h in range(oldest_r, split + 1):
+            assert t_res_bad.lookup(_key(h)) is not None
+        if win_r < 11:
+            t_res_bad.lookup(_key(oldest_r - 1))
+        lp_r = t_res_bad.generate_proof()
+        t_res_bad.update(_key(977759), records[977759])
+        t_res_bad.update(_key(977760), records[977760])
+        avl_not_found = False
+        try:
+            t_res_bad.update(_key(977761), records[977761])
+        except BtcSpvError:
+            avl_not_found = True
+        up_r = t_res_bad.generate_proof()
+        t_res_bad.insert(_key(977761), records[977761])
+        ins_r = t_res_bad.generate_proof()
+        packed_r = struct.pack(">H", len(lp_r)) + lp_r + struct.pack(">H", len(up_r)) + up_r + ins_r
+        ext_res = {
+            "0": sigma_coll_byte(hdrs_raw[977759] + hdrs_raw[977760] + hdrs_raw[977761]),
+            "1": sigma_coll_byte(packed_r),
+            "2": sigma_coll_long([2, win_r]),
+        }
+        r_res_out = _relay_box(dig_c1, struct.pack(">Q", winner) + t_res_bad.digest() + records[winner][64:96], winner, tx="45" * 32)
+        st_res, resp_res = vm.execute(
+            relay_src,
+            make_ergo_like_context(height=1_937_810, timestamp_ms=now_ms, boxes_to_spend=[r_c1_occ], outputs=[r_res_out], extension=ext_res),
+            tree_version=3,
+        )
+        res_crashed = avl_not_found and (st_res != 200 or assert_sigma_prop_exact(resp_res["value"], expect_trivial=False))
+        ok_desync = s1_ok and app_ok and res_crashed
+        outcomes.append(
+            VmCaseOutcome(
+                "T2.3.e.append_desync",
+                "v14_bitcoin_header_relay.es",
+                "CONFIRMED 0-DAY (REAL L1 EXPLOIT)" if ok_desync else "MODELING ARTIFACT",
+                ok_desync,
+                st_res,
+                f"Stage={_summarize_resp(st_s1, resp_s1)} | Append={_summarize_resp(st_app, resp_app)} | Resume={_summarize_resp(st_res, resp_res)}",
+                checks["T2.3.e.append_desync"].model or {},
+                "RC2 line 274 preserves R9 across mode-0 append; resuming across tip1 crashes tree.update on absent key(tip1)!",
+            )
+        )
 
-    # --- T2.2.b (target == 1 signed 256-bit BigInt overflow on q * 4) ---
-    m_22b = checks["T2.2.b"].model or {}
-    # 1. Direct execution of exact lines 194-197 work formula on Ergo 6.0.8 treeVersion=3
-    formula_src = """{
+    # --- RC2 Liveness Lockout (T2.3.f.stalled_lockout): only executed when Z3 reports SAT (RC3 proved UNSAT via 72-block TTL) ---
+    if checks["T2.3.f.stalled_lockout"].status == "SAT":
+        t_dead = _incumbent_tree(old_tip, orphan_after=fork)
+        dig_dead_base = t_dead.digest()
+        _stage_batch(t_dead, fork, split, cur_tip=old_tip, is_start=True)
+        _, dead_stage_73 = _stage_batch(t_dead, split, 977759, cur_tip=old_tip, is_start=False)
+        r_dead_occ = _relay_box(dig_dead_base, dead_stage_73, old_tip, tx="46" * 32)
+        t_fresh = _incumbent_tree(old_tip, orphan_after=fork)
+        ext_fresh, fresh_stage_73 = _stage_batch(t_fresh, fork, split, cur_tip=old_tip, is_start=True)
+        r_fresh_out = _relay_box(dig_dead_base, fresh_stage_73, old_tip, tx="47" * 32)
+        st_lock, resp_lock = vm.execute(
+            relay_src,
+            make_ergo_like_context(height=1_937_810, timestamp_ms=now_ms, boxes_to_spend=[r_dead_occ], outputs=[r_fresh_out], extension=ext_fresh),
+            tree_version=3,
+        )
+        ok_lock = st_lock == 200 and assert_sigma_prop_exact(resp_lock["value"], expect_trivial=False)
+        outcomes.append(
+            VmCaseOutcome(
+                "T2.3.f.stalled_lockout",
+                "v14_bitcoin_header_relay.es",
+                "CONFIRMED 0-DAY (REAL L1 EXPLOIT)" if ok_lock else "MODELING ARTIFACT",
+                ok_lock,
+                st_lock,
+                _summarize_resp(st_lock, resp_lock),
+                checks["T2.3.f.stalled_lockout"].model or {},
+                "Stalled 7-block R9 stage blocks fresh 6-header mode-2 challenge (TrivialProp(False)) indefinitely with no expiry!",
+            )
+        )
+
+    # --- T2.2.b (target == 1 signed 256-bit BigInt overflow; RC3 proved UNSAT via target > 1) ---
+    if checks["T2.2.b"].status == "SAT":
+        m_22b = checks["T2.2.b"].model or {}
+        formula_src = """{
       val twoTo254 = byteArrayToBigInt(fromBase16("4000000000000000000000000000000000000000000000000000000000000000"))
       val target = 1.toBigInt
       val denom = target + 1.toBigInt
@@ -1048,21 +1041,21 @@ def _run_t2_vm_cases(
       val work = q * 4.toBigInt + (r * 4.toBigInt) / denom
       sigmaProp(work > 0.toBigInt)
     }"""
-    dummy_box = make_ergo_box(value=10_000_000, ergo_tree_hex=p2pk_ergo_tree_hex(KeyPair.from_seed(b"z3-d").pubkey), creation_height=100)
-    st_f, r_f = vm.execute(formula_src, make_ergo_like_context(height=100, boxes_to_spend=[dummy_box], outputs=[dummy_box]), tree_version=3)
-    ok_22b = st_f == 400 and "256 bit range" in _err_detail(r_f).lower()
-    outcomes.append(
-        VmCaseOutcome(
-            "T2.2.b",
-            "v14_bitcoin_header_relay.es",
-            "CONFIRMED ARITHMETIC TRAP (POW-GUARDED)" if ok_22b else "MODELING ARTIFACT",
-            ok_22b,
-            st_f,
-            _summarize_resp(st_f, r_f),
-            m_22b,
-            "At target=1 (nBits=0x03000001), q*4 = 2^255 throws BigInteger out of 256 bit range; unreachable on Bitcoin due to powOk (hashNum<=1)",
+        dummy_box = make_ergo_box(value=10_000_000, ergo_tree_hex=p2pk_ergo_tree_hex(KeyPair.from_seed(b"z3-d").pubkey), creation_height=100)
+        st_f, r_f = vm.execute(formula_src, make_ergo_like_context(height=100, boxes_to_spend=[dummy_box], outputs=[dummy_box]), tree_version=3)
+        ok_22b = st_f == 400 and "256 bit range" in _err_detail(r_f).lower()
+        outcomes.append(
+            VmCaseOutcome(
+                "T2.2.b",
+                "v14_bitcoin_header_relay.es",
+                "CONFIRMED ARITHMETIC TRAP (POW-GUARDED)" if ok_22b else "MODELING ARTIFACT",
+                ok_22b,
+                st_f,
+                _summarize_resp(st_f, r_f),
+                m_22b,
+                "At target=1 (nBits=0x03000001), q*4 = 2^255 throws BigInteger out of 256 bit range; unreachable on Bitcoin due to powOk (hashNum<=1)",
+            )
         )
-    )
 
     # --- T2.3.c.remove ((tipHeight - newH).toInt Int overflow in unmodified v14_bitcoin_header_relay.es!) ---
     m_rem = checks["T2.3.c.remove"].model or {}
@@ -1157,27 +1150,28 @@ def _run_t2_vm_cases(
         )
     )
 
-    # --- T2.3.d (refresh age addition 32-bit Int overflow at line 59) ---
+    # --- T2.3.d (refresh age addition 32-bit Int overflow; RC3 proved UNSAT via 64-bit Long) ---
     m_ref = checks["T2.3.d"].model or {}
-    ch_ref = int(m_ref["creationHeight"])
-    h_ref = int(m_ref["HEIGHT"])
-    ref_in = _relay_box(canon_digest, b"", old_tip, creation_h=ch_ref, tx="27" * 32)
-    ref_out = _relay_box(canon_digest, b"", old_tip, creation_h=h_ref, tx="28" * 32)
-    ctx_ref = make_ergo_like_context(height=h_ref, boxes_to_spend=[ref_in], outputs=[ref_out], extension={})
-    st_ref, r_ref = vm.execute(relay_src, ctx_ref, tree_version=3)
-    ok_ref = st_ref == 400 and "integer overflow" in _err_detail(r_ref).lower()
-    outcomes.append(
-        VmCaseOutcome(
-            "T2.3.d",
-            "v14_bitcoin_header_relay.es",
-            "CONFIRMED OVERFLOW TRAP (VM REJECTS)" if ok_ref else "MODELING ARTIFACT",
-            ok_ref,
-            st_ref,
-            _summarize_resp(st_ref, r_ref),
-            m_ref,
-            "Line 59 SELF.creationInfo._1 + 788400 throws integer overflow (blocks wrap counterfactual)",
+    if checks["T2.3.d"].status == "SAT" and "creationHeight" in m_ref and "HEIGHT" in m_ref:
+        ch_ref = int(m_ref["creationHeight"])
+        h_ref = int(m_ref["HEIGHT"])
+        ref_in = _relay_box(canon_digest, b"", old_tip, creation_h=ch_ref, tx="27" * 32)
+        ref_out = _relay_box(canon_digest, b"", old_tip, creation_h=h_ref, tx="28" * 32)
+        ctx_ref = make_ergo_like_context(height=h_ref, boxes_to_spend=[ref_in], outputs=[ref_out], extension={})
+        st_ref, r_ref = vm.execute(relay_src, ctx_ref, tree_version=3)
+        ok_ref = st_ref == 400 and "integer overflow" in _err_detail(r_ref).lower()
+        outcomes.append(
+            VmCaseOutcome(
+                "T2.3.d",
+                "v14_bitcoin_header_relay.es",
+                "CONFIRMED OVERFLOW TRAP (VM REJECTS)" if ok_ref else "MODELING ARTIFACT",
+                ok_ref,
+                st_ref,
+                _summarize_resp(st_ref, r_ref),
+                m_ref,
+                "Line 59 SELF.creationInfo._1 + 788400 throws integer overflow (blocks wrap counterfactual)",
+            )
         )
-    )
 
     # --- T2.1.e (v14_btc_settled_real_bill.es line 210 btcHeight + 1L overflow) & T2.4.d (line 119 endorseCnt + 1L overflow) ---
     debtor = KeyPair.from_seed(b"z3-v14-debtor")
@@ -1591,111 +1585,111 @@ def _run_t4_vm_cases(
             index=idx,
         )
 
-    # --- T4.2a: FULL 3-TX CROSS-COVENANT PERMISSIONLESS 6-HEADER GRIEFING DEADLOCK ---
+    # --- T4.2a: FULL 3-TX CROSS-COVENANT GRIEFING DEADLOCK (RC3 proved UNSAT via paidHeaders<=6 clamp & dataInputs(0) unlock) ---
     m_42 = checks["T4.2a"].model or {}
-    hw = int(m_42["highWater"])        # 977752
-    mid_tip = int(m_42["oldTipH"])     # 977758 (after 6-header solo relay advance!)
-    nxt_tip = int(m_42["newTipH"])     # 977759
-    target = int(m_42["maxTargetHeight"])
-    first = 977749
+    if checks["T4.2a"].status == "SAT" and m_42:
+        hw = int(m_42["highWater"])        # 977752
+        mid_tip = int(m_42["oldTipH"])     # 977758 (after 6-header solo relay advance!)
+        nxt_tip = int(m_42["newTipH"])     # 977759
+        target = int(m_42["maxTargetHeight"])
+        first = 977749
 
-    # Step 1: Real v14_bitcoin_header_relay.es solo 6-header append (977752 -> 977758) WITHOUT v14b!
-    t_rel = ScorexBatchAVLProver(key_length=8, value_length_opt=108)
-    cw = 1 << 70
-    recs: dict[int, bytes] = {}
-    for h in range(first, nxt_tip + 1):
-        hd = history[h]
-        cw += hd["work"]
-        recs[h] = hd["hash_internal"] + hd["merkle_root_internal"] + cw.to_bytes(32, "big") + struct.pack(">III", hd["n_time"], hd["n_bits"], ep484_start)
-    for h in range(first, hw + 1):
-        t_rel.insert(struct.pack(">Q", h + 1), recs[h])
-    t_rel.generate_proof()
-    dig_hw = t_rel.digest()
-    for h in range(hw + 1, mid_tip + 1):
-        t_rel.insert(struct.pack(">Q", h + 1), recs[h])
-    ins_proof_6 = t_rel.generate_proof()
-    dig_mid = t_rel.digest()
+        t_rel = ScorexBatchAVLProver(key_length=8, value_length_opt=108)
+        cw = 1 << 70
+        recs: dict[int, bytes] = {}
+        for h in range(first, nxt_tip + 1):
+            hd = history[h]
+            cw += hd["work"]
+            recs[h] = hd["hash_internal"] + hd["merkle_root_internal"] + cw.to_bytes(32, "big") + struct.pack(">III", hd["n_time"], hd["n_bits"], ep484_start)
+        for h in range(first, hw + 1):
+            t_rel.insert(struct.pack(">Q", h + 1), recs[h])
+        t_rel.generate_proof()
+        dig_hw = t_rel.digest()
+        for h in range(hw + 1, mid_tip + 1):
+            t_rel.insert(struct.pack(">Q", h + 1), recs[h])
+        ins_proof_6 = t_rel.generate_proof()
+        dig_mid = t_rel.digest()
 
-    def _real_relay_box(h: int, dig: bytes, tx: str) -> dict:
-        r = recs[h]
-        return make_ergo_box(
-            value=10_000_000,
-            ergo_tree_hex=relay_tree,
-            creation_height=1_938_000,
-            assets=[{"tokenId": relay_nft.hex(), "amount": 1}],
-            registers={
-                "R4": sigma_coll_byte(r[:32]),
-                "R5": sigma_coll_long([h, *struct.unpack(">II", r[100:])]),
-                "R6": sigma_coll_long([history[x]["n_time"] for x in range(max(first, h - 10), h + 1)]),
-                "R7": sigma_big_int(int.from_bytes(r[64:96], "big")),
-                "R8": sigma_avl_tree(dig, tree_flags=7, key_length=8, value_length_opt=108),
-                "R9": sigma_coll_byte(b""),
+        def _real_relay_box(h: int, dig: bytes, tx: str) -> dict:
+            r = recs[h]
+            return make_ergo_box(
+                value=10_000_000,
+                ergo_tree_hex=relay_tree,
+                creation_height=1_938_000,
+                assets=[{"tokenId": relay_nft.hex(), "amount": 1}],
+                registers={
+                    "R4": sigma_coll_byte(r[:32]),
+                    "R5": sigma_coll_long([h, *struct.unpack(">II", r[100:])]),
+                    "R6": sigma_coll_long([history[x]["n_time"] for x in range(max(first, h - 10), h + 1)]),
+                    "R7": sigma_big_int(int.from_bytes(r[64:96], "big")),
+                    "R8": sigma_avl_tree(dig, tree_flags=7, key_length=8, value_length_opt=108),
+                    "R9": sigma_coll_byte(b""),
+                },
+                tx_id_hex=tx,
+            )
+
+        rel_hw = _real_relay_box(hw, dig_hw, "63" * 32)
+        rel_mid = _real_relay_box(mid_tip, dig_mid, "64" * 32)
+        ctx_solo = make_ergo_like_context(
+            height=1_938_005,
+            timestamp_ms=(history[mid_tip]["n_time"] + 600) * 1000,
+            boxes_to_spend=[rel_hw],
+            outputs=[rel_mid],
+            extension={
+                "0": sigma_coll_byte(b"".join(hdrs_raw[h] for h in range(hw + 1, mid_tip + 1))),
+                "1": sigma_coll_byte(ins_proof_6),
+                "2": sigma_coll_long([0]),
             },
-            tx_id_hex=tx,
+        )
+        st_solo, r_solo = vm.execute(relay_src, ctx_solo, tree_version=3)
+        solo_ok = st_solo == 200 and assert_sigma_prop_exact(r_solo["value"], expect_trivial=True)
+
+        t_rel.insert(struct.pack(">Q", nxt_tip + 1), recs[nxt_tip])
+        t_rel.generate_proof()
+        rel_nxt = _real_relay_box(nxt_tip, t_rel.digest(), "65" * 32)
+        b_locked = _bounty_box(10_000_000, [350_000, 2_100_000, 1_000_000, target, hw, 0], tx="66" * 32, idx=1)
+        b_attempt = _bounty_box(7_900_000, [350_000, 2_100_000, 1_000_000, target, nxt_tip, 7], tx="65" * 32, idx=1)
+        ctx_claim_dead = make_ergo_like_context(
+            height=1_938_010,
+            boxes_to_spend=[rel_mid, b_locked],
+            outputs=[rel_nxt, b_attempt],
+            self_index=1,
+            extension={"0": sigma_byte(0)},
+        )
+        st_c0, r_c0 = vm.execute(bounty_src, ctx_claim_dead, tree_version=1)
+        a0_dead = st_c0 == 200 and assert_sigma_prop_exact(r_c0["value"], expect_trivial=False)
+
+        b_locked_0 = _bounty_box(60_000_000, [350_000, 2_100_000, 1_000_000, target, hw, 0], tx="67" * 32, idx=0)
+        b_floor_0 = _bounty_box(1_000_000, [350_000, 2_100_000, 1_000_000, target, hw, 0], tx="68" * 32, idx=0)
+        t_out = make_ergo_box(value=58_000_000, ergo_tree_hex=OWNER_TREASURY_ERGO_TREE_HEX, creation_height=1_938_010, tx_id_hex="68" * 32, index=1)
+        f_out = make_ergo_box(value=1_000_000, ergo_tree_hex=ERGO_MINER_FEE_TREE_HEX, creation_height=1_938_010, tx_id_hex="68" * 32, index=2)
+        ctx_sw_dead = make_ergo_like_context(
+            height=1_938_010, boxes_to_spend=[b_locked_0], outputs=[b_floor_0, t_out, f_out], extension={"0": sigma_byte(3)}
+        )
+        st_a3, r_a3 = vm.execute(bounty_src, ctx_sw_dead, tree_version=1)
+        a3_dead = st_a3 == 200 and assert_sigma_prop_exact(r_a3["value"], expect_trivial=False)
+
+        ok_42 = solo_ok and a0_dead and a3_dead
+        outcomes.append(
+            VmCaseOutcome(
+                "T4.2a",
+                "v14b_relay_tip_bounty.es",
+                "CONFIRMED 0-DAY (REAL L1 EXPLOIT)" if ok_42 else "MODELING ARTIFACT",
+                ok_42,
+                st_solo,
+                f"RelaySolo6={_summarize_resp(st_solo, r_solo)} | A0(paid=7)={_summarize_resp(st_c0, r_c0)} | A3={_summarize_resp(st_a3, r_a3)}",
+                m_42,
+                "Permissionless 6-header solo relay append accepted (TrivialProp(true)), permanently locking BOTH Action 0 and Action 3 (TrivialProp(false))!",
+            )
         )
 
-    rel_hw = _real_relay_box(hw, dig_hw, "63" * 32)
-    rel_mid = _real_relay_box(mid_tip, dig_mid, "64" * 32)
-    ctx_solo = make_ergo_like_context(
-        height=1_938_005,
-        timestamp_ms=(history[mid_tip]["n_time"] + 600) * 1000,
-        boxes_to_spend=[rel_hw],
-        outputs=[rel_mid],
-        extension={
-            "0": sigma_coll_byte(b"".join(hdrs_raw[h] for h in range(hw + 1, mid_tip + 1))),
-            "1": sigma_coll_byte(ins_proof_6),
-            "2": sigma_coll_long([0]),
-        },
-    )
-    st_solo, r_solo = vm.execute(relay_src, ctx_solo, tree_version=3)
-    solo_ok = st_solo == 200 and assert_sigma_prop_exact(r_solo["value"], expect_trivial=True)
-
-    # Step 2: Now attempt v14b Action 0 paired with next header (977758 -> 977759, paidHeaders = 7 > 6!) -> REJECTED!
-    t_rel.insert(struct.pack(">Q", nxt_tip + 1), recs[nxt_tip])
-    t_rel.generate_proof()
-    rel_nxt = _real_relay_box(nxt_tip, t_rel.digest(), "65" * 32)
-    b_locked = _bounty_box(10_000_000, [350_000, 2_100_000, 1_000_000, target, hw, 0], tx="66" * 32, idx=1)
-    b_attempt = _bounty_box(7_900_000, [350_000, 2_100_000, 1_000_000, target, nxt_tip, 7], tx="65" * 32, idx=1)
-    ctx_claim_dead = make_ergo_like_context(
-        height=1_938_010,
-        boxes_to_spend=[rel_mid, b_locked],
-        outputs=[rel_nxt, b_attempt],
-        self_index=1,
-        extension={"0": sigma_byte(0)},
-    )
-    st_c0, r_c0 = vm.execute(bounty_src, ctx_claim_dead, tree_version=1)
-    a0_dead = st_c0 == 200 and assert_sigma_prop_exact(r_c0["value"], expect_trivial=False)
-
-    # Step 3: Attempt v14b Action 3 treasury sweep -> ALSO REJECTED because highWater (977752) < target (977759)!
-    b_locked_0 = _bounty_box(60_000_000, [350_000, 2_100_000, 1_000_000, target, hw, 0], tx="67" * 32, idx=0)
-    b_floor_0 = _bounty_box(1_000_000, [350_000, 2_100_000, 1_000_000, target, hw, 0], tx="68" * 32, idx=0)
-    t_out = make_ergo_box(value=58_000_000, ergo_tree_hex=OWNER_TREASURY_ERGO_TREE_HEX, creation_height=1_938_010, tx_id_hex="68" * 32, index=1)
-    f_out = make_ergo_box(value=1_000_000, ergo_tree_hex=ERGO_MINER_FEE_TREE_HEX, creation_height=1_938_010, tx_id_hex="68" * 32, index=2)
-    ctx_sw_dead = make_ergo_like_context(
-        height=1_938_010, boxes_to_spend=[b_locked_0], outputs=[b_floor_0, t_out, f_out], extension={"0": sigma_byte(3)}
-    )
-    st_a3, r_a3 = vm.execute(bounty_src, ctx_sw_dead, tree_version=1)
-    a3_dead = st_a3 == 200 and assert_sigma_prop_exact(r_a3["value"], expect_trivial=False)
-
-    ok_42 = solo_ok and a0_dead and a3_dead
-    outcomes.append(
-        VmCaseOutcome(
-            "T4.2a",
-            "v14b_relay_tip_bounty.es",
-            "CONFIRMED 0-DAY (REAL L1 EXPLOIT)" if ok_42 else "MODELING ARTIFACT",
-            ok_42,
-            st_solo,
-            f"RelaySolo6={_summarize_resp(st_solo, r_solo)} | A0(paid=7)={_summarize_resp(st_c0, r_c0)} | A3={_summarize_resp(st_a3, r_a3)}",
-            m_42,
-            "Permissionless 6-header solo relay append accepted (TrivialProp(true)), permanently locking BOTH Action 0 and Action 3 (TrivialProp(false))!",
-        )
-    )
-
-    # --- T4.1f & T4.4d (Action 0 overflow traps) ---
-    for cid, rate, paid_in, desc in (
-        ("T4.1f", int(checks["T4.1f"].model["bountyPerHeader"]), 0, "Line 87 paidHeaders * bountyPerHeader throws long overflow"),
-        ("T4.4d", 350_000, int(checks["T4.4d"].model["totalHeadersPaid"]), "Line 95 totalHeadersPaid + paidHeaders throws long overflow"),
-    ):
+    # --- T4.1f & T4.4d (Action 0 overflow traps; T4.1f proved UNSAT in RC3) ---
+    t4_trap_specs = []
+    if checks["T4.1f"].status == "SAT" and checks["T4.1f"].model:
+        t4_trap_specs.append(("T4.1f", int(checks["T4.1f"].model["bountyPerHeader"]), 0, "Line 87 paidHeaders * bountyPerHeader throws long overflow"))
+    if checks["T4.4d"].status == "SAT" and checks["T4.4d"].model:
+        t4_trap_specs.append(("T4.4d", 350_000, int(checks["T4.4d"].model["totalHeadersPaid"]), "Line 95 totalHeadersPaid + paidHeaders throws long overflow"))
+    for cid, rate, paid_in, desc in t4_trap_specs:
         m = checks[cid].model or {}
         r_in = _relay_dummy(977752, 1 << 80, tx="71" * 32)
         r_out = _relay_dummy(977758, (1 << 80) + 1000, tx="72" * 32)
@@ -1719,8 +1713,10 @@ def _run_t4_vm_cases(
             )
         )
 
-    # --- T4.3e3 & T4.3f3 (exact post-target self-funded dust-lock boundaries) ---
+    # --- T4.3e3 & T4.3f3 (exact post-target self-funded dust-lock boundaries; RC3 proved UNSAT via terminal sweep) ---
     for cid in ("T4.3e3", "T4.3f3"):
+        if checks[cid].status != "SAT" or not checks[cid].model:
+            continue
         m = checks[cid].model or {}
         floor = int(m["floor"])
         fee_min = int(m["feeMin"])
