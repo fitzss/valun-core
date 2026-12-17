@@ -734,7 +734,9 @@ class PassportRuntime:
         self._seen_admin_nonces: dict[str, int] = {}
         self._clock = clock if clock is not None else (lambda: int(time.time()))
         self._cached_policy_json = jcs_encode(passport.policy.to_dict()).decode("utf-8")
-        self._persist_path: Path | None = Path(persist_path) if persist_path is not None else None
+        self._persist_path: Path | None = (
+            Path(persist_path).resolve(strict=False) if persist_path is not None else None
+        )
         self._save_on_exit = bool(save_on_exit)
         self._write_through = bool(write_through)
         self._last_persisted_state_hash: str | None = _initial_persisted_state_hash
@@ -761,12 +763,16 @@ class PassportRuntime:
         write_through: bool = True,
         persist_path: Path | str | None = None,
     ) -> PassportRuntime:
-        src_path = Path(passport_path)
+        src_path = Path(passport_path).resolve(strict=False)
         raw = src_path.read_bytes()
         passport = unseal_passport(raw, seal_keypair)
-        eff_persist = persist_path if persist_path is not None else (src_path if (save_on_exit or write_through) else None)
-        norm_src = os.path.normcase(str(src_path.resolve()))
-        same_path = eff_persist is not None and norm_src == os.path.normcase(str(Path(eff_persist).resolve()))
+        eff_persist = (
+            Path(persist_path).resolve(strict=False)
+            if persist_path is not None
+            else (src_path if (save_on_exit or write_through) else None)
+        )
+        norm_src = os.path.normcase(str(src_path))
+        same_path = eff_persist is not None and norm_src == os.path.normcase(str(eff_persist))
         init_hash: str | None = passport.state_hash if same_path else None
         recovered_from_wal = False
         store = PassportStateStore(state_db_path)
@@ -785,6 +791,13 @@ class PassportRuntime:
                     )
                     if strictly_behind:
                         ckpt = store.get_sealed_checkpoint_in_tx(db, passport.passport_id)
+                        pending_hashes = ckpt.pending_state_hashes if ckpt is not None else ()
+                        if (
+                            ckpt is not None
+                            and ckpt.pending_state_hash
+                            and ckpt.pending_state_hash not in pending_hashes
+                        ):
+                            pending_hashes = (*pending_hashes, ckpt.pending_state_hash)
                         ckpt_matches = (
                             ckpt is not None
                             and ckpt.persist_path == norm_src
@@ -793,9 +806,9 @@ class PassportRuntime:
                                     bool(ckpt.persisted_state_hash)
                                     and hmac.compare_digest(passport.state_hash, ckpt.persisted_state_hash)
                                 )
-                                or (
-                                    bool(ckpt.pending_state_hash)
-                                    and hmac.compare_digest(passport.state_hash, ckpt.pending_state_hash)
+                                or any(
+                                    bool(ph) and hmac.compare_digest(passport.state_hash, ph)
+                                    for ph in pending_hashes
                                 )
                             )
                         )
@@ -1026,7 +1039,7 @@ class PassportRuntime:
         dst_path: Path | str,
         recipient: HybridKeyPair | tuple[bytes, bytes] | None = None,
     ) -> bytes:
-        target = Path(dst_path)
+        target = Path(dst_path).resolve(strict=False)
         with self._lock:
             with self._store.writer_lock:
                 p = self._refresh_from_store_locked()
@@ -1035,13 +1048,21 @@ class PassportRuntime:
                         return export_passport_file(p, target, recipient)
                     if self._host_key is None:
                         raise PassportError("no seal key configured for export")
-                    norm_dst = os.path.normcase(str(target.resolve()))
+                    norm_dst = os.path.normcase(str(target))
                     is_primary_persist = (
                         self._persist_path is not None
-                        and norm_dst == os.path.normcase(str(self._persist_path.resolve()))
+                        and norm_dst == os.path.normcase(str(self._persist_path.resolve(strict=False)))
                     )
                     if is_primary_persist:
-                        self._store.begin_sealed_checkpoint(p.passport_id, norm_dst, p.state_hash, now=self._now())
+                        self._store.begin_sealed_checkpoint(
+                            p.passport_id,
+                            norm_dst,
+                            p.state_hash,
+                            now=self._now(),
+                            policy_seq=p.policy.policy_seq,
+                            state_seq=p.state.state_seq,
+                            total_spent=p.state.total_spent,
+                        )
                     raw = self._host_key.export(p, target)
                     if is_primary_persist:
                         self._store.confirm_sealed_checkpoint(p, norm_dst, now=self._now())
@@ -1139,12 +1160,13 @@ class PassportRuntime:
     def _persist_locked(self, dst_path: Path, *, force: bool = False) -> None:
         if self._host_key is None:
             return
+        resolved_dst = dst_path.resolve(strict=False)
         with self._store.writer_lock:
             p = self._refresh_from_store_locked()
-            with get_fair_writer_lock(dst_path):
-                norm_dst = os.path.normcase(str(dst_path.resolve()))
+            with get_fair_writer_lock(resolved_dst):
+                norm_dst = os.path.normcase(str(resolved_dst))
                 pub_hex = self._host_key.composite_pubkey_hex
-                if not force and dst_path.is_file():
+                if not force and resolved_dst.is_file():
                     if self._last_persisted_state_hash == p.state_hash:
                         with _PERSISTED_HASH_LOCK:
                             _PERSISTED_HASH_BY_PATH[norm_dst] = (p.state_hash, pub_hex)
@@ -1155,8 +1177,16 @@ class PassportRuntime:
                         self._last_persisted_state_hash = p.state_hash
                         return
                 ts_now = self._now()
-                self._store.begin_sealed_checkpoint(p.passport_id, norm_dst, p.state_hash, now=ts_now)
-                self._host_key.export(p, dst_path)
+                self._store.begin_sealed_checkpoint(
+                    p.passport_id,
+                    norm_dst,
+                    p.state_hash,
+                    now=ts_now,
+                    policy_seq=p.policy.policy_seq,
+                    state_seq=p.state.state_seq,
+                    total_spent=p.state.total_spent,
+                )
+                self._host_key.export(p, resolved_dst)
                 self._store.confirm_sealed_checkpoint(p, norm_dst, now=ts_now)
                 with _PERSISTED_HASH_LOCK:
                     _PERSISTED_HASH_BY_PATH[norm_dst] = (p.state_hash, pub_hex)
@@ -1167,6 +1197,75 @@ class PassportRuntime:
         self._cached_policy_json = pol_json
         if persist and self._write_through and self._persist_path is not None and self._host_key is not None:
             self._persist_locked(self._persist_path)
+
+    @staticmethod
+    def _resolve_idempotency_hit(
+        cached: tuple[str, str, dict[str, Any]],
+        *,
+        tool: str,
+        args_hash: str,
+        request_id: str,
+    ) -> dict[str, Any]:
+        c_tool, c_hash, c_resp = cached
+        if c_tool == tool and hmac.compare_digest(c_hash, args_hash):
+            if c_resp.get("ok") is False and isinstance(c_resp.get("error_code"), str):
+                raise PassportValidationError(
+                    str(c_resp.get("error", "request previously failed after commitment")),
+                    error_code=str(c_resp["error_code"]),
+                )
+            return copy.deepcopy(c_resp)
+        raise PassportValidationError(
+            f"request_id {request_id!r} already used with different arguments",
+            error_code="E_IDEMPOTENCY_CONFLICT",
+        )
+
+    def _allocate_and_sign_x402(
+        self,
+        db: sqlite3.Connection,
+        passport_id: str,
+        req: Mapping[str, Any],
+        resource: Mapping[str, Any],
+        *,
+        url: str,
+        method: str,
+        ap2_mandate: str | None,
+        cp_bytes: bytes | None,
+        seq_opt: int | None,
+        expected_scale: int,
+        expected_asset: str,
+        amount: int,
+        expected_pay_to: str | None = None,
+        allowed_merchants: Iterable[str] | None = None,
+        include_ap2_mandate: bool = True,
+    ) -> tuple[str, str | None, bytes, bytes, int]:
+        assert self._x402_client is not None
+        pay_to = str(req.get("payTo", ""))
+        eff_mid16 = self._x402_client.resolve_mandate_id16(pay_to)
+        min_next = self._x402_client.peek_next_seq(eff_mid16)
+        eff_seq = self._store.allocate_x402_seq_in_tx(
+            db,
+            passport_id,
+            self._x402_client.agent_pk.hex(),
+            eff_mid16.hex(),
+            min_next_seq=min_next,
+            explicit_seq=seq_opt,
+        )
+        _, pay_sig_b64, w_hdr, receipt97 = self._x402_client.sign_payment_for_requirement(
+            req,
+            resource,
+            url=url,
+            method=method,
+            ap2_mandate=ap2_mandate,
+            credit_proof149=cp_bytes,
+            seq=eff_seq,
+            lattice_scale=expected_scale,
+            expected_asset=expected_asset,
+            authorized_spend_cap=amount,
+            expected_pay_to=expected_pay_to,
+            allowed_merchants=allowed_merchants,
+            include_ap2_mandate=include_ap2_mandate,
+        )
+        return pay_sig_b64, w_hdr, receipt97, eff_mid16, eff_seq
 
     def _run_mutating_tool(
         self,
@@ -1181,12 +1280,8 @@ class PassportRuntime:
             with self._store.transaction() as db:
                 cached = self._store.lookup_idempotency_in_tx(db, self._passport.passport_id, request_id)
                 if cached is not None:
-                    c_tool, c_hash, c_resp = cached
-                    if c_tool == tool and hmac.compare_digest(c_hash, args_hash):
-                        return copy.deepcopy(c_resp)
-                    raise PassportValidationError(
-                        f"request_id {request_id!r} already used with different arguments",
-                        error_code="E_IDEMPOTENCY_CONFLICT",
+                    return self._resolve_idempotency_hit(
+                        cached, tool=tool, args_hash=args_hash, request_id=request_id
                     )
                 cand, pol_json = self._load_candidate_in_tx(db)
                 prev_tx_db = self._active_tx_db
@@ -1509,7 +1604,14 @@ class PassportRuntime:
                     error_code="E_PER_TX_CAP",
                 )
 
-        def _mutate(cand: UnsealedPassport, ts: int) -> tuple[dict[str, Any], str, dict[str, Any]]:
+        def _validate_and_apply(
+            cand: UnsealedPassport,
+            ts: int,
+            *,
+            req_obj: Mapping[str, Any] | None,
+            defer_ap2_merchant: bool,
+            allow_lower_quote: bool,
+        ) -> tuple[dict[str, Any], str | None, int]:
             if unit is not None and unit != cand.policy.unit:
                 raise PassportValidationError(
                     f"requested unit {unit!r} != passport unit {cand.policy.unit!r}",
@@ -1520,7 +1622,6 @@ class PassportRuntime:
             expected_scale = self._expected_lattice_scale
             if is_x402:
                 from . import ap2_bridge as _ap2
-                from . import x402_netted as _x402
 
                 if expected_asset is None:
                     raise PassportValidationError(
@@ -1534,17 +1635,31 @@ class PassportRuntime:
                             f"x402 client pinned lattice_scale {client_scale} != proxy expected {expected_scale}",
                             error_code="E_X402_ERROR",
                         )
-                if chosen_req is not None:
-                    quoted_asset = chosen_req.get("asset")
+                if req_obj is not None:
+                    quoted_amt_chk = parse_atomic_int_str(
+                        str(req_obj.get("amount", "")), allow_zero=False, name="quoted_amount"
+                    )
+                    if allow_lower_quote:
+                        if quoted_amt_chk > amount:
+                            raise PassportValidationError(
+                                f"quoted amount {quoted_amt_chk} exceeds authorized amount {amount}",
+                                error_code="E_X402_ERROR",
+                            )
+                    elif quoted_amt_chk != amount:
+                        raise PassportValidationError(
+                            f"quoted amount {quoted_amt_chk} does not match authorized amount {amount}",
+                            error_code="E_X402_ERROR",
+                        )
+                    quoted_asset = req_obj.get("asset")
                     if type(quoted_asset) is not str or quoted_asset != expected_asset:
                         raise PassportValidationError(
                             f"x402 quoted asset {quoted_asset!r} != expected {expected_asset!r} for unit {cand.policy.unit!r}",
                             error_code="E_UNIT_MISMATCH",
                         )
-                    raw_extra = chosen_req.get("extra")
-                    if raw_extra is not None and not isinstance(raw_extra, dict):
+                    raw_extra = req_obj.get("extra")
+                    if raw_extra is not None and not isinstance(raw_extra, Mapping):
                         raise PassportValidationError("payment_required extra must be an object", error_code="E_X402_ERROR")
-                    extra_chk = raw_extra if isinstance(raw_extra, dict) else {}
+                    extra_chk = raw_extra if isinstance(raw_extra, Mapping) else {}
                     raw_scale = extra_chk.get("latticeScale", 1)
                     if type(raw_scale) is not int or raw_scale <= 0 or raw_scale != expected_scale:
                         raise PassportValidationError(
@@ -1568,15 +1683,6 @@ class PassportRuntime:
 
             ap2_mid_hex: str | None = None
             ap2_new_spent: int | None = None
-            defer_ap2_merchant_to_x402 = (
-                is_x402
-                and chosen_req is None
-                and self._x402_client is not None
-                and url is not None
-                and scheme == "valun-netted"
-                and execute_http
-                and obj.get("pay_to") is None
-            )
             if verified_ap2 is not None:
                 if not verified_ap2.check_active(now=ts):
                     raise PassportAuthError("AP2 mandate is expired or not yet valid", error_code="E_AP2_ERROR")
@@ -1586,9 +1692,9 @@ class PassportRuntime:
                         f"AP2 mandate currency {verified_ap2.currency!r} incompatible with passport unit {cand.policy.unit!r}",
                         error_code="E_UNIT_MISMATCH",
                     )
-                if chosen_req is not None and verified_ap2.currency != str(chosen_req.get("asset", "")):
+                if req_obj is not None and verified_ap2.currency != str(req_obj.get("asset", "")):
                     raise PassportValidationError(
-                        f"AP2 mandate currency {verified_ap2.currency!r} != x402 asset {chosen_req.get('asset')!r}",
+                        f"AP2 mandate currency {verified_ap2.currency!r} != x402 asset {req_obj.get('asset')!r}",
                         error_code="E_UNIT_MISMATCH",
                     )
                 if verified_ap2.per_tx_max_amount is not None and amount > verified_ap2.per_tx_max_amount:
@@ -1596,9 +1702,9 @@ class PassportRuntime:
                         f"amount {amount} exceeds AP2 mandate per_tx_max_amount {verified_ap2.per_tx_max_amount}",
                         error_code="E_PER_TX_CAP",
                     )
-                if not defer_ap2_merchant_to_x402:
-                    if chosen_req is not None:
-                        merchant_id = str(chosen_req.get("payTo", ""))
+                if not defer_ap2_merchant:
+                    if req_obj is not None:
+                        merchant_id = str(req_obj.get("payTo", ""))
                     elif obj.get("pay_to") is not None:
                         merchant_id = str(obj["pay_to"])
                     else:
@@ -1647,7 +1753,343 @@ class PassportRuntime:
                 )
             if ap2_mid_hex is not None and ap2_new_spent is not None:
                 cand.state.ap2_mandate_spent[ap2_mid_hex] = ap2_new_spent
+            return res, expected_asset, expected_scale
+
+        def _build_payment_receipt(cand: UnsealedPassport, res: dict[str, Any], ts: int) -> dict[str, Any]:
+            receipt_unsigned = {
+                "schema": PAYMENT_RECEIPT_TAG,
+                "receipt_id": secrets.token_hex(32),
+                "passport_id": cand.passport_id,
+                "domain": res["domain"],
+                "scheme": res["scheme"],
+                "amount": str(res["amount"]),
+                "unit": cand.policy.unit,
+                "warrant_id": res["warrant_id"],
+                "remaining": str(res["remaining"]),
+                "root_remaining": str(res["root_remaining"]),
+                "state_seq": res["state_seq"],
+                "memo": memo,
+                "issued_at": ts,
+            }
+            sig = cand.signer.sign_object(PAYMENT_RECEIPT_TAG, receipt_unsigned)
+            return {**receipt_unsigned, "signature": sig}
+
+        live_x402_http = (
+            is_x402
+            and chosen_req is None
+            and self._x402_client is not None
+            and url is not None
+            and scheme == "valun-netted"
+            and execute_http
+        )
+        if live_x402_http:
+            from . import x402_netted as _x402
+
+            assert url is not None and self._x402_client is not None
+            args_hash = blake2b256(jcs_encode({"tool": "valun_pay", "args": obj})).hex()
+            # Phase 0: Read-only preflight inside lock (no save_in_tx) so unauthorized/over-cap
+            # calls fail closed before emitting any HTTP probe.
+            with self._lock:
+                with self._store.transaction() as db:
+                    cached = self._store.lookup_idempotency_in_tx(db, self._passport.passport_id, req_id)
+                    if cached is not None:
+                        return self._resolve_idempotency_hit(
+                            cached, tool="valun_pay", args_hash=args_hash, request_id=req_id
+                        )
+                    cand_pre, _ = self._load_candidate_in_tx(db)
+                    _validate_and_apply(
+                        cand_pre,
+                        self._now(),
+                        req_obj=None,
+                        defer_ap2_merchant=obj.get("pay_to") is None,
+                        allow_lower_quote=True,
+                    )
+
+            # Phase 1: Unauthenticated HTTP 402 quote probe outside SQLite transaction & lock.
+            try:
+                probe_resp, probed_pr, probed_req, probed_resource = self._x402_client.probe_payment_required(
+                    url,
+                    method=http_method,
+                    max_auto_pay_amount=amount,
+                )
+            except (PassportError, MainnetActivationBlockedError):
+                raise
+            except _x402.X402Error as exc:
+                raise PassportValidationError(str(exc), error_code="E_X402_ERROR") from exc
+            except Exception as exc:
+                raise PassportValidationError(
+                    f"x402 HTTP probe failed: {type(exc).__name__}", error_code="E_X402_ERROR"
+                ) from exc
+
+            if probe_resp is not None:
+                if not (200 <= probe_resp.status < 300) or (
+                    isinstance(probe_resp.payment_response, dict) and probe_resp.payment_response.get("success") is False
+                ):
+                    reason = ""
+                    if isinstance(probe_resp.payment_response, dict):
+                        reason = str(probe_resp.payment_response.get("errorReason", ""))
+                    raise PassportValidationError(
+                        f"x402 HTTP {probe_resp.status} rejected{(': ' + reason) if reason else ''}",
+                        error_code="E_X402_ERROR",
+                    )
+
+                def _mutate_no_402(cand: UnsealedPassport, ts: int) -> tuple[dict[str, Any], str, dict[str, Any]]:
+                    res, _, _ = _validate_and_apply(
+                        cand, ts, req_obj=None, defer_ap2_merchant=False, allow_lower_quote=True
+                    )
+                    out_no402: dict[str, Any] = {
+                        "receipt": _build_payment_receipt(cand, res, ts),
+                        "x402": {
+                            "scheme": _x402.X402_SCHEME,
+                            "status": probe_resp.status,
+                            "payment_response": probe_resp.payment_response,
+                            "payment_signature_header": None,
+                            "warranty_header": None,
+                        },
+                    }
+                    if cand.warrant_authority is not None:
+                        out_no402["warranty_header"] = cand.warrant_authority.x_valun_warranty_header
+                    if verified_ap2 is not None:
+                        out_no402["ap2_mandate_id"] = verified_ap2.mandate_id
+                    return out_no402, "pay", {"amount": amount, "domain": domain, "warrant_id": warrant_id}
+
+                return self._run_mutating_tool("valun_pay", req_id, obj, _mutate_no_402)
+
+            # Phase 2: Re-validate against fresh state, allocate durable seq, sign 97B receipt,
+            # and COMMIT spend + write-through .valun BEFORE putting PAYMENT-SIGNATURE on the wire.
+            assert probed_pr is not None and probed_req is not None and probed_resource is not None
+            probed_req_dict = dict(probed_req)
+            probed_res_dict = dict(probed_resource)
+            probed_extra = probed_req_dict.get("extra") if isinstance(probed_req_dict.get("extra"), Mapping) else {}
+            eff_pay_to = str(obj["pay_to"]) if obj.get("pay_to") is not None else None
+            allowed_merchants = verified_ap2.merchant_allowlist if verified_ap2 is not None else None
+            with self._lock:
+                ts = self._now()
+                with self._store.transaction() as db:
+                    cached = self._store.lookup_idempotency_in_tx(db, self._passport.passport_id, req_id)
+                    if cached is not None:
+                        return self._resolve_idempotency_hit(
+                            cached, tool="valun_pay", args_hash=args_hash, request_id=req_id
+                        )
+                    cand, pol_json = self._load_candidate_in_tx(db)
+                    try:
+                        _x402.assert_x402_network_allowed(
+                            str(probed_req_dict.get("network", "")), btc_network=self._x402_client.btc_network
+                        )
+                        if eff_pay_to is not None and str(probed_req_dict.get("payTo", "")) != eff_pay_to:
+                            raise PassportValidationError("payment_required payTo mismatch", error_code="E_X402_ERROR")
+                        res, expected_asset_val, expected_scale_val = _validate_and_apply(
+                            cand, ts, req_obj=probed_req_dict, defer_ap2_merchant=False, allow_lower_quote=True
+                        )
+                        assert expected_asset_val is not None
+                        pay_sig_b64, w_hdr, receipt97, signed_mid16, signed_seq = self._allocate_and_sign_x402(
+                            db,
+                            cand.passport_id,
+                            probed_req_dict,
+                            probed_res_dict,
+                            url=_x402.normalize_request_url(url),
+                            method=http_method,
+                            ap2_mandate=ap2_mandate,
+                            cp_bytes=cp_bytes,
+                            seq_opt=seq_opt,
+                            expected_scale=expected_scale_val,
+                            expected_asset=expected_asset_val,
+                            amount=amount,
+                            expected_pay_to=eff_pay_to,
+                            allowed_merchants=allowed_merchants,
+                            include_ap2_mandate=True,
+                        )
+                    except (PassportError, MainnetActivationBlockedError):
+                        raise
+                    except _x402.X402Error as exc:
+                        raise PassportValidationError(str(exc), error_code="E_X402_ERROR") from exc
+                    receipt = _build_payment_receipt(cand, res, ts)
+                    committed_x402_base: dict[str, Any] = {
+                        "scheme": _x402.X402_SCHEME,
+                        "network": str(probed_req_dict.get("network", "")),
+                        "quote_id": str(probed_extra.get("quoteId", "")),
+                        "pay_to": str(probed_req_dict.get("payTo", "")),
+                        "amount": str(amount),
+                        "payment_signature_header": pay_sig_b64,
+                        "warranty_header": w_hdr,
+                        "spend_committed": True,
+                    }
+                    warranty_header_out = (
+                        cand.warrant_authority.x_valun_warranty_header
+                        if cand.warrant_authority is not None
+                        else None
+                    )
+                    pending_body: dict[str, Any] = {
+                        "ok": False,
+                        "error_code": "E_X402_ERROR",
+                        "error": "x402 payment already committed; delivery status pending or interrupted",
+                        "spend_committed": True,
+                        "receipt": receipt,
+                        "x402": {**committed_x402_base, "delivery_status": "pending"},
+                    }
+                    if warranty_header_out is not None:
+                        pending_body["warranty_header"] = warranty_header_out
+                    if verified_ap2 is not None:
+                        pending_body["ap2_mandate_id"] = verified_ap2.mandate_id
+                    passport_id_val = cand.passport_id
+                    state_seq_val = cand.state.state_seq
+                    cand.refresh_integrity()
+                    self._store.save_in_tx(
+                        db,
+                        cand,
+                        event_type="pay",
+                        now=ts,
+                        audit_payload={
+                            "amount": amount,
+                            "domain": domain,
+                            "warrant_id": warrant_id,
+                            "x402_seq": signed_seq,
+                            "x402_delivery": "pending",
+                        },
+                    )
+                    self._store.store_idempotency_in_tx(
+                        db,
+                        passport_id=passport_id_val,
+                        request_id=req_id,
+                        tool="valun_pay",
+                        args_hash=args_hash,
+                        response=pending_body,
+                        now=ts,
+                    )
+                self._x402_client.advance_seq(signed_mid16, signed_seq + 1)
+                self._commit_candidate(cand, pol_json)
+
+            # Phase 3: Transmit signed PAYMENT-SIGNATURE outside SQLite tx & lock.
+            # Spend is already irrevocably committed regardless of upstream response or timeout.
+            def _record_delivery_result(
+                final_response: dict[str, Any], *, event_type: str, audit_payload: dict[str, Any], strict: bool
+            ) -> None:
+                try:
+                    with self._lock:
+                        if self._closed:
+                            return
+                        with self._store.transaction() as db:
+                            self._store.update_idempotency_in_tx(
+                                db, passport_id=passport_id_val, request_id=req_id, response=final_response
+                            )
+                            self._store.append_audit_in_tx(
+                                db,
+                                passport_id=passport_id_val,
+                                event_type=event_type,
+                                state_seq=state_seq_val,
+                                payload=audit_payload,
+                                now=self._now(),
+                            )
+                except Exception:
+                    if strict:
+                        raise
+
+            try:
+                c_resp = self._x402_client.submit_signed_payment(
+                    url,
+                    method=http_method,
+                    payment_required=probed_pr,
+                    payment_signature_header=pay_sig_b64,
+                    warranty_header=w_hdr,
+                    receipt97=receipt97,
+                )
+            except MainnetActivationBlockedError as exc:
+                fail_msg = f"{exc} (spend committed; signed receipt transmitted)"
+                _record_delivery_result(
+                    {
+                        **pending_body,
+                        "error_code": "E_MAINNET_BLOCKED",
+                        "error": fail_msg,
+                        "x402": {**committed_x402_base, "delivery_status": "failed"},
+                    },
+                    event_type="pay_x402_failed",
+                    audit_payload={"request_id": req_id, "x402_seq": signed_seq, "error_type": type(exc).__name__},
+                    strict=False,
+                )
+                raise
+            except _x402.X402Error as exc:
+                fail_msg = f"{exc} (spend committed; signed receipt transmitted)"
+                _record_delivery_result(
+                    {**pending_body, "error": fail_msg, "x402": {**committed_x402_base, "delivery_status": "failed"}},
+                    event_type="pay_x402_failed",
+                    audit_payload={
+                        "request_id": req_id,
+                        "x402_seq": signed_seq,
+                        "error_type": type(exc).__name__,
+                        "error_reason": exc.error_reason,
+                    },
+                    strict=False,
+                )
+                raise PassportValidationError(fail_msg, error_code="E_X402_ERROR") from exc
+            except Exception as exc:
+                fail_msg = f"x402 HTTP transport failed: {type(exc).__name__} (spend committed; signed receipt transmitted)"
+                _record_delivery_result(
+                    {**pending_body, "error": fail_msg, "x402": {**committed_x402_base, "delivery_status": "failed"}},
+                    event_type="pay_x402_failed",
+                    audit_payload={"request_id": req_id, "x402_seq": signed_seq, "error_type": type(exc).__name__},
+                    strict=False,
+                )
+                raise PassportValidationError(fail_msg, error_code="E_X402_ERROR") from exc
+
+            if not (200 <= c_resp.status < 300) or (
+                isinstance(c_resp.payment_response, dict) and c_resp.payment_response.get("success") is False
+            ):
+                reason = ""
+                if isinstance(c_resp.payment_response, dict):
+                    reason = str(c_resp.payment_response.get("errorReason", ""))
+                fail_msg = (
+                    f"x402 HTTP {c_resp.status} rejected{(': ' + reason) if reason else ''} "
+                    "(spend committed; signed receipt transmitted)"
+                )
+                _record_delivery_result(
+                    {
+                        **pending_body,
+                        "error": fail_msg,
+                        "x402": {
+                            **committed_x402_base,
+                            "status": c_resp.status,
+                            "delivery_status": "failed",
+                        },
+                    },
+                    event_type="pay_x402_failed",
+                    audit_payload={
+                        "request_id": req_id,
+                        "x402_seq": signed_seq,
+                        "http_status": c_resp.status,
+                        "error_reason": reason,
+                    },
+                    strict=False,
+                )
+                raise PassportValidationError(fail_msg, error_code="E_X402_ERROR")
+
+            final_x402_info = {
+                "scheme": _x402.X402_SCHEME,
+                "status": c_resp.status,
+                "payment_response": c_resp.payment_response,
+                "payment_signature_header": c_resp.payment_signature_header,
+                "warranty_header": c_resp.warranty_header,
+            }
+            final_body: dict[str, Any] = {"ok": True, "receipt": receipt, "x402": final_x402_info}
+            if warranty_header_out is not None:
+                final_body["warranty_header"] = warranty_header_out
+            if verified_ap2 is not None:
+                final_body["ap2_mandate_id"] = verified_ap2.mandate_id
+            _record_delivery_result(
+                final_body,
+                event_type="pay_x402_settled",
+                audit_payload={"request_id": req_id, "x402_seq": signed_seq, "http_status": c_resp.status},
+                strict=False,
+            )
+            return final_body
+
+        seq_to_advance: list[tuple[bytes, int]] = []
+
+        def _mutate(cand: UnsealedPassport, ts: int) -> tuple[dict[str, Any], str, dict[str, Any]]:
+            res, expected_asset, expected_scale = _validate_and_apply(
+                cand, ts, req_obj=chosen_req, defer_ap2_merchant=False, allow_lower_quote=False
+            )
             x402_info: dict[str, Any] | None = None
+            audit_extra: dict[str, Any] = {}
             if is_x402:
                 from . import x402_netted as _x402
 
@@ -1656,19 +2098,26 @@ class PassportRuntime:
                         eff_url = url if url is not None else str(pr_resource["url"])
                         extra = chosen_req.get("extra") if isinstance(chosen_req.get("extra"), dict) else {}
                         if self._x402_client is not None:
-                            _, pay_sig_b64, w_hdr, _ = self._x402_client.sign_payment_for_requirement(
+                            assert self._active_tx_db is not None and expected_asset is not None
+                            pay_sig_b64, w_hdr, _, signed_mid16, signed_seq = self._allocate_and_sign_x402(
+                                self._active_tx_db,
+                                cand.passport_id,
                                 chosen_req,
                                 pr_resource,
                                 url=eff_url,
                                 method=http_method,
                                 ap2_mandate=ap2_mandate,
-                                credit_proof149=cp_bytes,
-                                seq=seq_opt,
-                                lattice_scale=expected_scale,
+                                cp_bytes=cp_bytes,
+                                seq_opt=seq_opt,
+                                expected_scale=expected_scale,
                                 expected_asset=expected_asset,
-                                authorized_spend_cap=amount,
-                                include_ap2_mandate=(ap2_mandate is not None or self._x402_client.default_ap2_mandate is not None),
+                                amount=amount,
+                                include_ap2_mandate=(
+                                    ap2_mandate is not None or self._x402_client.default_ap2_mandate is not None
+                                ),
                             )
+                            seq_to_advance.append((signed_mid16, signed_seq + 1))
+                            audit_extra["x402_seq"] = signed_seq
                             x402_info = {
                                 "scheme": _x402.X402_SCHEME,
                                 "network": str(chosen_req["network"]),
@@ -1687,70 +2136,25 @@ class PassportRuntime:
                                 "amount": str(amount),
                                 "authorized_only": True,
                             }
-                    elif self._x402_client is not None and url is not None and scheme == "valun-netted" and execute_http:
-                        c_resp = self._x402_client.request(
-                            url,
-                            method=http_method,
-                            auto_pay=True,
-                            max_auto_pay_amount=amount,
-                            ap2_mandate=ap2_mandate,
-                            credit_proof149=cp_bytes,
-                            seq=seq_opt,
-                            lattice_scale=expected_scale,
-                            expected_asset=expected_asset,
-                            authorized_spend_cap=amount,
-                            expected_pay_to=str(obj["pay_to"]) if obj.get("pay_to") is not None else None,
-                            allowed_merchants=(verified_ap2.merchant_allowlist if verified_ap2 is not None else None),
-                        )
-                        if not (200 <= c_resp.status < 300) or (
-                            isinstance(c_resp.payment_response, dict) and c_resp.payment_response.get("success") is False
-                        ):
-                            reason = ""
-                            if isinstance(c_resp.payment_response, dict):
-                                reason = str(c_resp.payment_response.get("errorReason", ""))
-                            raise PassportValidationError(
-                                f"x402 HTTP {c_resp.status} rejected{(': ' + reason) if reason else ''}",
-                                error_code="E_X402_ERROR",
-                            )
-                        x402_info = {
-                            "scheme": _x402.X402_SCHEME,
-                            "status": c_resp.status,
-                            "payment_response": c_resp.payment_response,
-                            "payment_signature_header": c_resp.payment_signature_header,
-                            "warranty_header": c_resp.warranty_header,
-                        }
                 except (PassportError, MainnetActivationBlockedError):
                     raise
                 except _x402.X402Error as exc:
                     raise PassportValidationError(str(exc), error_code="E_X402_ERROR") from exc
 
-            receipt_unsigned = {
-                "schema": PAYMENT_RECEIPT_TAG,
-                "receipt_id": secrets.token_hex(32),
-                "passport_id": cand.passport_id,
-                "domain": res["domain"],
-                "scheme": res["scheme"],
-                "amount": str(res["amount"]),
-                "unit": cand.policy.unit,
-                "warrant_id": res["warrant_id"],
-                "remaining": str(res["remaining"]),
-                "root_remaining": str(res["root_remaining"]),
-                "state_seq": res["state_seq"],
-                "memo": memo,
-                "issued_at": ts,
-            }
-            sig = cand.signer.sign_object(PAYMENT_RECEIPT_TAG, receipt_unsigned)
-            receipt = {**receipt_unsigned, "signature": sig}
-            out: dict[str, Any] = {"receipt": receipt}
+            out: dict[str, Any] = {"receipt": _build_payment_receipt(cand, res, ts)}
             if cand.warrant_authority is not None:
                 out["warranty_header"] = cand.warrant_authority.x_valun_warranty_header
             if x402_info is not None:
                 out["x402"] = x402_info
             if verified_ap2 is not None:
                 out["ap2_mandate_id"] = verified_ap2.mandate_id
-            return out, "pay", {"amount": amount, "domain": domain, "warrant_id": warrant_id}
+            return out, "pay", {"amount": amount, "domain": domain, "warrant_id": warrant_id, **audit_extra}
 
-        return self._run_mutating_tool("valun_pay", req_id, obj, _mutate)
+        result = self._run_mutating_tool("valun_pay", req_id, obj, _mutate)
+        if seq_to_advance and self._x402_client is not None:
+            mid16, next_seq = seq_to_advance[-1]
+            self._x402_client.advance_seq(mid16, next_seq)
+        return result
 
     def _tool_issue_note(self, args: dict[str, Any]) -> dict[str, Any]:
         obj = require_closed_keys(

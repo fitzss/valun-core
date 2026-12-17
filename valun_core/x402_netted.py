@@ -513,6 +513,7 @@ class MultilateralNettingBook:
         self.epoch_flush_due: bool = False
         self.l1_checkpoint_due: bool = False
         self.flush_signals: list[dict[str, Any]] = []
+        self.flush_signal_errors: list[dict[str, Any]] = []
         # Optional cross-merchant mandate receipt watchtower keyed by (agent_pk_hex, mandate_id16_hex).
         self._receipts: dict[tuple[str, str], list[bytes]] = {}
         self.l1_tx_count: int = 0
@@ -579,6 +580,7 @@ class MultilateralNettingBook:
         if coverage_atoms is not None and (type(coverage_atoms) is not int or not (0 <= coverage_atoms <= _MAX_ERGO_LONG)):
             raise _clearing.ClearingError(f"coverage_atoms must be an integer in [0, {_MAX_ERGO_LONG}]")
         signal_to_emit: dict[str, Any] | None = None
+        flush_cb: Callable[[dict[str, Any]], None] | None = None
         with self._lock:
             d_id = self.resolve_party(debtor)
             c_id = self.resolve_party(creditor)
@@ -653,12 +655,22 @@ class MultilateralNettingBook:
                     "ts": ts_now,
                 }
                 self.flush_signals.append(signal_to_emit)
+                flush_cb = self.on_flush_signal
                 if flush_due and self.auto_flush_epoch:
                     batch = self.clear_batch()
                     self._last_flush_ts = ts_now
                     batch_tag = batch.batch_id
-        if signal_to_emit is not None and self.on_flush_signal is not None:
-            self.on_flush_signal(signal_to_emit)
+        if signal_to_emit is not None and flush_cb is not None:
+            try:
+                flush_cb(dict(signal_to_emit))
+            except Exception as exc:
+                err_entry: dict[str, Any] = {
+                    "signal": dict(signal_to_emit),
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                }
+                with self._lock:
+                    self.flush_signal_errors.append(err_entry)
         return rec, batch_tag
 
     @property
@@ -2414,6 +2426,25 @@ class X402NettedClient:
             self._seq_counters[mandate_id16] = cur + 1
             return cur
 
+    def peek_next_seq(self, mandate_id16: bytes) -> int:
+        """Return the next unused sequence number for `mandate_id16` without consuming it."""
+        with self._lock:
+            return self._seq_counters.get(mandate_id16, self._seq_start)
+
+    def advance_seq(self, mandate_id16: bytes, min_next_seq: int) -> None:
+        """Monotonically advance the cached sequence floor for `mandate_id16` after commit."""
+        with self._lock:
+            cur = self._seq_counters.get(mandate_id16, self._seq_start)
+            if min_next_seq > cur:
+                self._seq_counters[mandate_id16] = min_next_seq
+
+    def resolve_mandate_id16(self, pay_to: str, mandate_id16: bytes | None = None) -> bytes:
+        """Resolve the 16-byte mandate ID configured for `pay_to`."""
+        eff_mid16 = mandate_id16 or self.mandate_ids.get(pay_to) or self.mandate_ids.get("*") or self.default_mandate_id16
+        if eff_mid16 is None:
+            raise X402Error(f"no mandate_id16 configured for payTo={pay_to!r}", error_reason="invalid_payment_signature")
+        return eff_mid16
+
     def set_warrant(self, pay_to: str, warrant: _sk.ValunBearerWarrant, *, mandate_id16: bytes | None = None, ap2_mandate: str | None = None) -> None:
         with self._lock:
             self.warrants[pay_to] = warrant
@@ -2525,9 +2556,7 @@ class X402NettedClient:
             if include_ap2_mandate
             else None
         )
-        eff_mid16 = mandate_id16 or self.mandate_ids.get(pay_to) or self.mandate_ids.get("*") or self.default_mandate_id16
-        if eff_mid16 is None:
-            raise X402Error(f"no mandate_id16 configured for payTo={pay_to!r}", error_reason="invalid_payment_signature")
+        eff_mid16 = self.resolve_mandate_id16(pay_to, mandate_id16)
 
         eff_seq = self._next_seq(eff_mid16) if seq is None else int(seq)
         eff_cp = credit_proof149 if credit_proof149 is not None else self.credit_proof149
@@ -2624,7 +2653,7 @@ class X402NettedClient:
             )
         return status, hdrs, data
 
-    def request(
+    def probe_payment_required(
         self,
         url: str,
         *,
@@ -2632,29 +2661,31 @@ class X402NettedClient:
         body: bytes | None = None,
         headers: Mapping[str, str] | None = None,
         timeout: float = 10.0,
-        auto_pay: bool = True,
         max_auto_pay_amount: int | None = None,
-        **sign_kwargs: Any,
-    ) -> X402ClientResponse:
-        """Perform an HTTP request, automatically negotiating x402 V2 on HTTP 402."""
+    ) -> tuple[X402ClientResponse | None, dict[str, Any] | None, Mapping[str, Any] | None, Mapping[str, Any] | None]:
+        """Issue the unauthenticated probe and validate any HTTP 402 `PAYMENT-REQUIRED` quote before signing."""
         norm_url = normalize_request_url(url)
         meth = method.upper()
-        base_hdrs = dict(headers or {})
-        st, r_hdrs, r_body = self._raw_http(url, meth, body, base_hdrs, timeout)
+        st, r_hdrs, r_body = self._raw_http(url, meth, body, dict(headers or {}), timeout)
         lower_hdrs = {k.lower(): v for k, v in r_hdrs.items()}
 
-        if st != 402 or not auto_pay:
+        if st != 402:
             pr_hdr = lower_hdrs.get(HEADER_PAYMENT_RESPONSE.lower())
-            return X402ClientResponse(
-                status=st,
-                headers=r_hdrs,
-                body=r_body,
-                payment_response=decode_x402_header(pr_hdr) if pr_hdr else None,
+            return (
+                X402ClientResponse(
+                    status=st,
+                    headers=r_hdrs,
+                    body=r_body,
+                    payment_response=decode_x402_header(pr_hdr) if pr_hdr else None,
+                ),
+                None,
+                None,
+                None,
             )
 
         req_hdr = lower_hdrs.get(HEADER_PAYMENT_REQUIRED.lower())
         if not req_hdr:
-            return X402ClientResponse(status=st, headers=r_hdrs, body=r_body)
+            return X402ClientResponse(status=st, headers=r_hdrs, body=r_body), None, None, None
 
         payment_required = decode_x402_header(req_hdr)
         if payment_required.get("x402Version") != X402_VERSION:
@@ -2685,18 +2716,28 @@ class X402NettedClient:
                 f"quoted amount {amt} exceeds client max_auto_pay_amount {eff_cap}",
                 error_reason="quote_amount_mismatch",
             )
+        return None, payment_required, chosen, resource
 
-        if eff_cap is not None and "authorized_spend_cap" not in sign_kwargs:
-            sign_kwargs = dict(sign_kwargs, authorized_spend_cap=eff_cap)
-        _, pay_sig_b64, w_hdr, receipt97 = self.sign_payment_for_requirement(
-            chosen, resource, url=norm_url, method=meth, **sign_kwargs
-        )
-        retry_hdrs = dict(base_hdrs)
-        retry_hdrs[HEADER_PAYMENT_SIGNATURE] = pay_sig_b64
-        if w_hdr is not None:
-            retry_hdrs[HEADER_VALUN_WARRANTY] = w_hdr
+    def submit_signed_payment(
+        self,
+        url: str,
+        *,
+        method: str = "POST",
+        body: bytes | None = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: float = 10.0,
+        payment_required: dict[str, Any] | None,
+        payment_signature_header: str,
+        warranty_header: str | None,
+        receipt97: bytes,
+    ) -> X402ClientResponse:
+        """Transmit an already-signed `PAYMENT-SIGNATURE` header (irrevocable once put on the wire)."""
+        retry_hdrs = dict(headers or {})
+        retry_hdrs[HEADER_PAYMENT_SIGNATURE] = payment_signature_header
+        if warranty_header is not None:
+            retry_hdrs[HEADER_VALUN_WARRANTY] = warranty_header
 
-        st2, r_hdrs2, r_body2 = self._raw_http(url, meth, body, retry_hdrs, timeout)
+        st2, r_hdrs2, r_body2 = self._raw_http(url, method.upper(), body, retry_hdrs, timeout)
         lower2 = {k.lower(): v for k, v in r_hdrs2.items()}
         pr_hdr2 = lower2.get(HEADER_PAYMENT_RESPONSE.lower())
         parsed_resp = decode_x402_header(pr_hdr2) if pr_hdr2 else None
@@ -2709,6 +2750,58 @@ class X402NettedClient:
             body=r_body2,
             payment_required=payment_required,
             payment_response=parsed_resp,
+            payment_signature_header=payment_signature_header,
+            warranty_header=warranty_header,
+            receipt97=receipt97,
+        )
+
+    def request(
+        self,
+        url: str,
+        *,
+        method: str = "POST",
+        body: bytes | None = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: float = 10.0,
+        auto_pay: bool = True,
+        max_auto_pay_amount: int | None = None,
+        **sign_kwargs: Any,
+    ) -> X402ClientResponse:
+        """Perform an HTTP request, automatically negotiating x402 V2 on HTTP 402."""
+        norm_url = normalize_request_url(url)
+        meth = method.upper()
+        base_hdrs = dict(headers or {})
+        if not auto_pay:
+            st, r_hdrs, r_body = self._raw_http(url, meth, body, base_hdrs, timeout)
+            pr_hdr = {k.lower(): v for k, v in r_hdrs.items()}.get(HEADER_PAYMENT_RESPONSE.lower())
+            return X402ClientResponse(
+                status=st,
+                headers=r_hdrs,
+                body=r_body,
+                payment_response=decode_x402_header(pr_hdr) if pr_hdr else None,
+            )
+        probe_resp, payment_required, chosen, resource = self.probe_payment_required(
+            url, method=meth, body=body, headers=base_hdrs, timeout=timeout, max_auto_pay_amount=max_auto_pay_amount
+        )
+        if probe_resp is not None:
+            return probe_resp
+        assert payment_required is not None and chosen is not None and resource is not None
+
+        eff_cap = self.max_auto_pay_amount
+        if max_auto_pay_amount is not None:
+            eff_cap = max_auto_pay_amount if eff_cap is None else min(eff_cap, max_auto_pay_amount)
+        if eff_cap is not None and "authorized_spend_cap" not in sign_kwargs:
+            sign_kwargs = dict(sign_kwargs, authorized_spend_cap=eff_cap)
+        _, pay_sig_b64, w_hdr, receipt97 = self.sign_payment_for_requirement(
+            chosen, resource, url=norm_url, method=meth, **sign_kwargs
+        )
+        return self.submit_signed_payment(
+            url,
+            method=meth,
+            body=body,
+            headers=base_hdrs,
+            timeout=timeout,
+            payment_required=payment_required,
             payment_signature_header=pay_sig_b64,
             warranty_header=w_hdr,
             receipt97=receipt97,

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import errno
 import http.client
 import json
+import os
 import shutil
 import socket
 import sqlite3
@@ -409,3 +411,160 @@ def test_c5_01_nipopow_genesis_interlink_always_uses_level_zero() -> None:
         for ip in fx["proof"]["interlink_proofs"]:
             if ip["to_height"] == 0:
                 assert ip["level"] == 0, f"seed={seed}: genesis jump emitted level={ip['level']}"
+
+
+# ---------------------------------------------------------------------------
+# V120-FINAL-03 & M1: Symlink-Safe Atomic Write & Multi-Interrupt WAL Recovery
+# ---------------------------------------------------------------------------
+
+
+def test_v120_final_03_symlink_safe_atomic_write_and_recovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """V120-FINAL-03: Opening/writing a symlinked .valun resolves the target, preserves the symlink, and survives SIGKILL."""
+    owner_kp = KeyPair.from_seed(b"v120-final-03-owner")
+    root_kp = KeyPair.from_seed(b"v120-final-03-root")
+    seal_kp = generate_hybrid_keypair(seed96=b"v120-f03-seal" * 7 + b"12345")
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=1_000, allowed_domains=["api.local"])
+
+    real_path = tmp_path / "real_v1.valun"
+    link_path = tmp_path / "current.valun"
+    db_path = tmp_path / "state.sqlite"
+    P.export_passport_file(pp, real_path, seal_kp)
+    stale_copy = tmp_path / "stale_v0.valun"
+    shutil.copyfile(real_path, stale_copy)
+
+    real_resolved = real_path.resolve()
+    replace_targets: list[Path] = []
+    orig_replace = os.replace
+
+    def _spy_replace(src: Any, dst: Any) -> None:
+        replace_targets.append(Path(dst))
+        orig_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", _spy_replace)
+
+    used_real_symlink = False
+    try:
+        os.symlink(real_path, link_path)
+        used_real_symlink = True
+    except (OSError, NotImplementedError):
+        # Unprivileged Windows host without SeCreateSymbolicLinkPrivilege: simulate symlink resolution cleanly.
+        orig_resolve = Path.resolve
+        orig_is_symlink = Path.is_symlink
+
+        def _fake_resolve(self: Path, strict: bool = False) -> Path:
+            if os.path.normcase(os.path.abspath(str(self))) == os.path.normcase(os.path.abspath(str(link_path))):
+                return real_resolved
+            return orig_resolve(self, strict=strict)
+
+        def _fake_is_symlink(self: Path) -> bool:
+            if os.path.normcase(os.path.abspath(str(self))) == os.path.normcase(os.path.abspath(str(link_path))):
+                return True
+            return orig_is_symlink(self)
+
+        monkeypatch.setattr(Path, "resolve", _fake_resolve)
+        monkeypatch.setattr(Path, "is_symlink", _fake_is_symlink)
+
+    rt = RP.PassportRuntime.open_sealed(link_path, seal_kp, state_db_path=db_path)
+    assert rt._persist_path == real_resolved
+    rt.call_tool("valun_pay", {"request_id": "s1", "domain": "api.local", "amount": "100"})
+    if used_real_symlink:
+        assert link_path.is_symlink() is True
+    else:
+        assert not link_path.exists()
+    assert P.unseal_passport(real_path.read_bytes(), seal_kp).state.state_seq == 1
+    assert replace_targets and all(
+        os.path.normcase(str(t)) == os.path.normcase(str(real_resolved)) for t in replace_targets
+    )
+
+    # Simulate SIGKILL after Spend 2 commits to SQLite WAL before .valun write completes.
+    rt._write_through = False
+    rt.call_tool("valun_pay", {"request_id": "s2", "domain": "api.local", "amount": "100"})
+    rt._store.close()
+
+    with RP.PassportRuntime.open_sealed(link_path, seal_kp, state_db_path=db_path) as rec_link:
+        h = rec_link.health()
+        assert h["state_seq"] == 2 and h["total_spent"] == 200
+    assert P.unseal_passport(real_path.read_bytes(), seal_kp).state.state_seq == 2
+    if used_real_symlink:
+        assert link_path.is_symlink() is True
+
+    with RP.PassportRuntime.open_sealed(real_path, seal_kp, state_db_path=db_path) as rec_real:
+        assert rec_real.health()["state_seq"] == 2
+
+    with pytest.raises(P.PassportRollbackError):
+        RP.PassportRuntime.open_sealed(stale_copy, seal_kp, state_db_path=db_path)
+
+    # Symlink loop fails closed with ELOOP without replacing the link.
+    loop_path = tmp_path / "loop.valun"
+    loop_norm = os.path.normcase(str(loop_path.resolve(strict=False)))
+    monkeypatch.setattr(Path, "is_symlink", lambda self: os.path.normcase(str(self)) == loop_norm)
+    with pytest.raises(OSError) as loop_exc:
+        P.write_bytes_atomic(loop_path, b"loop")
+    assert loop_exc.value.errno == errno.ELOOP
+
+
+def test_m1_multi_interrupt_wal_checkpoint_recovery_preserves_rollback_guard(tmp_path: Path) -> None:
+    """M1: Repeated interrupted checkpoint writes retain prior pending hashes while rejecting stale copies post-confirm."""
+    owner_kp = KeyPair.from_seed(b"m1-owner")
+    root_kp = KeyPair.from_seed(b"m1-root")
+    seal_kp = generate_hybrid_keypair(seed96=b"m1-seal-key!!" * 7 + b"12345")
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=1_000, allowed_domains=["api.local"])
+
+    pp_path = tmp_path / "passport.valun"
+    db_path = tmp_path / "state.sqlite"
+    P.export_passport_file(pp, pp_path, seal_kp)
+    stale_h0 = tmp_path / "stale_h0.valun"
+    shutil.copyfile(pp_path, stale_h0)
+
+    rt = RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path, write_through=False, save_on_exit=False, persist_path=pp_path)
+    norm_pp = os.path.normcase(str(pp_path.resolve()))
+
+    # Interrupt 1: spend 1 writes H1 to disk after begin_sealed_checkpoint, crashes BEFORE confirm.
+    rt.call_tool("valun_pay", {"request_id": "m1-s1", "domain": "api.local", "amount": "100"})
+    p1 = rt._refresh_from_store_locked()
+    rt._store.begin_sealed_checkpoint(
+        p1.passport_id, norm_pp, p1.state_hash, now=rt._now(),
+        policy_seq=p1.policy.policy_seq, state_seq=p1.state.state_seq, total_spent=p1.state.total_spent,
+    )
+    P.export_passport_file(p1, pp_path, seal_kp)
+    stale_h1 = tmp_path / "stale_h1.valun"
+    shutil.copyfile(pp_path, stale_h1)
+
+    # Interrupt 2 & 3: spends 2 and 3 begin new checkpoints, crash BEFORE replacing the sealed file on disk (still H1).
+    for req_id in ("m1-s2", "m1-s3"):
+        rt.call_tool("valun_pay", {"request_id": req_id, "domain": "api.local", "amount": "100"})
+        pn = rt._refresh_from_store_locked()
+        rt._store.begin_sealed_checkpoint(
+            pn.passport_id, norm_pp, pn.state_hash, now=rt._now(),
+            policy_seq=pn.policy.policy_seq, state_seq=pn.state.state_seq, total_spent=pn.state.total_spent,
+        )
+
+    ckpt_before = rt._store.get_sealed_checkpoint(pp.passport_id)
+    assert ckpt_before is not None
+    assert ckpt_before.persisted_state_seq == 0
+    assert p1.state_hash in ckpt_before.pending_state_hashes
+    assert len(ckpt_before.pending_state_hashes) == 3
+    rt._store.close()
+
+    # While interrupted, opening archived copies at another path is still rejected.
+    with pytest.raises(P.PassportRollbackError):
+        RP.PassportRuntime.open_sealed(stale_h0, seal_kp, db_path)
+    with pytest.raises(P.PassportRollbackError):
+        RP.PassportRuntime.open_sealed(stale_h1, seal_kp, db_path)
+
+    # Reopening the real interrupted pp_path (holding H1) recovers forward to state_seq=3 and confirms H3.
+    with RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path) as recovered:
+        h = recovered.health()
+        assert h["state_seq"] == 3 and h["total_spent"] == 300 and h["remaining"] == 700
+        ckpt_after = recovered._store.get_sealed_checkpoint(pp.passport_id)
+        assert ckpt_after is not None
+        assert ckpt_after.persisted_state_seq == 3
+        assert ckpt_after.pending_state_hash is None
+        assert ckpt_after.pending_state_hashes == ()
+    assert P.unseal_passport(pp_path.read_bytes(), seal_kp).state.state_seq == 3
+
+    # Once H3 is confirmed, swapping either stale_h0 or stale_h1 onto pp_path fails closed.
+    for stale in (stale_h0, stale_h1):
+        shutil.copyfile(stale, pp_path)
+        with pytest.raises(P.PassportRollbackError):
+            RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path)

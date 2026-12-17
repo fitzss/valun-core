@@ -22,6 +22,7 @@ Pure Python 3.12+ standard library only. Built strictly above the frozen
 from __future__ import annotations
 
 import copy
+import errno
 import hmac
 import json
 import os
@@ -376,8 +377,14 @@ def _resolve_pq_recipient(
 
 
 def write_bytes_atomic(path: Path | str, data: bytes, *, mode: int = 0o600) -> Path:
-    """Write bytes atomically via temp file + fsync + os.replace."""
-    target = Path(path)
+    """Write bytes atomically via temp file + fsync + os.replace, preserving symlinks."""
+    raw_target = Path(path)
+    try:
+        target = raw_target.resolve(strict=False)
+    except RuntimeError as exc:
+        raise OSError(errno.ELOOP, "too many levels of symbolic links", str(raw_target)) from exc
+    if target.is_symlink():
+        raise OSError(errno.ELOOP, "too many levels of symbolic links", str(raw_target))
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.tmp-")
     try:
@@ -1573,6 +1580,7 @@ class SealedCheckpoint:
     persisted_state_seq: int
     persisted_total_spent: int
     updated_at: int
+    pending_state_hashes: tuple[str, ...] = ()
 
 
 class PassportStateStore:
@@ -1646,6 +1654,23 @@ class PassportStateStore:
                     persisted_state_seq INTEGER NOT NULL,
                     persisted_total_spent INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS passport_sealed_pending_hashes (
+                    passport_id TEXT NOT NULL,
+                    persist_path TEXT NOT NULL,
+                    state_hash TEXT NOT NULL,
+                    policy_seq INTEGER,
+                    state_seq INTEGER,
+                    total_spent INTEGER,
+                    created_at INTEGER NOT NULL,
+                    PRIMARY KEY (passport_id, persist_path, state_hash)
+                );
+                CREATE TABLE IF NOT EXISTS x402_mandate_seqs (
+                    passport_id TEXT NOT NULL,
+                    agent_pubkey TEXT NOT NULL,
+                    mandate_id_hex TEXT NOT NULL,
+                    next_seq INTEGER NOT NULL,
+                    PRIMARY KEY (passport_id, agent_pubkey, mandate_id_hex)
                 );
                 """
             )
@@ -1868,15 +1893,29 @@ class PassportStateStore:
         ).fetchone()
         if row is None:
             return None
+        persist_path = str(row[1])
+        latest_pending = str(row[3]) if row[3] is not None else None
+        pending_rows = db.execute(
+            """
+            SELECT state_hash FROM passport_sealed_pending_hashes
+            WHERE passport_id = ? AND persist_path = ?
+            ORDER BY created_at ASC, state_hash ASC
+            """,
+            (passport_id, persist_path),
+        ).fetchall()
+        pending_list: list[str] = [str(r[0]) for r in pending_rows if r[0]]
+        if latest_pending and latest_pending not in pending_list:
+            pending_list.append(latest_pending)
         return SealedCheckpoint(
             passport_id=str(row[0]),
-            persist_path=str(row[1]),
+            persist_path=persist_path,
             persisted_state_hash=str(row[2]),
-            pending_state_hash=str(row[3]) if row[3] is not None else None,
+            pending_state_hash=latest_pending,
             persisted_policy_seq=int(row[4]),
             persisted_state_seq=int(row[5]),
             persisted_total_spent=int(row[6]),
             updated_at=int(row[7]),
+            pending_state_hashes=tuple(pending_list),
         )
 
     def get_sealed_checkpoint(self, passport_id: str) -> SealedCheckpoint | None:
@@ -1890,22 +1929,73 @@ class PassportStateStore:
         pending_state_hash: str,
         *,
         now: int,
+        policy_seq: int | None = None,
+        state_seq: int | None = None,
+        total_spent: int | None = None,
     ) -> None:
-        """Record an in-flight atomic sealed passport write so crash recovery recognizes either hash."""
+        """Record an in-flight atomic sealed passport write, retaining unconfirmed pending hashes."""
+        ts = int(now)
         with self.transaction() as db:
-            db.execute(
+            row = db.execute(
                 """
-                INSERT INTO passport_sealed_checkpoints (
-                    passport_id, persist_path, persisted_state_hash, pending_state_hash,
-                    persisted_policy_seq, persisted_state_seq, persisted_total_spent, updated_at
-                ) VALUES (?, ?, '', ?, 0, 0, 0, ?)
-                ON CONFLICT(passport_id) DO UPDATE SET
-                    pending_state_hash = excluded.pending_state_hash,
-                    updated_at = excluded.updated_at
-                WHERE passport_sealed_checkpoints.persist_path = excluded.persist_path
+                SELECT persist_path, pending_state_hash,
+                       persisted_policy_seq, persisted_state_seq, persisted_total_spent, updated_at
+                FROM passport_sealed_checkpoints WHERE passport_id = ?
                 """,
-                (passport_id, persist_path, pending_state_hash, int(now)),
-            )
+                (passport_id,),
+            ).fetchone()
+            if row is None:
+                db.execute(
+                    """
+                    INSERT INTO passport_sealed_checkpoints (
+                        passport_id, persist_path, persisted_state_hash, pending_state_hash,
+                        persisted_policy_seq, persisted_state_seq, persisted_total_spent, updated_at
+                    ) VALUES (?, ?, '', ?, 0, 0, 0, ?)
+                    """,
+                    (passport_id, persist_path, pending_state_hash, ts),
+                )
+            else:
+                if str(row[0]) != persist_path:
+                    return
+                if (
+                    policy_seq is not None
+                    and state_seq is not None
+                    and total_spent is not None
+                    and (policy_seq < int(row[2]) or state_seq < int(row[3]) or total_spent < int(row[4]))
+                ):
+                    return
+                prev_pending = row[1]
+                if prev_pending is not None and str(prev_pending):
+                    db.execute(
+                        """
+                        INSERT OR IGNORE INTO passport_sealed_pending_hashes (
+                            passport_id, persist_path, state_hash, policy_seq, state_seq, total_spent, created_at
+                        ) VALUES (?, ?, ?, NULL, NULL, NULL, ?)
+                        """,
+                        (passport_id, persist_path, str(prev_pending), int(row[5])),
+                    )
+                db.execute(
+                    """
+                    UPDATE passport_sealed_checkpoints
+                    SET pending_state_hash = ?, updated_at = ?
+                    WHERE passport_id = ? AND persist_path = ?
+                    """,
+                    (pending_state_hash, ts, passport_id, persist_path),
+                )
+            if pending_state_hash:
+                db.execute(
+                    """
+                    INSERT INTO passport_sealed_pending_hashes (
+                        passport_id, persist_path, state_hash, policy_seq, state_seq, total_spent, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(passport_id, persist_path, state_hash) DO UPDATE SET
+                        policy_seq = COALESCE(excluded.policy_seq, passport_sealed_pending_hashes.policy_seq),
+                        state_seq = COALESCE(excluded.state_seq, passport_sealed_pending_hashes.state_seq),
+                        total_spent = COALESCE(excluded.total_spent, passport_sealed_pending_hashes.total_spent),
+                        created_at = excluded.created_at
+                    """,
+                    (passport_id, persist_path, pending_state_hash, policy_seq, state_seq, total_spent, ts),
+                )
 
     @staticmethod
     def confirm_sealed_checkpoint_in_tx(
@@ -1916,7 +2006,10 @@ class PassportStateStore:
         now: int,
     ) -> None:
         """Monotonically advance the confirmed sealed checkpoint after atomic file replacement."""
-        db.execute(
+        pseq = passport.policy.policy_seq
+        sseq = passport.state.state_seq
+        spent = passport.state.total_spent
+        cur = db.execute(
             """
             INSERT INTO passport_sealed_checkpoints (
                 passport_id, persist_path, persisted_state_hash, pending_state_hash,
@@ -1938,12 +2031,41 @@ class PassportStateStore:
                 passport.passport_id,
                 persist_path,
                 passport.state_hash,
-                passport.policy.policy_seq,
-                passport.state.state_seq,
-                passport.state.total_spent,
+                pseq,
+                sseq,
+                spent,
                 int(now),
             ),
         )
+        if cur.rowcount > 0:
+            db.execute(
+                """
+                DELETE FROM passport_sealed_pending_hashes
+                WHERE passport_id = ?
+                  AND (
+                      persist_path != ?
+                      OR policy_seq IS NULL
+                      OR state_seq IS NULL
+                      OR total_spent IS NULL
+                      OR (policy_seq <= ? AND state_seq <= ? AND total_spent <= ?)
+                  )
+                """,
+                (passport.passport_id, persist_path, pseq, sseq, spent),
+            )
+            rem = db.execute(
+                """
+                SELECT state_hash FROM passport_sealed_pending_hashes
+                WHERE passport_id = ? AND persist_path = ?
+                ORDER BY created_at DESC, state_hash DESC
+                LIMIT 1
+                """,
+                (passport.passport_id, persist_path),
+            ).fetchone()
+            if rem is not None:
+                db.execute(
+                    "UPDATE passport_sealed_checkpoints SET pending_state_hash = ? WHERE passport_id = ?",
+                    (str(rem[0]), passport.passport_id),
+                )
 
     def confirm_sealed_checkpoint(self, passport: UnsealedPassport, persist_path: str, *, now: int) -> None:
         with self.transaction() as db:
@@ -2069,6 +2191,80 @@ class PassportStateStore:
             """,
             (passport_id, request_id, tool, args_hash, jcs_encode(response).decode("utf-8"), now),
         )
+
+    @staticmethod
+    def update_idempotency_in_tx(
+        db: sqlite3.Connection,
+        *,
+        passport_id: str,
+        request_id: str,
+        response: dict[str, Any],
+    ) -> None:
+        db.execute(
+            """
+            UPDATE idempotency_cache SET response_json = ?
+            WHERE passport_id = ? AND request_id = ?
+            """,
+            (jcs_encode(response).decode("utf-8"), passport_id, request_id),
+        )
+
+    @staticmethod
+    def append_audit_in_tx(
+        db: sqlite3.Connection,
+        *,
+        passport_id: str,
+        event_type: str,
+        state_seq: int,
+        payload: dict[str, Any],
+        now: int,
+    ) -> None:
+        db.execute(
+            """
+            INSERT INTO audit_log (passport_id, event_type, state_seq, payload_json, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (passport_id, event_type, int(state_seq), jcs_encode(payload).decode("utf-8"), int(now)),
+        )
+
+    @staticmethod
+    def allocate_x402_seq_in_tx(
+        db: sqlite3.Connection,
+        passport_id: str,
+        agent_pubkey: str,
+        mandate_id_hex: str,
+        *,
+        min_next_seq: int = 1,
+        explicit_seq: int | None = None,
+    ) -> int:
+        """Durably allocate a monotonic x402 mandate sequence number inside an active transaction."""
+        row = db.execute(
+            """
+            SELECT next_seq FROM x402_mandate_seqs
+            WHERE passport_id = ? AND agent_pubkey = ? AND mandate_id_hex = ?
+            """,
+            (passport_id, agent_pubkey, mandate_id_hex),
+        ).fetchone()
+        cur = int(row[0]) if row is not None else 0
+        floor = max(cur, int(min_next_seq))
+        if explicit_seq is not None:
+            chosen = validate_u63(explicit_seq, "seq")
+            new_next = max(floor, chosen + 1)
+        else:
+            chosen = validate_u63(floor, "seq")
+            new_next = chosen + 1
+        db.execute(
+            """
+            INSERT INTO x402_mandate_seqs (passport_id, agent_pubkey, mandate_id_hex, next_seq)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(passport_id, agent_pubkey, mandate_id_hex) DO UPDATE SET
+                next_seq = CASE
+                    WHEN excluded.next_seq > x402_mandate_seqs.next_seq THEN excluded.next_seq
+                    ELSE x402_mandate_seqs.next_seq
+                END
+            """,
+            (passport_id, agent_pubkey, mandate_id_hex, new_next),
+        )
+        return chosen
 
 
 # ---------------------------------------------------------------------------

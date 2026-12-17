@@ -606,7 +606,8 @@ class WarrantNonceJournal:
                 raise DelegationError(f"SQLite WAL unavailable for WarrantNonceJournal ({mode!r})")
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.execute("PRAGMA busy_timeout=30000")
-            for stmt in _WARRANT_JOURNAL_DDL:
+            ddl = (*_FROST_OBSERVE_DDL, *_WARRANT_JOURNAL_DDL) if meta_path == ":memory:" else _WARRANT_JOURNAL_DDL
+            for stmt in ddl:
                 self._db.execute(stmt)
         except BaseException:
             self.close()
@@ -817,6 +818,148 @@ class WarrantNonceJournal:
                 self._db.execute("ROLLBACK")
                 raise
 
+    @staticmethod
+    def _spend_commitment(did: int, mandate_id16: bytes, receipt: DelegatedSpendReceipt) -> Commitment:
+        sig_a = bytes(receipt.signature65[:33])
+        ctr = 0
+        while True:
+            b_scalar = S.det_scalar(
+                b"valun/delegation/spend-b/1:"
+                + bytes([did])
+                + bytes(mandate_id16)
+                + receipt.seq.to_bytes(8, "big")
+                + ctr.to_bytes(4, "big")
+            )
+            b_pt = S.encode_point(S.point_mul(b_scalar, S.G))
+            if b_pt[1:] != sig_a[1:]:
+                break
+            ctr += 1
+        return Commitment(did, sig_a, b_pt)
+
+    @staticmethod
+    def _cap_overflow_breach(
+        all_rows: list[tuple[Any, ...]], spend_cap_nanoerg: int | None
+    ) -> WarrantBreachDetectedError | None:
+        if spend_cap_nanoerg is None or len(all_rows) < 2:
+            return None
+        recs = tuple(
+            DelegatedSpendReceipt(
+                seq=int(r[0]),
+                amount_nanoerg=int(r[1]),
+                merchant_id16=bytes.fromhex(str(r[2])),
+                signature65=bytes.fromhex(str(r[3])),
+            )
+            for r in all_rows
+        )
+        if sum(r.amount_nanoerg for r in recs) <= spend_cap_nanoerg:
+            return None
+        # pred_agent_mandate_breach.es accepts k in 2..4; pick largest-sum subset of size <= 4 preserving ascending seq.
+        chosen = (
+            recs
+            if len(recs) <= 4
+            else tuple(sorted(sorted(recs, key=lambda r: r.amount_nanoerg, reverse=True)[:4], key=lambda r: r.seq))
+        )
+        if sum(r.amount_nanoerg for r in chosen) > spend_cap_nanoerg:
+            return WarrantBreachDetectedError(
+                f"cumulative delegated spend {sum(r.amount_nanoerg for r in chosen)} exceeds cap {spend_cap_nanoerg}",
+                breach_kind="cap_overflow",
+                receipts=chosen,
+            )
+        return None
+
+    def record_spend_receipt_in_tx(
+        self,
+        db: sqlite3.Connection,
+        domain_id: int,
+        receipt: DelegatedSpendReceipt,
+        *,
+        vault_nft_id: bytes,
+        agent_pk33: bytes,
+        mandate_id16: bytes,
+        spend_cap_nanoerg: int | None = None,
+        now: int | None = None,
+    ) -> WarrantBreachDetectedError | None:
+        """Atomically record a signed 97B spend receipt and its commitment x-coords inside a caller tx.
+
+        Raises `WarrantNonceReplayError` on replay or reused commitment x-coord, and
+        `WarrantBreachDetectedError(breach_kind="equivocation")` on same-seq conflict (rolling back
+        the savepoint). Returns `WarrantBreachDetectedError(breach_kind="cap_overflow")` when
+        committed cumulative receipts exceed `spend_cap_nanoerg` so callers can commit breach
+        evidence before raising.
+        """
+        did = _validate_domain_id(domain_id)
+        if not receipt.verify(vault_nft_id=vault_nft_id, agent_pk33=agent_pk33, mandate_id16=mandate_id16):
+            raise PassportAuthError("invalid agent Schnorr signature on delegated spend receipt", error_code="E_RECEIPT_SIG")
+        apk_hex = bytes(agent_pk33).hex()
+        mid_hex = bytes(mandate_id16).hex()
+        m_hex = bytes(receipt.merchant_id16).hex()
+        s_hex = bytes(receipt.signature65).hex()
+        ts = int(time.time()) if now is None else int(now)
+        comm = self._spend_commitment(did, bytes(mandate_id16), receipt)
+
+        db.execute("SAVEPOINT valun_warrant_spend_receipt")
+        try:
+            prior = db.execute(
+                """
+                SELECT amount_nanoerg, merchant_id_hex, signature_hex
+                FROM warrant_spend_receipts
+                WHERE domain_id = ? AND agent_pubkey = ? AND mandate_id_hex = ? AND seq = ?
+                """,
+                (did, apk_hex, mid_hex, receipt.seq),
+            ).fetchone()
+            if prior is not None:
+                prior_amt, prior_merch_hex, prior_sig_hex = int(prior[0]), str(prior[1]), str(prior[2])
+                if prior_amt == receipt.amount_nanoerg and prior_merch_hex == m_hex:
+                    raise WarrantNonceReplayError(
+                        f"duplicate spend receipt replay for domain_id={did} seq={receipt.seq}"
+                    )
+                prior_rec = DelegatedSpendReceipt(
+                    seq=receipt.seq,
+                    amount_nanoerg=prior_amt,
+                    merchant_id16=bytes.fromhex(prior_merch_hex),
+                    signature65=bytes.fromhex(prior_sig_hex),
+                )
+                raise WarrantBreachDetectedError(
+                    f"delegated warrant nonce/seq equivocation detected at seq={receipt.seq}",
+                    breach_kind="equivocation",
+                    receipts=(prior_rec, receipt),
+                )
+
+            try:
+                db.execute("INSERT INTO nonces VALUES (?, ?, ?)", (comm.nonce_id, None, "OBSERVED"))
+                db.executemany(
+                    "INSERT INTO consumed_x_coords VALUES (?, ?)",
+                    [(comm.id, comm.hiding[1:]), (comm.id, comm.binding[1:])],
+                )
+            except sqlite3.IntegrityError as exc:
+                raise WarrantNonceReplayError(
+                    f"replayed signature commitment x-coord in domain_id={did}"
+                ) from exc
+
+            db.execute(
+                "INSERT INTO warrant_spend_receipts VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (did, apk_hex, mid_hex, receipt.seq, receipt.amount_nanoerg, m_hex, s_hex, ts),
+            )
+            all_rows: list[tuple[Any, ...]] = []
+            if spend_cap_nanoerg is not None:
+                all_rows = db.execute(
+                    """
+                    SELECT seq, amount_nanoerg, merchant_id_hex, signature_hex
+                    FROM warrant_spend_receipts
+                    WHERE domain_id = ? AND agent_pubkey = ? AND mandate_id_hex = ?
+                    ORDER BY seq ASC
+                    """,
+                    (did, apk_hex, mid_hex),
+                ).fetchall()
+        except BaseException:
+            db.execute("ROLLBACK TO SAVEPOINT valun_warrant_spend_receipt")
+            db.execute("RELEASE SAVEPOINT valun_warrant_spend_receipt")
+            raise
+        else:
+            db.execute("RELEASE SAVEPOINT valun_warrant_spend_receipt")
+
+        return self._cap_overflow_breach(all_rows, spend_cap_nanoerg)
+
     def record_spend_receipt(
         self,
         domain_id: int,
@@ -827,107 +970,42 @@ class WarrantNonceJournal:
         mandate_id16: bytes,
         spend_cap_nanoerg: int | None = None,
         now: int | None = None,
+        db: sqlite3.Connection | None = None,
     ) -> None:
         """Record a signed 97B delegated spend receipt; detect replay, equivocation, or cap overflow."""
-        did = _validate_domain_id(domain_id)
-        if not receipt.verify(vault_nft_id=vault_nft_id, agent_pk33=agent_pk33, mandate_id16=mandate_id16):
-            raise PassportAuthError("invalid agent Schnorr signature on delegated spend receipt", error_code="E_RECEIPT_SIG")
-        apk_hex = bytes(agent_pk33).hex()
-        mid_hex = bytes(mandate_id16).hex()
-        m_hex = bytes(receipt.merchant_id16).hex()
-        s_hex = bytes(receipt.signature65).hex()
-        ts = int(time.time()) if now is None else int(now)
-
+        if db is not None and self.shares_connection(db):
+            breach = self.record_spend_receipt_in_tx(
+                db,
+                domain_id,
+                receipt,
+                vault_nft_id=vault_nft_id,
+                agent_pk33=agent_pk33,
+                mandate_id16=mandate_id16,
+                spend_cap_nanoerg=spend_cap_nanoerg,
+                now=now,
+            )
+            if breach is not None:
+                raise breach
+            return
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
-                prior = self._db.execute(
-                    """
-                    SELECT amount_nanoerg, merchant_id_hex, signature_hex
-                    FROM warrant_spend_receipts
-                    WHERE domain_id = ? AND agent_pubkey = ? AND mandate_id_hex = ? AND seq = ?
-                    """,
-                    (did, apk_hex, mid_hex, receipt.seq),
-                ).fetchone()
-                if prior is not None:
-                    prior_amt, prior_merch_hex, prior_sig_hex = int(prior[0]), str(prior[1]), str(prior[2])
-                    if prior_amt == receipt.amount_nanoerg and prior_merch_hex == m_hex:
-                        raise WarrantNonceReplayError(
-                            f"duplicate spend receipt replay for domain_id={did} seq={receipt.seq}"
-                        )
-                    prior_rec = DelegatedSpendReceipt(
-                        seq=receipt.seq,
-                        amount_nanoerg=prior_amt,
-                        merchant_id16=bytes.fromhex(prior_merch_hex),
-                        signature65=bytes.fromhex(prior_sig_hex),
-                    )
-                    raise WarrantBreachDetectedError(
-                        f"delegated warrant nonce/seq equivocation detected at seq={receipt.seq}",
-                        breach_kind="equivocation",
-                        receipts=(prior_rec, receipt),
-                    )
-
-                self._db.execute(
-                    "INSERT INTO warrant_spend_receipts VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (did, apk_hex, mid_hex, receipt.seq, receipt.amount_nanoerg, m_hex, s_hex, ts),
+                breach = self.record_spend_receipt_in_tx(
+                    self._db,
+                    domain_id,
+                    receipt,
+                    vault_nft_id=vault_nft_id,
+                    agent_pk33=agent_pk33,
+                    mandate_id16=mandate_id16,
+                    spend_cap_nanoerg=spend_cap_nanoerg,
+                    now=now,
                 )
-                all_rows = self._db.execute(
-                    """
-                    SELECT seq, amount_nanoerg, merchant_id_hex, signature_hex
-                    FROM warrant_spend_receipts
-                    WHERE domain_id = ? AND agent_pubkey = ? AND mandate_id_hex = ?
-                    ORDER BY seq ASC
-                    """,
-                    (did, apk_hex, mid_hex),
-                ).fetchall()
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
                 raise
-
-            # Record unique spend commitment in the underlying FROST NonceJournal.
-            sig_a = bytes(receipt.signature65[:33])
-            ctr = 0
-            while True:
-                b_scalar = S.det_scalar(
-                    b"valun/delegation/spend-b/1:"
-                    + bytes([did])
-                    + bytes(mandate_id16)
-                    + receipt.seq.to_bytes(8, "big")
-                    + ctr.to_bytes(4, "big")
-                )
-                b_pt = S.encode_point(S.point_mul(b_scalar, S.G))
-                if b_pt[1:] != sig_a[1:]:
-                    break
-                ctr += 1
-            try:
-                self._frost.observe(Commitment(did, sig_a, b_pt))
-            except NonceReuse as exc:
-                raise WarrantNonceReplayError(
-                    f"replayed signature commitment x-coord in domain_id={did}"
-                ) from exc
-
-            if spend_cap_nanoerg is not None and len(all_rows) >= 2:
-                recs = tuple(
-                    DelegatedSpendReceipt(
-                        seq=int(r[0]),
-                        amount_nanoerg=int(r[1]),
-                        merchant_id16=bytes.fromhex(str(r[2])),
-                        signature65=bytes.fromhex(str(r[3])),
-                    )
-                    for r in all_rows
-                )
-                if sum(r.amount_nanoerg for r in recs) > spend_cap_nanoerg:
-                    # pred_agent_mandate_breach.es accepts k in 2..4; pick largest-sum subset of size <= 4 preserving ascending seq.
-                    chosen = recs if len(recs) <= 4 else tuple(
-                        sorted(sorted(recs, key=lambda r: r.amount_nanoerg, reverse=True)[:4], key=lambda r: r.seq)
-                    )
-                    if sum(r.amount_nanoerg for r in chosen) > spend_cap_nanoerg:
-                        raise WarrantBreachDetectedError(
-                            f"cumulative delegated spend {sum(r.amount_nanoerg for r in chosen)} exceeds cap {spend_cap_nanoerg}",
-                            breach_kind="cap_overflow",
-                            receipts=chosen,
-                        )
+        if breach is not None:
+            raise breach
 
 
 # ---------------------------------------------------------------------------
