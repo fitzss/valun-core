@@ -28,9 +28,10 @@ Pure Python 3.12+ standard-library implementation (zero third-party imports) pro
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
+from fractions import Fraction
 import hashlib
 import hmac
 import os
@@ -39,6 +40,7 @@ import secrets
 import socket
 import struct
 import threading
+import time
 from typing import Any
 
 from .btc_spv import (
@@ -139,6 +141,14 @@ SOLVENCY_SURPLUS_DOMAIN = b"valun/worknote/solvency-surplus/1"
 SOLVENCY_VK_DOMAIN = b"valun/worknote/solvency-vk/1"
 SOLVENCY_CHALLENGE_DOMAIN = "valun/worknote/solvency-challenge/1"
 SOLVENCY_R_DOMAIN = "valun/worknote/solvency-r/1"
+SOLVENCY_LIAB_ROOT_DOMAIN = "valun/worknote/liability-root/1"
+SOLVENCY_RESERVE_DOMAIN = "valun/worknote/reserve-commit/1"
+SOLVENCY_STATE_ROOT_DOMAIN = "valun/worknote/solvency-state-root/1"
+SOLVENCY_ANCHOR_SIGN_DOMAIN = b"valun/worknote/solvency-anchor/1"
+SOLVENCY_ANCHOR_SEED_DOMAIN = b"valun/worknote/ledger-anchor/1"
+SOLVENCY_ANCHOR_SCHEMA = "valun-worknote-solvency-anchor/1"
+GIT_CI_POLICY_DOMAIN = b"valun/worknote/git-ci-policy/1"
+NETTING_DIGEST_DOMAIN = "valun/worknote/active-digest/1"
 
 PREDICATE_GIT_CI = "git_commit_ci_receipt"
 PREDICATE_ARTIFACT = "content_addressed_artifact"
@@ -152,6 +162,7 @@ VALID_PREDICATES: tuple[str, ...] = (
 STATE_ISSUED = "ISSUED"
 STATE_DELIVERED = "DELIVERED"
 STATE_NETTED_PARTIAL = "NETTED_PARTIAL"
+STATE_PENDING_BTC_SETTLEMENT = "PENDING_BTC_SETTLEMENT"
 STATE_EXTINGUISHED = "EXTINGUISHED"
 STATE_SETTLED_BTC = "SETTLED_BTC"
 STATE_BREACHED_SLASHED = "BREACHED_SLASHED"
@@ -177,6 +188,8 @@ DEFAULT_SLOT3_EPOCH_CAP_NANOERG = 100 * (10**9)
 DEFAULT_NETTING_EPOCH_SEC = 30
 L1_CHECKPOINT_CADENCE_SEC = 120
 EARLY_FLUSH_SURETY_UTILIZATION = 0.50
+EARLY_FLUSH_SURETY_NUM = 1
+EARLY_FLUSH_SURETY_DEN = 2
 
 _HEX32_RE = re.compile(r"^[0-9a-f]{32}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -262,6 +275,74 @@ def compute_schema_hash(schema: str | bytes | dict[str, Any]) -> str:
     else:
         raise WorkNoteError("schema must be dict, str, or bytes", "E_INVALID_PARAM")
     return hashlib.sha256(raw).hexdigest()
+
+
+def compute_git_ci_policy_id(repo_id: str, commit_sha: str, test_suite_hash: str) -> bytes:
+    """Return canonical 16-byte policy_id binding `(repo_id, commit_sha, test_suite_hash, ci_passed=True)`."""
+    if not isinstance(repo_id, str) or not (1 <= len(repo_id.strip()) <= 200):
+        raise WorkNoteError("repo_id must be a non-empty string", "E_INVALID_PREDICATE")
+    c_sha = _require_hex(commit_sha, "commit_sha", _COMMIT_SHA_RE)
+    s_hash = _require_hex(test_suite_hash, "test_suite_hash", _HEX64_RE)
+    return blake2b256(
+        GIT_CI_POLICY_DOMAIN
+        + jcs_encode(
+            {
+                "repo_id": repo_id.strip(),
+                "commit_sha": c_sha,
+                "test_suite_hash": s_hash,
+                "ci_passed": True,
+            }
+        )
+    )[:16]
+
+
+def compute_liability_root(commitments_hex: Sequence[str]) -> bytes:
+    """Return canonical 32-byte commitment root over unique sorted 33-byte liability Pedersen commitments."""
+    norm = sorted(_require_hex(c, "liability_commitment_hex", _HEX66_RE) for c in commitments_hex)
+    if len(set(norm)) != len(norm):
+        raise WorkNoteError("duplicate liability commitment in solvency proof", "E_INVALID_PARAM")
+    return domain_hash_cbor(SOLVENCY_LIAB_ROOT_DOMAIN, {"commitments": norm})
+
+
+def compute_reserve_commitment(reserve_sats: int, min_reserve_floor_sats: int, view_pubkey_hex: str) -> bytes:
+    """Return canonical 32-byte commitment anchoring `(reserve_sats, min_reserve_floor_sats, view_pubkey_hex)`."""
+    res_val = _require_int(reserve_sats, "reserve_sats", 0, (1 << 63) - 1)
+    flr_val = _require_int(min_reserve_floor_sats, "min_reserve_floor_sats", 0, (1 << 63) - 1)
+    vk_hex = _require_hex(view_pubkey_hex, "view_pubkey_hex", _HEX66_RE)
+    return domain_hash_cbor(
+        SOLVENCY_RESERVE_DOMAIN,
+        {
+            "reserve_sats": res_val,
+            "min_reserve_floor_sats": flr_val,
+            "view_pubkey_hex": vk_hex,
+        },
+    )
+
+
+def compute_solvency_state_root(
+    *,
+    view_pubkey_hex: str,
+    note_count: int,
+    aggregate_liability_commitment_hex: str,
+    liability_root_hex: str,
+    reserve_commitment_hex: str,
+) -> bytes:
+    """Return canonical 32-byte solvency state root anchoring both `C_liab` and `C_res` for an issuer."""
+    vk_hex = _require_hex(view_pubkey_hex, "view_pubkey_hex", _HEX66_RE)
+    cnt = _require_int(note_count, "note_count", 0, (1 << 31) - 1)
+    agg_hex = _require_hex(aggregate_liability_commitment_hex, "aggregate_liability_commitment_hex", _HEX66_RE)
+    liab_root = _require_hex(liability_root_hex, "liability_root_hex", _HEX64_RE)
+    res_commit = _require_hex(reserve_commitment_hex, "reserve_commitment_hex", _HEX64_RE)
+    return domain_hash_cbor(
+        SOLVENCY_STATE_ROOT_DOMAIN,
+        {
+            "view_pubkey_hex": vk_hex,
+            "note_count": cnt,
+            "aggregate_liability_commitment_hex": agg_hex if cnt > 0 else ("00" * 33),
+            "liability_root_hex": liab_root,
+            "reserve_commitment_hex": res_commit,
+        },
+    )
 
 
 def compute_merkle_branch(txids_display_hex: Sequence[str], tx_index: int) -> list[str]:
@@ -424,6 +505,14 @@ def _validate_predicate_terms(predicate_type: str, terms: Any) -> dict[str, Any]
             norm["expected_commit_sha"] = _require_hex(
                 terms["expected_commit_sha"], "expected_commit_sha", _COMMIT_SHA_RE
             )
+            expected_pid_hex = compute_git_ci_policy_id(
+                norm["repo_id"], norm["expected_commit_sha"], norm["expected_test_suite_hash"]
+            ).hex()
+            if not hmac.compare_digest(norm["policy_id_hex"], expected_pid_hex):
+                raise WorkNoteError(
+                    "policy_id_hex must match canonical binding of (repo_id, expected_commit_sha, expected_test_suite_hash)",
+                    "E_INVALID_PREDICATE",
+                )
         if "zktls_quorum_pubkey_hex" in terms and terms["zktls_quorum_pubkey_hex"] is not None:
             q_hex = _require_hex(terms["zktls_quorum_pubkey_hex"], "zktls_quorum_pubkey_hex", _HEX66_RE)
             validate_pubkey(bytes.fromhex(q_hex))
@@ -533,6 +622,7 @@ class BitcoinSettlementTx:
     predicate_hash_hex: str
     expiry_height: int
     tweak_commitment_hex: str
+    locked_residuals: dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -557,6 +647,7 @@ class BitcoinSettlementTx:
             "predicate_hash_hex": self.predicate_hash_hex,
             "expiry_height": self.expiry_height,
             "tweak_commitment_hex": self.tweak_commitment_hex,
+            "locked_residuals": dict(self.locked_residuals),
         }
 
 
@@ -582,6 +673,7 @@ def build_taproot_settlement_tx(
     sequence: int = 0xFFFFFFFD,
     readiness_attestation: ReadinessAttestation | None = None,
     aux_rand: bytes | None = None,
+    locked_residuals: dict[str, int] | None = None,
 ) -> BitcoinSettlementTx:
     """Build and BIP-340 sign a native Taproot (P2TR) settlement tx with V14 `OP_RETURN` anti-replay tag.
 
@@ -607,6 +699,9 @@ def build_taproot_settlement_tx(
     _require_int(expiry_height, "expiry_height", 1, (1 << 32) - 1)
     _require_int(sequence, "sequence", 0, 0xFFFFFFFF)
     ftx_hex = _require_hex(funding_txid, "funding_txid", _HEX64_RE)
+    norm_note_ids = [_require_hex(nid, "note_ids[]", _HEX64_RE) for nid in note_ids]
+    if len(set(norm_note_ids)) != len(norm_note_ids):
+        raise WorkNoteError("duplicate note_id in settlement", "E_INVALID_PARAM")
 
     if funding_amount_sats < amount_sats + fee_sats:
         raise WorkNoteError(
@@ -712,10 +807,11 @@ def build_taproot_settlement_tx(
         vbytes=vbytes,
         weight_wu=weight_wu,
         target_vout=0,
-        note_ids=tuple(note_ids),
+        note_ids=tuple(norm_note_ids),
         predicate_hash_hex=predicate_hash32.hex(),
         expiry_height=expiry_height,
         tweak_commitment_hex=settlement.commitment().hex(),
+        locked_residuals=dict(locked_residuals) if locked_residuals is not None else {},
     )
 
 
@@ -965,6 +1061,7 @@ class WorkNote:
     breach_receipt: dict[str, Any] | None = None
     rejected_delivery_attempts: int = 0
     last_rejection_reason: str | None = None
+    reserved_settlement_id: str | None = None
     _blinding_r: int = field(default=0, repr=False)
 
     def signing_body(self) -> dict[str, Any]:
@@ -1011,6 +1108,7 @@ class WorkNote:
             "salted_spec_hash_hex": self.salted_spec_hash_hex,
             "issuer_signature_hex": self.issuer_signature_hex,
             "state": self.state,
+            "reserved_settlement_id": self.reserved_settlement_id,
             "rejected_delivery_attempts": self.rejected_delivery_attempts,
         }
 
@@ -1049,6 +1147,9 @@ class NettingPlan:
     residual_obligations: list[dict[str, Any]]
     direct_net_settlements: list[dict[str, Any]]
     applied: bool = False
+    ledger_version: int = 0
+    active_notes_digest: str = ""
+    note_residuals_snapshot: dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -1065,6 +1166,8 @@ class NettingPlan:
             "residual_obligations": deepcopy(self.residual_obligations),
             "direct_net_settlements": deepcopy(self.direct_net_settlements),
             "applied": self.applied,
+            "ledger_version": self.ledger_version,
+            "active_notes_digest": self.active_notes_digest,
         }
 
 
@@ -1077,21 +1180,41 @@ def verify_solvency_selective(
     *,
     expected_view_pubkey_hex: str | None = None,
     expected_auditor_nonce: str | None = None,
+    expected_liability_root_hex: str | None = None,
+    expected_reserve_commitment_hex: str | None = None,
+    expected_state_root_hex: str | None = None,
+    expected_anchor_pubkey_hex: str | None = None,
+    expected_aggregate_liability_commitment_hex: str | None = None,
+    required_commitment_hexes: Sequence[str] = (),
+    max_attested_reserve_sats: int | None = None,
 ) -> bool:
     """Statelessly verify a viewing-key selective-disclosure Pedersen solvency proof.
 
     Requires ZERO private keys and learns ZERO counterparty identities or individual
-    note amounts. Confirms:
-      1. Every individual liability commitment has a valid 64-bit CDS range proof.
+    note amounts. Fails closed unless the verifier supplies an external anchor
+    (`expected_anchor_pubkey_hex`, `expected_state_root_hex`, or BOTH
+    `expected_liability_root_hex` and `expected_reserve_commitment_hex`). Confirms:
+      1. Every individual liability commitment is unique and has a valid 64-bit CDS range proof.
       2. Homomorphic sum of liability commitments equals `aggregate_liability_commitment_hex`
          (or for 0 notes, `aggregate_liability_commitment_hex` carries a valid Schnorr PoK of
          blinding proving zero value).
       3. `surplus_commitment_hex == (reserve_sats - min_reserve_floor_sats)*H - C_agg` and
          carries a valid 64-bit CDS range proof (`reserve >= liabilities + floor`).
-      4. Chaum-Pedersen `DHTuple` binds the viewing public key to the deterministic
-         challenge point derived from `(auditor_nonce, C_agg, reserve_sats, min_reserve_floor_sats)`.
+      4. Both `liability_root_hex` (`C_liab` set + aggregate) and `reserve_commitment_hex`
+         (`C_res`) match `state_root_hex`, signed by a valid `ledger_anchor_signature_hex`
+         under `ledger_anchor_pubkey_hex` and matching all caller-pinned anchors/roots.
+      5. Chaum-Pedersen `DHTuple` binds the viewing public key to the deterministic
+         challenge point derived from `(auditor_nonce, C_agg, reserve_sats,
+         min_reserve_floor_sats, note_count, liability_root, reserve_commit, state_root)`.
     """
     try:
+        has_anchor = (
+            expected_anchor_pubkey_hex is not None
+            or expected_state_root_hex is not None
+            or (expected_liability_root_hex is not None and expected_reserve_commitment_hex is not None)
+        )
+        if not has_anchor:
+            return False
         if not isinstance(proof, dict) or proof.get("schema") != SOLVENCY_SCHEMA:
             return False
         if proof.get("nums_h_hex", "").lower() != NUMS_H_HEX:
@@ -1105,6 +1228,11 @@ def verify_solvency_selective(
             return False
         if reserve < 0 or floor < 0 or reserve < floor or reserve >= (1 << 63):
             return False
+        if max_attested_reserve_sats is not None:
+            if isinstance(max_attested_reserve_sats, bool) or not isinstance(max_attested_reserve_sats, int):
+                return False
+            if reserve > max_attested_reserve_sats:
+                return False
         available = reserve - floor
 
         note_count = int(proof["note_count"])
@@ -1117,9 +1245,23 @@ def verify_solvency_selective(
             return False
         if len(commits_hex) != note_count or len(liab_rps) != note_count:
             return False
+        norm_commits = [_require_hex(c, "liability_commitments_hex[]", _HEX66_RE) for c in commits_hex]
+        if len(set(norm_commits)) != len(norm_commits):
+            return False
+        if required_commitment_hexes:
+            commit_set = set(norm_commits)
+            for req_c in required_commitment_hexes:
+                if _require_hex(req_c, "required_commitment_hexes[]", _HEX66_RE) not in commit_set:
+                    return False
 
-        agg_hex = str(proof["aggregate_liability_commitment_hex"]).lower()
-        surplus_hex = str(proof["surplus_commitment_hex"]).lower()
+        agg_hex = _require_hex(proof["aggregate_liability_commitment_hex"], "aggregate_liability_commitment_hex", _HEX66_RE)
+        surplus_hex = _require_hex(proof["surplus_commitment_hex"], "surplus_commitment_hex", _HEX66_RE)
+        if expected_aggregate_liability_commitment_hex is not None:
+            if not hmac.compare_digest(
+                agg_hex,
+                _require_hex(expected_aggregate_liability_commitment_hex, "expected_aggregate_liability_commitment_hex", _HEX66_RE),
+            ):
+                return False
         agg_bytes = bytes.fromhex(agg_hex)
         surplus_bytes = bytes.fromhex(surplus_hex)
         agg_pt = decode_point(agg_bytes)
@@ -1135,8 +1277,7 @@ def verify_solvency_selective(
                 return False
         else:
             acc = None
-            for c_hex, rp in zip(commits_hex, liab_rps, strict=True):
-                c_norm = str(c_hex).lower()
+            for c_norm, rp in zip(norm_commits, liab_rps, strict=True):
                 c_bytes = bytes.fromhex(c_norm)
                 acc = _point_add(acc, decode_point(c_bytes))
                 if not isinstance(rp, dict):
@@ -1171,12 +1312,72 @@ def verify_solvency_selective(
         if not verify_pedersen_range64(surplus_rp):
             return False
 
-        # 4. Verify viewing-key Chaum-Pedersen DHTuple selective-disclosure binding
+        # 4. Verify viewing-key binding & anchored ledger state root (C_liab + C_res)
         nonce = str(proof.get("auditor_nonce", ""))
         if not nonce:
             return False
         if expected_auditor_nonce is not None and nonce != expected_auditor_nonce:
             return False
+        vk_binding = proof.get("viewing_key_binding")
+        if not isinstance(vk_binding, dict):
+            return False
+        p_view_hex = _require_hex(vk_binding.get("p_view_hex"), "p_view_hex", _HEX66_RE)
+        if expected_view_pubkey_hex is not None:
+            if not hmac.compare_digest(
+                p_view_hex, _require_hex(expected_view_pubkey_hex, "expected_view_pubkey_hex", _HEX66_RE)
+            ):
+                return False
+
+        liab_root_hex = _require_hex(proof.get("liability_root_hex"), "liability_root_hex", _HEX64_RE)
+        res_commit_hex = _require_hex(proof.get("reserve_commitment_hex"), "reserve_commitment_hex", _HEX64_RE)
+        state_root_hex = _require_hex(proof.get("state_root_hex"), "state_root_hex", _HEX64_RE)
+        anchor_pk_hex = _require_hex(proof.get("ledger_anchor_pubkey_hex"), "ledger_anchor_pubkey_hex", _HEX66_RE)
+        anchor_sig_hex = str(proof.get("ledger_anchor_signature_hex") or "").strip().lower()
+        if len(anchor_sig_hex) != 130:
+            return False
+        anchor_pk_bytes = bytes.fromhex(anchor_pk_hex)
+        validate_pubkey(anchor_pk_bytes)
+        anchor_sig_bytes = bytes.fromhex(anchor_sig_hex)
+
+        recomputed_liab_root = compute_liability_root(norm_commits).hex()
+        if not hmac.compare_digest(liab_root_hex, recomputed_liab_root):
+            return False
+        recomputed_res_commit = compute_reserve_commitment(reserve, floor, p_view_hex).hex()
+        if not hmac.compare_digest(res_commit_hex, recomputed_res_commit):
+            return False
+        recomputed_state_root = compute_solvency_state_root(
+            view_pubkey_hex=p_view_hex,
+            note_count=note_count,
+            aggregate_liability_commitment_hex=agg_hex if note_count > 0 else ("00" * 33),
+            liability_root_hex=liab_root_hex,
+            reserve_commitment_hex=res_commit_hex,
+        )
+        if not hmac.compare_digest(state_root_hex, recomputed_state_root.hex()):
+            return False
+        if not schnorr_verify(anchor_sig_bytes, recomputed_state_root, anchor_pk_bytes):
+            return False
+
+        if expected_anchor_pubkey_hex is not None:
+            if not hmac.compare_digest(
+                anchor_pk_hex, _require_hex(expected_anchor_pubkey_hex, "expected_anchor_pubkey_hex", _HEX66_RE)
+            ):
+                return False
+        if expected_liability_root_hex is not None:
+            if not hmac.compare_digest(
+                liab_root_hex, _require_hex(expected_liability_root_hex, "expected_liability_root_hex", _HEX64_RE)
+            ):
+                return False
+        if expected_reserve_commitment_hex is not None:
+            if not hmac.compare_digest(
+                res_commit_hex, _require_hex(expected_reserve_commitment_hex, "expected_reserve_commitment_hex", _HEX64_RE)
+            ):
+                return False
+        if expected_state_root_hex is not None:
+            if not hmac.compare_digest(
+                state_root_hex, _require_hex(expected_state_root_hex, "expected_state_root_hex", _HEX64_RE)
+            ):
+                return False
+
         challenge_bytes = domain_hash_cbor(
             SOLVENCY_CHALLENGE_DOMAIN,
             {
@@ -1185,17 +1386,14 @@ def verify_solvency_selective(
                 "reserve": reserve,
                 "floor": floor,
                 "note_count": note_count,
+                "liability_root": liab_root_hex,
+                "reserve_commit": res_commit_hex,
+                "state_root": state_root_hex,
             },
         )
         r_epoch_pk = KeyPair.from_seed(challenge_bytes, domain=SOLVENCY_R_DOMAIN).pubkey
-        vk_binding = proof.get("viewing_key_binding")
-        if not isinstance(vk_binding, dict):
-            return False
         if str(vk_binding.get("r_point_hex", "")).lower() != r_epoch_pk.hex():
             return False
-        if expected_view_pubkey_hex is not None:
-            if str(vk_binding.get("p_view_hex", "")).lower() != expected_view_pubkey_hex.strip().lower():
-                return False
         if not verify_dh_tuple(vk_binding, expected_domain=SOLVENCY_VK_DOMAIN):
             return False
 
@@ -1355,6 +1553,9 @@ class WorkNoteLedger:
         netting_epoch_sec: int = DEFAULT_NETTING_EPOCH_SEC,
         l1_checkpoint_cadence_sec: int = L1_CHECKPOINT_CADENCE_SEC,
         early_flush_surety_utilization: float = EARLY_FLUSH_SURETY_UTILIZATION,
+        anchor_keypair: KeyPair | None = None,
+        clock_fn: Callable[[], float] | None = None,
+        auto_flush_netting: bool = False,
     ) -> None:
         net = str(network).strip().lower()
         if net not in BTC_NETWORK_HRP:
@@ -1373,13 +1574,23 @@ class WorkNoteLedger:
 
         self._lock = threading.RLock()
         self._seq = 0
+        self._ledger_version = 0
         self._agents: dict[str, AgentAccount] = {}
         self._notes: dict[str, WorkNote] = {}
         self._netting_plans: dict[str, NettingPlan] = {}
         self._applied_plan_ids: set[str] = set()
         self._settlement_txs: dict[str, BitcoinSettlementTx] = {}
         self._settlement_receipts: dict[str, dict[str, Any]] = {}
+        self._settlement_reservations: dict[str, dict[str, tuple[str, int]]] = {}
+        self._note_pending_settlement: dict[str, str] = {}
+        self._cancelled_settlement_ids: set[str] = set()
+        self._consumed_delivery_transcripts: set[tuple[str, str]] = set()
         self._breach_receipts: dict[str, dict[str, Any]] = {}
+        self._anchor_kp: KeyPair = (
+            anchor_keypair
+            if anchor_keypair is not None
+            else KeyPair.from_seed(SOLVENCY_ANCHOR_SEED_DOMAIN + self.vault_nft_id)
+        )
 
         # Sidecar Slot 3 stateful tracking (vault balance + insert-only spent-warrant AVL+)
         self._vault_floor = 2 * F.PAD_NANOERG
@@ -1396,6 +1607,20 @@ class WorkNoteLedger:
         if isinstance(early_flush_surety_utilization, bool) or not (0.0 < float(early_flush_surety_utilization) <= 1.0):
             raise WorkNoteError("early_flush_surety_utilization must be in (0.0, 1.0]", "E_INVALID_PARAM")
         self.early_flush_surety_utilization = float(early_flush_surety_utilization)
+        flush_frac = Fraction(str(early_flush_surety_utilization))
+        self._early_flush_num = flush_frac.numerator
+        self._early_flush_den = flush_frac.denominator
+        self._clock_fn: Callable[[], float] = clock_fn if clock_fn is not None else time.monotonic
+        self.auto_flush_netting = bool(auto_flush_netting)
+        init_t = float(self._clock_fn())
+        self._last_netting_epoch_ts: float = init_t
+        self._last_l1_checkpoint_ts: float = init_t
+        self._cadence_events: list[dict[str, Any]] = []
+        self._netting_flush_due: bool = False
+        self._l1_checkpoint_due: bool = False
+        self._flush_due_reason: str | None = None
+        self._last_auto_netting_plan: NettingPlan | None = None
+        self._last_auto_flush_version: int = -1
         self._slot3_last_h = 0
         self._slot3_epoch_paid = 0
         self._slot3_avl = F.ScorexBatchAVLProver(key_length=32, value_length_opt=1)
@@ -1412,6 +1637,220 @@ class WorkNoteLedger:
 
     def set_warrant_quorum(self, quorum: F.FrostQuorum) -> None:
         self._warrant_quorum = quorum
+
+    @property
+    def ledger_version(self) -> int:
+        with self._lock:
+            return self._ledger_version
+
+    @property
+    def anchor_pubkey_hex(self) -> str:
+        return self._anchor_kp.pubkey.hex()
+
+    @property
+    def netting_flush_due(self) -> bool:
+        with self._lock:
+            return self._netting_flush_due
+
+    @property
+    def l1_checkpoint_due(self) -> bool:
+        with self._lock:
+            return self._l1_checkpoint_due
+
+    @property
+    def flush_due_reason(self) -> str | None:
+        with self._lock:
+            return self._flush_due_reason
+
+    @property
+    def cadence_events(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return deepcopy(self._cadence_events)
+
+    @property
+    def last_auto_netting_plan(self) -> NettingPlan | None:
+        with self._lock:
+            return self._last_auto_netting_plan
+
+    def _active_notes_digest(self) -> str:
+        rows = [
+            (n.note_id, n.state, n.residual_sats, n.cancelled_sats, n.settled_sats, n.reserved_settlement_id or "")
+            for n in sorted(self._notes.values(), key=lambda x: x.created_seq)
+        ]
+        return domain_hash_cbor(NETTING_DIGEST_DOMAIN, {"notes": rows}).hex()
+
+    def _refresh_cadence_locked(
+        self,
+        trigger: str,
+        *,
+        now: float | None = None,
+        allow_auto_flush: bool = True,
+    ) -> dict[str, Any]:
+        cur = float(self._clock_fn()) if now is None else float(now)
+        net_elapsed = max(0.0, cur - self._last_netting_epoch_ts)
+        ckpt_elapsed = max(0.0, cur - self._last_l1_checkpoint_ts)
+        surety_hit = self._slot3_max_cap > 0 and (
+            self._slot3_epoch_paid * self._early_flush_den >= self._slot3_max_cap * self._early_flush_num
+        )
+        epoch_hit = net_elapsed >= self.netting_epoch_sec
+        flush_due = self.should_flush_netting_epoch(elapsed_sec=net_elapsed, surety_utilized_nanoerg=self._slot3_epoch_paid)
+        ckpt_due = self.should_anchor_l1_checkpoint(elapsed_sec=ckpt_elapsed)
+        reason = "surety_utilization" if surety_hit else ("netting_epoch_elapsed" if epoch_hit else None)
+
+        self._netting_flush_due = flush_due
+        self._flush_due_reason = reason
+        self._l1_checkpoint_due = ckpt_due
+
+        if flush_due:
+            self._cadence_events.append(
+                {
+                    "kind": "NETTING_FLUSH_DUE",
+                    "trigger": trigger,
+                    "reason": reason,
+                    "elapsed_sec": net_elapsed,
+                    "surety_utilized_nanoerg": self._slot3_epoch_paid,
+                    "surety_cap_nanoerg": self._slot3_max_cap,
+                    "ledger_version": self._ledger_version,
+                }
+            )
+            if self.auto_flush_netting and allow_auto_flush and self._last_auto_flush_version != self._ledger_version:
+                has_eligible = any(
+                    n.state in (STATE_DELIVERED, STATE_NETTED_PARTIAL)
+                    and n.residual_sats > 0
+                    and n.note_id not in self._note_pending_settlement
+                    for n in self._notes.values()
+                )
+                if has_eligible:
+                    self._last_auto_flush_version = self._ledger_version
+                    plan = self.compute_netting_plan(include_v182_proofs=False, apply=True)
+                    self._last_auto_netting_plan = plan
+                    self._cadence_events.append(
+                        {
+                            "kind": "NETTING_AUTO_FLUSHED",
+                            "trigger": trigger,
+                            "reason": reason,
+                            "plan_id": plan.plan_id,
+                            "cancelled_sats": plan.cancelled_sats,
+                            "ledger_version": self._ledger_version,
+                        }
+                    )
+                    self._last_auto_flush_version = self._ledger_version
+                else:
+                    self._last_netting_epoch_ts = cur
+                    if not surety_hit:
+                        self._netting_flush_due = False
+                        self._flush_due_reason = None
+
+        if ckpt_due:
+            self._cadence_events.append(
+                {
+                    "kind": "L1_CHECKPOINT_DUE",
+                    "trigger": trigger,
+                    "elapsed_sec": ckpt_elapsed,
+                    "cadence_sec": self.l1_checkpoint_cadence_sec,
+                    "ledger_version": self._ledger_version,
+                }
+            )
+
+        return {
+            "flush_due": self._netting_flush_due,
+            "flush_reason": self._flush_due_reason,
+            "checkpoint_due": self._l1_checkpoint_due,
+            "netting_epoch_elapsed_sec": net_elapsed,
+            "l1_checkpoint_elapsed_sec": ckpt_elapsed,
+        }
+
+    def cadence_status(self, *, now: float | None = None) -> dict[str, Any]:
+        """Evaluate current netting-epoch (30 s / 50% surety) and L1 checkpoint (120 s) cadence state."""
+        with self._lock:
+            cur = float(self._clock_fn()) if now is None else float(now)
+            net_elapsed = max(0.0, cur - self._last_netting_epoch_ts)
+            ckpt_elapsed = max(0.0, cur - self._last_l1_checkpoint_ts)
+            surety_hit = self._slot3_max_cap > 0 and (
+                self._slot3_epoch_paid * self._early_flush_den >= self._slot3_max_cap * self._early_flush_num
+            )
+            flush_due = self.should_flush_netting_epoch(
+                elapsed_sec=net_elapsed, surety_utilized_nanoerg=self._slot3_epoch_paid
+            )
+            ckpt_due = self.should_anchor_l1_checkpoint(elapsed_sec=ckpt_elapsed)
+            reason = "surety_utilization" if surety_hit else ("netting_epoch_elapsed" if net_elapsed >= self.netting_epoch_sec else None)
+            return {
+                "flush_due": flush_due,
+                "flush_reason": reason,
+                "checkpoint_due": ckpt_due,
+                "netting_epoch_elapsed_sec": net_elapsed,
+                "l1_checkpoint_elapsed_sec": ckpt_elapsed,
+                "netting_epoch_sec": self.netting_epoch_sec,
+                "l1_checkpoint_cadence_sec": self.l1_checkpoint_cadence_sec,
+                "surety_utilized_nanoerg": self._slot3_epoch_paid,
+                "surety_cap_nanoerg": self._slot3_max_cap,
+            }
+
+    def mark_l1_checkpoint_anchored(self, *, now: float | None = None) -> dict[str, Any]:
+        """Record an L1 checkpoint anchor, resetting the 120 s checkpoint cadence timer."""
+        with self._lock:
+            cur = float(self._clock_fn()) if now is None else float(now)
+            self._last_l1_checkpoint_ts = cur
+            self._l1_checkpoint_due = False
+            evt = {
+                "kind": "L1_CHECKPOINT_ANCHORED",
+                "ledger_version": self._ledger_version,
+                "timestamp": cur,
+            }
+            self._cadence_events.append(evt)
+            return deepcopy(evt)
+
+    def get_solvency_anchor(self, agent_id: str) -> dict[str, Any]:
+        """Return a signed ledger state-root anchor committing to both `C_liab` and `C_res` for `agent_id`."""
+        with self._lock:
+            agent = self.get_agent(agent_id)
+            active = [
+                n
+                for n in self._notes.values()
+                if n.issuer_id == agent.agent_id
+                and n.state in (STATE_ISSUED, STATE_DELIVERED, STATE_NETTED_PARTIAL, STATE_PENDING_BTC_SETTLEMENT)
+                and n.residual_sats > 0
+            ]
+            active.sort(key=lambda n: n.pedersen_commitment_hex)
+            commits = [n.pedersen_commitment_hex for n in active]
+            liab_root_hex = compute_liability_root(commits).hex()
+            if not active:
+                agg_hex = "00" * 33
+            else:
+                acc = None
+                for c_hex in commits:
+                    acc = _point_add(acc, decode_point(bytes.fromhex(c_hex)))
+                if acc is None:
+                    raise WorkNoteError("degenerate aggregate liability commitment", "E_CRYPTO")
+                agg_hex = encode_point(acc).hex()
+            res_commit_hex = compute_reserve_commitment(
+                agent.reserve_sats, agent.min_reserve_floor_sats, agent.view_pubkey_hex
+            ).hex()
+            state_root = compute_solvency_state_root(
+                view_pubkey_hex=agent.view_pubkey_hex,
+                note_count=len(active),
+                aggregate_liability_commitment_hex=agg_hex,
+                liability_root_hex=liab_root_hex,
+                reserve_commitment_hex=res_commit_hex,
+            )
+            sig65 = sign_work_note_digest(
+                self._anchor_kp.secret_bytes,
+                self._anchor_kp.pubkey,
+                state_root,
+                domain=SOLVENCY_ANCHOR_SIGN_DOMAIN,
+            )
+            return {
+                "schema": SOLVENCY_ANCHOR_SCHEMA,
+                "ledger_version": self._ledger_version,
+                "view_pubkey_hex": agent.view_pubkey_hex,
+                "note_count": len(active),
+                "aggregate_liability_commitment_hex": agg_hex,
+                "liability_root_hex": liab_root_hex,
+                "reserve_commitment_hex": res_commit_hex,
+                "state_root_hex": state_root.hex(),
+                "ledger_anchor_pubkey_hex": self._anchor_kp.pubkey.hex(),
+                "ledger_anchor_signature_hex": sig65.hex(),
+            }
 
     def _get_warrant_quorum(self) -> F.FrostQuorum:
         if self._warrant_quorum is None:
@@ -1484,6 +1923,7 @@ class WorkNoteLedger:
                 acct.min_reserve_floor_sats = _require_int(
                     min_reserve_floor_sats, "min_reserve_floor_sats", 0, MAX_NOTE_SATS
                 )
+            self._ledger_version += 1
             return acct.to_public_dict()
 
     def get_note(self, note_id: str) -> WorkNote:
@@ -1516,6 +1956,32 @@ class WorkNoteLedger:
     # 1. Issue Signed WorkNote
     # ------------------------------------------------------------------
 
+    def validate_issue_note(
+        self,
+        *,
+        issuer_id: str,
+        payee_id: str,
+        face_sats: int,
+        predicate_type: str,
+        predicate_terms: dict[str, Any],
+        maturity_height: int,
+        maturity_ts: int,
+        work_spec: str = "",
+    ) -> tuple[AgentAccount, AgentAccount, dict[str, Any]]:
+        """Validate all `issue_note` ledger invariants without mutating state."""
+        with self._lock:
+            issuer = self.get_agent(issuer_id)
+            payee = self.get_agent(payee_id)
+            if issuer.agent_id == payee.agent_id:
+                raise WorkNoteError("self-owed work notes are forbidden", "E_SELF_NOTE")
+            _require_int(face_sats, "face_sats", 1, MAX_NOTE_SATS)
+            _require_int(maturity_height, "maturity_height", 1, (1 << 31) - 1)
+            _require_int(maturity_ts, "maturity_ts", 1, (1 << 63) - 1)
+            if not isinstance(work_spec, str) or len(work_spec) > 4096:
+                raise WorkNoteError("work_spec must be a string <= 4096 chars", "E_INVALID_PARAM")
+            norm_terms = _validate_predicate_terms(predicate_type, predicate_terms)
+            return issuer, payee, norm_terms
+
     def issue_note(
         self,
         *,
@@ -1531,17 +1997,16 @@ class WorkNoteLedger:
     ) -> WorkNote:
         """Issue and sign a `valun-worknote/1` obligation using `hedged_nonce_scalar`."""
         with self._lock:
-            issuer = self.get_agent(issuer_id)
-            payee = self.get_agent(payee_id)
-            if issuer.agent_id == payee.agent_id:
-                raise WorkNoteError("self-owed work notes are forbidden", "E_SELF_NOTE")
-            _require_int(face_sats, "face_sats", 1, MAX_NOTE_SATS)
-            _require_int(maturity_height, "maturity_height", 1, (1 << 31) - 1)
-            _require_int(maturity_ts, "maturity_ts", 1, (1 << 63) - 1)
-            if not isinstance(work_spec, str) or len(work_spec) > 4096:
-                raise WorkNoteError("work_spec must be a string <= 4096 chars", "E_INVALID_PARAM")
-
-            norm_terms = _validate_predicate_terms(predicate_type, predicate_terms)
+            issuer, payee, norm_terms = self.validate_issue_note(
+                issuer_id=issuer_id,
+                payee_id=payee_id,
+                face_sats=face_sats,
+                predicate_type=predicate_type,
+                predicate_terms=predicate_terms,
+                maturity_height=maturity_height,
+                maturity_ts=maturity_ts,
+                work_spec=work_spec,
+            )
             pred_hash_hex = compute_predicate_hash(predicate_type, norm_terms).hex()
 
             blinding_r = _rand_scalar()
@@ -1601,6 +2066,8 @@ class WorkNoteLedger:
                 _blinding_r=blinding_r,
             )
             self._notes[note.note_id] = note
+            self._ledger_version += 1
+            self._refresh_cadence_locked("issue_note")
             return note
 
     # ------------------------------------------------------------------
@@ -1650,37 +2117,47 @@ class WorkNoteLedger:
 
             note.delivery_proof = verified_rec
             note.state = STATE_DELIVERED
+            self._ledger_version += 1
+            self._refresh_cadence_locked("submit_delivery_proof")
             return note
 
     def _verify_artifact_delivery(self, note: WorkNote, payload: dict[str, Any]) -> dict[str, Any]:
         terms = note.predicate_terms
-        byte_len: int | None = None
         if "artifact_bytes" in payload and payload["artifact_bytes"] is not None:
+            if not isinstance(payload["artifact_bytes"], (bytes, bytearray)):
+                raise WorkNoteError("artifact_bytes must be raw bytes", "E_DELIVERY_PROOF_INVALID")
             raw = bytes(payload["artifact_bytes"])
-            actual_sha = compute_artifact_sha256(raw)
-            byte_len = len(raw)
         elif "artifact_hex" in payload and payload["artifact_hex"] is not None:
+            if not isinstance(payload["artifact_hex"], str):
+                raise WorkNoteError("artifact_hex must be a hex string", "E_DELIVERY_PROOF_INVALID")
             try:
-                raw = bytes.fromhex(str(payload["artifact_hex"]).strip())
+                raw = bytes.fromhex(payload["artifact_hex"].strip())
             except ValueError as exc:
                 raise WorkNoteError("artifact_hex is not valid hex", "E_DELIVERY_PROOF_INVALID") from exc
-            actual_sha = compute_artifact_sha256(raw)
-            byte_len = len(raw)
         elif "artifact_text" in payload and payload["artifact_text"] is not None:
-            raw = str(payload["artifact_text"]).encode("utf-8")
-            actual_sha = compute_artifact_sha256(raw)
-            byte_len = len(raw)
-        elif "artifact_sha256" in payload and payload["artifact_sha256"] is not None:
-            actual_sha = _require_hex(payload["artifact_sha256"], "artifact_sha256", _HEX64_RE)
-            if "byte_length" in payload and payload["byte_length"] is not None:
-                byte_len = _require_int(payload["byte_length"], "byte_length", 0, 1 << 40)
+            if not isinstance(payload["artifact_text"], str):
+                raise WorkNoteError("artifact_text must be a UTF-8 string", "E_DELIVERY_PROOF_INVALID")
+            raw = payload["artifact_text"].encode("utf-8")
         else:
             raise WorkNoteError(
-                "artifact delivery requires artifact_bytes, artifact_hex, artifact_text, or artifact_sha256",
+                "artifact delivery requires raw preimage (artifact_bytes, artifact_hex, or artifact_text); bare hash rejected",
                 "E_DELIVERY_PROOF_INVALID",
             )
 
-        if "max_size_bytes" in terms and byte_len is not None and byte_len > int(terms["max_size_bytes"]):
+        byte_len = len(raw)
+        actual_sha = compute_artifact_sha256(raw)
+
+        if "artifact_sha256" in payload and payload["artifact_sha256"] is not None:
+            claimed_sha = _require_hex(payload["artifact_sha256"], "artifact_sha256", _HEX64_RE)
+            if not hmac.compare_digest(claimed_sha, actual_sha):
+                raise WorkNoteError("claimed artifact_sha256 does not match preimage bytes", "E_DELIVERY_PROOF_INVALID")
+
+        if "byte_length" in payload and payload["byte_length"] is not None:
+            claimed_len = _require_int(payload["byte_length"], "byte_length", 0, 1 << 40)
+            if claimed_len != byte_len:
+                raise WorkNoteError("claimed byte_length does not match preimage byte length", "E_DELIVERY_PROOF_INVALID")
+
+        if "max_size_bytes" in terms and byte_len > int(terms["max_size_bytes"]):
             raise WorkNoteError(
                 f"artifact size {byte_len} exceeds max_size_bytes {terms['max_size_bytes']}",
                 "E_DELIVERY_PROOF_INVALID",
@@ -1729,6 +2206,12 @@ class WorkNoteLedger:
             raise WorkNoteError("CI receipt does not report ci_passed=true", "E_DELIVERY_PROOF_INVALID")
 
         policy_id16 = bytes.fromhex(terms["policy_id_hex"])
+        expected_policy_id16 = compute_git_ci_policy_id(terms["repo_id"], commit_sha, suite_hash)
+        if not hmac.compare_digest(policy_id16, expected_policy_id16):
+            raise WorkNoteError(
+                "policy_id_hex is not cryptographically bound to (repo_id, commit_sha, test_suite_hash, ci_passed=true)",
+                "E_DELIVERY_PROOF_INVALID",
+            )
         min_checks = int(terms["min_passed_checks"])
         target_threshold = min_checks - 1
         claimant_pk33 = bytes.fromhex(note.payee_pubkey_hex)
@@ -1774,6 +2257,10 @@ class WorkNoteLedger:
             )
             if not F.schnorr_verify_ergo(att.frost_sig65, msg, quorum_pk33):
                 raise WorkNoteError("threshold attestation signature invalid", "E_DELIVERY_PROOF_INVALID")
+            replay_key = (note.payee_pubkey_hex, att.transcript_commit32.hex())
+            if replay_key in self._consumed_delivery_transcripts:
+                raise WorkNoteError("CI delivery transcript already consumed (replay blocked)", "E_DELIVERY_PROOF_INVALID")
+            self._consumed_delivery_transcripts.add(replay_key)
             return {
                 "predicate_type": PREDICATE_GIT_CI,
                 "verified": True,
@@ -1791,7 +2278,10 @@ class WorkNoteLedger:
             }
 
         if "attestation_hex" in payload and payload["attestation_hex"] is not None:
-            raw_att = bytes.fromhex(str(payload["attestation_hex"]).strip())
+            try:
+                raw_att = bytes.fromhex(str(payload["attestation_hex"]).strip())
+            except ValueError as exc:
+                raise WorkNoteError("attestation_hex is not valid hex", "E_DELIVERY_PROOF_INVALID") from exc
             if len(raw_att) != 145:
                 raise WorkNoteError("attestation_hex must be exactly 145 bytes", "E_DELIVERY_PROOF_INVALID")
             if "zktls_quorum_pubkey_hex" in terms:
@@ -1832,6 +2322,10 @@ class WorkNoteLedger:
             )
             if not F.schnorr_verify_ergo(sig65, msg, quorum_pk33):
                 raise WorkNoteError("forged threshold attestation signature", "E_DELIVERY_PROOF_INVALID")
+            replay_key = (note.payee_pubkey_hex, commit32.hex())
+            if replay_key in self._consumed_delivery_transcripts:
+                raise WorkNoteError("CI delivery attestation already consumed (replay blocked)", "E_DELIVERY_PROOF_INVALID")
+            self._consumed_delivery_transcripts.add(replay_key)
             return {
                 "predicate_type": PREDICATE_GIT_CI,
                 "verified": True,
@@ -1977,20 +2471,22 @@ class WorkNoteLedger:
     def should_flush_netting_epoch(
         self,
         *,
-        elapsed_sec: float = 0.0,
+        elapsed_sec: float | None = None,
         surety_utilized_nanoerg: int | None = None,
     ) -> bool:
-        """Return True when off-chain netting cadence (30 s) or 50% Slot 3 surety threshold is hit."""
-        if elapsed_sec >= self.netting_epoch_sec:
+        """Return True when off-chain netting cadence (30 s) or exact 50% Slot 3 surety threshold is hit."""
+        elapsed = max(0.0, float(self._clock_fn()) - self._last_netting_epoch_ts) if elapsed_sec is None else elapsed_sec
+        if elapsed >= self.netting_epoch_sec:
             return True
         utilized = self._slot3_epoch_paid if surety_utilized_nanoerg is None else int(surety_utilized_nanoerg)
-        if self._slot3_max_cap > 0 and (utilized / self._slot3_max_cap) >= self.early_flush_surety_utilization:
+        if self._slot3_max_cap > 0 and (utilized * self._early_flush_den >= self._slot3_max_cap * self._early_flush_num):
             return True
         return False
 
-    def should_anchor_l1_checkpoint(self, *, elapsed_sec: float) -> bool:
+    def should_anchor_l1_checkpoint(self, *, elapsed_sec: float | None = None) -> bool:
         """Return True when the 1-Ergo-block (120 s) L1 AVL+ checkpoint cadence has elapsed."""
-        return elapsed_sec >= self.l1_checkpoint_cadence_sec
+        elapsed = max(0.0, float(self._clock_fn()) - self._last_l1_checkpoint_ts) if elapsed_sec is None else elapsed_sec
+        return elapsed >= self.l1_checkpoint_cadence_sec
 
     def compute_netting_plan(
         self,
@@ -2001,10 +2497,18 @@ class WorkNoteLedger:
     ) -> NettingPlan:
         """Compute exact deterministic multilateral cycle netting over delivered work notes."""
         with self._lock:
+            snap_version = self._ledger_version
+            snap_digest = self._active_notes_digest()
             if note_ids is not None:
                 selected = [self.get_note(nid) for nid in note_ids]
+                if len({n.note_id for n in selected}) != len(selected):
+                    raise WorkNoteError("duplicate note_id in netting plan", "E_INVALID_PARAM")
                 for note in selected:
-                    if note.state not in (STATE_DELIVERED, STATE_NETTED_PARTIAL) or note.residual_sats <= 0:
+                    if (
+                        note.state not in (STATE_DELIVERED, STATE_NETTED_PARTIAL)
+                        or note.residual_sats <= 0
+                        or note.note_id in self._note_pending_settlement
+                    ):
                         raise WorkNoteError(
                             f"note {note.note_id[:12]} is not eligible for netting (state={note.state})",
                             "E_NOT_ELIGIBLE",
@@ -2014,11 +2518,16 @@ class WorkNoteLedger:
                 selected = [
                     n
                     for n in sorted(self._notes.values(), key=lambda x: x.created_seq)
-                    if n.state in (STATE_DELIVERED, STATE_NETTED_PARTIAL) and n.residual_sats > 0
+                    if n.state in (STATE_DELIVERED, STATE_NETTED_PARTIAL)
+                    and n.residual_sats > 0
+                    and n.note_id not in self._note_pending_settlement
                 ]
 
             if not selected:
-                empty_id = domain_hash_cbor("valun/worknote/netting-plan/1", {"notes": []}).hex()
+                empty_id = domain_hash_cbor(
+                    "valun/worknote/netting-plan/1",
+                    {"notes": [], "ledger_version": snap_version, "active_notes_digest": snap_digest},
+                ).hex()
                 plan = NettingPlan(
                     plan_id=empty_id,
                     eligible_note_ids=(),
@@ -2033,10 +2542,15 @@ class WorkNoteLedger:
                     residual_obligations=[],
                     direct_net_settlements=[],
                     applied=apply,
+                    ledger_version=snap_version,
+                    active_notes_digest=snap_digest,
+                    note_residuals_snapshot={},
                 )
                 self._netting_plans[plan.plan_id] = plan
                 if apply:
                     self._applied_plan_ids.add(plan.plan_id)
+                    self._last_netting_epoch_ts = float(self._clock_fn())
+                    self._refresh_cadence_locked("apply_netting_plan", allow_auto_flush=False)
                 return plan
 
             edges: list[ClearingEdge] = []
@@ -2114,6 +2628,8 @@ class WorkNoteLedger:
                 {
                     "notes": [(n.note_id, n.residual_sats) for n in selected],
                     "cancellations": sorted(cancellations.items()),
+                    "ledger_version": snap_version,
+                    "active_notes_digest": snap_digest,
                 },
             ).hex()
 
@@ -2131,6 +2647,9 @@ class WorkNoteLedger:
                 residual_obligations=residual_obligations,
                 direct_net_settlements=direct_net,
                 applied=False,
+                ledger_version=snap_version,
+                active_notes_digest=snap_digest,
+                note_residuals_snapshot={n.note_id: n.residual_sats for n in selected},
             )
             self._netting_plans[plan.plan_id] = plan
             if apply:
@@ -2138,19 +2657,53 @@ class WorkNoteLedger:
             return plan
 
     def apply_netting_plan(self, plan: NettingPlan) -> NettingPlan:
-        """Atomically commit a computed `NettingPlan`, updating residuals and Pedersen commitments."""
+        """Atomically commit a computed `NettingPlan`, updating residuals and Pedersen commitments.
+
+        Fails closed (`E_STALE_PLAN`) if the ledger mutated between `compute_netting_plan` and
+        `apply_netting_plan`, ensuring returned `gross`/`cancelled`/`residual` totals always
+        equal the committed ledger delta.
+        """
         with self._lock:
             if plan.plan_id in self._applied_plan_ids:
                 raise WorkNoteError(f"netting plan {plan.plan_id[:12]} already applied", "E_ALREADY_APPLIED")
-            # Validate all notes before mutating any
-            for nid, delta in plan.cancellations.items():
-                if delta < 0:
-                    raise WorkNoteError("negative cancellation forbidden", "E_NETTING")
+            cur_digest = self._active_notes_digest()
+            if plan.ledger_version != self._ledger_version or not hmac.compare_digest(
+                str(plan.active_notes_digest), cur_digest
+            ):
+                raise WorkNoteError(
+                    f"stale netting plan {plan.plan_id[:12]}: expected ledger_version={plan.ledger_version}, "
+                    f"current={self._ledger_version}",
+                    "E_STALE_PLAN",
+                )
+            if len(set(plan.eligible_note_ids)) != len(plan.eligible_note_ids):
+                raise WorkNoteError("duplicate note_id in netting plan", "E_INVALID_PARAM")
+            eligible_set = set(plan.eligible_note_ids)
+            if not set(plan.cancellations.keys()).issubset(eligible_set):
+                raise WorkNoteError("cancellation references note outside eligible_note_ids", "E_NETTING")
+            if plan.note_residuals_snapshot and set(plan.note_residuals_snapshot.keys()) != eligible_set:
+                raise WorkNoteError("netting plan residual snapshot mismatch", "E_STALE_PLAN")
+
+            # Validate all eligible notes before mutating any
+            before_gross = 0
+            for nid in plan.eligible_note_ids:
                 note = self.get_note(nid)
-                if note.state not in (STATE_DELIVERED, STATE_NETTED_PARTIAL):
-                    raise WorkNoteError(f"note {nid[:12]} changed state before apply", "E_INVALID_STATE")
+                if note.state not in (STATE_DELIVERED, STATE_NETTED_PARTIAL) or nid in self._note_pending_settlement:
+                    raise WorkNoteError(f"note {nid[:12]} changed state before apply", "E_STALE_PLAN")
+                if plan.note_residuals_snapshot and note.residual_sats != plan.note_residuals_snapshot[nid]:
+                    raise WorkNoteError(f"note {nid[:12]} residual changed before apply", "E_STALE_PLAN")
+                before_gross += note.residual_sats
+
+            total_delta = 0
+            for nid, delta in plan.cancellations.items():
+                if isinstance(delta, bool) or not isinstance(delta, int) or delta < 0:
+                    raise WorkNoteError("negative or non-integer cancellation forbidden", "E_NETTING")
+                note = self.get_note(nid)
                 if delta > note.residual_sats:
                     raise WorkNoteError(f"cancellation exceeds residual for {nid[:12]}", "E_NETTING")
+                total_delta += delta
+
+            if before_gross != plan.gross_sats or total_delta != plan.cancelled_sats or (before_gross - total_delta) != plan.residual_sats:
+                raise WorkNoteError("netting plan accounting totals diverge from live ledger", "E_STALE_PLAN")
 
             for nid, delta in plan.cancellations.items():
                 if delta == 0:
@@ -2164,6 +2717,11 @@ class WorkNoteLedger:
                 note.pedersen_commitment_hex = new_c.hex()
                 note.state = STATE_EXTINGUISHED if note.residual_sats == 0 else STATE_NETTED_PARTIAL
 
+            after_residual = sum(self._notes[nid].residual_sats for nid in plan.eligible_note_ids)
+            if after_residual != plan.residual_sats:
+                raise WorkNoteError("post-apply residual conservation check failed", "E_NETTING")
+
+            self._ledger_version += 1
             applied_plan = NettingPlan(
                 plan_id=plan.plan_id,
                 eligible_note_ids=plan.eligible_note_ids,
@@ -2178,9 +2736,22 @@ class WorkNoteLedger:
                 residual_obligations=plan.residual_obligations,
                 direct_net_settlements=plan.direct_net_settlements,
                 applied=True,
+                ledger_version=plan.ledger_version,
+                active_notes_digest=plan.active_notes_digest,
+                note_residuals_snapshot=dict(plan.note_residuals_snapshot),
             )
             self._applied_plan_ids.add(plan.plan_id)
             self._netting_plans[plan.plan_id] = applied_plan
+            self._last_netting_epoch_ts = float(self._clock_fn())
+            self._cadence_events.append(
+                {
+                    "kind": "NETTING_EPOCH_FLUSHED",
+                    "plan_id": plan.plan_id,
+                    "cancelled_sats": plan.cancelled_sats,
+                    "ledger_version": self._ledger_version,
+                }
+            )
+            self._refresh_cadence_locked("apply_netting_plan", allow_auto_flush=False)
             return applied_plan
 
     # ------------------------------------------------------------------
@@ -2215,7 +2786,7 @@ class WorkNoteLedger:
                 n
                 for n in self._notes.values()
                 if n.issuer_id == agent.agent_id
-                and n.state in (STATE_ISSUED, STATE_DELIVERED, STATE_NETTED_PARTIAL)
+                and n.state in (STATE_ISSUED, STATE_DELIVERED, STATE_NETTED_PARTIAL, STATE_PENDING_BTC_SETTLEMENT)
                 and n.residual_sats > 0
             ]
             # Sort strictly by opaque Pedersen commitment hex to hide creation order
@@ -2275,6 +2846,23 @@ class WorkNoteLedger:
                 )
             )
 
+            liab_root_hex = compute_liability_root(liab_commits).hex()
+            res_commit_hex = compute_reserve_commitment(reserve, floor, agent.view_pubkey_hex).hex()
+            state_root = compute_solvency_state_root(
+                view_pubkey_hex=agent.view_pubkey_hex,
+                note_count=len(active),
+                aggregate_liability_commitment_hex=agg_c.hex() if active else ("00" * 33),
+                liability_root_hex=liab_root_hex,
+                reserve_commitment_hex=res_commit_hex,
+            )
+            state_root_hex = state_root.hex()
+            anchor_sig65 = sign_work_note_digest(
+                self._anchor_kp.secret_bytes,
+                self._anchor_kp.pubkey,
+                state_root,
+                domain=SOLVENCY_ANCHOR_SIGN_DOMAIN,
+            )
+
             challenge_bytes = domain_hash_cbor(
                 SOLVENCY_CHALLENGE_DOMAIN,
                 {
@@ -2283,6 +2871,9 @@ class WorkNoteLedger:
                     "reserve": reserve,
                     "floor": floor,
                     "note_count": len(active),
+                    "liability_root": liab_root_hex,
+                    "reserve_commit": res_commit_hex,
+                    "state_root": state_root_hex,
                 },
             )
             r_epoch_pk = KeyPair.from_seed(challenge_bytes, domain=SOLVENCY_R_DOMAIN).pubkey
@@ -2309,6 +2900,11 @@ class WorkNoteLedger:
                 "aggregate_liability_commitment_hex": agg_c.hex(),
                 "surplus_commitment_hex": surplus_c.hex(),
                 "surplus_range_proof": surplus_rp,
+                "liability_root_hex": liab_root_hex,
+                "reserve_commitment_hex": res_commit_hex,
+                "state_root_hex": state_root_hex,
+                "ledger_anchor_pubkey_hex": self._anchor_kp.pubkey.hex(),
+                "ledger_anchor_signature_hex": anchor_sig65.hex(),
                 "viewing_key_binding": vk_binding,
             }
             if zero_sig_hex is not None:
@@ -2333,6 +2929,8 @@ class WorkNoteLedger:
                 proof,
                 expected_view_pubkey_hex=agent.view_pubkey_hex,
                 expected_auditor_nonce=nonce,
+                expected_anchor_pubkey_hex=self._anchor_kp.pubkey.hex(),
+                expected_state_root_hex=state_root_hex,
             ):
                 raise WorkNoteError("solvency proof self-verification failed", "E_CRYPTO")
             return proof
@@ -2340,6 +2938,81 @@ class WorkNoteLedger:
     # ------------------------------------------------------------------
     # 5. Native Bitcoin Taproot SPV Residual Settlement
     # ------------------------------------------------------------------
+
+    def validate_residual_bitcoin_settlement(
+        self,
+        *,
+        payer_id: str,
+        payee_id: str,
+        amount_sats: int,
+        funding_txid: str,
+        funding_vout: int,
+        funding_amount_sats: int,
+        fee_sats: int,
+        note_ids: Sequence[str] = (),
+        expiry_height: int = 1_000_000,
+        network: str | None = None,
+        readiness_attestation: ReadinessAttestation | None = None,
+    ) -> tuple[AgentAccount, AgentAccount, str, list[str], dict[str, int]]:
+        """Validate all `build_residual_bitcoin_settlement` invariants without mutating ledger state."""
+        with self._lock:
+            payer = self.get_agent(payer_id)
+            payee = self.get_agent(payee_id)
+            if payer.agent_id == payee.agent_id:
+                raise WorkNoteError("payer and payee must differ", "E_INVALID_PARAM")
+            net = str(network if network is not None else self.network).strip().lower()
+            assert_btc_network_allowed(net, readiness_attestation)
+            if net not in BTC_NETWORK_HRP:
+                raise WorkNoteError(f"unsupported Bitcoin network {net!r}", "E_INVALID_NETWORK")
+            _require_int(amount_sats, "amount_sats", P2TR_DUST_SATS, MAX_MONEY)
+            _require_int(funding_vout, "funding_vout", 0, (1 << 32) - 1)
+            _require_int(funding_amount_sats, "funding_amount_sats", P2TR_DUST_SATS, MAX_MONEY)
+            _require_int(fee_sats, "fee_sats", 1, MAX_MONEY)
+            _require_int(expiry_height, "expiry_height", 1, (1 << 32) - 1)
+            _require_hex(funding_txid, "funding_txid", _HEX64_RE)
+            if funding_amount_sats < amount_sats + fee_sats:
+                raise WorkNoteError(
+                    f"insufficient funding UTXO: {funding_amount_sats} < {amount_sats} + {fee_sats}",
+                    "E_INSUFFICIENT_FUNDS",
+                )
+
+            norm_nids: list[str] = []
+            seen_nids: set[str] = set()
+            locked_residuals: dict[str, int] = {}
+            if note_ids:
+                total_res = 0
+                for raw_nid in note_ids:
+                    note = self.get_note(raw_nid)
+                    if note.note_id in seen_nids:
+                        raise WorkNoteError(
+                            f"duplicate note_id {note.note_id[:12]} in settlement",
+                            "E_INVALID_PARAM",
+                        )
+                    seen_nids.add(note.note_id)
+                    if note.issuer_id != payer.agent_id or note.payee_id != payee.agent_id:
+                        raise WorkNoteError(
+                            f"note {note.note_id[:12]} endpoints do not match {payer_id} -> {payee_id}",
+                            "E_INVALID_PARAM",
+                        )
+                    if note.note_id in self._note_pending_settlement or note.state == STATE_PENDING_BTC_SETTLEMENT:
+                        raise WorkNoteError(
+                            f"note {note.note_id[:12]} is already reserved by a pending Bitcoin settlement",
+                            "E_INVALID_STATE",
+                        )
+                    if note.state not in (STATE_DELIVERED, STATE_NETTED_PARTIAL) or note.residual_sats <= 0:
+                        raise WorkNoteError(
+                            f"note {note.note_id[:12]} state {note.state} cannot be settled",
+                            "E_INVALID_STATE",
+                        )
+                    total_res += note.residual_sats
+                    norm_nids.append(note.note_id)
+                    locked_residuals[note.note_id] = note.residual_sats
+                if amount_sats != total_res:
+                    raise WorkNoteError(
+                        f"settlement amount {amount_sats} must equal sum of note residuals {total_res}",
+                        "E_AMOUNT_MISMATCH",
+                    )
+            return payer, payee, net, norm_nids, locked_residuals
 
     def build_residual_bitcoin_settlement(
         self,
@@ -2358,36 +3031,26 @@ class WorkNoteLedger:
         readiness_attestation: ReadinessAttestation | None = None,
         aux_rand: bytes | None = None,
     ) -> BitcoinSettlementTx:
-        """Build and sign a Bitcoin Taproot residual settlement transaction between registered agents."""
-        with self._lock:
-            payer = self.get_agent(payer_id)
-            payee = self.get_agent(payee_id)
-            if payer.agent_id == payee.agent_id:
-                raise WorkNoteError("payer and payee must differ", "E_INVALID_PARAM")
-            _require_int(amount_sats, "amount_sats", P2TR_DUST_SATS, MAX_MONEY)
+        """Build and sign a Bitcoin Taproot residual settlement transaction between registered agents.
 
-            norm_nids: list[str] = []
-            if note_ids:
-                total_res = 0
-                for raw_nid in note_ids:
-                    note = self.get_note(raw_nid)
-                    if note.issuer_id != payer.agent_id or note.payee_id != payee.agent_id:
-                        raise WorkNoteError(
-                            f"note {note.note_id[:12]} endpoints do not match {payer_id} -> {payee_id}",
-                            "E_INVALID_PARAM",
-                        )
-                    if note.state not in (STATE_DELIVERED, STATE_NETTED_PARTIAL):
-                        raise WorkNoteError(
-                            f"note {note.note_id[:12]} state {note.state} cannot be settled",
-                            "E_INVALID_STATE",
-                        )
-                    total_res += note.residual_sats
-                    norm_nids.append(note.note_id)
-                if amount_sats != total_res:
-                    raise WorkNoteError(
-                        f"settlement amount {amount_sats} must equal sum of note residuals {total_res}",
-                        "E_AMOUNT_MISMATCH",
-                    )
+        Transitions every covered note into `PENDING_BTC_SETTLEMENT` and records an exact per-note
+        residual reservation so the note cannot be concurrently netted, re-settled, or slashed
+        via Slot 3 breach warranty while the settlement is unconfirmed.
+        """
+        with self._lock:
+            payer, payee, net, norm_nids, locked_residuals = self.validate_residual_bitcoin_settlement(
+                payer_id=payer_id,
+                payee_id=payee_id,
+                amount_sats=amount_sats,
+                funding_txid=funding_txid,
+                funding_vout=funding_vout,
+                funding_amount_sats=funding_amount_sats,
+                fee_sats=fee_sats,
+                note_ids=note_ids,
+                expiry_height=expiry_height,
+                network=network,
+                readiness_attestation=readiness_attestation,
+            )
 
             pred_hash32 = domain_hash_cbor(
                 "valun/worknote/btc-settle-pred/1",
@@ -2422,14 +3085,62 @@ class WorkNoteLedger:
                 funding_secret32=payer.btc_secret32,
                 fee_sats=fee_sats,
                 note_ids=norm_nids,
-                network=network if network is not None else self.network,
+                network=net,
                 funding_is_tweaked=funding_is_tweaked,
                 change_xonly32=payer.btc_xonly32,
                 readiness_attestation=readiness_attestation,
                 aux_rand=aux_rand,
+                locked_residuals=locked_residuals,
             )
             self._settlement_txs[tx.settlement_id] = tx
+            if norm_nids:
+                reservation: dict[str, tuple[str, int]] = {}
+                for nid in norm_nids:
+                    note = self._notes[nid]
+                    reservation[nid] = (note.state, note.residual_sats)
+                    note.state = STATE_PENDING_BTC_SETTLEMENT
+                    note.reserved_settlement_id = tx.settlement_id
+                    self._note_pending_settlement[nid] = tx.settlement_id
+                self._settlement_reservations[tx.settlement_id] = reservation
+                self._ledger_version += 1
             return tx
+
+    def cancel_bitcoin_settlement(
+        self,
+        settlement_id: str,
+        *,
+        current_btc_height: int | None = None,
+    ) -> dict[str, Any]:
+        """Cancel an unconfirmed pending Bitcoin settlement and release its reserved notes."""
+        with self._lock:
+            sid = _require_hex(settlement_id, "settlement_id", _HEX64_RE)
+            tx = self._settlement_txs.get(sid)
+            if tx is None:
+                raise WorkNoteError(f"unknown settlement_id {sid}", "E_UNKNOWN_SETTLEMENT")
+            if sid in self._settlement_receipts:
+                raise WorkNoteError(f"settlement {sid[:12]} already confirmed", "E_ALREADY_SETTLED")
+            if sid in self._cancelled_settlement_ids:
+                raise WorkNoteError(f"settlement {sid[:12]} already cancelled", "E_INVALID_STATE")
+            if current_btc_height is not None:
+                cur_h = _require_int(current_btc_height, "current_btc_height", 0, (1 << 32) - 1)
+                if cur_h < tx.expiry_height:
+                    raise WorkNoteError(
+                        f"settlement {sid[:12]} has not expired ({cur_h} < {tx.expiry_height})",
+                        "E_INVALID_STATE",
+                    )
+            reservation = self._settlement_reservations.pop(sid, {})
+            released: list[str] = []
+            for nid, (prior_state, _reserved_sats) in reservation.items():
+                if self._note_pending_settlement.get(nid) == sid:
+                    del self._note_pending_settlement[nid]
+                note = self._notes.get(nid)
+                if note is not None and note.state == STATE_PENDING_BTC_SETTLEMENT and note.reserved_settlement_id == sid:
+                    note.state = prior_state
+                    note.reserved_settlement_id = None
+                    released.append(nid)
+            self._cancelled_settlement_ids.add(sid)
+            self._ledger_version += 1
+            return {"settlement_id": sid, "cancelled": True, "released_note_ids": released}
 
     def confirm_bitcoin_settlement(
         self,
@@ -2446,8 +3157,49 @@ class WorkNoteLedger:
                 raise WorkNoteError(f"unknown settlement_id {sid}", "E_UNKNOWN_SETTLEMENT")
             if sid in self._settlement_receipts:
                 raise WorkNoteError(f"settlement {sid[:12]} already confirmed", "E_ALREADY_SETTLED")
+            if sid in self._cancelled_settlement_ids:
+                raise WorkNoteError(f"settlement {sid[:12]} was cancelled or invalidated", "E_INVALID_STATE")
             if not isinstance(spv_proof, dict):
                 raise WorkNoteError("spv_proof must be an object", "E_INVALID_PARAM")
+            if len(set(tx.note_ids)) != len(tx.note_ids):
+                raise WorkNoteError("settlement contains duplicate note_ids", "E_INVALID_PARAM")
+
+            reservation = self._settlement_reservations.get(sid)
+            if tx.note_ids:
+                if reservation is None or set(reservation.keys()) != set(tx.note_ids):
+                    raise WorkNoteError("settlement reservation missing or mismatched", "E_INVALID_STATE")
+                total_reserved = 0
+                for nid in tx.note_ids:
+                    note = self._notes.get(nid)
+                    if note is None:
+                        raise WorkNoteError(f"covered note {nid[:12]} missing", "E_UNKNOWN_NOTE")
+                    if note.state != STATE_PENDING_BTC_SETTLEMENT:
+                        raise WorkNoteError(
+                            f"covered note {nid[:12]} is in state {note.state}, expected PENDING_BTC_SETTLEMENT",
+                            "E_INVALID_STATE",
+                        )
+                    if self._note_pending_settlement.get(nid) != sid or note.reserved_settlement_id != sid:
+                        raise WorkNoteError(
+                            f"covered note {nid[:12]} reservation does not match settlement {sid[:12]}",
+                            "E_INVALID_STATE",
+                        )
+                    _prior_state, reserved_sats = reservation[nid]
+                    if reserved_sats <= 0 or note.residual_sats != reserved_sats:
+                        raise WorkNoteError(
+                            f"covered note {nid[:12]} residual diverged from reserved allocation",
+                            "E_INVALID_STATE",
+                        )
+                    if tx.locked_residuals and tx.locked_residuals.get(nid) != reserved_sats:
+                        raise WorkNoteError(
+                            f"covered note {nid[:12]} locked residual mismatch",
+                            "E_INVALID_STATE",
+                        )
+                    total_reserved += reserved_sats
+                if total_reserved != tx.amount_sats:
+                    raise WorkNoteError(
+                        f"reserved residual total {total_reserved} != settlement amount {tx.amount_sats}",
+                        "E_AMOUNT_MISMATCH",
+                    )
 
             try:
                 spv = verify_taproot_spv_inclusion(
@@ -2481,17 +3233,26 @@ class WorkNoteLedger:
                 "spv": spv,
             }
             for nid in tx.note_ids:
+                assert reservation is not None
+                _prior_state, reserved_sats = reservation[nid]
                 note = self._notes[nid]
-                note.settled_sats += note.residual_sats
+                note.settled_sats += reserved_sats
                 note.residual_sats = 0
+                note.reserved_settlement_id = None
                 new_r = _rand_scalar()
                 new_c, _ = pedersen_commit(0, new_r)
                 note._blinding_r = new_r
                 note.pedersen_commitment_hex = new_c.hex()
                 note.state = STATE_SETTLED_BTC
                 note.settlement_receipt = deepcopy(receipt)
+                self._note_pending_settlement.pop(nid, None)
 
+            self._settlement_reservations.pop(sid, None)
             self._settlement_receipts[sid] = receipt
+            self._ledger_version += 1
+            cadence = self._refresh_cadence_locked("confirm_bitcoin_settlement")
+            receipt["checkpoint_due"] = cadence["checkpoint_due"]
+            receipt["netting_flush_due"] = cadence["flush_due"]
             return receipt
 
     # ------------------------------------------------------------------
@@ -2569,8 +3330,14 @@ class WorkNoteLedger:
             note = self.get_note(note_id)
             if not allow_adversarial and note.state == STATE_BREACHED_SLASHED:
                 raise WorkNoteError(f"note {note.note_id[:12]} already slashed", "E_ALREADY_SLASHED")
-            if not allow_adversarial and note.state in (STATE_EXTINGUISHED, STATE_SETTLED_BTC):
-                raise WorkNoteError(f"note {note.note_id[:12]} already settled/extinguished", "E_INVALID_STATE")
+            if not allow_adversarial and (
+                note.state in (STATE_EXTINGUISHED, STATE_SETTLED_BTC, STATE_PENDING_BTC_SETTLEMENT)
+                or note.note_id in self._note_pending_settlement
+            ):
+                raise WorkNoteError(
+                    f"note {note.note_id[:12]} is already settled, extinguished, or pending BTC settlement",
+                    "E_INVALID_STATE",
+                )
             if not allow_adversarial and note.payee_id != claimant_id:
                 raise WorkNoteError("only the note payee may claim its breach warranty", "E_UNAUTHORIZED_CLAIMANT")
 
@@ -2954,6 +3721,31 @@ class WorkNoteLedger:
                 "slashed": True,
             }
             note.state = STATE_BREACHED_SLASHED
+            note.residual_sats = 0
+            note.reserved_settlement_id = None
+            zero_r = _rand_scalar()
+            zero_c, _ = pedersen_commit(0, zero_r)
+            note._blinding_r = zero_r
+            note.pedersen_commitment_hex = zero_c.hex()
+            # Invalidate any unconfirmed Bitcoin settlement referencing this slashed note
+            for cand_sid, cand_tx in list(self._settlement_txs.items()):
+                if cand_sid in self._settlement_receipts or cand_sid in self._cancelled_settlement_ids:
+                    continue
+                if note.note_id in cand_tx.note_ids:
+                    self._cancelled_settlement_ids.add(cand_sid)
+                    res_map = self._settlement_reservations.pop(cand_sid, {})
+                    for other_nid, (prior_st, _) in res_map.items():
+                        if self._note_pending_settlement.get(other_nid) == cand_sid:
+                            del self._note_pending_settlement[other_nid]
+                        other = self._notes.get(other_nid)
+                        if other is not None and other_nid != note.note_id and other.state == STATE_PENDING_BTC_SETTLEMENT:
+                            other.state = prior_st
+                            other.reserved_settlement_id = None
+            self._note_pending_settlement.pop(note.note_id, None)
+            self._ledger_version += 1
+            cadence = self._refresh_cadence_locked("claim_breach_warranty")
+            receipt["checkpoint_due"] = cadence["checkpoint_due"]
+            receipt["netting_flush_due"] = cadence["flush_due"]
             note.breach_receipt = deepcopy(receipt)
             self._breach_receipts[receipt["claim_id"]] = receipt
             return receipt

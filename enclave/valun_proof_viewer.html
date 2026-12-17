@@ -139,6 +139,10 @@
       border-color: var(--em-border);
       background: linear-gradient(135deg, rgba(52, 211, 153, 0.14), rgba(10, 15, 23, 0.96));
     }
+    .receipt-banner[data-state="warning"] {
+      border-color: var(--amber-border);
+      background: linear-gradient(135deg, rgba(251, 191, 36, 0.15), rgba(10, 15, 23, 0.96));
+    }
     .receipt-banner[data-state="failed"] {
       border-color: var(--crimson-border);
       background: linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(10, 15, 23, 0.96));
@@ -160,6 +164,7 @@
       letter-spacing: 0.04em;
     }
     .receipt-banner[data-state="verified"] .verdict-badge { color: var(--em-bright); }
+    .receipt-banner[data-state="warning"] .verdict-badge { color: var(--amber); }
     .receipt-banner[data-state="failed"] .verdict-badge { color: var(--crimson); }
     .latency-readout {
       font-family: var(--mono);
@@ -195,6 +200,7 @@
     }
     .gate-card[data-gate-state="pass"] { border-color: var(--em-border); }
     .gate-card[data-gate-state="fail"] { border-color: var(--crimson-border); }
+    .gate-card[data-gate-state="not_run"] { border-color: var(--line-strong); opacity: 0.85; }
     .gate-header {
       display: flex;
       align-items: center;
@@ -224,6 +230,11 @@
       border-color: var(--crimson-border);
       background: var(--crimson-dim);
       color: var(--crimson);
+    }
+    .gate-card[data-gate-state="not_run"] .gate-chip {
+      border-color: var(--line-strong);
+      background: rgba(148, 163, 184, 0.10);
+      color: var(--slate);
     }
     .kv-list {
       margin: 0;
@@ -1760,10 +1771,17 @@
 
     export async function verifyErc8004ProofBundle(bundleOrUrl, policy, extras = {}) {
       const tStart = performance.now();
+      let completedGate = 0;
+      let currentGate = 0;
+      try {
       if (!isPlainObject(policy)) {
         fail("E_POLICY_REQUIRED", "Client-pinned verification policy object required");
       }
+      if (!isPlainObject(policy.nipopowPolicy)) {
+        fail("E_POLICY_REQUIRED", "Pinned nipopowPolicy object required in client policy");
+      }
 
+      currentGate = 1;
       const bundle = typeof bundleOrUrl === "string" ? await decodeProofFragment(bundleOrUrl) : bundleOrUrl;
       if (!isPlainObject(bundle)) fail("E_BUNDLE_FORMAT", "Decoded proof bundle must be a JSON object");
       const core = bundle.proofCore;
@@ -1857,6 +1875,8 @@
       }
 
       // --- GATE 2: Hardware TEE Attestation + PeerCard Schnorr (bind_pq=1) + VALUNPQ1 ---
+      completedGate = 1;
+      currentGate = 2;
       const card = core.peerCard;
       const att = core.teeAttestation;
       if (!isPlainObject(card) || !isPlainObject(att)) {
@@ -1963,6 +1983,8 @@
       }
 
       // --- GATE 3: Zero-RPC Ergo Autolykos2 NiPoPoW Header-Chain Reserve Proof ---
+      completedGate = 2;
+      currentGate = 3;
       if (!isPlainObject(policy.nipopowPolicy)) {
         fail("E_POLICY_REQUIRED", "Pinned nipopowPolicy object required in client policy");
       }
@@ -2000,6 +2022,8 @@
       }
 
       // --- GATE 4: Sidecar Slot 3 X-Valun-Warranty & Sidecar Slot 4 Blind Credit ZK Proof ---
+      completedGate = 3;
+      currentGate = 4;
       const policyHeight = requireSafeInt(policy.currentHeight, 0, 0x7fffffff, "E_POLICY_INVALID", "policy.currentHeight");
       const bundleHeight = requireSafeInt(core.currentHeight, 0, 0x7fffffff, "E_BUNDLE_FORMAT", "proofCore.currentHeight");
       const evalHeight = Math.max(policyHeight, bundleHeight);
@@ -2069,6 +2093,13 @@
           },
         },
       };
+      } catch (err) {
+        if (err instanceof Erc8004ProofVerificationError && err.failedGate === undefined) {
+          err.completedGate = completedGate;
+          err.failedGate = currentGate;
+        }
+        throw err;
+      }
     }
 
     globalThis.ValunProofViewer = Object.freeze({
@@ -2121,6 +2152,13 @@
 
       function classifyFailedGate(code) {
         if (
+          code === "E_POLICY_REQUIRED" ||
+          code === "E_POLICY_INVALID" ||
+          code === "E_UNTRUSTED_POLICY_REJECTED"
+        ) {
+          return 0;
+        }
+        if (
           code.startsWith("E_AGENT") ||
           code === "E_EVIDENCE_HASH_MISMATCH" ||
           code === "E_ACCOUNTABILITY_SIGNATURE" ||
@@ -2166,10 +2204,18 @@
         return 3;
       }
 
+      let verificationRunId = 0;
+
+      function setAllGatesNotRun() {
+        for (let i = 1; i <= 4; i++) setGateState(i, "not_run", "NOT_RUN");
+      }
+
       async function runUiVerification() {
+        const runId = ++verificationRunId;
         resetGates();
         const rawProof = proofInput.value.trim() || window.location.hash;
         if (!rawProof) {
+          synWarn.hidden = true;
           verdictBanner.dataset.state = "idle";
           verdictTitle.textContent = "IDLE · AWAITING #proof= FRAGMENT OR JSON BUNDLE";
           verdictLatency.textContent = "Latency: — ms";
@@ -2180,15 +2226,26 @@
         verdictTitle.textContent = "VERIFYING OFFLINE…";
 
         const t0 = performance.now();
+        let startedVerification = false;
         try {
           const policyText = policyInput.value.trim();
           if (!policyText) fail("E_POLICY_REQUIRED", "Paste your client-pinned trust policy JSON in the right panel");
           const policyObj = parseJsonNoDupKeys(policyText, "E_POLICY_INVALID");
-          synWarn.hidden = !(policyObj?.nipopowPolicy?.allow_synthetic_bundle === true);
+          if (!isPlainObject(policyObj)) fail("E_POLICY_INVALID", "Client-pinned trust policy must be a JSON object");
+          const isSyntheticPolicy = policyObj?.nipopowPolicy?.allow_synthetic_bundle === true;
+          synWarn.hidden = !isSyntheticPolicy;
 
+          startedVerification = true;
           const res = await verifyErc8004ProofBundle(rawProof, policyObj);
-          verdictBanner.dataset.state = "verified";
-          verdictTitle.textContent = `VERIFIED · ERC-8004 SCORE ${res.validationScore}/100 · TIER-${res.gates.slot4CreditAndWarranty.slot4.tierBucket} ACTIVE`;
+          if (runId !== verificationRunId) return;
+
+          if (isSyntheticPolicy) {
+            verdictBanner.dataset.state = "warning";
+            verdictTitle.textContent = `SYNTHETIC / OFFLINE FIXTURE VERIFIED (NOT LIVE L1) · ERC-8004 SCORE ${res.validationScore}/100 · TIER-${res.gates.slot4CreditAndWarranty.slot4.tierBucket}`;
+          } else {
+            verdictBanner.dataset.state = "verified";
+            verdictTitle.textContent = `VERIFIED · ERC-8004 SCORE ${res.validationScore}/100 · TIER-${res.gates.slot4CreditAndWarranty.slot4.tierBucket} ACTIVE`;
+          }
           verdictLatency.textContent = `Latency: ${res.elapsedMs.toFixed(2)} ms`;
           verdictDetail.textContent =
             `Subject ${res.caip10Subject} · evidenceHash ${res.evidenceHash.slice(0, 22)}… · 0 RPC calls`;
@@ -2219,11 +2276,22 @@
           document.getElementById("g4-warranty").textContent =
             `${(g4w.payoutCapNanoerg / 1e9).toFixed(2)} ERG cap · ${g4w.activePredicate}`;
         } catch (err) {
+          if (runId !== verificationRunId) return;
           const dt = Math.round((performance.now() - t0) * 100) / 100;
           const code = err?.code || "E_VERIFICATION_FAILED";
-          const failedIdx = classifyFailedGate(code);
-          for (let i = 1; i < failedIdx; i++) setGateState(i, "pass", "PASS");
-          setGateState(failedIdx, "fail", code);
+          const completedGate = Number.isInteger(err?.completedGate) ? err.completedGate : 0;
+          const failedIdx = Number.isInteger(err?.failedGate)
+            ? err.failedGate
+            : (startedVerification ? classifyFailedGate(code) : 0);
+          for (let i = 1; i <= 4; i++) {
+            if (failedIdx > 0 && i === failedIdx) {
+              setGateState(i, "fail", code);
+            } else if (i <= completedGate && (failedIdx === 0 || i < failedIdx)) {
+              setGateState(i, "pass", "PASS");
+            } else {
+              setGateState(i, "not_run", "NOT_RUN");
+            }
+          }
           if (code === "E_SLOT4_CREDENTIAL_SLASHED" || code === "E_SLOT4_REVOKED_STALE_ROOT") {
             document.getElementById("g4-tier").textContent = `SLASHED / REVOKED (${code})`;
           }
@@ -2234,10 +2302,41 @@
         }
       }
 
+      function loadUntrustedProofText(txt) {
+        // V120-05: Untrusted proof input MUST NEVER overwrite #policy-input or inject pinnedPolicy.
+        try {
+          const maybeObj = JSON.parse(txt);
+          if (isPlainObject(maybeObj) && Object.prototype.hasOwnProperty.call(maybeObj, "pinnedPolicy")) {
+            verificationRunId += 1;
+            const stripped = isPlainObject(maybeObj.proofBundle) ? JSON.stringify(maybeObj.proofBundle) : "";
+            proofInput.value = stripped;
+            fragPill.textContent = `Fragment: ${encoder.encode(stripped).byteLength.toLocaleString()} B`;
+            resetGates();
+            setAllGatesNotRun();
+            verdictBanner.dataset.state = "failed";
+            verdictTitle.textContent = "REJECTED FAIL-CLOSED · E_UNTRUSTED_POLICY_REJECTED";
+            verdictLatency.textContent = "Latency: — ms";
+            verdictDetail.textContent =
+              "Untrusted file contained pinnedPolicy; stripped and rejected without altering Client-Pinned Trust Policy or auto-verifying.";
+            return;
+          }
+          if (isPlainObject(maybeObj) && isPlainObject(maybeObj.proofBundle)) {
+            proofInput.value = JSON.stringify(maybeObj.proofBundle);
+          } else {
+            proofInput.value = txt;
+          }
+        } catch {
+          proofInput.value = txt;
+        }
+        runUiVerification();
+      }
+
       document.querySelector("#btn-verify").addEventListener("click", runUiVerification);
       document.querySelector("#btn-clear").addEventListener("click", () => {
+        verificationRunId += 1;
         proofInput.value = "";
         fragPill.textContent = "Fragment: 0 B";
+        synWarn.hidden = true;
         resetGates();
         verdictBanner.dataset.state = "idle";
         verdictTitle.textContent = "IDLE · AWAITING #proof= FRAGMENT OR JSON BUNDLE";
@@ -2262,23 +2361,19 @@
         dropzone.classList.remove("drag-active");
         const file = ev.dataTransfer?.files?.[0];
         if (!file) return;
+        const readGen = ++verificationRunId;
         const txt = await file.text();
-        const maybeObj = JSON.parse(txt);
-        if (isPlainObject(maybeObj) && isPlainObject(maybeObj.proofBundle) && isPlainObject(maybeObj.pinnedPolicy)) {
-          proofInput.value = JSON.stringify(maybeObj.proofBundle);
-          policyInput.value = JSON.stringify(maybeObj.pinnedPolicy, null, 2);
-        } else {
-          proofInput.value = txt;
-        }
-        runUiVerification();
+        if (readGen !== verificationRunId) return;
+        loadUntrustedProofText(txt);
       });
 
       fileInput.addEventListener("change", async () => {
         const file = fileInput.files?.[0];
         if (!file) return;
+        const readGen = ++verificationRunId;
         const txt = await file.text();
-        proofInput.value = txt;
-        runUiVerification();
+        if (readGen !== verificationRunId) return;
+        loadUntrustedProofText(txt);
       });
 
       if (window.location.hash.includes("proof=")) {

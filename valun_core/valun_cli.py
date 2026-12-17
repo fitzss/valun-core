@@ -975,20 +975,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
 
 def _cmd_demo_swarm(extra_argv: list[str]) -> int:
-    import importlib.util
-    from pathlib import Path
+    from . import swarm_demo
 
-    demo_path = Path(__file__).resolve().parents[1] / "examples" / "valun_swarm_demo.py"
-    if not demo_path.is_file():
-        print(f"error: swarm demo script not found at {demo_path}", file=sys.stderr)
-        return 2
-    spec = importlib.util.spec_from_file_location("valun_swarm_demo", str(demo_path))
-    if spec is None or spec.loader is None:
-        print(f"error: unable to load {demo_path}", file=sys.stderr)
-        return 2
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return int(mod.main(extra_argv) or 0)
+    return int(swarm_demo.main(extra_argv) or 0)
 
 
 def _cmd_prove(args: argparse.Namespace) -> int:

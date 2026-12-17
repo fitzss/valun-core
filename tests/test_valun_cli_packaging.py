@@ -353,3 +353,235 @@ def test_pyproject_declares_all_required_package_data() -> None:
     assert "enclave/valun_proof_viewer.html" in staged
     assert "enclave/nipopow_verifier.mjs" in staged
     assert "enclave/verify_attestation_browser.js" in staged
+    assert "valun_core/swarm_demo.py" in staged
+
+
+def test_m05_swarm_demo_packaged_in_wheel_and_invocable(tmp_path: pathlib.Path) -> None:
+    """M-05: valun_core.swarm_demo is pure stdlib, packaged in the wheel, and runs without examples/ or contracts/."""
+    import ast
+    import zipfile
+    from valun_core import swarm_demo
+
+    stdlib = set(sys.stdlib_module_names)
+    allowed = {"valun_core", "enclave"}
+    for rel in ("valun_core/swarm_demo.py", "examples/valun_swarm_demo.py"):
+        src = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        assert "C:\\tmp" not in src and "c:\\tmp" not in src.lower()
+        tree = ast.parse(src, filename=rel)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".")[0]
+                    assert top in stdlib or top in allowed, (rel, top)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                top = node.module.split(".")[0]
+                assert top in stdlib or top in allowed, (rel, top)
+
+    # Embedded WarrantySigned.scala matches contracts/WarrantySigned.scala (LF-normalized)
+    raw_scala = (REPO_ROOT / "contracts" / "WarrantySigned.scala").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(raw_scala).hexdigest() == swarm_demo.WARRANTY_SIGNED_SCALA_SHA256
+
+    # Build a real wheel from checkout, extract it, and confirm `valun demo swarm --help` works without examples/ or contracts/
+    wheel_dir = tmp_path / "wheels"
+    wheel_dir.mkdir()
+    build = subprocess.run(
+        [sys.executable, "-m", "pip", "wheel", "--no-build-isolation", "--no-deps", str(REPO_ROOT), "-w", str(wheel_dir)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert build.returncode == 0, build.stderr + build.stdout
+    wheels = list(wheel_dir.glob("valun_core-*.whl"))
+    assert len(wheels) == 1
+
+    extract_dir = tmp_path / "site"
+    extract_dir.mkdir()
+    with zipfile.ZipFile(wheels[0]) as zf:
+        names = set(zf.namelist())
+        assert "valun_core/swarm_demo.py" in names
+        assert "enclave/valun_proof_viewer.html" in names
+        assert not any(n.startswith("examples/") for n in names)
+        assert not any(n.startswith("contracts/") for n in names)
+        zf.extractall(extract_dir)
+
+    empty_cwd = tmp_path / "cwd"
+    empty_cwd.mkdir()
+    probe = "\n".join(
+        [
+            "import pathlib, sys",
+            f"sys.path.insert(0, {str(extract_dir)!r})",
+            "from valun_core import swarm_demo, valun_cli",
+            "assert 'site' in str(pathlib.Path(swarm_demo.__file__).resolve())",
+            "w = pathlib.Path.cwd() / 'w'",
+            "w.mkdir()",
+            "drv = swarm_demo._resolve_scala_driver(w)",
+            "assert drv.is_file()",
+            "with swarm_demo._resolve_enclave_assets() as assets:",
+            "    assert all(p.is_file() for p in assets)",
+            "try:",
+            "    valun_cli.main(['demo', 'swarm', '--help'])",
+            "except SystemExit as exc:",
+            "    assert exc.code == 0, exc.code",
+            "print('WHEEL_OK')",
+        ]
+    )
+    res = subprocess.run([sys.executable, "-I", "-c", probe], cwd=str(empty_cwd), capture_output=True, text=True, timeout=30)
+    assert res.returncode == 0 and "WHEEL_OK" in res.stdout, res.stderr + res.stdout
+
+
+def test_m06_swarm_demo_http_delivery_proof_uses_response_bytes() -> None:
+    """M-06: delivery proof and SHA-256 derive strictly from live HTTP 200 response bytes."""
+    from valun_core.swarm_demo import extract_http_delivery_proof
+    from valun_core.work_notes import PREDICATE_ARTIFACT, WorkNoteError, WorkNoteLedger, compute_artifact_sha256, compute_schema_hash
+
+    sch = compute_schema_hash("v1")
+    with pytest.raises(ValueError):
+        extract_http_delivery_proof(b"", schema_hash=sch)
+
+    expected_body = b"live-http-200-artifact-bytes"
+    tampered_body = b"wrong-http-200-artifact-bytes"
+    raw, digest, proof_ok = extract_http_delivery_proof(expected_body, schema_hash=sch)
+    assert raw == expected_body
+    assert digest == hashlib.sha256(expected_body).hexdigest()
+
+    _, _, proof_bad = extract_http_delivery_proof(tampered_body, schema_hash=sch)
+
+    ledger = WorkNoteLedger()
+    ledger.register_agent("Buyer", seed=b"m06-b")
+    ledger.register_agent("Seller", seed=b"m06-s")
+    note = ledger.issue_note(
+        issuer_id="Buyer",
+        payee_id="Seller",
+        face_sats=1_000,
+        predicate_type=PREDICATE_ARTIFACT,
+        predicate_terms={"expected_artifact_sha256": compute_artifact_sha256(expected_body), "expected_schema_hash": sch},
+        maturity_height=100_000,
+        maturity_ts=1_800_000_000,
+    )
+    with pytest.raises(WorkNoteError) as exc:
+        ledger.submit_delivery_proof(note.note_id, proof_bad)
+    assert exc.value.error_code == "E_DELIVERY_PROOF_INVALID"
+
+    delivered = ledger.submit_delivery_proof(note.note_id, proof_ok)
+    assert delivered.delivery_proof is not None
+    assert delivered.delivery_proof["artifact_sha256"] == digest
+
+
+def test_m07_spawned_proxy_deadline_and_malformed_ready_teardown(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """M-07: _SpawnedProxy never blocks past deadline on silent child and always terminates on malformed readiness."""
+    import threading
+    from valun_core import swarm_demo
+
+    class _FakeStream:
+        def __init__(self, line: str | None = None, block: bool = False) -> None:
+            self._line = line
+            self._block = block
+            self._ev = threading.Event()
+            self._read = False
+            self.closed = False
+
+        def readline(self) -> str:
+            if self._block:
+                self._ev.wait(timeout=5.0)
+                return ""
+            if not self._read and self._line is not None:
+                self._read = True
+                return self._line
+            return ""
+
+        def read(self) -> str:
+            return ""
+
+        def close(self) -> None:
+            self.closed = True
+            self._ev.set()
+
+    class _FakeProc:
+        def __init__(self, stdout: _FakeStream) -> None:
+            self.stdout = stdout
+            self.stderr = _FakeStream()
+            self.returncode: int | None = None
+            self.terminated = False
+            self.pid = 999_999
+
+        def poll(self) -> int | None:
+            return self.returncode
+
+        def send_signal(self, _sig: int) -> None:
+            self.terminated = True
+            self.returncode = -15
+
+        def terminate(self) -> None:
+            self.terminated = True
+            self.returncode = -15
+
+        def kill(self) -> None:
+            self.terminated = True
+            self.returncode = -9
+
+        def wait(self, timeout: float | None = None) -> int:
+            if self.returncode is None:
+                self.returncode = -9
+            return self.returncode
+
+    # 1. Silent blocking child must time out within deadline and be terminated
+    silent_proc = _FakeProc(_FakeStream(block=True))
+    monkeypatch.setattr(swarm_demo.subprocess, "Popen", lambda *a, **kw: silent_proc)
+    t0 = time.monotonic()
+    with pytest.raises(RuntimeError, match="timed out"):
+        swarm_demo._SpawnedProxy(tmp_path / "p.valun", tmp_path / "k", tmp_path / "db", ready_timeout_sec=0.25)
+    assert time.monotonic() - t0 < 2.5
+    assert silent_proc.terminated is True
+    assert silent_proc.stdout.closed is True
+
+    # 2. Malformed readiness JSON (`{}` or non-JSON) must raise RuntimeError and terminate child
+    for bad_line in ("{}\n", "not-json\n", '{"host":"127.0.0.1","port":0,"root_agent_pubkey":"aa"}\n'):
+        bad_proc = _FakeProc(_FakeStream(line=bad_line))
+        monkeypatch.setattr(swarm_demo.subprocess, "Popen", lambda *a, **kw: bad_proc)
+        with pytest.raises(RuntimeError, match="malformed"):
+            swarm_demo._SpawnedProxy(tmp_path / "p.valun", tmp_path / "k", tmp_path / "db", ready_timeout_sec=1.0)
+        assert bad_proc.terminated is True
+
+
+def test_m08_valun_gate_rejects_restricted_pytest_runs(monkeypatch) -> None:
+    """M-08: scripts/valun_gate.py check_pytest_full rejects restricted one-test/filtered runs."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("valun_gate_mod", str(REPO_ROOT / "scripts" / "valun_gate.py"))
+    assert spec is not None and spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "valun_gate_mod", gate)
+    spec.loader.exec_module(gate)
+
+    assert gate.MIN_FULL_PYTEST_PASSED >= 850
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    runner = gate.GateRunner(REPO_ROOT, quiet=True)
+    monkeypatch.setattr(runner, "run_cmd", lambda *a, **kw: (0, "1 passed in 0.10s\n", "", 0.1))
+
+    # 1. File/nodeid filter rejected
+    r1 = gate.check_pytest_full(runner, crypto_python=None, extra_args=["tests/test_valun_cli_packaging.py::test_verify_ascii_receipt"])
+    assert r1.ok is False and "restricted" in r1.summary
+
+    # 2. -k filter rejected
+    r2 = gate.check_pytest_full(runner, crypto_python=None, extra_args=["-k", "test_one"])
+    assert r2.ok is False and "restricted" in r2.summary
+
+    # 3. PYTEST_ADDOPTS filter rejected
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k test_one")
+    r3 = gate.check_pytest_full(runner, crypto_python=None, extra_args=[])
+    assert r3.ok is False and "PYTEST_ADDOPTS" in r3.summary
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+
+    # 4. Tiny passed count with clean args rejected
+    r4 = gate.check_pytest_full(runner, crypto_python=None, extra_args=[])
+    assert r4.ok is False and any("below required minimum" in e for e in r4.details["errors"])
+
+    # 5. Deselected tests rejected even when passed >= min_tests
+    monkeypatch.setattr(runner, "run_cmd", lambda *a, **kw: (0, "900 passed, 1 deselected in 5.00s\n", "", 5.0))
+    r5 = gate.check_pytest_full(runner, crypto_python=None, extra_args=[])
+    assert r5.ok is False and r5.details["deselected"] == 1
+
+    # 6. Full passing run >= 850 with 0 deselected succeeds
+    monkeypatch.setattr(runner, "run_cmd", lambda *a, **kw: (0, "920 passed in 10.00s\n", "", 10.0))
+    r6 = gate.check_pytest_full(runner, crypto_python=None, extra_args=[])
+    assert r6.ok is True and r6.details["passed"] == 920
