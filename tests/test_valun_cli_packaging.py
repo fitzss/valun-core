@@ -894,3 +894,93 @@ def test_l2_l3_l4_cockpit_ipv6_stop_asset_exception_and_taskkill_timeout(monkeyp
     assert len(observed_timeouts) == 2
     assert all(isinstance(to, (int, float)) and 0 < to <= 15.0 for to in observed_timeouts), observed_timeouts
 
+
+def test_r2_cross_lane_ipv6_proxy_cockpit_and_host_validation(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """Cross-lane R2 seam: ValunProxyHttpServer + CockpitBridgeServer IPv6 ::1 end-to-end, unstarted stop(), RFC 9110 Host bracket guard, and occupied --cockpit-port OSError teardown."""
+    import secrets
+    import threading
+    import urllib.request
+    from valun_core import cockpit_bridge, passport as P, runtime_proxy as RP
+    from valun_core.pq_hybrid_envelope import generate_hybrid_keypair
+    from valun_core.schnorr import KeyPair
+
+    # 1. RFC 9110 Host header: unbracketed IPv6 `::1:8080` (actually non-loopback 0:0:0:0:0:0:1:8080) must fail closed
+    assert RP._validate_host_header("[::1]:8080") is True
+    assert RP._validate_host_header("[::1]") is True
+    assert RP._validate_host_header("::1:8080") is False
+    assert RP._validate_host_header("::1") is False
+    assert RP._validate_host_header("127.0.0.1:0") is False
+    assert RP._validate_host_header("[::1]:0") is False
+
+    owner_kp = KeyPair.from_seed(b"r2-seam-owner")
+    seal_seed = secrets.token_bytes(96)
+    seal_kp = generate_hybrid_keypair(seed96=seal_seed)
+    seal_path = tmp_path / "seal.key"
+    seal_path.write_text(seal_seed.hex() + "\n", encoding="ascii")
+    pp = P.create_passport(owner_kp, unit="SATS")
+    pp_path = tmp_path / "seam.valun"
+    P.export_passport_file(pp, pp_path, seal_kp)
+    db_path = tmp_path / "seam.sqlite"
+
+    # 2. Unstarted ValunProxyHttpServer.stop() must never deadlock
+    with RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path) as rt:
+        unstarted_proxy = RP.ValunProxyHttpServer(rt, host="127.0.0.1", port=0)
+        done_ev = threading.Event()
+        t = threading.Thread(target=lambda: (unstarted_proxy.stop(), done_ev.set()), daemon=True)
+        t.start()
+        assert done_ev.wait(timeout=2.0), "ValunProxyHttpServer.stop() deadlocked before start_background()"
+
+    # 3. End-to-end IPv6 ValunProxyHttpServer <-> CockpitBridgeServer bridge
+    has_ipv6 = False
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe6:
+            probe6.bind(("::1", 0))
+            has_ipv6 = True
+    except OSError:
+        has_ipv6 = False
+
+    if has_ipv6:
+        with RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path) as rt6:
+            psrv6 = RP.ValunProxyHttpServer(rt6, host="[::1]", port=0)
+            assert psrv6.address_family == socket.AF_INET6
+            assert psrv6.url == f"http://[::1]:{psrv6.port}"
+            psrv6.start_background()
+            bsrv6 = cockpit_bridge.CockpitBridgeServer(host="::1", port=0, proxy_url=psrv6.url, state_db_path=db_path)
+            bsrv6.start_background()
+            try:
+                with urllib.request.urlopen(f"{bsrv6.url}/health", timeout=5) as resp:
+                    h_data = json.loads(resp.read().decode("utf-8"))
+                    assert h_data["ok"] is True and h_data["passport_id"] == pp.passport_id
+                rpc_body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}).encode("utf-8")
+                req = urllib.request.Request(
+                    f"{bsrv6.url}/mcp",
+                    data=rpc_body,
+                    method="POST",
+                    headers={"Content-Type": "application/json", "Content-Length": str(len(rpc_body))},
+                )
+                with urllib.request.urlopen(req, timeout=5) as m_resp:
+                    m_data = json.loads(m_resp.read().decode("utf-8"))
+                    assert len(m_data["result"]["tools"]) == 5
+            finally:
+                bsrv6.stop()
+                psrv6.stop()
+
+    # 4. Occupied --cockpit-port OSError in runtime_proxy.main returns exit 2 with E_BIND_FAILED and cleans up
+    def _boom_cockpit(**_kwargs: object) -> object:
+        raise OSError(98, "Address already in use")
+
+    monkeypatch.setattr(cockpit_bridge, "CockpitBridgeServer", _boom_cockpit)
+    rc = RP.main(
+        [
+            "--passport", str(pp_path),
+            "--seal-key", str(seal_path),
+            "--state-db", str(tmp_path / "seam_err.sqlite"),
+            "--host", "127.0.0.1",
+            "--port", "0",
+            "--cockpit",
+            "--cockpit-port", "0",
+        ]
+    )
+    assert rc == 2
+
+

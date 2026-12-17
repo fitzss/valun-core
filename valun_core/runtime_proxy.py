@@ -635,6 +635,16 @@ def _validate_origin_header(origin: str, *, allowed_origins: frozenset[str] = fr
     return _is_loopback_host(hostname)
 
 
+def _format_loopback_http_url(host: str, port: int) -> str:
+    """Format an `http://` loopback URL, preserving RFC 3986 brackets around IPv6 hosts."""
+    clean = str(host).strip()
+    if clean.startswith("[") and clean.endswith("]"):
+        clean = clean[1:-1]
+    if ":" in clean:
+        return f"http://[{clean}]:{int(port)}"
+    return f"http://{clean}:{int(port)}"
+
+
 def _validate_host_header(host_header: str) -> bool:
     """Verify an HTTP `Host` header targets loopback (blocks localhost DNS rebinding)."""
     raw = host_header.strip()
@@ -646,15 +656,22 @@ def _validate_host_header(host_header: str) -> bool:
             return False
         hostname = raw[1:end]
         rest = raw[end + 1 :]
-        if rest and (not rest.startswith(":") or not rest[1:].isdigit()):
-            return False
+        if rest:
+            if not rest.startswith(":") or not rest[1:].isascii() or not rest[1:].isdigit():
+                return False
+            if not (1 <= int(rest[1:], 10) <= 65535):
+                return False
         return _is_loopback_host(hostname)
     hostname, sep, port_str = raw.rpartition(":")
     if not sep:
         hostname = raw
     else:
-        if not port_str.isdigit():
+        if not port_str.isascii() or not port_str.isdigit():
             return False
+        if not (1 <= int(port_str, 10) <= 65535):
+            return False
+    if ":" in hostname:
+        return False
     return _is_loopback_host(hostname)
 
 
@@ -3023,14 +3040,18 @@ class ValunProxyHttpServer(ThreadingHTTPServer):
             )
         if admin_token is not None and (not isinstance(admin_token, str) or len(admin_token) < 16):
             raise PassportValidationError("admin_token must be at least 16 characters when set", error_code="E_INVALID_PARAMS")
+        bind_host = host.strip()
+        if bind_host.startswith("[") and bind_host.endswith("]"):
+            bind_host = bind_host[1:-1]
+        self.address_family = socket.AF_INET6 if ":" in bind_host else socket.AF_INET
         self.runtime = runtime
         self.admin_token = admin_token
         self.allowed_origins = frozenset(str(o).strip() for o in (allowed_origins or ()) if str(o).strip())
+        self._thread: threading.Thread | None = None
         super().__init__(
-            (host, port),
+            (bind_host, port),
             _make_http_handler(runtime, admin_token=admin_token, allowed_origins=self.allowed_origins),
         )
-        self._thread: threading.Thread | None = None
 
     @property
     def host(self) -> str:
@@ -3042,7 +3063,7 @@ class ValunProxyHttpServer(ThreadingHTTPServer):
 
     @property
     def url(self) -> str:
-        return f"http://{self.host}:{self.port}"
+        return _format_loopback_http_url(self.host, self.port)
 
     def start_background(self) -> None:
         if self._thread is not None:
@@ -3051,11 +3072,13 @@ class ValunProxyHttpServer(ThreadingHTTPServer):
         self._thread.start()
 
     def stop(self) -> None:
-        self.shutdown()
-        self.server_close()
-        if self._thread is not None:
-            self._thread.join(timeout=5.0)
+        thread = self._thread
+        if thread is not None:
+            if thread.is_alive():
+                self.shutdown()
+            thread.join(timeout=5.0)
             self._thread = None
+        self.server_close()
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         _, exc, _ = sys.exc_info()
@@ -3568,6 +3591,12 @@ def main(argv: list[str] | None = None) -> int:
                 except CockpitBridgeError as exc:
                     sys.stderr.write(
                         jcs_encode({"ok": False, "error_code": exc.error_code, "message": str(exc)}).decode("utf-8") + "\n"
+                    )
+                    sys.stderr.flush()
+                    return 2
+                except OSError as exc:
+                    sys.stderr.write(
+                        jcs_encode({"ok": False, "error_code": "E_BIND_FAILED", "message": str(exc)}).decode("utf-8") + "\n"
                     )
                     sys.stderr.flush()
                     return 2
