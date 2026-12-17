@@ -509,12 +509,16 @@ def build_synthetic_nipopow_fixture(
         if curr_hdr["parent_id_hex"] == prev_hdr["id_hex"]:
             continue
         links = interlinks_by_height[curr_idx]
-        # Locate highest level pointer in curr_hdr pointing directly to prev_hdr
-        matched_mu = -1
-        for mu in range(len(links) - 1, -1, -1):
-            if links[mu] == prev_hdr["id_hex"]:
-                matched_mu = mu
-                break
+        # Genesis (height 0) must use interlink level 0 to match Ergo NiPoPoW verifier semantics.
+        # Otherwise locate the highest level pointer in curr_hdr pointing directly to prev_hdr.
+        if prev_hdr["height"] == 0:
+            matched_mu = 0 if (links and links[0] == prev_hdr["id_hex"]) else -1
+        else:
+            matched_mu = -1
+            for mu in range(len(links) - 1, -1, -1):
+                if links[mu] == prev_hdr["id_hex"]:
+                    matched_mu = mu
+                    break
         if matched_mu < 0:
             raise RuntimeError(
                 f"KMZ spine invariant broken between height {prev_idx} and {curr_idx}"

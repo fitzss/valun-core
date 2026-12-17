@@ -152,6 +152,27 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+
+
+def _assert_no_json_surrogates(root: Any) -> None:
+    stack: list[Any] = [root]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, str):
+            if _SURROGATE_RE.search(cur) is not None:
+                raise PassportValidationError(
+                    "malformed JSON: lone UTF-16 surrogate not allowed",
+                    error_code="E_PARSE_ERROR",
+                )
+        elif isinstance(cur, dict):
+            for k, v in cur.items():
+                stack.append(k)
+                stack.append(v)
+        elif isinstance(cur, list):
+            stack.extend(cur)
+
+
 def strict_json_loads_bytes(raw: bytes, *, max_bytes: int = MAX_PASSPORT_PLAINTEXT_BYTES) -> Any:
     """Decode strict UTF-8 JSON with size ceiling, rejecting floats, NaN/Inf, and duplicate keys."""
     if not isinstance(raw, (bytes, bytearray)):
@@ -161,12 +182,13 @@ def strict_json_loads_bytes(raw: bytes, *, max_bytes: int = MAX_PASSPORT_PLAINTE
             f"payload length {len(raw)} exceeds ceiling {max_bytes}",
             error_code="E_REQUEST_TOO_LARGE",
         )
+    raw_bytes = bytes(raw)
     try:
-        text = bytes(raw).decode("utf-8")
+        text = raw_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise PassportValidationError("payload is not valid UTF-8", error_code="E_PARSE_ERROR") from exc
     try:
-        return json.loads(
+        obj = json.loads(
             text,
             parse_float=_reject_float,
             parse_constant=_reject_constant,
@@ -176,6 +198,9 @@ def strict_json_loads_bytes(raw: bytes, *, max_bytes: int = MAX_PASSPORT_PLAINTE
         raise
     except (json.JSONDecodeError, RecursionError, ValueError) as exc:
         raise PassportValidationError(f"malformed JSON: {exc}", error_code="E_PARSE_ERROR") from exc
+    if b"\\u" in raw_bytes or b"\\U" in raw_bytes:
+        _assert_no_json_surrogates(obj)
+    return obj
 
 
 def domain_digest(tag: str, obj: Any) -> bytes:
@@ -1536,6 +1561,20 @@ def get_fair_writer_lock(path: Path | str) -> FairFifoWriterLock:
         return lock
 
 
+@dataclass(frozen=True)
+class SealedCheckpoint:
+    """Durable record of the last confirmed and in-flight sealed passport file write."""
+
+    passport_id: str
+    persist_path: str
+    persisted_state_hash: str
+    pending_state_hash: str | None
+    persisted_policy_seq: int
+    persisted_state_seq: int
+    persisted_total_spent: int
+    updated_at: int
+
+
 class PassportStateStore:
     """Atomic SQLite WAL store enforcing monotonic anti-rollback state (zero secret keys stored)."""
 
@@ -1598,6 +1637,16 @@ class PassportStateStore:
                     payload_json TEXT NOT NULL,
                     created_at INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS passport_sealed_checkpoints (
+                    passport_id TEXT PRIMARY KEY,
+                    persist_path TEXT NOT NULL,
+                    persisted_state_hash TEXT NOT NULL,
+                    pending_state_hash TEXT,
+                    persisted_policy_seq INTEGER NOT NULL,
+                    persisted_state_seq INTEGER NOT NULL,
+                    persisted_total_spent INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
                 """
             )
         except BaseException:
@@ -1607,6 +1656,10 @@ class PassportStateStore:
     @property
     def writer_lock(self) -> FairFifoWriterLock:
         return self._writer_lock
+
+    @property
+    def connection(self) -> sqlite3.Connection:
+        return self._db
 
     def close(self) -> None:
         with self._lock:
@@ -1781,7 +1834,128 @@ class PassportStateStore:
             ),
         )
 
-    def mount_passport(self, passport: UnsealedPassport, *, now: int | None = None) -> HighWaterMark:
+    @staticmethod
+    def get_hwm_in_tx(db: sqlite3.Connection, passport_id: str) -> HighWaterMark | None:
+        row = db.execute(
+            """
+            SELECT passport_id, max_policy_seq, max_state_seq, max_total_spent,
+                   last_state_hash, local_frozen, updated_at
+            FROM passport_hwm WHERE passport_id = ?
+            """,
+            (passport_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return HighWaterMark(
+            passport_id=row[0],
+            max_policy_seq=int(row[1]),
+            max_state_seq=int(row[2]),
+            max_total_spent=int(row[3]),
+            last_state_hash=str(row[4]),
+            local_frozen=bool(row[5]),
+            updated_at=int(row[6]),
+        )
+
+    @staticmethod
+    def get_sealed_checkpoint_in_tx(db: sqlite3.Connection, passport_id: str) -> SealedCheckpoint | None:
+        row = db.execute(
+            """
+            SELECT passport_id, persist_path, persisted_state_hash, pending_state_hash,
+                   persisted_policy_seq, persisted_state_seq, persisted_total_spent, updated_at
+            FROM passport_sealed_checkpoints WHERE passport_id = ?
+            """,
+            (passport_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return SealedCheckpoint(
+            passport_id=str(row[0]),
+            persist_path=str(row[1]),
+            persisted_state_hash=str(row[2]),
+            pending_state_hash=str(row[3]) if row[3] is not None else None,
+            persisted_policy_seq=int(row[4]),
+            persisted_state_seq=int(row[5]),
+            persisted_total_spent=int(row[6]),
+            updated_at=int(row[7]),
+        )
+
+    def get_sealed_checkpoint(self, passport_id: str) -> SealedCheckpoint | None:
+        with self._lock:
+            return self.get_sealed_checkpoint_in_tx(self._db, passport_id)
+
+    def begin_sealed_checkpoint(
+        self,
+        passport_id: str,
+        persist_path: str,
+        pending_state_hash: str,
+        *,
+        now: int,
+    ) -> None:
+        """Record an in-flight atomic sealed passport write so crash recovery recognizes either hash."""
+        with self.transaction() as db:
+            db.execute(
+                """
+                INSERT INTO passport_sealed_checkpoints (
+                    passport_id, persist_path, persisted_state_hash, pending_state_hash,
+                    persisted_policy_seq, persisted_state_seq, persisted_total_spent, updated_at
+                ) VALUES (?, ?, '', ?, 0, 0, 0, ?)
+                ON CONFLICT(passport_id) DO UPDATE SET
+                    pending_state_hash = excluded.pending_state_hash,
+                    updated_at = excluded.updated_at
+                WHERE passport_sealed_checkpoints.persist_path = excluded.persist_path
+                """,
+                (passport_id, persist_path, pending_state_hash, int(now)),
+            )
+
+    @staticmethod
+    def confirm_sealed_checkpoint_in_tx(
+        db: sqlite3.Connection,
+        passport: UnsealedPassport,
+        persist_path: str,
+        *,
+        now: int,
+    ) -> None:
+        """Monotonically advance the confirmed sealed checkpoint after atomic file replacement."""
+        db.execute(
+            """
+            INSERT INTO passport_sealed_checkpoints (
+                passport_id, persist_path, persisted_state_hash, pending_state_hash,
+                persisted_policy_seq, persisted_state_seq, persisted_total_spent, updated_at
+            ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)
+            ON CONFLICT(passport_id) DO UPDATE SET
+                persist_path = excluded.persist_path,
+                persisted_state_hash = excluded.persisted_state_hash,
+                pending_state_hash = NULL,
+                persisted_policy_seq = excluded.persisted_policy_seq,
+                persisted_state_seq = excluded.persisted_state_seq,
+                persisted_total_spent = excluded.persisted_total_spent,
+                updated_at = excluded.updated_at
+            WHERE excluded.persisted_policy_seq >= passport_sealed_checkpoints.persisted_policy_seq
+              AND excluded.persisted_state_seq >= passport_sealed_checkpoints.persisted_state_seq
+              AND excluded.persisted_total_spent >= passport_sealed_checkpoints.persisted_total_spent
+            """,
+            (
+                passport.passport_id,
+                persist_path,
+                passport.state_hash,
+                passport.policy.policy_seq,
+                passport.state.state_seq,
+                passport.state.total_spent,
+                int(now),
+            ),
+        )
+
+    def confirm_sealed_checkpoint(self, passport: UnsealedPassport, persist_path: str, *, now: int) -> None:
+        with self.transaction() as db:
+            self.confirm_sealed_checkpoint_in_tx(db, passport, persist_path, now=now)
+
+    def mount_passport(
+        self,
+        passport: UnsealedPassport,
+        *,
+        now: int | None = None,
+        checkpoint_path: str | None = None,
+    ) -> HighWaterMark:
         """Verify and mount a passport snapshot atomically, rejecting rollbacks and forks."""
         passport.verify_integrity()
         ts = int(time.time()) if now is None else validate_u63(now, "now")
@@ -1805,6 +1979,8 @@ class PassportStateStore:
                     "total_spent": passport.state.total_spent,
                 },
             )
+            if checkpoint_path is not None:
+                self.confirm_sealed_checkpoint_in_tx(db, passport, checkpoint_path, now=ts)
         hwm = self.get_hwm(passport.passport_id)
         assert hwm is not None
         return hwm

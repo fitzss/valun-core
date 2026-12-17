@@ -37,6 +37,7 @@ import json
 import math
 import os
 import re
+import socket
 import struct
 import threading
 import time
@@ -147,6 +148,7 @@ _ASSET_ID_DOMAIN = b"valun/x402/asset/1:"
 _BOOK_DOMAIN_ID = _sk.blake2b256(b"valun/x402-netted/clearing-domain/2")
 _UINT_STR_RE = re.compile(r"^[1-9][0-9]*$")
 _HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
+_MAX_ERGO_LONG = (1 << 63) - 1
 _BITCOIN_MAINNET_BIP122 = "bip122:000000000019d6689c085ae165831e93"
 
 
@@ -177,7 +179,10 @@ def _loads_x402_object(raw: bytes) -> dict[str, Any]:
 
 def encode_x402_header(payload: Mapping[str, Any]) -> str:
     """Encode an x402 V2 header object as canonical standard base64 UTF-8 JSON."""
-    raw = _canonical_json_bytes(dict(payload))
+    try:
+        raw = _canonical_json_bytes(dict(payload))
+    except (UnicodeEncodeError, ValueError, TypeError) as exc:
+        raise X402Error(f"invalid x402 header payload: {exc}") from exc
     if len(raw) > _MAX_HEADER_BYTES:
         raise X402Error("x402 header exceeds maximum 64 KiB size")
     return base64.b64encode(raw).decode("ascii")
@@ -218,11 +223,19 @@ def normalize_request_url(url: str) -> str:
     """Canonicalize an HTTP(S) URL for strict quote binding (scheme/host lowercase, fragment stripped)."""
     if type(url) is not str or not url.strip():
         raise X402Error("empty request URL", error_reason="quote_url_mismatch")
-    parts = urllib.parse.urlsplit(url.strip())
+    stripped = url.strip()
+    try:
+        stripped.encode("utf-8")
+        parts = urllib.parse.urlsplit(stripped)
+    except (UnicodeEncodeError, ValueError) as exc:
+        raise X402Error(f"invalid request URL: {exc}", error_reason="quote_url_mismatch") from exc
     scheme = parts.scheme.lower()
     if scheme not in ("http", "https"):
         raise X402Error(f"unsupported URL scheme {scheme!r}", error_reason="quote_url_mismatch")
-    hostname = (parts.hostname or "").lower()
+    try:
+        hostname = (parts.hostname or "").lower()
+    except ValueError as exc:
+        raise X402Error(f"invalid URL host: {exc}", error_reason="quote_url_mismatch") from exc
     if not hostname:
         raise X402Error("URL missing host", error_reason="quote_url_mismatch")
     try:
@@ -233,7 +246,10 @@ def normalize_request_url(url: str) -> str:
     host_out = f"[{hostname}]" if ":" in hostname else hostname
     netloc = host_out if (port is None or port == default_port) else f"{host_out}:{port}"
     path = parts.path or "/"
-    return urllib.parse.urlunsplit((scheme, netloc, path, parts.query, ""))
+    try:
+        return urllib.parse.urlunsplit((scheme, netloc, path, parts.query, ""))
+    except ValueError as exc:
+        raise X402Error(f"invalid request URL: {exc}", error_reason="quote_url_mismatch") from exc
 
 
 def assert_x402_network_allowed(
@@ -335,30 +351,35 @@ def voucher_signing_message(
     credit_proof_b64: str | None = None,
 ) -> bytes:
     """Compute the canonical 32-byte BLAKE2b-256 digest binding a voucher to its exact HTTP quote & attachments."""
-    w_hash = hashlib.sha256((warranty_header or "").encode("ascii")).digest()
-    a_hash = hashlib.sha256((ap2_mandate or "").encode("ascii")).digest()
-    c_hash = hashlib.sha256((credit_proof_b64 or "").encode("ascii")).digest()
-    fields = (
-        str(voucher["version"]),
-        str(voucher["quoteId"]),
-        str(voucher["method"]).upper(),
-        normalize_request_url(str(voucher["url"])),
-        str(voucher["amount"]),
-        str(voucher["asset"]),
-        str(voucher["payTo"]),
-        str(voucher["payer"]).lower(),
-        str(voucher["nonce"]),
-        str(int(voucher["seq"])),
-        str(int(voucher["issuedAt"])),
-        str(int(voucher["expiresAt"])),
-        str(voucher["vaultId"]).lower(),
-        str(voucher["mandateId"]).lower(),
-        str(voucher["merchantId16"]).lower(),
-        str(voucher["receipt97Hex"]).lower(),
-    )
-    buf = bytearray(_VOUCHER_DOMAIN)
-    for item in fields:
-        buf.extend(_len_frame(item.encode("utf-8")))
+    try:
+        w_hash = hashlib.sha256((warranty_header or "").encode("ascii")).digest()
+        a_hash = hashlib.sha256((ap2_mandate or "").encode("ascii")).digest()
+        c_hash = hashlib.sha256((credit_proof_b64 or "").encode("ascii")).digest()
+        fields = (
+            str(voucher["version"]),
+            str(voucher["quoteId"]),
+            str(voucher["method"]).upper(),
+            normalize_request_url(str(voucher["url"])),
+            str(voucher["amount"]),
+            str(voucher["asset"]),
+            str(voucher["payTo"]),
+            str(voucher["payer"]).lower(),
+            str(voucher["nonce"]),
+            str(int(voucher["seq"])),
+            str(int(voucher["issuedAt"])),
+            str(int(voucher["expiresAt"])),
+            str(voucher["vaultId"]).lower(),
+            str(voucher["mandateId"]).lower(),
+            str(voucher["merchantId16"]).lower(),
+            str(voucher["receipt97Hex"]).lower(),
+        )
+        buf = bytearray(_VOUCHER_DOMAIN)
+        for item in fields:
+            buf.extend(_len_frame(item.encode("utf-8")))
+    except X402Error:
+        raise
+    except (UnicodeEncodeError, KeyError, ValueError, TypeError) as exc:
+        raise X402Error(f"invalid voucher field encoding: {exc}") from exc
     buf.extend(w_hash)
     buf.extend(a_hash)
     buf.extend(c_hash)
@@ -551,20 +572,38 @@ class MultilateralNettingBook:
         eff_asset = self.asset if asset is None else asset
         if eff_asset != self.asset:
             raise _clearing.ClearingError(f"mixed-asset clearing forbidden: {eff_asset!r} != {self.asset!r}")
-        if type(amount) is not int or amount <= 0:
-            raise _clearing.ClearingError("obligation amount must be a positive integer")
+        if type(amount) is not int or not (1 <= amount <= _MAX_ERGO_LONG):
+            raise _clearing.ClearingError(f"obligation amount must be an integer in [1, {_MAX_ERGO_LONG}]")
+        if maturity_ms is not None and (type(maturity_ms) is not int or not (0 <= maturity_ms <= _MAX_ERGO_LONG)):
+            raise _clearing.ClearingError(f"maturity_ms must be an integer in [0, {_MAX_ERGO_LONG}]")
+        if coverage_atoms is not None and (type(coverage_atoms) is not int or not (0 <= coverage_atoms <= _MAX_ERGO_LONG)):
+            raise _clearing.ClearingError(f"coverage_atoms must be an integer in [0, {_MAX_ERGO_LONG}]")
         signal_to_emit: dict[str, Any] | None = None
         with self._lock:
             d_id = self.resolve_party(debtor)
             c_id = self.resolve_party(creditor)
+            if not isinstance(d_id, str) or not d_id or not isinstance(c_id, str) or not c_id:
+                raise _clearing.ClearingError("debtor and creditor must be non-empty strings")
+            if not isinstance(voucher_id, str) or not voucher_id:
+                raise _clearing.ClearingError("voucher_id must be a non-empty string")
+            try:
+                d_id.encode("utf-8")
+                c_id.encode("utf-8")
+                voucher_id.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise _clearing.ClearingError(f"invalid UTF-8 string in obligation: {exc}") from exc
             if d_id == c_id:
                 raise _clearing.ClearingError("self-owed obligations are forbidden")
             if voucher_id in self._seen_vouchers:
                 raise _clearing.ClearingError(f"duplicate voucher_id {voucher_id!r}")
-            reg_seq = next(self._seq_counter)
             ts_now = float(self._clock_fn()) if now is None else float(now)
-            mat = int(ts_now * 1000) + 86_400_000 if maturity_ms is None else int(maturity_ms)
-            cov = amount if coverage_atoms is None else int(coverage_atoms)
+            if not math.isfinite(ts_now):
+                raise _clearing.ClearingError("timestamp must be finite")
+            mat = int(ts_now * 1000) + 86_400_000 if maturity_ms is None else maturity_ms
+            if not (0 <= mat <= _MAX_ERGO_LONG):
+                raise _clearing.ClearingError(f"maturity_ms must be an integer in [0, {_MAX_ERGO_LONG}]")
+            cov = amount if coverage_atoms is None else coverage_atoms
+            reg_seq = next(self._seq_counter)
             rec = NettedObligationRecord(
                 voucher_id=voucher_id,
                 debtor=d_id,
@@ -1973,7 +2012,10 @@ class X402NettedServer:
     ) -> tuple[int, dict[str, str], bytes]:
         """Dispatch an HTTP request (used by both `http.server` and WSGI adapters)."""
         meth = method.upper()
-        path = urllib.parse.urlsplit(url).path or "/"
+        try:
+            path = urllib.parse.urlsplit(url).path or "/"
+        except ValueError as exc:
+            return self._error_http_reply("quote_url_mismatch", f"invalid request URL: {exc}", 400)
         lower_hdrs = {k.lower(): v for k, v in headers.items()}
 
         if path in ("/verify", "/settle"):
@@ -2098,40 +2140,70 @@ class X402NettedServer:
             def log_message(self, fmt: str, *args: Any) -> None:
                 return
 
-            def _send_reply(self, status: int, resp_hdrs: Mapping[str, str], resp_body: bytes) -> None:
-                self.send_response(status)
-                for hk, hv in resp_hdrs.items():
-                    if hk.lower() != "content-length":
-                        self.send_header(hk, hv)
-                self.send_header("Content-Length", str(len(resp_body)))
-                self.send_header("Connection", "close")
-                self.end_headers()
-                self.wfile.write(resp_body)
+            def _send_reply(
+                self, status: int, resp_hdrs: Mapping[str, str], resp_body: bytes, *, linger: bool = False
+            ) -> None:
                 self.close_connection = True
+                try:
+                    self.send_response(status)
+                    for hk, hv in resp_hdrs.items():
+                        if hk.lower() not in ("content-length", "connection"):
+                            self.send_header(hk, hv)
+                    self.send_header("Content-Length", str(len(resp_body)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(resp_body)
+                    self.wfile.flush()
+                except OSError:
+                    return
+                if linger:
+                    try:
+                        self.connection.shutdown(socket.SHUT_WR)
+                        self.connection.settimeout(0.1)
+                        drained = 0
+                        while drained < 262_144:
+                            chunk = self.connection.recv(16384)
+                            if not chunk:
+                                break
+                            drained += len(chunk)
+                    except OSError:
+                        pass
+
+            def finish(self) -> None:
+                try:
+                    super().finish()
+                except OSError:
+                    pass
 
             def _dispatch(self, method: str) -> None:
+                for uniq_h in ("Host", "Origin", "Content-Length", "Transfer-Encoding", "Authorization", HEADER_PAYMENT_SIGNATURE, HEADER_VALUN_WARRANTY):
+                    if len(self.headers.get_all(uniq_h) or []) > 1:
+                        self._send_reply(*parent._error_http_reply("invalid_request", f"duplicate {uniq_h} header", 400), linger=True)
+                        return
                 if self.headers.get_all("Transfer-Encoding"):
-                    self._send_reply(*parent._error_http_reply("invalid_request", "Transfer-Encoding is not supported", 400))
+                    self._send_reply(*parent._error_http_reply("invalid_request", "Transfer-Encoding is not supported", 400), linger=True)
                     return
                 cl_vals = self.headers.get_all("Content-Length") or []
-                if len(cl_vals) > 1:
-                    self._send_reply(*parent._error_http_reply("invalid_request", "duplicate Content-Length header", 400))
-                    return
                 cl = 0
                 if cl_vals:
                     cl_s = cl_vals[0].strip()
-                    if not cl_s.isascii() or not cl_s.isdigit():
-                        self._send_reply(*parent._error_http_reply("invalid_request", "invalid Content-Length header", 400))
+                    if not cl_s or len(cl_s) > 20 or not cl_s.isascii() or not cl_s.isdigit():
+                        self._send_reply(*parent._error_http_reply("invalid_request", "invalid Content-Length header", 400), linger=True)
                         return
                     cl = int(cl_s, 10)
                     if cl > parent.max_body_bytes:
                         self._send_reply(
                             *parent._error_http_reply(
                                 "payload_too_large", f"request body {cl} exceeds limit {parent.max_body_bytes}", 413
-                            )
+                            ),
+                            linger=True,
                         )
                         return
-                body = self.rfile.read(cl) if cl > 0 else b""
+                try:
+                    body = self.rfile.read(cl) if cl > 0 else b""
+                except OSError:
+                    self.close_connection = True
+                    return
                 srv_host = _format_host_for_url(str(self.server.server_address[0]))
                 host = self.headers.get("Host") or f"{srv_host}:{self.server.server_address[1]}"
                 url = f"{parent.scheme_for_url}://{host}{self.path}"

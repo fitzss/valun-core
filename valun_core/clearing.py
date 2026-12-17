@@ -41,6 +41,14 @@ class ClearingError(ValueError):
     """Raised when a clearing book, proposal, consent, or dishonor record violates V07 rules."""
 
 
+def _check_clearing_u63(value: int, *, allow_zero: bool = True, name: str = "amount") -> int:
+    """Validate safe Ergo Long range `[0|1, 2^63-1]`, raising `ClearingError` (a `ValueError` subclass)."""
+    try:
+        return check_atomic_u64(value, allow_zero=allow_zero, name=name)
+    except ValueError as exc:
+        raise ClearingError(str(exc)) from exc
+
+
 class EnforcementClass(str, Enum):
     ERG_COVENANT = "ERG_COVENANT"
     USE_COVENANT = "USE_COVENANT"
@@ -78,12 +86,12 @@ class ClearingEdge:
             raise ClearingError("issuer and holder identifiers must be non-empty")
         if self.issuer == self.holder:
             raise ClearingError("self-owed obligations (issuer == holder) are forbidden in clearing")
-        check_atomic_u64(self.face_atoms, allow_zero=False, name="face_atoms")
-        check_atomic_u64(self.coverage_atoms, allow_zero=True, name="coverage_atoms")
+        _check_clearing_u63(self.face_atoms, allow_zero=False, name="face_atoms")
+        _check_clearing_u63(self.coverage_atoms, allow_zero=True, name="coverage_atoms")
         if self.coverage_atoms > self.face_atoms:
             raise ClearingError("coverage_atoms cannot exceed face_atoms")
-        check_atomic_u64(self.maturity_ms, allow_zero=True, name="maturity_ms")
-        check_atomic_u64(self.registry_seq, allow_zero=True, name="registry_seq")
+        _check_clearing_u63(self.maturity_ms, allow_zero=True, name="maturity_ms")
+        _check_clearing_u63(self.registry_seq, allow_zero=True, name="registry_seq")
 
     @property
     def canonical_key(self) -> tuple[int, int, bytes, bytes]:
@@ -569,8 +577,8 @@ class ResidualObligation:
             raise ClearingError("asset_id must be 32 bytes")
         if self.debtor == self.creditor:
             raise ClearingError("residual obligation cannot be self-owed")
-        check_atomic_u64(self.face_atoms, allow_zero=False, name="face_atoms")
-        check_atomic_u64(self.coverage_atoms, allow_zero=True, name="coverage_atoms")
+        _check_clearing_u63(self.face_atoms, allow_zero=False, name="face_atoms")
+        _check_clearing_u63(self.coverage_atoms, allow_zero=True, name="coverage_atoms")
         if self.coverage_atoms > self.face_atoms:
             raise ClearingError("coverage_atoms cannot exceed face_atoms")
 
@@ -772,7 +780,7 @@ class NovationConsent:
         validate_pubkey(self.signer)
         if len(self.accepted_replacement_root) != 32 or len(self.accepted_collateral_root) != 32:
             raise ClearingError("replacement and collateral roots must be 32 bytes")
-        check_atomic_u64(self.expiry_ms, allow_zero=True, name="expiry_ms")
+        _check_clearing_u63(self.expiry_ms, allow_zero=True, name="expiry_ms")
 
     def signing_digest(self) -> bytes:
         return domain_hash_cbor(
@@ -895,6 +903,7 @@ def build_clearing_proposal(
     """Build a canonical deterministic clearing proposal separating cycle cancellation from opt-in novation."""
     if len(domain_id) != 32 or len(epoch_id) != 32:
         raise ClearingError("domain_id and epoch_id must be 32 bytes")
+    _check_clearing_u63(consent_deadline_ms, allow_zero=True, name="consent_deadline_ms")
     ordered = canonical_sort_edges(edges)
     if not ordered:
         raise ClearingError("cannot build clearing proposal from empty edge set")

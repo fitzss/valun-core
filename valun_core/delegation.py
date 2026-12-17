@@ -523,11 +523,77 @@ def _commitment_from_tag(domain_id: int, tag: bytes) -> Commitment:
         ctr += 1
 
 
+_WARRANT_JOURNAL_DDL: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS warrant_mint_nonces (
+        domain_id INTEGER NOT NULL,
+        nonce_hex TEXT NOT NULL,
+        warrant_id TEXT NOT NULL,
+        recorded_at INTEGER NOT NULL,
+        PRIMARY KEY (domain_id, nonce_hex)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS warrant_spend_receipts (
+        domain_id INTEGER NOT NULL,
+        agent_pubkey TEXT NOT NULL,
+        mandate_id_hex TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        amount_nanoerg INTEGER NOT NULL,
+        merchant_id_hex TEXT NOT NULL,
+        signature_hex TEXT NOT NULL,
+        recorded_at INTEGER NOT NULL,
+        PRIMARY KEY (domain_id, agent_pubkey, mandate_id_hex, seq)
+    )
+    """,
+)
+
+_FROST_OBSERVE_DDL: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS nonces (
+        id BLOB PRIMARY KEY,
+        sid BLOB UNIQUE,
+        state TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS consumed_x_coords (
+        domain_id INTEGER NOT NULL,
+        x BLOB NOT NULL,
+        PRIMARY KEY (domain_id, x)
+    )
+    """,
+)
+
+
 class WarrantNonceJournal:
     """Per-`domain_id` SQLite WAL anti-replay journal wrapping `frost_threshold.NonceJournal`."""
 
-    def __init__(self, path: Path | str) -> None:
+    def __init__(
+        self,
+        path: Path | str,
+        *,
+        _shared_db: sqlite3.Connection | None = None,
+        _shared_lock: Any | None = None,
+    ) -> None:
         self.path = str(path)
+        if _shared_db is not None:
+            self._owns_db = False
+            self._lock = _shared_lock if _shared_lock is not None else get_fair_writer_lock(self.path)
+            self._db = _shared_db
+            self._frost: NonceJournal | None = None
+            with self._lock:
+                existing_tables = {
+                    str(r[0])
+                    for r in self._db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+                }
+                needed = {"warrant_mint_nonces", "warrant_spend_receipts", "nonces", "consumed_x_coords"}
+                if not needed.issubset(existing_tables):
+                    for stmt in (*_FROST_OBSERVE_DDL, *_WARRANT_JOURNAL_DDL):
+                        self._db.execute(stmt)
+            return
+
+        self._owns_db = True
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = get_fair_writer_lock(self.path)
@@ -540,42 +606,48 @@ class WarrantNonceJournal:
                 raise DelegationError(f"SQLite WAL unavailable for WarrantNonceJournal ({mode!r})")
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.execute("PRAGMA busy_timeout=30000")
-            self._db.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS warrant_mint_nonces (
-                    domain_id INTEGER NOT NULL,
-                    nonce_hex TEXT NOT NULL,
-                    warrant_id TEXT NOT NULL,
-                    recorded_at INTEGER NOT NULL,
-                    PRIMARY KEY (domain_id, nonce_hex)
-                );
-                CREATE TABLE IF NOT EXISTS warrant_spend_receipts (
-                    domain_id INTEGER NOT NULL,
-                    agent_pubkey TEXT NOT NULL,
-                    mandate_id_hex TEXT NOT NULL,
-                    seq INTEGER NOT NULL,
-                    amount_nanoerg INTEGER NOT NULL,
-                    merchant_id_hex TEXT NOT NULL,
-                    signature_hex TEXT NOT NULL,
-                    recorded_at INTEGER NOT NULL,
-                    PRIMARY KEY (domain_id, agent_pubkey, mandate_id_hex, seq)
-                );
-                """
-            )
+            for stmt in _WARRANT_JOURNAL_DDL:
+                self._db.execute(stmt)
         except BaseException:
             self.close()
             raise
 
+    @classmethod
+    def attach_connection(
+        cls,
+        db: sqlite3.Connection,
+        *,
+        lock: Any | None = None,
+        path: Path | str = ":shared:",
+    ) -> WarrantNonceJournal:
+        """Attach journal tables to an existing `sqlite3.Connection` for single-transaction atomicity."""
+        return cls(path, _shared_db=db, _shared_lock=lock)
+
+    def shares_connection(self, db: sqlite3.Connection) -> bool:
+        """Return True when `db` is the exact SQLite connection backing this journal."""
+        return db is self._db
+
     @property
     def frost_journal(self) -> NonceJournal:
+        if self._frost is None:
+            if self.path in (":memory:", ":shared:"):
+                raise DelegationError("shared WarrantNonceJournal has no standalone NonceJournal handle")
+            self._frost = NonceJournal(self.path)
         return self._frost
 
     def close(self) -> None:
+        if not self._owns_db:
+            with self._lock:
+                if self._frost is not None:
+                    self._frost.close()
+                    self._frost = None
+            return
         with self._lock:
             try:
                 self._db.close()
             finally:
-                self._frost.close()
+                if self._frost is not None:
+                    self._frost.close()
 
     def __enter__(self) -> WarrantNonceJournal:
         return self
@@ -583,12 +655,51 @@ class WarrantNonceJournal:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
+    def seed_mint_nonce_in_tx(
+        self,
+        db: sqlite3.Connection,
+        domain_id: int,
+        nonce_hex: str,
+        warrant_id: str,
+        *,
+        now: int = 0,
+    ) -> None:
+        """Idempotently seed a committed snapshot nonce inside an active SQLite transaction."""
+        did = _validate_domain_id(domain_id)
+        nhex = validate_hex(nonce_hex, 32, "nonce")
+        wid = _validate_non_sentinel_id(warrant_id, "warrant_id")
+        row = db.execute(
+            "SELECT 1 FROM warrant_mint_nonces WHERE domain_id = ? AND nonce_hex = ?",
+            (did, nhex),
+        ).fetchone()
+        if row is not None:
+            return
+        comm = _commitment_from_tag(did, b"mint:" + bytes.fromhex(nhex))
+        db.execute("INSERT OR IGNORE INTO nonces VALUES (?, ?, ?)", (comm.nonce_id, None, "OBSERVED"))
+        db.executemany(
+            "INSERT OR IGNORE INTO consumed_x_coords VALUES (?, ?)",
+            [(comm.id, comm.hiding[1:]), (comm.id, comm.binding[1:])],
+        )
+        db.execute(
+            "INSERT OR IGNORE INTO warrant_mint_nonces VALUES (?, ?, ?, ?)",
+            (did, nhex, wid, int(now)),
+        )
+
     def seed_mint_nonce(self, domain_id: int, nonce_hex: str, warrant_id: str, *, now: int = 0) -> None:
         """Idempotently seed a previously committed snapshot nonce (never raises on already-present)."""
         did = _validate_domain_id(domain_id)
         nhex = validate_hex(nonce_hex, 32, "nonce")
         wid = _validate_non_sentinel_id(warrant_id, "warrant_id")
         with self._lock:
+            if not self._owns_db:
+                self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    self.seed_mint_nonce_in_tx(self._db, did, nhex, wid, now=now)
+                    self._db.execute("COMMIT")
+                except BaseException:
+                    self._db.execute("ROLLBACK")
+                    raise
+                return
             row = self._db.execute(
                 "SELECT 1 FROM warrant_mint_nonces WHERE domain_id = ? AND nonce_hex = ?",
                 (did, nhex),
@@ -597,6 +708,7 @@ class WarrantNonceJournal:
                 return
             comm = _commitment_from_tag(did, b"mint:" + bytes.fromhex(nhex))
             try:
+                assert self._frost is not None
                 self._frost.observe(comm)
             except NonceReuse:
                 pass
@@ -605,14 +717,80 @@ class WarrantNonceJournal:
                 (did, nhex, wid, int(now)),
             )
 
-    def record_mint_nonce(self, domain_id: int, nonce_hex: str, warrant_id: str, *, now: int | None = None) -> None:
+    def record_mint_nonce_in_tx(
+        self,
+        db: sqlite3.Connection,
+        domain_id: int,
+        nonce_hex: str,
+        warrant_id: str,
+        *,
+        now: int | None = None,
+    ) -> None:
+        """Atomically record `(domain_id, nonce)` inside a caller-owned SQLite transaction."""
+        did = _validate_domain_id(domain_id)
+        nhex = validate_hex(nonce_hex, 32, "nonce")
+        wid = _validate_non_sentinel_id(warrant_id, "warrant_id")
+        ts = int(time.time()) if now is None else int(now)
+        comm = _commitment_from_tag(did, b"mint:" + bytes.fromhex(nhex))
+        db.execute("SAVEPOINT valun_warrant_mint_nonce")
+        try:
+            existing = db.execute(
+                "SELECT warrant_id FROM warrant_mint_nonces WHERE domain_id = ? AND nonce_hex = ?",
+                (did, nhex),
+            ).fetchone()
+            if existing is not None:
+                raise WarrantNonceReplayError(
+                    f"replayed sub-warrant mint nonce in domain_id={did} (prior warrant {existing[0]})"
+                )
+            try:
+                db.execute("INSERT INTO nonces VALUES (?, ?, ?)", (comm.nonce_id, None, "OBSERVED"))
+                db.executemany(
+                    "INSERT INTO consumed_x_coords VALUES (?, ?)",
+                    [(comm.id, comm.hiding[1:]), (comm.id, comm.binding[1:])],
+                )
+            except sqlite3.IntegrityError as exc:
+                raise WarrantNonceReplayError(
+                    f"FROST NonceJournal rejected replayed commitment in domain_id={did}"
+                ) from exc
+            db.execute(
+                "INSERT INTO warrant_mint_nonces VALUES (?, ?, ?, ?)",
+                (did, nhex, wid, ts),
+            )
+        except BaseException:
+            db.execute("ROLLBACK TO SAVEPOINT valun_warrant_mint_nonce")
+            db.execute("RELEASE SAVEPOINT valun_warrant_mint_nonce")
+            raise
+        else:
+            db.execute("RELEASE SAVEPOINT valun_warrant_mint_nonce")
+
+    def record_mint_nonce(
+        self,
+        domain_id: int,
+        nonce_hex: str,
+        warrant_id: str,
+        *,
+        now: int | None = None,
+        db: sqlite3.Connection | None = None,
+    ) -> None:
         """Atomically record `(domain_id, nonce)` or raise `WarrantNonceReplayError`."""
+        if db is not None and self.shares_connection(db):
+            self.record_mint_nonce_in_tx(db, domain_id, nonce_hex, warrant_id, now=now)
+            return
         did = _validate_domain_id(domain_id)
         nhex = validate_hex(nonce_hex, 32, "nonce")
         wid = _validate_non_sentinel_id(warrant_id, "warrant_id")
         ts = int(time.time()) if now is None else int(now)
         comm = _commitment_from_tag(did, b"mint:" + bytes.fromhex(nhex))
         with self._lock:
+            if not self._owns_db:
+                self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    self.record_mint_nonce_in_tx(self._db, did, nhex, wid, now=ts)
+                    self._db.execute("COMMIT")
+                except BaseException:
+                    self._db.execute("ROLLBACK")
+                    raise
+                return
             existing = self._db.execute(
                 "SELECT warrant_id FROM warrant_mint_nonces WHERE domain_id = ? AND nonce_hex = ?",
                 (did, nhex),
@@ -622,6 +800,7 @@ class WarrantNonceJournal:
                     f"replayed sub-warrant mint nonce in domain_id={did} (prior warrant {existing[0]})"
                 )
             try:
+                assert self._frost is not None
                 self._frost.observe(comm)
             except NonceReuse as exc:
                 raise WarrantNonceReplayError(
@@ -1218,6 +1397,7 @@ def register_subwarrant_mint(
     now: int | None = None,
     nonce_journal: WarrantNonceJournal | None = None,
     heartbeat_lease_sec: int | None = None,
+    db: sqlite3.Connection | None = None,
 ) -> SubWarrantRecord:
     """Verify, anti-replay check, and atomically reserve budget for a minted `SubWarrant`."""
     ts = int(time.time()) if now is None else validate_u63(now, "now")
@@ -1262,7 +1442,7 @@ def register_subwarrant_mint(
             )
 
     if nonce_journal is not None:
-        nonce_journal.record_mint_nonce(warrant.domain_id, warrant.nonce, warrant.warrant_id, now=ts)
+        nonce_journal.record_mint_nonce(warrant.domain_id, warrant.nonce, warrant.warrant_id, now=ts, db=db)
 
     if parent_rec is None:
         state.reserved += warrant.cap

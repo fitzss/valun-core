@@ -15,7 +15,9 @@ import {
   serializeHeaderWithoutPow,
   toHex,
   verifyAutolykos2Header,
+  verifyNipopowAndL1BootAnchor,
 } from "../enclave/nipopow_verifier.mjs";
+import { buildStateReceiptMessage } from "../enclave/verify_attestation_browser.js";
 
 globalThis.crypto ??= webcrypto;
 
@@ -782,4 +784,146 @@ test("V10. M-04: missing or invalid trust policy marks unexecuted gates NOT_RUN 
   } finally {
     cleanup();
   }
+});
+
+test("V11. C5-03 & C5-06: malformed/NaN policy thresholds fail closed with E_POLICY_INVALID (zero false greens)", async () => {
+  const V = await VIEWER_PROMISE;
+  for (const badTier of ["tier-0", "0_strict", Number.NaN, {}, ["0"], -1, 0, 0.5, false, null]) {
+    await assert.rejects(
+      () => V.verifyErc8004ProofBundle(FIXTURES.show1Url, { ...FIXTURES.policyPre, requiredMaxTier: badTier }),
+      (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_POLICY_INVALID",
+      `requiredMaxTier=${String(badTier)} must reject with E_POLICY_INVALID`,
+    );
+  }
+  for (const badCycles of ["100_cycles", "twenty", Number.NaN, {}, ["100"], -5, 15.5, true, null]) {
+    await assert.rejects(
+      () => V.verifyErc8004ProofBundle(FIXTURES.show1Url, { ...FIXTURES.policyPre, requiredMinCleanCycles: badCycles }),
+      (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_POLICY_INVALID",
+      `requiredMinCleanCycles=${String(badCycles)} must reject with E_POLICY_INVALID`,
+    );
+  }
+  for (const badSkew of ["60", -10, Number.NaN, Number.POSITIVE_INFINITY, {}, null]) {
+    await assert.rejects(
+      () => V.verifyErc8004ProofBundle(FIXTURES.show1Url, { ...FIXTURES.policyPre, clockSkewSec: badSkew }),
+      (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_POLICY_INVALID",
+      `clockSkewSec=${String(badSkew)} must reject with E_POLICY_INVALID`,
+    );
+  }
+  for (const badSlash of ["1", Number.NaN, -1, {}]) {
+    await assert.rejects(
+      () => V.verifyErc8004ProofBundle(FIXTURES.show1Url, { ...FIXTURES.policyPre, expectedActiveSlashCount: badSlash }),
+      (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_POLICY_INVALID",
+      `expectedActiveSlashCount=${String(badSlash)} must reject with E_POLICY_INVALID`,
+    );
+  }
+});
+
+test("V12. C5-01/02/04/05/07: NiPoPoW genesis level 0, iterative depth-bounded JCS, wrapped fromHex, strict BigInt, null-safe L1 receipt", async () => {
+  const V = await VIEWER_PROMISE;
+
+  // C5-01: Python seed=20261217 fixture emits level 0 for genesis jump and verifies cleanly in JS.
+  const c501Json = cp.execFileSync(
+    process.env.PYTHON || "python",
+    [
+      "-c",
+      `import json
+from valun_core import nipopow_builder as nb
+from valun_core.schnorr import KeyPair
+bk = KeyPair.from_seed(b"c501-node-bank")
+ek = KeyPair.from_seed(b"c501-node-eph")
+fx = nb.build_synthetic_nipopow_fixture(chain_length=32, m=5, k=5, anchor_offset_from_tip=2,
+    vault_nft_id_hex="df"*32, bank_hot_pubkey_hex=bk.pubkey.hex(), vault_r8_hex="6f"*32,
+    ephemeral_pubkey_hex=ek.pubkey.hex(), seed=20261217)
+print(json.dumps(fx))`,
+    ],
+    { cwd: REPO_ROOT, encoding: "utf8" },
+  );
+  const c501 = JSON.parse(c501Json);
+  for (const ip of c501.proof.interlink_proofs) {
+    if (ip.to_height === 0) assert.equal(ip.level, 0);
+  }
+  const npRes = verifyNipopowAndL1BootAnchor(
+    { schema: c501.schema, mode: "l1_autolykos2_nipopow", live_l1_chain_backed: true, proof: c501.proof },
+    {
+      ...c501.policy,
+      expected_ergo_tree_hash: FIXTURES.policyPre.nipopowPolicy.expected_ergo_tree_hash,
+      max_target_nbits_hex: c501.proof.prefix[0].nbits_hex,
+      allow_synthetic_bundle: false,
+    },
+  );
+  assert.equal(npRes.anchor_height, c501.proof.anchor_proof.anchor_height);
+
+  // C5-02: depth-7500 nested object fails closed with Erc8004ProofVerificationError (no RangeError).
+  let deep = 1;
+  for (let i = 0; i < 7500; i++) deep = { a: deep };
+  assert.throws(
+    () => V.jcsStringify(deep),
+    (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_BUNDLE_FORMAT",
+  );
+  const deepBundle = clone(FIXTURES.show1Bundle);
+  deepBundle.proofCore.deepPad = deep;
+  await assert.rejects(
+    () => V.verifyErc8004ProofBundle(deepBundle, FIXTURES.policyPre),
+    (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_BUNDLE_FORMAT",
+  );
+
+  // C5-04: malformed hex in policy throws Erc8004ProofVerificationError (never NipopowVerificationError).
+  await assert.rejects(
+    () => V.verifyErc8004ProofBundle(FIXTURES.show1Url, { ...FIXTURES.policyPre, expectedBureauPubkeyHex: "not-hex" }),
+    (err) => err instanceof V.Erc8004ProofVerificationError && err.name === "Erc8004ProofVerificationError",
+  );
+  await assert.rejects(
+    () => V.verifyErc8004ProofBundle(FIXTURES.show1Url, { ...FIXTURES.policyPre, expectedBankPubkeyHex: "zz" }),
+    (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_POLICY_INVALID",
+  );
+
+  // C5-05: non-integer payoutCapNanoerg / expiryHeight throws Erc8004ProofVerificationError (no SyntaxError/TypeError).
+  for (const badVal of ["not-an-integer", {}, [], true, null, 1.5, "-10", "01", ""]) {
+    const w = clone(FIXTURES.show1Bundle.proofCore.warrantyDescriptor);
+    w.payoutCapNanoerg = badVal;
+    assert.throws(
+      () =>
+        V.verifyWarrantyDescriptorJs(w, {
+          expectedFrostQuorumPubkeyHex: FIXTURES.policyPre.expectedFrostQuorumPubkeyHex,
+          expectedVaultNftIdHex: FIXTURES.policyPre.nipopowPolicy.expected_vault_nft_id,
+          currentHeight: FIXTURES.policyPre.currentHeight,
+        }),
+      (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_WARRANTY",
+    );
+  }
+
+  // C5-07: null optional l1_vault_nft_id in validly signed state_receipt/2 throws Erc8004ProofVerificationError (no TypeError).
+  const nullSrDraft = clone(FIXTURES.show1Bundle);
+  const srU = { ...nullSrDraft.proofCore.teeAttestation.state_receipt };
+  delete srU.signature_hex;
+  srU.l1_vault_nft_id = null;
+  const srMsgHex = toHex(buildStateReceiptMessage(srU));
+  nullSrDraft.proofCore.teeAttestation.state_receipt = srU;
+  const nullSrBundle = JSON.parse(
+    cp.execFileSync(
+      process.env.PYTHON || "python",
+      [
+        "-c",
+        `import json, sys
+from valun_core import erc8004_accountability as E8
+from valun_core.schnorr import KeyPair, schnorr_sign
+payload = json.loads(sys.stdin.read())
+b = payload["bundle"]
+bank_kp = KeyPair.from_seed(b"node-parity-bank-kp")
+eph_kp = KeyPair.from_seed(b"node-parity-eph-kp")
+b["proofCore"]["teeAttestation"]["state_receipt"]["signature_hex"] = schnorr_sign(
+    bytes.fromhex(payload["srMsgHex"]), eph_kp.secret_bytes, eph_kp.pubkey
+).hex()
+ev = E8.compute_evidence_hash(b["proofCore"])
+b["evidenceHash"] = ev
+b["accountabilitySigHex"] = schnorr_sign(E8.accountability_signing_digest(ev), bank_kp.secret_bytes, bank_kp.pubkey).hex()
+print(json.dumps(b))`,
+      ],
+      { cwd: REPO_ROOT, encoding: "utf8", input: JSON.stringify({ bundle: nullSrDraft, srMsgHex }) },
+    ),
+  );
+  await assert.rejects(
+    () => V.verifyErc8004ProofBundle(nullSrBundle, FIXTURES.policyPre),
+    (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_L1_VAULT_MISMATCH",
+  );
 });

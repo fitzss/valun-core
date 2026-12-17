@@ -106,6 +106,7 @@ PRED_AGENT_MANDATE_BREACH_MAX_RECEIPTS = 4
 PRED_AGENT_MANDATE_BREACH_AMOUNT_LIMIT = 9_900_000_000_000_000  # 9.9e15 (pred_agent_mandate_breach.es:14)
 
 _HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 _MANDATE_ID16_DOMAIN = b"valun/ap2/mandate-id16/1:"
 _MANDATE_BINDING_DOMAIN = b"valun/ap2/binding/1:"
 _MERCHANT_ID16_DOMAIN = b"valun/x402/merchant/1:"
@@ -181,17 +182,36 @@ def _reject_constant(token: str) -> None:
     raise AP2MandateError(f"invalid JSON numeric constant: {token!r}")
 
 
+def _assert_no_surrogates(root: Any) -> None:
+    """Iteratively reject lone UTF-16 surrogates decoded from JSON `\\uD800`..`\\uDFFF` escapes."""
+    stack: list[Any] = [root]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, str):
+            if _SURROGATE_RE.search(cur) is not None:
+                raise AP2MandateError("malformed JSON payload: lone UTF-16 surrogate not allowed")
+        elif isinstance(cur, dict):
+            for k, v in cur.items():
+                stack.append(k)
+                stack.append(v)
+        elif isinstance(cur, list):
+            stack.extend(cur)
+
+
 def _loads_strict_json(raw: bytes) -> Any:
     try:
-        return json.loads(
+        obj = json.loads(
             raw.decode("utf-8"),
             object_pairs_hook=_unique_pairs,
             parse_constant=_reject_constant,
         )
     except AP2Error:
         raise
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError) as exc:
         raise AP2MandateError(f"malformed JSON payload: {exc}") from exc
+    if b"\\u" in raw or b"\\U" in raw:
+        _assert_no_surrogates(obj)
+    return obj
 
 
 def _loads_strict_object(raw: bytes) -> dict[str, Any]:
@@ -215,6 +235,8 @@ def _require_pos_int(value: Any, name: str, *, allow_zero: bool = False, upper: 
 def _require_nonempty_str(value: Any, name: str) -> str:
     if type(value) is not str or not value.strip():
         raise AP2MandateError(f"{name} must be a non-empty string")
+    if _SURROGATE_RE.search(value) is not None:
+        raise AP2MandateError(f"{name} contains lone UTF-16 surrogate")
     return value
 
 
@@ -286,16 +308,19 @@ def derive_mandate_id16(
     issuer: str = "",
 ) -> bytes:
     """Derive a collision-resistant 16-byte L1 `mandateId16` binding all canonical AP2 constraints."""
-    allow_bytes = b"".join(_len_frame(m.encode("utf-8")) for m in sorted(set(merchant_allowlist)))
-    preimage = (
-        _MANDATE_ID16_DOMAIN
-        + _len_frame(vct.encode("utf-8"))
-        + _len_frame(issuer.encode("utf-8"))
-        + _len_frame(mandate_id.encode("utf-8"))
-        + _len_frame(currency.encode("utf-8"))
-        + struct.pack(">QQ", max_amount, expires_at)
-        + _len_frame(allow_bytes)
-    )
+    try:
+        allow_bytes = b"".join(_len_frame(m.encode("utf-8")) for m in sorted(set(merchant_allowlist)))
+        preimage = (
+            _MANDATE_ID16_DOMAIN
+            + _len_frame(vct.encode("utf-8"))
+            + _len_frame(issuer.encode("utf-8"))
+            + _len_frame(mandate_id.encode("utf-8"))
+            + _len_frame(currency.encode("utf-8"))
+            + struct.pack(">QQ", max_amount, expires_at)
+            + _len_frame(allow_bytes)
+        )
+    except (UnicodeEncodeError, struct.error, OverflowError) as exc:
+        raise AP2MandateError(f"invalid AP2 mandate field encoding: {exc}") from exc
     return _sk.blake2b256(preimage)[:16]
 
 

@@ -41,8 +41,11 @@ from urllib.parse import quote, urlsplit
 import webbrowser
 
 from .runtime_proxy import (
+    _check_http_request_framing,
     _find_duplicate_http_header,
+    _is_client_disconnect_error,
     _is_loopback_host,
+    _lingering_close_socket,
     _validate_host_header,
     _validate_origin_header,
 )
@@ -454,29 +457,53 @@ class CockpitBridgeServer(ThreadingHTTPServer):
         finally:
             self._asset_stack.close()
 
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        _, exc, _ = sys.exc_info()
+        if exc is not None and _is_client_disconnect_error(exc):
+            return
+        super().handle_error(request, client_address)
+
 
 def _make_bridge_handler(server_ref: CockpitBridgeServer) -> type[BaseHTTPRequestHandler]:
     _POST_PROXY_PATHS = frozenset({"/mcp", "/rpc", "/admin/policy", "/admin/import"})
 
     class BridgeHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        _body_consumed: bool = False
+        _has_body_framing: bool = False
 
         def log_message(self, fmt: str, *args: Any) -> None:
             return
 
-        def _drain_small_body(self, limit: int = 4096) -> None:
-            cl_vals = self.headers.get_all("Content-Length") or []
-            if len(cl_vals) != 1:
-                return
-            cl_s = cl_vals[0].strip()
-            if not cl_s.isascii() or not cl_s.isdigit():
-                return
-            cl = int(cl_s, 10)
-            if 0 < cl <= limit:
-                try:
-                    self.rfile.read(cl)
-                except OSError:
-                    pass
+        def parse_request(self) -> bool:
+            self._body_consumed = False
+            self._has_body_framing = False
+            ok = super().parse_request()
+            if ok and self.headers is not None:
+                te_present = bool(self.headers.get_all("Transfer-Encoding"))
+                cl_vals = self.headers.get_all("Content-Length") or []
+                cl_nonzero = len(cl_vals) > 1 or any(v.strip() != "0" for v in cl_vals)
+                self._has_body_framing = te_present or cl_nonzero
+            return ok
+
+        def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+            self.close_connection = True
+            try:
+                super().send_error(code, message, explain)
+            except OSError as exc:
+                if _is_client_disconnect_error(exc):
+                    return
+                raise
+            if getattr(self, "_has_body_framing", False) and not getattr(self, "_body_consumed", False):
+                _lingering_close_socket(self.connection, timeout_sec=0.05)
+
+        def finish(self) -> None:
+            try:
+                super().finish()
+            except OSError as exc:
+                if _is_client_disconnect_error(exc):
+                    return
+                raise
 
         def _send_bytes(
             self,
@@ -487,24 +514,35 @@ def _make_bridge_handler(server_ref: CockpitBridgeServer) -> type[BaseHTTPReques
             csp: str | None = None,
             extra_headers: Mapping[str, str] | None = None,
         ) -> None:
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("X-Valun-Cockpit-Bridge", "1")
-            if csp:
-                self.send_header("Content-Security-Policy", csp)
-            if extra_headers:
-                for hk, hv in extra_headers.items():
-                    self.send_header(hk, hv)
-            if self.close_connection:
-                self.send_header("Connection", "close")
-            self.end_headers()
-            self.wfile.write(raw)
-            self.wfile.flush()
+            unread_framing = getattr(self, "_has_body_framing", False) and not getattr(self, "_body_consumed", False)
+            if status >= 400 or unread_framing:
+                self.close_connection = True
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("X-Valun-Cockpit-Bridge", "1")
+                if csp:
+                    self.send_header("Content-Security-Policy", csp)
+                if extra_headers:
+                    for hk, hv in extra_headers.items():
+                        self.send_header(hk, hv)
+                if self.close_connection:
+                    self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(raw)
+                self.wfile.flush()
+            except OSError as exc:
+                self.close_connection = True
+                if _is_client_disconnect_error(exc):
+                    return
+                raise
+            if self.close_connection and unread_framing:
+                _lingering_close_socket(self.connection, timeout_sec=0.15 if status == 413 else 0.05)
 
         def _send_json(
             self,
@@ -525,6 +563,12 @@ def _make_bridge_handler(server_ref: CockpitBridgeServer) -> type[BaseHTTPReques
             if dup_hdr is not None:
                 self._reject_bad_header(f"duplicate HTTP header: {dup_hdr}")
                 return False
+            ok_frame, frame_reason, has_framing = _check_http_request_framing(self.headers, method=self.command)
+            self._has_body_framing = self._has_body_framing or has_framing
+            if not ok_frame:
+                assert frame_reason is not None
+                self._reject_bad_header(frame_reason)
+                return False
             host_vals = self.headers.get_all("Host") or []
             is_http11 = str(getattr(self, "request_version", "HTTP/1.1")).upper() == "HTTP/1.1"
             if is_http11 and len(host_vals) == 0:
@@ -532,7 +576,7 @@ def _make_bridge_handler(server_ref: CockpitBridgeServer) -> type[BaseHTTPReques
                 return False
             host_hdr = host_vals[0] if host_vals else None
             if host_hdr is not None and not validate_host_header(host_hdr):
-                self._drain_small_body()
+                self.close_connection = True
                 self._send_json(403, {"ok": False, "error_code": "E_HOST_FORBIDDEN"})
                 return False
             origin_vals = self.headers.get_all("Origin") or []
@@ -540,7 +584,7 @@ def _make_bridge_handler(server_ref: CockpitBridgeServer) -> type[BaseHTTPReques
             if origin_hdr is not None and not validate_origin_header(
                 origin_hdr, allowed_origins=server_ref.allowed_origins
             ):
-                self._drain_small_body()
+                self.close_connection = True
                 self._send_json(403, {"ok": False, "error_code": "E_ORIGIN_FORBIDDEN"})
                 return False
             return True
@@ -554,18 +598,27 @@ def _make_bridge_handler(server_ref: CockpitBridgeServer) -> type[BaseHTTPReques
                 self.close_connection = True
                 return None, 400, "E_INVALID_REQUEST", "duplicate Content-Length header"
             if len(cl_vals) == 0:
+                self.close_connection = True
                 return None, 400, "E_INVALID_REQUEST", "Content-Length header is required"
             cl_s = cl_vals[0].strip()
-            if not cl_s.isascii() or not cl_s.isdigit():
+            if not cl_s or len(cl_s) > 20 or not cl_s.isascii() or not cl_s.isdigit():
                 self.close_connection = True
                 return None, 400, "E_INVALID_REQUEST", "invalid Content-Length header"
             cl = int(cl_s, 10)
             if cl > max_bytes:
                 self.close_connection = True
                 return None, 413, "E_REQUEST_TOO_LARGE", f"request exceeds {max_bytes}B ceiling"
-            body = self.rfile.read(cl)
+            try:
+                body = self.rfile.read(cl) if cl > 0 else b""
+            except OSError as exc:
+                self.close_connection = True
+                if _is_client_disconnect_error(exc):
+                    return None, 400, "E_PARSE_ERROR", "connection closed while reading request body"
+                raise
             if len(body) != cl:
+                self.close_connection = True
                 return None, 400, "E_PARSE_ERROR", "truncated request body"
+            self._body_consumed = True
             return body, 200, None, None
 
         def _forward_to_proxy(self, method: str, path: str, body: bytes | None = None) -> None:
@@ -684,13 +737,13 @@ def _make_bridge_handler(server_ref: CockpitBridgeServer) -> type[BaseHTTPReques
                     return
                 self._forward_to_proxy("POST", clean_path, body=body)
                 return
-            self._drain_small_body()
+            self.close_connection = True
             self._send_json(404, {"ok": False, "error_code": "E_NOT_FOUND"})
 
         def _reject_method(self) -> None:
             if not self._check_origin_and_host():
                 return
-            self._drain_small_body()
+            self.close_connection = True
             self._send_json(
                 405,
                 {"ok": False, "error_code": "E_METHOD_NOT_ALLOWED"},

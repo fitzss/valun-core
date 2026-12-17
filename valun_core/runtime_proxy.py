@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import base64
 import copy
+import errno
 import hashlib
 import hmac
 import ipaddress
@@ -34,6 +35,8 @@ import os
 import re
 import secrets
 import signal
+import socket
+import sqlite3
 import sys
 import threading
 import time
@@ -513,6 +516,90 @@ def _find_duplicate_http_header(headers: Any) -> str | None:
     return None
 
 
+_BODYLESS_HTTP_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS", "DELETE"})
+_CLIENT_DISCONNECT_WINERRORS: frozenset[int] = frozenset({10038, 10053, 10054, 10057, 10058})
+_CLIENT_DISCONNECT_ERRNOS: frozenset[int] = frozenset(
+    e
+    for e in (
+        getattr(errno, "EPIPE", None),
+        getattr(errno, "ECONNRESET", None),
+        getattr(errno, "ECONNABORTED", None),
+        getattr(errno, "EBADF", None),
+        getattr(errno, "ENOTCONN", None),
+        getattr(errno, "ESHUTDOWN", None),
+    )
+    if e is not None
+)
+
+
+def _check_http_request_framing(headers: Any, *, method: str) -> tuple[bool, str | None, bool]:
+    """Validate RFC 9112 framing headers strictly across all HTTP methods.
+
+    Returns `(ok, error_reason, has_body_framing)`.
+    """
+    te_vals = headers.get_all("Transfer-Encoding") or []
+    if te_vals:
+        return False, "chunked transfer encoding is forbidden", True
+    cl_vals = headers.get_all("Content-Length") or []
+    if len(cl_vals) > 1:
+        return False, "duplicate Content-Length header", True
+    if len(cl_vals) == 1:
+        cl_s = cl_vals[0].strip()
+        if not cl_s or len(cl_s) > 20 or not cl_s.isascii() or not cl_s.isdigit():
+            return False, "invalid Content-Length header", True
+        cl = int(cl_s, 10)
+        if method.upper() in _BODYLESS_HTTP_METHODS and cl > 0:
+            return False, f"{method.upper()} request must not carry a message body", True
+        return True, None, cl > 0
+    return True, None, False
+
+
+def _is_client_disconnect_error(exc: BaseException) -> bool:
+    """Return True for benign peer-reset/disconnect socket exceptions (C4-07)."""
+    if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError)):
+        return True
+    if isinstance(exc, OSError):
+        if getattr(exc, "winerror", None) in _CLIENT_DISCONNECT_WINERRORS:
+            return True
+        if getattr(exc, "errno", None) in _CLIENT_DISCONNECT_ERRNOS:
+            return True
+    return False
+
+
+def _lingering_close_socket(
+    conn: Any,
+    *,
+    max_drain_bytes: int = 262_144,
+    timeout_sec: float = 0.08,
+) -> None:
+    """Bounded RFC 9112 §9.6 half-close + drain so Windows loopback avoids RST on 413/4xx."""
+    try:
+        conn.shutdown(socket.SHUT_WR)
+    except OSError:
+        return
+    prev_timeout: float | None = None
+    try:
+        prev_timeout = conn.gettimeout()
+        deadline = time.monotonic() + timeout_sec
+        drained = 0
+        while drained < max_drain_bytes:
+            rem = deadline - time.monotonic()
+            if rem <= 0.0:
+                break
+            conn.settimeout(min(timeout_sec, rem))
+            chunk = conn.recv(min(16_384, max_drain_bytes - drained))
+            if not chunk:
+                break
+            drained += len(chunk)
+    except OSError:
+        pass
+    finally:
+        try:
+            conn.settimeout(prev_timeout)
+        except OSError:
+            pass
+
+
 def _is_loopback_host(host: str) -> bool:
     cleaned = host.strip().lower()
     if cleaned.startswith("[") and cleaned.endswith("]"):
@@ -606,17 +693,23 @@ class PassportRuntime:
         save_on_exit: bool = False,
         write_through: bool = False,
         _initial_persisted_state_hash: str | None = None,
+        _checkpoint_on_mount: str | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self._passport = passport
         self._store = store
         self._owns_store = owns_store
         if nonce_journal is None:
-            self._journal = WarrantNonceJournal(_nonce_journal_path_for(store.path))
-            self._owns_journal = True
+            # Share the state SQLite connection so mint nonces and passport state commit
+            # inside a single BEGIN IMMEDIATE transaction (eliminates cross-DB SIGKILL split).
+            self._journal = WarrantNonceJournal.attach_connection(
+                store.connection, lock=store.writer_lock, path=store.path
+            )
+            self._owns_journal = False
         else:
             self._journal = nonce_journal
             self._owns_journal = owns_journal
+        self._active_tx_db: sqlite3.Connection | None = None
         self._host_key = _SealedHostKey(seal_keypair) if seal_keypair is not None else None
         self._credit_context = credit_context
         self._erc8004_context = erc8004_context
@@ -647,7 +740,7 @@ class PassportRuntime:
         self._last_persisted_state_hash: str | None = _initial_persisted_state_hash
         self._closed = False
 
-        self._store.mount_passport(passport, now=self._now())
+        self._store.mount_passport(passport, now=self._now(), checkpoint_path=_checkpoint_on_mount)
         self._seed_journal_from_passport(passport)
 
     @property
@@ -672,40 +765,116 @@ class PassportRuntime:
         raw = src_path.read_bytes()
         passport = unseal_passport(raw, seal_keypair)
         eff_persist = persist_path if persist_path is not None else (src_path if (save_on_exit or write_through) else None)
-        init_hash: str | None = None
-        if eff_persist is not None:
-            norm_src = os.path.normcase(str(src_path.resolve()))
-            norm_dst = os.path.normcase(str(Path(eff_persist).resolve()))
-            if norm_src == norm_dst:
-                init_hash = passport.state_hash
+        norm_src = os.path.normcase(str(src_path.resolve()))
+        same_path = eff_persist is not None and norm_src == os.path.normcase(str(Path(eff_persist).resolve()))
+        init_hash: str | None = passport.state_hash if same_path else None
+        recovered_from_wal = False
         store = PassportStateStore(state_db_path)
         try:
-            journal = WarrantNonceJournal(_nonce_journal_path_for(state_db_path))
-        except BaseException:
-            store.close()
-            raise
-        try:
-            return cls(
+            with store.transaction() as db:
+                hwm = store.get_hwm_in_tx(db, passport.passport_id)
+                if hwm is not None:
+                    pseq = passport.policy.policy_seq
+                    sseq = passport.state.state_seq
+                    spent = passport.state.total_spent
+                    strictly_behind = (
+                        pseq <= hwm.max_policy_seq
+                        and sseq <= hwm.max_state_seq
+                        and spent <= hwm.max_total_spent
+                        and (pseq, sseq, spent) < (hwm.max_policy_seq, hwm.max_state_seq, hwm.max_total_spent)
+                    )
+                    if strictly_behind:
+                        ckpt = store.get_sealed_checkpoint_in_tx(db, passport.passport_id)
+                        ckpt_matches = (
+                            ckpt is not None
+                            and ckpt.persist_path == norm_src
+                            and (
+                                (
+                                    bool(ckpt.persisted_state_hash)
+                                    and hmac.compare_digest(passport.state_hash, ckpt.persisted_state_hash)
+                                )
+                                or (
+                                    bool(ckpt.pending_state_hash)
+                                    and hmac.compare_digest(passport.state_hash, ckpt.pending_state_hash)
+                                )
+                            )
+                        )
+                        if ckpt_matches:
+                            cur_row = db.execute(
+                                "SELECT owner_pubkey, root_agent_pubkey, policy_json, state_json, "
+                                "state_hash, snapshot_signature "
+                                "FROM passport_current WHERE passport_id = ?",
+                                (passport.passport_id,),
+                            ).fetchone()
+                            if (
+                                cur_row is not None
+                                and str(cur_row[0]) == passport.owner_pubkey
+                                and str(cur_row[1]) == passport.root_agent_pubkey
+                            ):
+                                pol = OwnerPolicy.from_dict(
+                                    strict_json_loads_bytes(str(cur_row[2]).encode("utf-8")),
+                                    verify=True,
+                                    expected_owner_pubkey=passport.owner_pubkey,
+                                )
+                                st = PassportState.from_dict(strict_json_loads_bytes(str(cur_row[3]).encode("utf-8")))
+                                cand = UnsealedPassport(
+                                    passport_id=passport.passport_id,
+                                    owner_pubkey=passport.owner_pubkey,
+                                    root_agent_pubkey=passport.root_agent_pubkey,
+                                    policy=pol,
+                                    state=st,
+                                    credit_tier_handle=passport.credit_tier_handle,
+                                    warrant_authority=passport.warrant_authority,
+                                    state_hash=str(cur_row[4]),
+                                    snapshot_signature=str(cur_row[5]),
+                                    signer=passport.signer,
+                                )
+                                cand.verify_integrity()
+                                if hmac.compare_digest(cand.state_hash, hwm.last_state_hash):
+                                    passport = cand
+                                    init_hash = None
+                                    recovered_from_wal = True
+
+            rt = cls(
                 passport,
                 store,
-                nonce_journal=journal,
+                nonce_journal=None,
                 seal_keypair=seal_keypair,
                 credit_context=credit_context,
                 expected_lattice_scale=expected_lattice_scale,
                 clock=clock,
                 owns_store=True,
-                owns_journal=True,
+                owns_journal=False,
                 persist_path=eff_persist,
                 save_on_exit=save_on_exit,
                 write_through=write_through,
                 _initial_persisted_state_hash=init_hash,
+                _checkpoint_on_mount=(norm_src if (same_path and not recovered_from_wal) else None),
             )
+            if recovered_from_wal and eff_persist is not None:
+                with rt._lock:
+                    rt._persist_locked(Path(eff_persist), force=True)
+            return rt
         except BaseException:
-            journal.close()
             store.close()
             raise
 
     def _seed_journal_from_passport(self, passport: UnsealedPassport) -> None:
+        if not passport.state.warrants:
+            return
+        if self._journal.shares_connection(self._store.connection):
+            with self._store.transaction() as db:
+                for rec in passport.state.warrants:
+                    w = rec.get("warrant")
+                    if isinstance(w, dict) and "domain_id" in w and "nonce" in w and "warrant_id" in w:
+                        self._journal.seed_mint_nonce_in_tx(
+                            db,
+                            int(w["domain_id"]),
+                            str(w["nonce"]),
+                            str(w["warrant_id"]),
+                            now=int(w.get("issued_at", 0)),
+                        )
+            return
         for rec in passport.state.warrants:
             w = rec.get("warrant")
             if isinstance(w, dict) and "domain_id" in w and "nonce" in w and "warrant_id" in w:
@@ -866,14 +1035,19 @@ class PassportRuntime:
                         return export_passport_file(p, target, recipient)
                     if self._host_key is None:
                         raise PassportError("no seal key configured for export")
-                    raw = self._host_key.export(p, target)
                     norm_dst = os.path.normcase(str(target.resolve()))
-                    with _PERSISTED_HASH_LOCK:
-                        _PERSISTED_HASH_BY_PATH[norm_dst] = (p.state_hash, self._host_key.composite_pubkey_hex)
-                    if (
+                    is_primary_persist = (
                         self._persist_path is not None
                         and norm_dst == os.path.normcase(str(self._persist_path.resolve()))
-                    ):
+                    )
+                    if is_primary_persist:
+                        self._store.begin_sealed_checkpoint(p.passport_id, norm_dst, p.state_hash, now=self._now())
+                    raw = self._host_key.export(p, target)
+                    if is_primary_persist:
+                        self._store.confirm_sealed_checkpoint(p, norm_dst, now=self._now())
+                    with _PERSISTED_HASH_LOCK:
+                        _PERSISTED_HASH_BY_PATH[norm_dst] = (p.state_hash, self._host_key.composite_pubkey_hex)
+                    if is_primary_persist:
                         self._last_persisted_state_hash = p.state_hash
                     return raw
 
@@ -962,7 +1136,7 @@ class PassportRuntime:
             self._cached_policy_json = pol_json
             return fresh
 
-    def _persist_locked(self, dst_path: Path) -> None:
+    def _persist_locked(self, dst_path: Path, *, force: bool = False) -> None:
         if self._host_key is None:
             return
         with self._store.writer_lock:
@@ -970,7 +1144,7 @@ class PassportRuntime:
             with get_fair_writer_lock(dst_path):
                 norm_dst = os.path.normcase(str(dst_path.resolve()))
                 pub_hex = self._host_key.composite_pubkey_hex
-                if dst_path.is_file():
+                if not force and dst_path.is_file():
                     if self._last_persisted_state_hash == p.state_hash:
                         with _PERSISTED_HASH_LOCK:
                             _PERSISTED_HASH_BY_PATH[norm_dst] = (p.state_hash, pub_hex)
@@ -980,7 +1154,10 @@ class PassportRuntime:
                     if prev == (p.state_hash, pub_hex):
                         self._last_persisted_state_hash = p.state_hash
                         return
+                ts_now = self._now()
+                self._store.begin_sealed_checkpoint(p.passport_id, norm_dst, p.state_hash, now=ts_now)
                 self._host_key.export(p, dst_path)
+                self._store.confirm_sealed_checkpoint(p, norm_dst, now=ts_now)
                 with _PERSISTED_HASH_LOCK:
                     _PERSISTED_HASH_BY_PATH[norm_dst] = (p.state_hash, pub_hex)
                 self._last_persisted_state_hash = p.state_hash
@@ -1012,7 +1189,12 @@ class PassportRuntime:
                         error_code="E_IDEMPOTENCY_CONFLICT",
                     )
                 cand, pol_json = self._load_candidate_in_tx(db)
-                payload, event_type, audit_info = mutate_fn(cand, ts)
+                prev_tx_db = self._active_tx_db
+                self._active_tx_db = db
+                try:
+                    payload, event_type, audit_info = mutate_fn(cand, ts)
+                finally:
+                    self._active_tx_db = prev_tx_db
                 cand.refresh_integrity()
                 self._store.save_in_tx(db, cand, event_type=event_type, now=ts, audit_payload=audit_info)
                 body = {"ok": True, **payload}
@@ -1776,6 +1958,7 @@ class PassportRuntime:
                     now=ts,
                     nonce_journal=self._journal,
                     heartbeat_lease_sec=signed_hb_lease,
+                    db=self._active_tx_db,
                 )
                 body_u = {
                     "schema": DELEGATION_RECEIPT_TAG,
@@ -1840,6 +2023,7 @@ class PassportRuntime:
                 now=ts,
                 nonce_journal=self._journal,
                 heartbeat_lease_sec=hb_lease,
+                db=self._active_tx_db,
             )
             body_u = {
                 "schema": DELEGATION_RECEIPT_TAG,
@@ -2469,6 +2653,12 @@ class ValunProxyHttpServer(ThreadingHTTPServer):
             self._thread.join(timeout=5.0)
             self._thread = None
 
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        _, exc, _ = sys.exc_info()
+        if exc is not None and _is_client_disconnect_error(exc):
+            return
+        super().handle_error(request, client_address)
+
 
 def _make_http_handler(
     runtime: PassportRuntime,
@@ -2480,25 +2670,68 @@ def _make_http_handler(
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        _body_consumed: bool = False
+        _has_body_framing: bool = False
 
         def log_message(self, fmt: str, *args: Any) -> None:
             return
 
+        def parse_request(self) -> bool:
+            self._body_consumed = False
+            self._has_body_framing = False
+            ok = super().parse_request()
+            if ok and self.headers is not None:
+                te_present = bool(self.headers.get_all("Transfer-Encoding"))
+                cl_vals = self.headers.get_all("Content-Length") or []
+                cl_nonzero = len(cl_vals) > 1 or any(v.strip() != "0" for v in cl_vals)
+                self._has_body_framing = te_present or cl_nonzero
+            return ok
+
+        def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+            self.close_connection = True
+            try:
+                super().send_error(code, message, explain)
+            except OSError as exc:
+                if _is_client_disconnect_error(exc):
+                    return
+                raise
+            if getattr(self, "_has_body_framing", False) and not getattr(self, "_body_consumed", False):
+                _lingering_close_socket(self.connection, timeout_sec=0.05)
+
+        def finish(self) -> None:
+            try:
+                super().finish()
+            except OSError as exc:
+                if _is_client_disconnect_error(exc):
+                    return
+                raise
+
         def _send_json(self, status: int, payload: dict[str, Any], *, extra_headers: Mapping[str, str] | None = None) -> None:
+            unread_framing = getattr(self, "_has_body_framing", False) and not getattr(self, "_body_consumed", False)
+            if status >= 400 or unread_framing:
+                self.close_connection = True
             raw = jcs_encode(payload)
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            if extra_headers:
-                for hk, hv in extra_headers.items():
-                    self.send_header(hk, hv)
-            if self.close_connection:
-                self.send_header("Connection", "close")
-            self.end_headers()
-            self.wfile.write(raw)
-            self.wfile.flush()
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if extra_headers:
+                    for hk, hv in extra_headers.items():
+                        self.send_header(hk, hv)
+                if self.close_connection:
+                    self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(raw)
+                self.wfile.flush()
+            except OSError as exc:
+                self.close_connection = True
+                if _is_client_disconnect_error(exc):
+                    return
+                raise
+            if self.close_connection and unread_framing:
+                _lingering_close_socket(self.connection, timeout_sec=0.15 if status == 413 else 0.05)
 
         def _drain_small_body(self, limit: int = 4096) -> None:
             """Drain a tiny unread request body before replying so Windows TCP avoids RST."""
@@ -2561,12 +2794,19 @@ def _make_http_handler(
                 self._reject_bad_header(f"duplicate HTTP header: {dup_hdr}")
                 return False
 
+            ok_frame, frame_reason, has_framing = _check_http_request_framing(self.headers, method=self.command)
+            self._has_body_framing = self._has_body_framing or has_framing
+            if not ok_frame:
+                assert frame_reason is not None
+                self._reject_bad_header(frame_reason)
+                return False
+
             is_http11 = str(getattr(self, "request_version", "HTTP/1.1")).upper() == "HTTP/1.1"
             ok_host, host_hdr = self._get_unique_header("Host", required=is_http11)
             if not ok_host:
                 return False
             if host_hdr is not None and not _validate_host_header(host_hdr):
-                self._drain_small_body()
+                self.close_connection = True
                 self._send_denial(
                     403,
                     tool="http",
@@ -2579,7 +2819,7 @@ def _make_http_handler(
             if not ok_orig:
                 return False
             if origin_hdr is not None and not _validate_origin_header(origin_hdr, allowed_origins=allowed_origins):
-                self._drain_small_body()
+                self.close_connection = True
                 self._send_denial(
                     403,
                     tool="http",
@@ -2591,7 +2831,7 @@ def _make_http_handler(
             return True
 
         def _send_method_not_allowed(self, allow: str) -> None:
-            self._drain_small_body()
+            self.close_connection = True
             self._send_denial(
                 405,
                 tool="http",
@@ -2610,18 +2850,27 @@ def _make_http_handler(
                 self.close_connection = True
                 return None, "E_INVALID_REQUEST", "duplicate Content-Length header"
             if len(cl_vals) == 0:
+                self.close_connection = True
                 return None, "E_INVALID_REQUEST", "Content-Length header is required"
             cl_s = cl_vals[0].strip()
-            if not cl_s.isascii() or not cl_s.isdigit():
+            if not cl_s or len(cl_s) > 20 or not cl_s.isascii() or not cl_s.isdigit():
                 self.close_connection = True
                 return None, "E_INVALID_REQUEST", "invalid Content-Length header"
             cl = int(cl_s, 10)
             if cl > max_bytes:
                 self.close_connection = True
                 return None, "E_REQUEST_TOO_LARGE", f"request size {cl} exceeds {max_bytes}B ceiling"
-            body = self.rfile.read(cl)
+            try:
+                body = self.rfile.read(cl) if cl > 0 else b""
+            except OSError as exc:
+                self.close_connection = True
+                if _is_client_disconnect_error(exc):
+                    return None, "E_PARSE_ERROR", "connection closed while reading request body"
+                raise
             if len(body) != cl:
+                self.close_connection = True
                 return None, "E_PARSE_ERROR", "truncated request body"
+            self._body_consumed = True
             return body, None, None
 
         def do_GET(self) -> None:
@@ -2701,7 +2950,8 @@ def _make_http_handler(
                 body, err_code, err_msg = self._read_body(MAX_REQUEST_BYTES)
                 if body is None:
                     assert err_code is not None and err_msg is not None
-                    self._send_denial(400, tool="admin/policy", error_code=err_code, reason=err_msg, request_bytes=b"")
+                    status = 413 if err_code == "E_REQUEST_TOO_LARGE" else 400
+                    self._send_denial(status, tool="admin/policy", error_code=err_code, reason=err_msg, request_bytes=b"")
                     return
                 try:
                     runtime.verify_admin_request(
@@ -2727,7 +2977,8 @@ def _make_http_handler(
                 body, err_code, err_msg = self._read_body(MAX_ADMIN_IMPORT_BYTES)
                 if body is None:
                     assert err_code is not None and err_msg is not None
-                    self._send_denial(400, tool="admin/import", error_code=err_code, reason=err_msg, request_bytes=b"")
+                    status = 413 if err_code == "E_REQUEST_TOO_LARGE" else 400
+                    self._send_denial(status, tool="admin/import", error_code=err_code, reason=err_msg, request_bytes=b"")
                     return
                 try:
                     runtime.verify_admin_request(

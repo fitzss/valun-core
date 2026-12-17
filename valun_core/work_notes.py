@@ -61,6 +61,7 @@ from .btc_spv import (
 from .cbor import blake2b256, domain_hash_cbor, jcs_encode, sha256
 from .clearing import (
     ClearingEdge,
+    ClearingError,
     compute_net_positions,
     compute_residuals,
     direct_net_invoices,
@@ -180,6 +181,7 @@ BTC_NETWORK_HRP = {
 
 SAT_TO_WARRANT_UNIT = F.UNIT_NANOERG  # 1 sat -> 100,000 nanoERG (exact Slot 3 unit)
 MAX_NOTE_SATS = 1 << 62
+MAX_MATURITY_TS = ((1 << 63) - 1) // 1000
 DEFAULT_V182_FLOOR = 1_000
 DEFAULT_VAULT_MATURITY = 1_944_000
 DEFAULT_VAULT_RESERVE_NANOERG = 500 * (10**9)
@@ -1971,7 +1973,7 @@ class WorkNoteLedger:
                 raise WorkNoteError("self-owed work notes are forbidden", "E_SELF_NOTE")
             _require_int(face_sats, "face_sats", 1, MAX_NOTE_SATS)
             _require_int(maturity_height, "maturity_height", 1, (1 << 31) - 1)
-            _require_int(maturity_ts, "maturity_ts", 1, (1 << 63) - 1)
+            _require_int(maturity_ts, "maturity_ts", 1, MAX_MATURITY_TS)
             if not isinstance(work_spec, str) or len(work_spec) > 4096:
                 raise WorkNoteError("work_spec must be a string <= 4096 chars", "E_INVALID_PARAM")
             norm_terms = _validate_predicate_terms(predicate_type, predicate_terms)
@@ -2549,22 +2551,24 @@ class WorkNoteLedger:
                 return plan
 
             edges: list[ClearingEdge] = []
-            for note in selected:
-                nid32 = bytes.fromhex(note.note_id)
-                edges.append(
-                    ClearingEdge(
-                        obligation_id=nid32,
-                        slice_id=nid32,
-                        issuer=note.issuer_id.encode("utf-8"),
-                        holder=note.payee_id.encode("utf-8"),
-                        asset_id=BTC_SAT_ASSET_ID,
-                        face_atoms=note.residual_sats,
-                        maturity_ms=note.maturity_ts * 1000,
-                        registry_seq=note.created_seq,
+            try:
+                for note in selected:
+                    nid32 = bytes.fromhex(note.note_id)
+                    edges.append(
+                        ClearingEdge(
+                            obligation_id=nid32,
+                            slice_id=nid32,
+                            issuer=note.issuer_id.encode("utf-8"),
+                            holder=note.payee_id.encode("utf-8"),
+                            asset_id=BTC_SAT_ASSET_ID,
+                            face_atoms=note.residual_sats,
+                            maturity_ms=note.maturity_ts * 1000,
+                            registry_seq=note.created_seq,
+                        )
                     )
-                )
-
-            raw_flows = solve_canonical_circulation(edges)
+                raw_flows = solve_canonical_circulation(edges)
+            except (ClearingError, UnicodeEncodeError) as exc:
+                raise WorkNoteError(f"netting plan clearing edge error: {exc}", "E_NETTING_OVERFLOW") from exc
             cancellations = {sid.hex(): int(amt) for sid, amt in raw_flows.items()}
             gross_sats = sum(n.residual_sats for n in selected)
             cancelled_sats = sum(cancellations.values())
@@ -2594,10 +2598,13 @@ class WorkNoteLedger:
                     }
                 )
 
-            res_objs = compute_residuals(edges, raw_flows)
-            net_bytes = compute_net_positions(edges)
-            net_positions = {k.decode("utf-8"): int(v) for k, v in sorted(net_bytes.items())}
-            direct_objs = direct_net_invoices(net_bytes, BTC_SAT_ASSET_ID)
+            try:
+                res_objs = compute_residuals(edges, raw_flows)
+                net_bytes = compute_net_positions(edges)
+                net_positions = {k.decode("utf-8"): int(v) for k, v in sorted(net_bytes.items())}
+                direct_objs = direct_net_invoices(net_bytes, BTC_SAT_ASSET_ID)
+            except ClearingError as exc:
+                raise WorkNoteError(f"netting plan residual overflow: {exc}", "E_NETTING_OVERFLOW") from exc
 
             residual_obligations = [
                 {
