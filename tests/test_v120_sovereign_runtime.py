@@ -1677,3 +1677,76 @@ def test_h05_default_restart_roundtrip_and_m01_concurrent_handles(tmp_path: Path
     with RP.PassportRuntime.open_sealed(exported_b, seal_kp, conc_db) as reopened:
         hr = reopened.health()
         assert hr["total_spent"] == 100 and hr["remaining"] == 400 and hr["state_seq"] == 1
+
+
+def test_v120_final_02_attached_journal_spend_receipt_and_cap_overflow(tmp_path: Path) -> None:
+    """V120-FINAL-02: Attached WarrantNonceJournal commits consumed_x_coords atomically and raises cap_overflow."""
+    owner_kp = KeyPair.from_seed(b"v120-final-02-owner")
+    root_kp = KeyPair.from_seed(b"v120-final-02-root")
+    seal_kp = generate_hybrid_keypair(seed96=b"v120-f02-seal" * 7 + b"12345")
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=1_000)
+    p_path = tmp_path / "p2.valun"
+    P.export_passport_file(pp, p_path, seal_kp)
+
+    vault_nft, mid, merch = b"\x11" * 32, b"\x22" * 16, b"\x33" * 16
+    merch_alt = b"\x44" * 16
+    sub_sk, sub_pk = S.keypair_from_seed(b"v120-final-02-sub")
+    r1 = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vault_nft, mandate_id16=mid, seq=1, amount_nanoerg=400_000, merchant_id16=merch)
+    r2 = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vault_nft, mandate_id16=mid, seq=2, amount_nanoerg=300_000, merchant_id16=merch)
+    r1_eq = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vault_nft, mandate_id16=mid, seq=1, amount_nanoerg=450_000, merchant_id16=merch_alt)
+    r3_reuse = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vault_nft, mandate_id16=mid, seq=3, amount_nanoerg=10_000, merchant_id16=merch)
+
+    with RP.PassportRuntime.open_sealed(p_path, seal_kp, state_db_path=tmp_path / "state2.sqlite") as rt:
+        assert rt._journal._frost is None
+        rt._journal.record_spend_receipt(
+            2, r1, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=500_000
+        )
+        assert rt._store.connection.execute("SELECT COUNT(*) FROM warrant_spend_receipts").fetchone()[0] == 1
+        assert rt._store.connection.execute("SELECT COUNT(*) FROM nonces").fetchone()[0] == 1
+        assert rt._store.connection.execute("SELECT COUNT(*) FROM consumed_x_coords").fetchone()[0] == 2
+
+        # Duplicate replay and same-seq equivocation on attached journal.
+        with pytest.raises(D.WarrantNonceReplayError):
+            rt._journal.record_spend_receipt(
+                2, r1, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=500_000
+            )
+        with pytest.raises(D.WarrantBreachDetectedError) as eq_exc:
+            rt._journal.record_spend_receipt(
+                2, r1_eq, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=500_000
+            )
+        assert eq_exc.value.breach_kind == "equivocation"
+
+        # Cumulative cap_overflow commits both receipts + consumed_x_coords atomically, then raises cleanly.
+        with pytest.raises(D.WarrantBreachDetectedError) as cap_exc:
+            rt._journal.record_spend_receipt(
+                2, r2, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=500_000
+            )
+        assert cap_exc.value.breach_kind == "cap_overflow"
+        assert [r.seq for r in cap_exc.value.receipts] == [1, 2]
+        assert rt._store.connection.execute("SELECT COUNT(*) FROM warrant_spend_receipts").fetchone()[0] == 2
+        assert rt._store.connection.execute("SELECT COUNT(*) FROM nonces").fetchone()[0] == 2
+        assert rt._store.connection.execute("SELECT COUNT(*) FROM consumed_x_coords").fetchone()[0] == 4
+
+        # Pre-seed r3_reuse's commitment x-coord -> INSERT fails & rolls back warrant_spend_receipts atomically.
+        with rt._store.transaction() as db:
+            db.execute("INSERT INTO consumed_x_coords VALUES (?, ?)", (2, bytes(r3_reuse.signature65[1:33])))
+        with pytest.raises(D.WarrantNonceReplayError):
+            rt._journal.record_spend_receipt(
+                2, r3_reuse, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=500_000
+            )
+        seqs = [
+            int(r[0])
+            for r in rt._store.connection.execute("SELECT seq FROM warrant_spend_receipts ORDER BY seq").fetchall()
+        ]
+        assert seqs == [1, 2]
+
+    # Standalone in-memory WarrantNonceJournal also works atomically without missing tables.
+    with D.WarrantNonceJournal(":memory:") as mem_j:
+        mem_j.record_spend_receipt(
+            2, r1, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=500_000
+        )
+        with pytest.raises(D.WarrantBreachDetectedError) as mem_exc:
+            mem_j.record_spend_receipt(
+                2, r2, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=500_000
+            )
+        assert mem_exc.value.breach_kind == "cap_overflow"

@@ -1550,3 +1550,544 @@ def test_v120_08_and_codex_l03_l04_l05_l06() -> None:
         assert b"".join(res_iter) == b"ok"
         res_iter.close()
         assert closed["flag"] is True
+
+
+def test_h3_flush_callback_exception_isolated_from_settlement() -> None:
+    """H3: A failing or mutating on_flush_signal callback must not abort or corrupt durable settlement."""
+    clk = _FakeClock(BASE_TS)
+    calls: list[dict] = []
+
+    def _failing_cb(sig: dict) -> None:
+        calls.append(dict(sig))
+        sig["tampered"] = True
+        raise OSError("notification sink unavailable")
+
+    book = x402.MultilateralNettingBook(
+        asset="BTC-SAT",
+        clock_fn=clk,
+        surety_cap=500_000,
+        on_flush_signal=_failing_cb,
+    )
+    quorum, srv, client, _, _, _, _, _, _ = _make_basic_x402_pair(b"h3-flush-iso", price=500_000, clock=clk, book=book)
+    with quorum:
+        srv.add_route("/paid", lambda m, u, h, b: (200, {}, b'{"ok":true}'), price=500_000)
+        url = "http://127.0.0.1:9999/paid"
+        st0, h0, _ = srv.handle_request(method="POST", url=url, headers={})
+        assert st0 == 402
+        q = x402.decode_x402_header(h0["PAYMENT-REQUIRED"])
+        _, sig, w_hdr, _ = client.sign_payment_for_requirement(q["accepts"][0], q["resource"], url=url, seq=1)
+
+        st1, h1, body1 = srv.handle_request(
+            method="POST", url=url, headers={"PAYMENT-SIGNATURE": sig, "X-Valun-Warranty": w_hdr}
+        )
+        assert st1 == 200
+        assert body1 == b'{"ok":true}'
+        pr1 = x402.decode_x402_header(h1["PAYMENT-RESPONSE"])
+        assert pr1["success"] is True
+        assert srv.settled_count == 1
+        assert len(book.open_obligations) == 1
+        assert len(srv._in_flight_vouchers) == 0
+        assert len(calls) == 1
+        assert len(book.flush_signals) == 1
+        assert "tampered" not in book.flush_signals[0]
+        assert len(book.flush_signal_errors) == 1
+        assert book.flush_signal_errors[0]["error_type"] == "OSError"
+        assert "notification sink unavailable" in book.flush_signal_errors[0]["error"]
+
+        # Direct settle_payment also completes cleanly when callback raises RuntimeError.
+        book.on_flush_signal = lambda _sig: (_ for _ in ()).throw(RuntimeError("webhook boom"))
+        st2, h2, _ = srv.handle_request(method="POST", url=url, headers={})
+        assert st2 == 402
+        q2 = x402.decode_x402_header(h2["PAYMENT-REQUIRED"])
+        _, sig2, w_hdr2, _ = client.sign_payment_for_requirement(q2["accepts"][0], q2["resource"], url=url, seq=2)
+        out2 = srv.settle_payment(sig2, url=url, method="POST", warranty_header=w_hdr2, expected_amount=500_000)
+        assert out2.success is True and out2.http_status == 200
+        assert srv.settled_count == 2
+        assert len(book.open_obligations) == 2
+        assert len(srv._in_flight_vouchers) == 0
+        assert book.flush_signal_errors[-1]["error_type"] == "RuntimeError"
+
+
+def test_v120_final_01_spend_irrevocable_after_signed_receipt_transmitted(tmp_path: Path) -> None:
+    """V120-FINAL-01: Spend commits before wire transmission and stays committed on 503/500/timeout/302; pre-sign failures roll back."""
+    import time as _time
+
+    from valun_core import delegation as D
+    from valun_core import passport as P
+    from valun_core import runtime_proxy as RP
+    from valun_core.pq_hybrid_envelope import generate_hybrid_keypair
+    from valun_core.schnorr import KeyPair
+
+    owner_kp = KeyPair.from_seed(b"v120-final-01-owner")
+    root_kp = KeyPair.from_seed(b"v120-final-01-root")
+    sub_kp = KeyPair.from_seed(b"v120-final-01-sub")
+    sub_sk = int.from_bytes(sub_kp.secret_bytes, "big")
+    seal_kp = generate_hybrid_keypair(seed96=b"v120-f01-seal" * 7 + b"12345")
+    _, merch_pk = sk.keypair_from_seed(b"v120-final-01-merch")
+    vault_nft = bytes.fromhex("e1" * 32)
+    issuer_uri = "https://wallet.valun.local"
+    issuer_sk = _p256_sk(b"v120-final-01-ap2")
+    now = int(_time.time())
+    scale, hard_cap_sats, spend_sats = 100_000, 500, 300
+
+    with sk.FrostQuorum.run_dkg(b"v120-final-01-quorum", vault_nft) as quorum:
+        sd_jwt, issuer_pub = ap2.issue_ap2_sd_jwt(
+            issuer_sk,
+            issuer=issuer_uri,
+            mandate_id="mnd-v120-final-01",
+            max_amount=hard_cap_sats,
+            currency="BTC-SAT",
+            merchant_allowlist=["merchant:alpha"],
+            agent_pk=sub_kp.pubkey,
+            expires_at=now + 600,
+            issued_at=now - 5,
+        )
+        bridged = ap2.bridge_ap2_to_warrant(
+            sd_jwt,
+            issuer_pub,
+            vault_nft_id=vault_nft,
+            claimant_pk=merch_pk,
+            payout_cap=hard_cap_sats * scale,
+            expiry_height=BASE_HEIGHT + 720,
+            quorum=quorum,
+            lattice_scale=scale,
+            now=now,
+        )
+        srv = x402.X402NettedServer(
+            pay_to="merchant:alpha",
+            vault_id=vault_nft,
+            quorum_pk=quorum.group_pk,
+            claimant_pk=merch_pk,
+            asset="BTC-SAT",
+            lattice_scale=scale,
+            ap2_issuer_keys={issuer_uri: issuer_pub},
+            require_ap2_mandate=True,
+        )
+        captured_97b: list[D.DelegatedSpendReceipt] = []
+        observed_mode = {"status": 503}
+
+        def _route_handler(_m, _u, headers, _b):
+            psig = {k.lower(): v for k, v in headers.items()}.get("payment-signature")
+            if psig:
+                raw97 = bytes.fromhex(x402.decode_x402_header(psig)["payload"]["voucher"]["receipt97Hex"])
+                captured_97b.append(D.DelegatedSpendReceipt.from_bytes97(raw97))
+            st = observed_mode["status"]
+            if st != 200:
+                return (st, {"Content-Type": "application/json"}, b'{"error":"upstream_failure"}')
+            return (200, {"Content-Type": "application/json"}, b'{"ok":true}')
+
+        srv.add_route("/v1/inference", _route_handler, price=spend_sats)
+        srv.add_route("/v1/small", _route_handler, price=200)
+        srv.add_route("/v1/expensive", _route_handler, price=450)
+
+        def _new_client(*, urlopen_fn=None) -> x402.X402NettedClient:
+            return x402.X402NettedClient(
+                agent_sk=sub_sk,
+                agent_pk=sub_kp.pubkey,
+                default_warrant=bridged.warrant,
+                default_mandate_id16=bridged.mandate_id16,
+                default_ap2_mandate=sd_jwt,
+                expected_lattice_scale=scale,
+                expected_asset="BTC-SAT",
+                urlopen_fn=urlopen_fn,
+            )
+
+        pp_path = tmp_path / "f01.valun"
+        db_path = tmp_path / "f01.sqlite"
+        pp = P.create_passport(
+            owner_kp,
+            root_agent_key=root_kp,
+            unit="SATS",
+            root_cap=hard_cap_sats,
+            per_tx_cap=hard_cap_sats,
+            allowed_domains=["127.0.0.1"],
+            allowed_schemes=["http", "https", "valun-netted"],
+        )
+        P.export_passport_file(pp, pp_path, seal_kp)
+
+        with srv.serve_http() as (_, base_url):
+            # 1. Pre-signing / pre-transmission failure (quoted 450 > authorized 300) rolls back completely (0 spent).
+            xclient = _new_client()
+            with P.PassportStateStore(db_path) as store, RP.PassportRuntime(
+                pp,
+                store,
+                seal_keypair=seal_kp,
+                persist_path=pp_path,
+                write_through=True,
+                save_on_exit=True,
+                x402_client=xclient,
+                ap2_issuer_keys={issuer_uri: issuer_pub},
+            ) as rt:
+                wid = rt.call_tool(
+                    "valun_delegate_budget",
+                    {
+                        "op": "mint",
+                        "delegate_pubkey": sub_kp.pubkey.hex(),
+                        "cap": "500",
+                        "ttl_sec": 300,
+                        "domains": ["127.0.0.1"],
+                        "request_id": "mint-sub-500",
+                    },
+                )["warrant"]["warrant_id"]
+
+                with pytest.raises(P.PassportValidationError) as exc_pre:
+                    rt.call_tool(
+                        "valun_pay",
+                        {
+                            "request_id": "pay-pre-fail",
+                            "warrant_id": wid,
+                            "domain": "127.0.0.1",
+                            "scheme": "valun-netted",
+                            "amount": "300",
+                            "url": f"{base_url}/v1/expensive",
+                            "method": "POST",
+                            "ap2_mandate": sd_jwt,
+                            "execute_http": True,
+                        },
+                    )
+                assert exc_pre.value.error_code == "E_X402_ERROR"
+                assert rt.public_summary()["total_spent"] == 0
+                assert rt.get_warrant_summary(wid)["spent"] == 0
+                assert len(captured_97b) == 0
+
+                # 2. Adversarial merchant returns HTTP 503 AFTER receiving signed 97B receipt -> spend stays committed!
+                with pytest.raises(P.PassportValidationError) as exc_503:
+                    rt.call_tool(
+                        "valun_pay",
+                        {
+                            "request_id": "pay-attempt-1",
+                            "warrant_id": wid,
+                            "domain": "127.0.0.1",
+                            "scheme": "valun-netted",
+                            "amount": "300",
+                            "url": f"{base_url}/v1/inference",
+                            "method": "POST",
+                            "ap2_mandate": sd_jwt,
+                            "execute_http": True,
+                        },
+                    )
+                assert exc_503.value.error_code == "E_X402_ERROR"
+                assert rt.public_summary()["total_spent"] == 300
+                assert rt.get_warrant_summary(wid)["spent"] == 300
+                assert len(captured_97b) == 1
+                assert captured_97b[0].seq == 1
+                assert P.unseal_passport(pp_path.read_bytes(), seal_kp).state.total_spent == 300
+                assert P.unseal_passport(pp_path.read_bytes(), seal_kp).state.ap2_mandate_spent[bridged.mandate_id16.hex()] == 300
+                with pytest.raises((D.DelegationError, ValueError)):
+                    D.build_breach_proof(
+                        quorum,
+                        breach_kind="cap_overflow",
+                        vault_nft_id=vault_nft,
+                        agent_pk33=sub_kp.pubkey,
+                        mandate_id16=bridged.mandate_id16,
+                        spend_cap_nanoerg=hard_cap_sats * scale,
+                        claimant_pk33=merch_pk,
+                        receipts=tuple(captured_97b),
+                    )
+
+                # Same request_id replay does not emit a second receipt or double-charge.
+                with pytest.raises(P.PassportValidationError) as exc_idem:
+                    rt.call_tool(
+                        "valun_pay",
+                        {
+                            "request_id": "pay-attempt-1",
+                            "warrant_id": wid,
+                            "domain": "127.0.0.1",
+                            "scheme": "valun-netted",
+                            "amount": "300",
+                            "url": f"{base_url}/v1/inference",
+                            "method": "POST",
+                            "ap2_mandate": sd_jwt,
+                            "execute_http": True,
+                        },
+                    )
+                assert exc_idem.value.error_code == "E_X402_ERROR"
+                assert rt.public_summary()["total_spent"] == 300
+                assert len(captured_97b) == 1
+
+                # New request_id retry for 300 (> 200 remaining) is blocked BEFORE sending a second receipt!
+                observed_mode["status"] = 200
+                with pytest.raises(D.DelegationError) as exc_cap:
+                    rt.call_tool(
+                        "valun_pay",
+                        {
+                            "request_id": "pay-attempt-2",
+                            "warrant_id": wid,
+                            "domain": "127.0.0.1",
+                            "scheme": "valun-netted",
+                            "amount": "300",
+                            "url": f"{base_url}/v1/inference",
+                            "method": "POST",
+                            "ap2_mandate": sd_jwt,
+                            "execute_http": True,
+                        },
+                    )
+                assert exc_cap.value.error_code == "E_CAP_EXCEEDED"
+                assert len(captured_97b) == 1
+
+            # 3. Reopen with a brand-new X402NettedClient (empty _seq_counters): durable SQLite seq allocates seq=2 (no equivocation).
+            reopened_pp = P.unseal_passport(pp_path.read_bytes(), seal_kp)
+            fresh_client = _new_client()
+            with P.PassportStateStore(db_path) as store2, RP.PassportRuntime(
+                reopened_pp,
+                store2,
+                seal_keypair=seal_kp,
+                persist_path=pp_path,
+                write_through=True,
+                save_on_exit=True,
+                x402_client=fresh_client,
+                ap2_issuer_keys={issuer_uri: issuer_pub},
+            ) as rt2:
+                res_ok = rt2.call_tool(
+                    "valun_pay",
+                    {
+                        "request_id": "pay-small-2",
+                        "warrant_id": wid,
+                        "domain": "127.0.0.1",
+                        "scheme": "valun-netted",
+                        "amount": "200",
+                        "url": f"{base_url}/v1/small",
+                        "method": "POST",
+                        "ap2_mandate": sd_jwt,
+                        "execute_http": True,
+                    },
+                )
+                assert res_ok["ok"] is True
+                assert rt2.public_summary()["total_spent"] == 500
+                assert len(captured_97b) == 2
+                assert captured_97b[1].seq == 2
+
+            # 4. Timeout after PAYMENT-SIGNATURE hits the wire keeps spend committed; timeout on initial probe does not.
+            phase = {"mode": "probe_timeout", "probe_hdr": None}
+            _, hdrs_402, _ = _raw_http(f"{base_url}/v1/inference", method="POST", body=b"")
+            phase["probe_hdr"] = hdrs_402["payment-required"]
+
+            def _mock_urlopen(req, timeout=10.0):
+                has_sig = any(k.lower() == "payment-signature" for k in req.headers)
+                if not has_sig:
+                    if phase["mode"] == "probe_timeout":
+                        raise TimeoutError("probe timed out")
+                    raise urllib.error.HTTPError(
+                        req.full_url,
+                        402,
+                        "Payment Required",
+                        {"PAYMENT-REQUIRED": phase["probe_hdr"]},
+                        io.BytesIO(b"{}"),
+                    )
+                raise TimeoutError("merchant dropped socket after receiving PAYMENT-SIGNATURE")
+
+            pp_to = P.create_passport(
+                owner_kp,
+                root_agent_key=root_kp,
+                unit="SATS",
+                root_cap=500,
+                per_tx_cap=500,
+                allowed_domains=["127.0.0.1"],
+                allowed_schemes=["http", "https", "valun-netted"],
+            )
+            with P.PassportStateStore(tmp_path / "f01_to.sqlite") as store_to, RP.PassportRuntime(
+                pp_to,
+                store_to,
+                x402_client=_new_client(urlopen_fn=_mock_urlopen),
+                ap2_issuer_keys={issuer_uri: issuer_pub},
+            ) as rt_to:
+                wid_to = rt_to.call_tool(
+                    "valun_delegate_budget",
+                    {
+                        "op": "mint",
+                        "delegate_pubkey": sub_kp.pubkey.hex(),
+                        "cap": "500",
+                        "ttl_sec": 300,
+                        "domains": ["127.0.0.1"],
+                        "request_id": "mint-to",
+                    },
+                )["warrant"]["warrant_id"]
+                with pytest.raises(P.PassportValidationError) as exc_pt:
+                    rt_to.call_tool(
+                        "valun_pay",
+                        {
+                            "request_id": "to-probe",
+                            "warrant_id": wid_to,
+                            "domain": "127.0.0.1",
+                            "scheme": "valun-netted",
+                            "amount": "300",
+                            "url": f"{base_url}/v1/inference",
+                            "method": "POST",
+                            "ap2_mandate": sd_jwt,
+                            "execute_http": True,
+                        },
+                    )
+                assert exc_pt.value.error_code == "E_X402_ERROR"
+                assert rt_to.public_summary()["total_spent"] == 0
+
+                phase["mode"] = "post_sig_timeout"
+                with pytest.raises(P.PassportValidationError) as exc_st:
+                    rt_to.call_tool(
+                        "valun_pay",
+                        {
+                            "request_id": "to-post",
+                            "warrant_id": wid_to,
+                            "domain": "127.0.0.1",
+                            "scheme": "valun-netted",
+                            "amount": "300",
+                            "url": f"{base_url}/v1/inference",
+                            "method": "POST",
+                            "ap2_mandate": sd_jwt,
+                            "execute_http": True,
+                        },
+                    )
+                assert exc_st.value.error_code == "E_X402_ERROR"
+                assert rt_to.public_summary()["total_spent"] == 300
+                assert rt_to.get_warrant_summary(wid_to)["spent"] == 300
+
+                with pytest.raises(D.DelegationError) as exc_to_cap:
+                    rt_to.call_tool(
+                        "valun_pay",
+                        {
+                            "request_id": "to-retry",
+                            "warrant_id": wid_to,
+                            "domain": "127.0.0.1",
+                            "scheme": "valun-netted",
+                            "amount": "300",
+                            "url": f"{base_url}/v1/inference",
+                            "method": "POST",
+                            "ap2_mandate": sd_jwt,
+                            "execute_http": True,
+                        },
+                    )
+                assert exc_to_cap.value.error_code == "E_CAP_EXCEEDED"
+
+            # 5. HTTP 500 after PAYMENT-SIGNATURE commits spend; Phase-2 pre-sign validation failures (bad scale/asset/payTo) roll back.
+            observed_mode["status"] = 500
+            pp_500 = P.create_passport(
+                owner_kp,
+                root_agent_key=root_kp,
+                unit="SATS",
+                root_cap=500,
+                per_tx_cap=500,
+                allowed_domains=["127.0.0.1"],
+                allowed_schemes=["http", "https", "valun-netted"],
+            )
+            bad_pr_obj = x402.decode_x402_header(phase["probe_hdr"])
+            bad_pr_cases: list[tuple[str, dict, str]] = []
+            for label, mut, expected_code in (
+                ("scale", {"extra_scale": scale + 1}, "E_X402_ERROR"),
+                ("asset", {"asset": "USD"}, "E_UNIT_MISMATCH"),
+                ("payto", {"payTo": "merchant:evil"}, "E_AP2_ERROR"),
+            ):
+                cloned = json.loads(json.dumps(bad_pr_obj))
+                if "extra_scale" in mut:
+                    cloned["accepts"][0]["extra"]["latticeScale"] = mut["extra_scale"]
+                if "asset" in mut:
+                    cloned["accepts"][0]["asset"] = mut["asset"]
+                if "payTo" in mut:
+                    cloned["accepts"][0]["payTo"] = mut["payTo"]
+                bad_pr_cases.append((label, cloned, expected_code))
+
+            cur_bad_hdr = {"hdr": "", "signed_sent": 0}
+
+            def _bad_quote_urlopen(req, timeout=10.0):
+                if any(k.lower() == "payment-signature" for k in req.headers):
+                    cur_bad_hdr["signed_sent"] += 1
+                    raise AssertionError("signed receipt must not be sent on invalid quote")
+                raise urllib.error.HTTPError(
+                    req.full_url, 402, "Payment Required", {"PAYMENT-REQUIRED": cur_bad_hdr["hdr"]}, io.BytesIO(b"{}")
+                )
+
+            with P.PassportStateStore(tmp_path / "f01_bad.sqlite") as store_bad, RP.PassportRuntime(
+                pp_500,
+                store_bad,
+                x402_client=_new_client(urlopen_fn=_bad_quote_urlopen),
+                ap2_issuer_keys={issuer_uri: issuer_pub},
+            ) as rt_bad:
+                wid_bad = rt_bad.call_tool(
+                    "valun_delegate_budget",
+                    {
+                        "op": "mint",
+                        "delegate_pubkey": sub_kp.pubkey.hex(),
+                        "cap": "500",
+                        "ttl_sec": 300,
+                        "domains": ["127.0.0.1"],
+                        "request_id": "mint-bad",
+                    },
+                )["warrant"]["warrant_id"]
+                for label, cloned, expected_code in bad_pr_cases:
+                    cur_bad_hdr["hdr"] = x402.encode_x402_header(cloned)
+                    with pytest.raises((P.PassportError, D.DelegationError)) as exc_bad:
+                        rt_bad.call_tool(
+                            "valun_pay",
+                            {
+                                "request_id": f"bad-{label}",
+                                "warrant_id": wid_bad,
+                                "domain": "127.0.0.1",
+                                "scheme": "valun-netted",
+                                "amount": "300",
+                                "url": f"{base_url}/v1/inference",
+                                "method": "POST",
+                                "ap2_mandate": sd_jwt,
+                                "execute_http": True,
+                            },
+                        )
+                    assert exc_bad.value.error_code == expected_code
+                    assert rt_bad.public_summary()["total_spent"] == 0
+                    assert cur_bad_hdr["signed_sent"] == 0
+
+            pp_500b = P.create_passport(
+                owner_kp,
+                root_agent_key=root_kp,
+                unit="SATS",
+                root_cap=500,
+                per_tx_cap=500,
+                allowed_domains=["127.0.0.1"],
+                allowed_schemes=["http", "https", "valun-netted"],
+            )
+            with P.PassportStateStore(tmp_path / "f01_500.sqlite") as store_500, RP.PassportRuntime(
+                pp_500b,
+                store_500,
+                x402_client=_new_client(),
+                ap2_issuer_keys={issuer_uri: issuer_pub},
+            ) as rt_500:
+                wid_500 = rt_500.call_tool(
+                    "valun_delegate_budget",
+                    {
+                        "op": "mint",
+                        "delegate_pubkey": sub_kp.pubkey.hex(),
+                        "cap": "500",
+                        "ttl_sec": 300,
+                        "domains": ["127.0.0.1"],
+                        "request_id": "mint-500",
+                    },
+                )["warrant"]["warrant_id"]
+                with pytest.raises(P.PassportValidationError) as exc_500:
+                    rt_500.call_tool(
+                        "valun_pay",
+                        {
+                            "request_id": "pay-500",
+                            "warrant_id": wid_500,
+                            "domain": "127.0.0.1",
+                            "scheme": "valun-netted",
+                            "amount": "300",
+                            "url": f"{base_url}/v1/inference",
+                            "method": "POST",
+                            "ap2_mandate": sd_jwt,
+                            "execute_http": True,
+                        },
+                    )
+                assert exc_500.value.error_code == "E_X402_ERROR"
+                assert rt_500.public_summary()["total_spent"] == 300
+                with pytest.raises(D.DelegationError) as exc_500_cap:
+                    rt_500.call_tool(
+                        "valun_pay",
+                        {
+                            "request_id": "pay-500-retry",
+                            "warrant_id": wid_500,
+                            "domain": "127.0.0.1",
+                            "scheme": "valun-netted",
+                            "amount": "300",
+                            "url": f"{base_url}/v1/inference",
+                            "method": "POST",
+                            "ap2_mandate": sd_jwt,
+                            "execute_http": True,
+                        },
+                    )
+                assert exc_500_cap.value.error_code == "E_CAP_EXCEEDED"
