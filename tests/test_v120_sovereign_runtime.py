@@ -1609,3 +1609,71 @@ def test_cli_stdio_btc_gate_zk_credit_and_kill_switch(tmp_path: Path) -> None:
             rt.install_owner_policy(resume_pol.to_dict())
             res_ok = rt.call_tool("valun_pay", {"domain": "pay.regtest.local", "amount": "50", "request_id": "after-resume"})
             assert res_ok["receipt"]["remaining"] == "48900"
+
+
+def test_h05_default_restart_roundtrip_and_m01_concurrent_handles(tmp_path: Path) -> None:
+    import shutil
+
+    owner_kp = KeyPair.from_seed(b"h05-owner")
+    root_kp = KeyPair.from_seed(b"h05-root")
+    seal_seed = secrets.token_bytes(96)
+    seal_kp = generate_hybrid_keypair(seed96=seal_seed)
+    seal_key_file = _write_key_hex(tmp_path / "h05.seal.key", seal_seed)
+
+    pp = P.create_passport(
+        owner_kp,
+        root_agent_key=root_kp,
+        unit="SATS",
+        root_cap=500,
+        allowed_domains=["api.local"],
+    )
+    pp_path = tmp_path / "agent.valun"
+    db_path = tmp_path / "agent.db"
+    P.export_passport_file(pp, pp_path, seal_kp)
+    stale_copy = tmp_path / "stale.valun"
+    shutil.copyfile(pp_path, stale_copy)
+
+    # H-05 (Python API): default open_sealed -> pay 100 -> close -> reopen succeeds.
+    with RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path) as rt1:
+        res = rt1.call_tool("valun_pay", {"domain": "api.local", "amount": "100", "request_id": "h05-1"})
+        assert res["ok"] is True
+        assert res["receipt"]["state_seq"] == 1
+
+    with RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path) as rt2:
+        h = rt2.health()
+        assert h["state_seq"] == 1 and h["total_spent"] == 100 and h["remaining"] == 400
+
+    # H-05 (Daemon subprocess): default _SpawnedProxy (no --save-on-exit) -> pay 50 -> stop -> restart succeeds.
+    with _SpawnedProxy(pp_path, seal_key_file, db_path) as p1:
+        st, resp = _http_post_raw(
+            p1.host, p1.port, "/mcp",
+            _rpc_tool_bytes("valun_pay", {"domain": "api.local", "amount": "50", "request_id": "h05-2"}),
+        )
+        assert st == 200 and resp["result"]["structuredContent"]["ok"] is True
+
+    with _SpawnedProxy(pp_path, seal_key_file, db_path) as p2:
+        st_h, h2 = _http_get_json(p2.host, p2.port, "/health")
+        assert st_h == 200 and h2["state_seq"] == 2 and h2["total_spent"] == 150 and h2["remaining"] == 350
+
+    # Anti-rollback: archived stale copy (state_seq=0) still rejected.
+    with pytest.raises(P.PassportRollbackError):
+        RP.PassportRuntime.open_sealed(stale_copy, seal_kp, db_path)
+
+    # M-01: Two concurrent handles mounted on the same WAL DB stay reconciled on reads and export.
+    conc_db = tmp_path / "m01.db"
+    conc_pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=500, allowed_domains=["api.local"])
+    conc_path = tmp_path / "m01.valun"
+    P.export_passport_file(conc_pp, conc_path, seal_kp)
+    exported_b = tmp_path / "m01_from_b.valun"
+    with RP.PassportRuntime.open_sealed(conc_path, seal_kp, conc_db) as handle_a:
+        with RP.PassportRuntime.open_sealed(conc_path, seal_kp, conc_db) as handle_b:
+            assert handle_a.call_tool("valun_pay", {"domain": "api.local", "amount": "100", "request_id": "m01-1"})["ok"] is True
+            hb = handle_b.health()
+            sb = handle_b.public_summary()
+            assert hb["total_spent"] == 100 and hb["remaining"] == 400 and hb["state_seq"] == 1
+            assert sb["total_spent"] == 100 and sb["remaining"] == 400 and sb["state_seq"] == 1
+            handle_b.export_sealed(exported_b)
+
+    with RP.PassportRuntime.open_sealed(exported_b, seal_kp, conc_db) as reopened:
+        hr = reopened.health()
+        assert hr["total_spent"] == 100 and hr["remaining"] == 400 and hr["state_seq"] == 1

@@ -80,6 +80,7 @@ from .passport import (
     apply_owner_policy,
     domain_digest,
     export_passport_file,
+    get_fair_writer_lock,
     load_seal_key,
     normalize_domain,
     normalize_scheme,
@@ -156,6 +157,19 @@ _ESCALATION_CODES: frozenset[str] = frozenset(
 _BTC_DEST_RE = re.compile(r"^[A-Za-z0-9:._-]{8,512}$")
 _REQ_ID_RE = re.compile(r"^[A-Za-z0-9_.:/-]{1,128}$")
 
+UNIT_TO_X402_ASSET: dict[str, str] = {
+    "SATS": "BTC-SAT",
+    "USD_CENTS": "USD_CENTS",
+    "ATOMIC": "ATOMIC",
+}
+_UNIT_ALLOWED_AP2_CURRENCIES: dict[str, frozenset[str]] = {
+    "SATS": frozenset({"BTC-SAT", "SATS"}),
+    "USD_CENTS": frozenset({"USD_CENTS", "USD-CENT"}),
+    "ATOMIC": frozenset({"ATOMIC"}),
+}
+_PERSISTED_HASH_LOCK = threading.Lock()
+_PERSISTED_HASH_BY_PATH: dict[str, tuple[str, str]] = {}
+
 
 # ---------------------------------------------------------------------------
 # Closed 5-Tool MCP Surface (Zero Ergo-Layer Concepts Exposed)
@@ -208,18 +222,23 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "valun_delegate_budget",
-        "description": "Mint a narrowed recursive sub-warrant for a sub-agent, revoke a sub-warrant, or reclaim expired budget.",
+        "description": "Mint a narrowed recursive sub-warrant for a sub-agent, refresh a worker heartbeat lease, revoke a sub-warrant, or reclaim expired or stale budget.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
             "required": ["request_id"],
             "properties": {
-                "op": {"type": "string", "enum": ["mint", "revoke", "reclaim"]},
+                "op": {"type": "string", "enum": ["mint", "revoke", "reclaim", "heartbeat", "reclaim_stale"]},
                 "request_id": {"type": "string", "minLength": 1, "maxLength": 128},
                 "delegate_pubkey": {"type": "string", "pattern": "^[0-9a-f]{66}$"},
                 "cap": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"},
                 "ttl_sec": {"type": "integer", "minimum": 1, "maximum": 31536000, "default": DEFAULT_SUBWARRANT_TTL_SEC},
-                "heartbeat_lease_sec": {"type": "integer", "minimum": 1, "maximum": MAX_SUBWARRANT_TTL_SEC},
+                "heartbeat_lease_sec": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": MAX_SUBWARRANT_TTL_SEC,
+                    "default": WORKER_HEARTBEAT_LEASE_SEC,
+                },
                 "domains": {"type": "array", "items": {"type": "string"}, "maxItems": 256},
                 "schemes": {"type": "array", "items": {"type": "string"}, "maxItems": 16},
                 "parent_warrant_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
@@ -552,9 +571,14 @@ class PassportRuntime:
         erc8004_context: Erc8004AccountabilityContext | None = None,
         x402_client: Any | None = None,
         ap2_issuer_keys: Mapping[str, Any] | None = None,
+        expected_lattice_scale: int | None = None,
         clock: Callable[[], int] | None = None,
         owns_store: bool = False,
         owns_journal: bool = False,
+        persist_path: Path | str | None = None,
+        save_on_exit: bool = False,
+        write_through: bool = False,
+        _initial_persisted_state_hash: str | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self._passport = passport
@@ -570,13 +594,38 @@ class PassportRuntime:
         self._credit_context = credit_context
         self._erc8004_context = erc8004_context
         self._x402_client = x402_client
+        if expected_lattice_scale is None:
+            eff_scale = int(getattr(x402_client, "expected_lattice_scale", 1)) if x402_client is not None else 1
+        else:
+            eff_scale = expected_lattice_scale
+        if type(eff_scale) is not int or eff_scale <= 0:
+            raise PassportValidationError(
+                "expected_lattice_scale must be a positive integer", error_code="E_INVALID_PARAMS"
+            )
+        if x402_client is not None:
+            client_scale = getattr(x402_client, "expected_lattice_scale", 1)
+            if client_scale != eff_scale:
+                raise PassportValidationError(
+                    f"x402_client expected_lattice_scale {client_scale} != runtime {eff_scale}",
+                    error_code="E_INVALID_PARAMS",
+                )
+        self._expected_lattice_scale = eff_scale
         self._ap2_issuer_keys: dict[str, Any] = dict(ap2_issuer_keys or {})
         self._seen_admin_nonces: dict[str, int] = {}
         self._clock = clock if clock is not None else (lambda: int(time.time()))
         self._cached_policy_json = jcs_encode(passport.policy.to_dict()).decode("utf-8")
+        self._persist_path: Path | None = Path(persist_path) if persist_path is not None else None
+        self._save_on_exit = bool(save_on_exit)
+        self._write_through = bool(write_through)
+        self._last_persisted_state_hash: str | None = _initial_persisted_state_hash
+        self._closed = False
 
         self._store.mount_passport(passport, now=self._now())
         self._seed_journal_from_passport(passport)
+
+    @property
+    def expected_lattice_scale(self) -> int:
+        return self._expected_lattice_scale
 
     @classmethod
     def open_sealed(
@@ -586,10 +635,22 @@ class PassportRuntime:
         state_db_path: Path | str,
         *,
         credit_context: CreditPresentationContext | None = None,
+        expected_lattice_scale: int | None = None,
         clock: Callable[[], int] | None = None,
+        save_on_exit: bool = True,
+        write_through: bool = True,
+        persist_path: Path | str | None = None,
     ) -> PassportRuntime:
-        raw = Path(passport_path).read_bytes()
+        src_path = Path(passport_path)
+        raw = src_path.read_bytes()
         passport = unseal_passport(raw, seal_keypair)
+        eff_persist = persist_path if persist_path is not None else (src_path if (save_on_exit or write_through) else None)
+        init_hash: str | None = None
+        if eff_persist is not None:
+            norm_src = os.path.normcase(str(src_path.resolve()))
+            norm_dst = os.path.normcase(str(Path(eff_persist).resolve()))
+            if norm_src == norm_dst:
+                init_hash = passport.state_hash
         store = PassportStateStore(state_db_path)
         try:
             journal = WarrantNonceJournal(_nonce_journal_path_for(state_db_path))
@@ -603,9 +664,14 @@ class PassportRuntime:
                 nonce_journal=journal,
                 seal_keypair=seal_keypair,
                 credit_context=credit_context,
+                expected_lattice_scale=expected_lattice_scale,
                 clock=clock,
                 owns_store=True,
                 owns_journal=True,
+                persist_path=eff_persist,
+                save_on_exit=save_on_exit,
+                write_through=write_through,
+                _initial_persisted_state_hash=init_hash,
             )
         except BaseException:
             journal.close()
@@ -628,12 +694,23 @@ class PassportRuntime:
 
     def close(self) -> None:
         with self._lock:
+            if self._closed:
+                return
+            self._closed = True
             try:
-                if self._owns_journal:
-                    self._journal.close()
+                if self._save_on_exit and self._persist_path is not None and self._host_key is not None:
+                    try:
+                        self._persist_locked(self._persist_path)
+                    except Exception:
+                        if self._owns_store:
+                            raise
             finally:
-                if self._owns_store:
-                    self._store.close()
+                try:
+                    if self._owns_journal:
+                        self._journal.close()
+                finally:
+                    if self._owns_store:
+                        self._store.close()
 
     def __enter__(self) -> PassportRuntime:
         return self
@@ -654,7 +731,7 @@ class PassportRuntime:
         return self._passport.root_agent_pubkey
 
     def _effective_state_view(self) -> tuple[UnsealedPassport, PassportState]:
-        p = self._passport
+        p = self._refresh_from_store_locked()
         st = copy.deepcopy(p.state)
         reclaim_expired_warrants(st, now=self._now())
         return p, st
@@ -665,8 +742,10 @@ class PassportRuntime:
         with self._lock:
             with self._store.transaction() as db:
                 cand, pol_json = self._load_candidate_in_tx(db)
+                initial_warrants = copy.deepcopy(cand.state.warrants)
                 reclaimed = reclaim_expired_warrants(cand.state, now=ts)
-                if cand.state.warrants == self._passport.state.warrants and reclaimed == 0:
+                if cand.state.warrants == initial_warrants and reclaimed == 0:
+                    self._commit_candidate(cand, pol_json, persist=False)
                     return 0
                 cand.state.state_seq += 1
                 cand.state.updated_at = max(ts, cand.state.updated_at)
@@ -696,8 +775,10 @@ class PassportRuntime:
         with self._lock:
             with self._store.transaction() as db:
                 cand, pol_json = self._load_candidate_in_tx(db)
+                initial_warrants = copy.deepcopy(cand.state.warrants)
                 reclaimed = reclaim_stale_worker_holds(cand.state, now=ts, lease_sec=lease_sec)
-                if cand.state.warrants == self._passport.state.warrants and reclaimed == 0:
+                if cand.state.warrants == initial_warrants and reclaimed == 0:
+                    self._commit_candidate(cand, pol_json, persist=False)
                     return 0
                 cand.state.state_seq += 1
                 cand.state.updated_at = max(ts, cand.state.updated_at)
@@ -749,12 +830,25 @@ class PassportRuntime:
         dst_path: Path | str,
         recipient: HybridKeyPair | tuple[bytes, bytes] | None = None,
     ) -> bytes:
+        target = Path(dst_path)
         with self._lock:
-            if recipient is not None:
-                return export_passport_file(self._passport, dst_path, recipient)
-            if self._host_key is None:
-                raise PassportError("no seal key configured for export")
-            return self._host_key.export(self._passport, dst_path)
+            with self._store.writer_lock:
+                p = self._refresh_from_store_locked()
+                with get_fair_writer_lock(target):
+                    if recipient is not None:
+                        return export_passport_file(p, target, recipient)
+                    if self._host_key is None:
+                        raise PassportError("no seal key configured for export")
+                    raw = self._host_key.export(p, target)
+                    norm_dst = os.path.normcase(str(target.resolve()))
+                    with _PERSISTED_HASH_LOCK:
+                        _PERSISTED_HASH_BY_PATH[norm_dst] = (p.state_hash, self._host_key.composite_pubkey_hex)
+                    if (
+                        self._persist_path is not None
+                        and norm_dst == os.path.normcase(str(self._persist_path.resolve()))
+                    ):
+                        self._last_persisted_state_hash = p.state_hash
+                    return raw
 
     def _build_denial_receipt(
         self,
@@ -765,7 +859,7 @@ class PassportRuntime:
         request_bytes: bytes,
     ) -> dict[str, Any]:
         with self._lock:
-            p = self._passport
+            p = self._refresh_from_store_locked() if not self._closed else self._passport
             signer = p.signer
             pid = p.passport_id
             pseq = p.policy.policy_seq
@@ -786,14 +880,9 @@ class PassportRuntime:
         sig_hex = signer.sign_object(DENIAL_RECEIPT_TAG, unsigned)
         return {**unsigned, "signature": sig_hex}
 
-    def _load_candidate_in_tx(self, db: Any) -> tuple[UnsealedPassport, str]:
-        row = db.execute(
-            "SELECT policy_json, state_json FROM passport_current WHERE passport_id = ?",
-            (self._passport.passport_id,),
-        ).fetchone()
-        if row is None:
-            raise PassportError("passport is not mounted", error_code="E_NOT_MOUNTED")
-        pol_json, state_json = str(row[0]), str(row[1])
+    def _build_passport_from_raw(
+        self, pol_json: str, state_json: str, state_hash: str, snapshot_signature: str
+    ) -> UnsealedPassport:
         if pol_json == self._cached_policy_json:
             policy = self._passport.policy
         else:
@@ -803,7 +892,7 @@ class PassportRuntime:
                 expected_owner_pubkey=self._passport.owner_pubkey,
             )
         state = PassportState.from_dict(strict_json_loads_bytes(state_json.encode("utf-8")))
-        cand = UnsealedPassport(
+        return UnsealedPassport(
             passport_id=self._passport.passport_id,
             owner_pubkey=self._passport.owner_pubkey,
             root_agent_pubkey=self._passport.root_agent_pubkey,
@@ -811,15 +900,69 @@ class PassportRuntime:
             state=state,
             credit_tier_handle=self._passport.credit_tier_handle,
             warrant_authority=self._passport.warrant_authority,
-            state_hash=self._passport.state_hash,
-            snapshot_signature=self._passport.snapshot_signature,
+            state_hash=state_hash,
+            snapshot_signature=snapshot_signature,
             signer=self._passport.signer,
         )
+
+    def _load_candidate_in_tx(self, db: Any) -> tuple[UnsealedPassport, str]:
+        row = db.execute(
+            "SELECT policy_json, state_json, state_hash, snapshot_signature "
+            "FROM passport_current WHERE passport_id = ?",
+            (self._passport.passport_id,),
+        ).fetchone()
+        if row is None:
+            raise PassportError("passport is not mounted", error_code="E_NOT_MOUNTED")
+        pol_json, state_json, state_hash, snap_sig = str(row[0]), str(row[1]), str(row[2]), str(row[3])
+        cand = self._build_passport_from_raw(pol_json, state_json, state_hash, snap_sig)
         return cand, pol_json
 
-    def _commit_candidate(self, cand: UnsealedPassport, pol_json: str) -> None:
+    def _refresh_from_store_locked(self) -> UnsealedPassport:
+        """Reconcile cached passport with durable `PassportStateStore` under `FairFifoWriterLock`."""
+        with self._store.writer_lock:
+            row = self._store.load_current_raw(self._passport.passport_id)
+            if row is None:
+                return self._passport
+            pol_json, state_json, state_hash, snap_sig = row
+            if (
+                pol_json == self._cached_policy_json
+                and state_hash == self._passport.state_hash
+                and snap_sig == self._passport.snapshot_signature
+            ):
+                return self._passport
+            fresh = self._build_passport_from_raw(pol_json, state_json, state_hash, snap_sig)
+            self._passport = fresh
+            self._cached_policy_json = pol_json
+            return fresh
+
+    def _persist_locked(self, dst_path: Path) -> None:
+        if self._host_key is None:
+            return
+        with self._store.writer_lock:
+            p = self._refresh_from_store_locked()
+            with get_fair_writer_lock(dst_path):
+                norm_dst = os.path.normcase(str(dst_path.resolve()))
+                pub_hex = self._host_key.composite_pubkey_hex
+                if dst_path.is_file():
+                    if self._last_persisted_state_hash == p.state_hash:
+                        with _PERSISTED_HASH_LOCK:
+                            _PERSISTED_HASH_BY_PATH[norm_dst] = (p.state_hash, pub_hex)
+                        return
+                    with _PERSISTED_HASH_LOCK:
+                        prev = _PERSISTED_HASH_BY_PATH.get(norm_dst)
+                    if prev == (p.state_hash, pub_hex):
+                        self._last_persisted_state_hash = p.state_hash
+                        return
+                self._host_key.export(p, dst_path)
+                with _PERSISTED_HASH_LOCK:
+                    _PERSISTED_HASH_BY_PATH[norm_dst] = (p.state_hash, pub_hex)
+                self._last_persisted_state_hash = p.state_hash
+
+    def _commit_candidate(self, cand: UnsealedPassport, pol_json: str, *, persist: bool = True) -> None:
         self._passport = cand
         self._cached_policy_json = pol_json
+        if persist and self._write_through and self._persist_path is not None and self._host_key is not None:
+            self._persist_locked(self._persist_path)
 
     def _run_mutating_tool(
         self,
@@ -1142,6 +1285,7 @@ class PassportRuntime:
                     issuer_pub,
                     now=self._now(),
                     expected_issuer=iss,
+                    require_all_disclosed=True,
                 )
             except _ap2.AP2Error as exc:
                 raise PassportAuthError(str(exc), error_code="E_AP2_ERROR") from exc
@@ -1150,6 +1294,11 @@ class PassportRuntime:
                     f"amount {amount} exceeds AP2 mandate max_amount {verified_ap2.max_amount}",
                     error_code="E_CAP_EXCEEDED",
                 )
+            if verified_ap2.per_tx_max_amount is not None and amount > verified_ap2.per_tx_max_amount:
+                raise DelegationError(
+                    f"amount {amount} exceeds AP2 mandate per_tx_max_amount {verified_ap2.per_tx_max_amount}",
+                    error_code="E_PER_TX_CAP",
+                )
 
         def _mutate(cand: UnsealedPassport, ts: int) -> tuple[dict[str, Any], str, dict[str, Any]]:
             if unit is not None and unit != cand.policy.unit:
@@ -1157,6 +1306,129 @@ class PassportRuntime:
                     f"requested unit {unit!r} != passport unit {cand.policy.unit!r}",
                     error_code="E_UNIT_MISMATCH",
                 )
+
+            expected_asset = UNIT_TO_X402_ASSET.get(cand.policy.unit)
+            expected_scale = self._expected_lattice_scale
+            if is_x402:
+                from . import ap2_bridge as _ap2
+                from . import x402_netted as _x402
+
+                if expected_asset is None:
+                    raise PassportValidationError(
+                        f"unsupported passport unit {cand.policy.unit!r} for x402 payment",
+                        error_code="E_UNIT_MISMATCH",
+                    )
+                if self._x402_client is not None:
+                    client_scale = getattr(self._x402_client, "expected_lattice_scale", 1)
+                    if client_scale != expected_scale:
+                        raise PassportValidationError(
+                            f"x402 client pinned lattice_scale {client_scale} != proxy expected {expected_scale}",
+                            error_code="E_X402_ERROR",
+                        )
+                if chosen_req is not None:
+                    quoted_asset = chosen_req.get("asset")
+                    if type(quoted_asset) is not str or quoted_asset != expected_asset:
+                        raise PassportValidationError(
+                            f"x402 quoted asset {quoted_asset!r} != expected {expected_asset!r} for unit {cand.policy.unit!r}",
+                            error_code="E_UNIT_MISMATCH",
+                        )
+                    raw_extra = chosen_req.get("extra")
+                    if raw_extra is not None and not isinstance(raw_extra, dict):
+                        raise PassportValidationError("payment_required extra must be an object", error_code="E_X402_ERROR")
+                    extra_chk = raw_extra if isinstance(raw_extra, dict) else {}
+                    raw_scale = extra_chk.get("latticeScale", 1)
+                    if type(raw_scale) is not int or raw_scale <= 0 or raw_scale != expected_scale:
+                        raise PassportValidationError(
+                            f"untrusted x402 extra.latticeScale {raw_scale!r} != pinned lattice_scale {expected_scale}",
+                            error_code="E_X402_ERROR",
+                        )
+                    signed_receipt_amount = amount * expected_scale
+                    auth_cap = cand.policy.root_cap
+                    if warrant_id is not None:
+                        wrec_chk = get_warrant_record(cand.state, warrant_id)
+                        if wrec_chk is not None:
+                            auth_cap = min(auth_cap, wrec_chk.remaining)
+                    if (
+                        signed_receipt_amount > auth_cap * expected_scale
+                        or signed_receipt_amount > _ap2.PRED_AGENT_MANDATE_BREACH_AMOUNT_LIMIT
+                    ):
+                        raise DelegationError(
+                            f"signed receipt amount {signed_receipt_amount} exceeds authorized spend cap",
+                            error_code="E_CAP_EXCEEDED",
+                        )
+
+            ap2_mid_hex: str | None = None
+            ap2_new_spent: int | None = None
+            defer_ap2_merchant_to_x402 = (
+                is_x402
+                and chosen_req is None
+                and self._x402_client is not None
+                and url is not None
+                and scheme == "valun-netted"
+                and execute_http
+                and obj.get("pay_to") is None
+            )
+            if verified_ap2 is not None:
+                if not verified_ap2.check_active(now=ts):
+                    raise PassportAuthError("AP2 mandate is expired or not yet valid", error_code="E_AP2_ERROR")
+                allowed_currencies = _UNIT_ALLOWED_AP2_CURRENCIES.get(cand.policy.unit, frozenset({cand.policy.unit}))
+                if verified_ap2.currency not in allowed_currencies:
+                    raise PassportValidationError(
+                        f"AP2 mandate currency {verified_ap2.currency!r} incompatible with passport unit {cand.policy.unit!r}",
+                        error_code="E_UNIT_MISMATCH",
+                    )
+                if chosen_req is not None and verified_ap2.currency != str(chosen_req.get("asset", "")):
+                    raise PassportValidationError(
+                        f"AP2 mandate currency {verified_ap2.currency!r} != x402 asset {chosen_req.get('asset')!r}",
+                        error_code="E_UNIT_MISMATCH",
+                    )
+                if verified_ap2.per_tx_max_amount is not None and amount > verified_ap2.per_tx_max_amount:
+                    raise DelegationError(
+                        f"amount {amount} exceeds AP2 mandate per_tx_max_amount {verified_ap2.per_tx_max_amount}",
+                        error_code="E_PER_TX_CAP",
+                    )
+                if not defer_ap2_merchant_to_x402:
+                    if chosen_req is not None:
+                        merchant_id = str(chosen_req.get("payTo", ""))
+                    elif obj.get("pay_to") is not None:
+                        merchant_id = str(obj["pay_to"])
+                    else:
+                        merchant_id = domain
+                    if not verified_ap2.check_merchant_allowed(merchant_id):
+                        raise DelegationError(
+                            f"merchant {merchant_id!r} is not authorized by AP2 mandate",
+                            error_code="E_AP2_ERROR",
+                        )
+                if warrant_id is not None:
+                    wrec_ap2 = get_warrant_record(cand.state, warrant_id)
+                    if wrec_ap2 is None:
+                        raise DelegationError(f"unknown warrant_id {warrant_id}", error_code="E_UNKNOWN_WARRANT")
+                    expected_agent_pk = bytes.fromhex(wrec_ap2.warrant.delegate_pubkey)
+                else:
+                    expected_agent_pk = bytes.fromhex(cand.root_agent_pubkey)
+                if verified_ap2.agent_pk is not None and verified_ap2.agent_pk != expected_agent_pk:
+                    raise PassportAuthError(
+                        "AP2 mandate agent_pk does not match authorized agent key",
+                        error_code="E_AP2_ERROR",
+                    )
+                if (
+                    self._x402_client is not None
+                    and verified_ap2.agent_pk is not None
+                    and self._x402_client.agent_pk != verified_ap2.agent_pk
+                ):
+                    raise PassportAuthError(
+                        "AP2 mandate agent_pk does not match x402 client key",
+                        error_code="E_AP2_ERROR",
+                    )
+                ap2_mid_hex = verified_ap2.mandate_id16.hex()
+                prev_ap2_spent = int(cand.state.ap2_mandate_spent.get(ap2_mid_hex, 0))
+                if prev_ap2_spent + amount > verified_ap2.max_amount:
+                    raise DelegationError(
+                        f"cumulative AP2 spend {prev_ap2_spent + amount} exceeds mandate max_amount {verified_ap2.max_amount}",
+                        error_code="E_CAP_EXCEEDED",
+                    )
+                ap2_new_spent = prev_ap2_spent + amount
+
             # Enforce $0 default cap / delegated sub-warrant cap atomically BEFORE any x402 signing or HTTP call.
             if warrant_id is None:
                 res = apply_root_spend(cand.policy, cand.state, amount=amount, domain=domain, scheme=scheme, now=ts)
@@ -1164,6 +1436,8 @@ class PassportRuntime:
                 res = apply_subwarrant_spend(
                     cand.policy, cand.state, warrant_id, amount=amount, domain=domain, scheme=scheme, now=ts
                 )
+            if ap2_mid_hex is not None and ap2_new_spent is not None:
+                cand.state.ap2_mandate_spent[ap2_mid_hex] = ap2_new_spent
             x402_info: dict[str, Any] | None = None
             if is_x402:
                 from . import x402_netted as _x402
@@ -1181,6 +1455,9 @@ class PassportRuntime:
                                 ap2_mandate=ap2_mandate,
                                 credit_proof149=cp_bytes,
                                 seq=seq_opt,
+                                lattice_scale=expected_scale,
+                                expected_asset=expected_asset,
+                                authorized_spend_cap=amount,
                                 include_ap2_mandate=(ap2_mandate is not None or self._x402_client.default_ap2_mandate is not None),
                             )
                             x402_info = {
@@ -1210,8 +1487,15 @@ class PassportRuntime:
                             ap2_mandate=ap2_mandate,
                             credit_proof149=cp_bytes,
                             seq=seq_opt,
+                            lattice_scale=expected_scale,
+                            expected_asset=expected_asset,
+                            authorized_spend_cap=amount,
+                            expected_pay_to=str(obj["pay_to"]) if obj.get("pay_to") is not None else None,
+                            allowed_merchants=(verified_ap2.merchant_allowlist if verified_ap2 is not None else None),
                         )
-                        if c_resp.status != 200:
+                        if not (200 <= c_resp.status < 300) or (
+                            isinstance(c_resp.payment_response, dict) and c_resp.payment_response.get("success") is False
+                        ):
                             reason = ""
                             if isinstance(c_resp.payment_response, dict):
                                 reason = str(c_resp.payment_response.get("errorReason", ""))
@@ -1333,8 +1617,67 @@ class PassportRuntime:
         )
         req_id = _require_request_id(obj["request_id"])
         op = obj.get("op", "mint")
-        if op not in ("mint", "revoke", "reclaim"):
+        if op not in ("mint", "revoke", "reclaim", "heartbeat", "reclaim_stale"):
             raise PassportValidationError(f"invalid op {op!r}", error_code="E_INVALID_PARAMS")
+
+        if op == "heartbeat":
+            wid = validate_hex(obj.get("warrant_id"), 32, "warrant_id")
+            hb_lease_raw = obj.get("heartbeat_lease_sec")
+            hb_lease_opt = (
+                None
+                if hb_lease_raw is None
+                else validate_u63(hb_lease_raw, "heartbeat_lease_sec", lo=1, hi=MAX_SUBWARRANT_TTL_SEC)
+            )
+
+            def _mut_heartbeat(cand: UnsealedPassport, ts: int) -> tuple[dict[str, Any], str, dict[str, Any]]:
+                reclaim_expired_warrants(cand.state, now=ts)
+                hb_res = record_worker_heartbeat(cand.state, wid, now=ts, lease_sec=hb_lease_opt)
+                body_u = {
+                    "schema": DELEGATION_RECEIPT_TAG,
+                    "op": "heartbeat",
+                    "passport_id": cand.passport_id,
+                    "warrant_id": hb_res["warrant_id"],
+                    "last_heartbeat_at": hb_res["last_heartbeat_at"],
+                    "heartbeat_lease_sec": hb_res["heartbeat_lease_sec"],
+                    "lease_expires_at": hb_res["lease_expires_at"],
+                    "state_seq": cand.state.state_seq,
+                    "issued_at": ts,
+                }
+                sig = cand.signer.sign_object(DELEGATION_RECEIPT_TAG, body_u)
+                return {**body_u, "signature": sig}, "delegate_heartbeat", hb_res
+
+            return self._run_mutating_tool("valun_delegate_budget", req_id, obj, _mut_heartbeat)
+
+        if op == "reclaim_stale":
+            hb_lease_raw = obj.get("heartbeat_lease_sec")
+            lease_sec = (
+                WORKER_HEARTBEAT_LEASE_SEC
+                if hb_lease_raw is None
+                else validate_u63(hb_lease_raw, "heartbeat_lease_sec", lo=1, hi=MAX_SUBWARRANT_TTL_SEC)
+            )
+
+            def _mut_reclaim_stale(cand: UnsealedPassport, ts: int) -> tuple[dict[str, Any], str, dict[str, Any]]:
+                reclaimed = reclaim_stale_worker_holds(cand.state, now=ts, lease_sec=lease_sec)
+                if reclaimed > 0:
+                    cand.state.state_seq += 1
+                    cand.state.updated_at = max(ts, cand.state.updated_at)
+                body_u = {
+                    "schema": DELEGATION_RECEIPT_TAG,
+                    "op": "reclaim_stale",
+                    "passport_id": cand.passport_id,
+                    "reclaimed": str(reclaimed),
+                    "lease_sec": lease_sec,
+                    "remaining": str(cand.remaining()),
+                    "state_seq": cand.state.state_seq,
+                    "issued_at": ts,
+                }
+                sig = cand.signer.sign_object(DELEGATION_RECEIPT_TAG, body_u)
+                return {**body_u, "signature": sig}, "delegate_reclaim_stale", {
+                    "reclaimed": reclaimed,
+                    "lease_sec": lease_sec,
+                }
+
+            return self._run_mutating_tool("valun_delegate_budget", req_id, obj, _mut_reclaim_stale)
 
         if op == "reclaim":
             def _mut_reclaim(cand: UnsealedPassport, ts: int) -> tuple[dict[str, Any], str, dict[str, Any]]:
@@ -1383,12 +1726,30 @@ class PassportRuntime:
             return self._run_mutating_tool("valun_delegate_budget", req_id, obj, _mut_revoke)
 
         # op == "mint"
+        hb_lease_raw = obj.get("heartbeat_lease_sec")
+        hb_lease_explicit = (
+            None
+            if hb_lease_raw is None
+            else validate_u63(hb_lease_raw, "heartbeat_lease_sec", lo=1, hi=MAX_SUBWARRANT_TTL_SEC)
+        )
         signed_raw = obj.get("signed_warrant")
         if signed_raw is not None:
             warrant = SubWarrant.from_dict(signed_raw, verify=True)
+            signed_hb_lease = (
+                hb_lease_explicit
+                if hb_lease_explicit is not None
+                else min(WORKER_HEARTBEAT_LEASE_SEC, max(1, warrant.expires_at - warrant.issued_at))
+            )
 
             def _mut_register(cand: UnsealedPassport, ts: int) -> tuple[dict[str, Any], str, dict[str, Any]]:
-                rec = register_subwarrant_mint(cand.policy, cand.state, warrant, now=ts, nonce_journal=self._journal)
+                rec = register_subwarrant_mint(
+                    cand.policy,
+                    cand.state,
+                    warrant,
+                    now=ts,
+                    nonce_journal=self._journal,
+                    heartbeat_lease_sec=signed_hb_lease,
+                )
                 body_u = {
                     "schema": DELEGATION_RECEIPT_TAG,
                     "op": "mint",
@@ -1396,6 +1757,8 @@ class PassportRuntime:
                     "warrant": rec.warrant.to_dict(),
                     "remaining": str(rec.remaining),
                     "root_remaining": str(cand.remaining()),
+                    "heartbeat_lease_sec": rec.heartbeat_lease_sec,
+                    "last_heartbeat_at": rec.last_heartbeat_at,
                     "state_seq": cand.state.state_seq,
                     "issued_at": ts,
                 }
@@ -1413,16 +1776,11 @@ class PassportRuntime:
                 "depth>=2 delegation requires signed_warrant signed by parent delegate key",
                 error_code="E_MISSING_FIELD",
             )
-        hb_lease_raw = obj.get("heartbeat_lease_sec")
-        hb_lease = (
-            None
-            if hb_lease_raw is None
-            else validate_u63(hb_lease_raw, "heartbeat_lease_sec", lo=1, hi=MAX_SUBWARRANT_TTL_SEC)
-        )
         dpk = validate_pubkey_hex(obj.get("delegate_pubkey"), "delegate_pubkey")
         cap = parse_atomic_int_str(obj.get("cap"), allow_zero=True, name="cap")
         raw_ttl = DEFAULT_SUBWARRANT_TTL_SEC if obj.get("ttl_sec") is None else obj.get("ttl_sec")
         ttl_sec = validate_u63(raw_ttl, "ttl_sec", lo=1, hi=31_536_000)
+        hb_lease = hb_lease_explicit if hb_lease_explicit is not None else min(WORKER_HEARTBEAT_LEASE_SEC, ttl_sec)
         domains = obj.get("domains")
         if not isinstance(domains, list) or not domains:
             raise PassportValidationError("domains must be a non-empty list", error_code="E_INVALID_PARAMS")
@@ -1463,6 +1821,8 @@ class PassportRuntime:
                 "warrant": rec.warrant.to_dict(),
                 "remaining": str(rec.remaining),
                 "root_remaining": str(cand.remaining()),
+                "heartbeat_lease_sec": rec.heartbeat_lease_sec,
+                "last_heartbeat_at": rec.last_heartbeat_at,
                 "state_seq": cand.state.state_seq,
                 "issued_at": ts,
             }
@@ -1504,7 +1864,7 @@ class PassportRuntime:
         min_cycles = validate_u63(obj.get("min_clean_cycles", 0), "min_clean_cycles", lo=0, hi=1_000_000)
 
         with self._lock:
-            p = self._passport
+            p = self._refresh_from_store_locked()
             handle = p.credit_tier_handle
             signer = p.signer
             pid = p.passport_id
@@ -2017,6 +2377,8 @@ class PassportRuntime:
                 "remaining": rec.remaining,
                 "expires_at": rec.warrant.expires_at,
                 "domains": list(rec.warrant.domains),
+                "heartbeat_lease_sec": rec.heartbeat_lease_sec,
+                "last_heartbeat_at": rec.last_heartbeat_at,
             }
 
 
@@ -2088,6 +2450,19 @@ def _make_http_handler(
     allowed_origins: frozenset[str] = frozenset(),
 ) -> type[BaseHTTPRequestHandler]:
     _POST_ONLY_PATHS = frozenset({"/", "/mcp", "/rpc", "/admin/policy", "/admin/import"})
+    _UNIQUE_HEADERS: tuple[str, ...] = (
+        "Host",
+        "Origin",
+        "Content-Length",
+        "Transfer-Encoding",
+        "Mcp-Method",
+        "Mcp-Name",
+        "Authorization",
+        "X-Valun-Admin-Token",
+        "X-Valun-Owner-Timestamp",
+        "X-Valun-Owner-Nonce",
+        "X-Valun-Owner-Signature",
+    )
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -2113,21 +2488,56 @@ def _make_http_handler(
 
         def _drain_small_body(self, limit: int = 4096) -> None:
             """Drain a tiny unread request body before replying so Windows TCP avoids RST."""
-            cl_raw = self.headers.get("Content-Length")
-            if cl_raw is None:
+            cl_vals = self.headers.get_all("Content-Length") or []
+            if len(cl_vals) != 1:
                 return
-            try:
-                cl = int(cl_raw.strip())
-            except ValueError:
+            cl_s = cl_vals[0].strip()
+            if not cl_s.isascii() or not cl_s.isdigit():
                 return
+            cl = int(cl_s, 10)
             if 0 < cl <= limit:
                 try:
                     self.rfile.read(cl)
                 except OSError:
                     pass
 
+        def _reject_bad_header(self, reason: str, *, error_code: str = "E_INVALID_REQUEST") -> None:
+            self.close_connection = True
+            receipt = runtime._build_denial_receipt(
+                tool="http",
+                error_code=error_code,
+                reason=reason,
+                request_bytes=f"{self.command} {self.path} {reason}".encode("utf-8", errors="replace"),
+            )
+            self._send_json(400, {"ok": False, "error_code": error_code, "message": reason, "denial_receipt": receipt})
+
+        def _get_unique_header(self, name: str, *, required: bool = False) -> tuple[bool, str | None]:
+            vals = self.headers.get_all(name) or []
+            if len(vals) > 1:
+                self._reject_bad_header(f"duplicate HTTP header: {name}")
+                return False, None
+            if required and len(vals) == 0:
+                self._reject_bad_header(f"missing required HTTP header: {name}")
+                return False, None
+            return True, (vals[0] if vals else None)
+
         def _check_origin_and_host(self) -> bool:
-            host_hdr = self.headers.get("Host")
+            for hname in _UNIQUE_HEADERS:
+                vals = self.headers.get_all(hname) or []
+                if len(vals) > 1:
+                    self._reject_bad_header(f"duplicate HTTP header: {hname}")
+                    return False
+            for raw_k in {k.lower() for k in self.headers.keys()}:
+                if raw_k.startswith(("x-valun-admin-", "x-valun-owner-")):
+                    vals = self.headers.get_all(raw_k) or []
+                    if len(vals) > 1:
+                        self._reject_bad_header(f"duplicate HTTP header: {raw_k}")
+                        return False
+
+            is_http11 = str(getattr(self, "request_version", "HTTP/1.1")).upper() == "HTTP/1.1"
+            ok_host, host_hdr = self._get_unique_header("Host", required=is_http11)
+            if not ok_host:
+                return False
             if host_hdr is not None and not _validate_host_header(host_hdr):
                 self._drain_small_body()
                 receipt = runtime._build_denial_receipt(
@@ -2138,7 +2548,9 @@ def _make_http_handler(
                 )
                 self._send_json(403, {"ok": False, "error_code": "E_HOST_FORBIDDEN", "denial_receipt": receipt})
                 return False
-            origin_hdr = self.headers.get("Origin")
+            ok_orig, origin_hdr = self._get_unique_header("Origin", required=False)
+            if not ok_orig:
+                return False
             if origin_hdr is not None and not _validate_origin_header(origin_hdr, allowed_origins=allowed_origins):
                 self._drain_small_body()
                 receipt = runtime._build_denial_receipt(
@@ -2166,17 +2578,20 @@ def _make_http_handler(
             )
 
         def _read_body(self, max_bytes: int) -> tuple[bytes | None, str | None, str | None]:
-            if self.headers.get("Transfer-Encoding"):
+            if self.headers.get_all("Transfer-Encoding"):
+                self.close_connection = True
                 return None, "E_INVALID_REQUEST", "chunked transfer encoding is forbidden"
-            cl_raw = self.headers.get("Content-Length")
-            if cl_raw is None:
+            cl_vals = self.headers.get_all("Content-Length") or []
+            if len(cl_vals) > 1:
+                self.close_connection = True
+                return None, "E_INVALID_REQUEST", "duplicate Content-Length header"
+            if len(cl_vals) == 0:
                 return None, "E_INVALID_REQUEST", "Content-Length header is required"
-            try:
-                cl = int(cl_raw.strip())
-            except ValueError:
+            cl_s = cl_vals[0].strip()
+            if not cl_s.isascii() or not cl_s.isdigit():
+                self.close_connection = True
                 return None, "E_INVALID_REQUEST", "invalid Content-Length header"
-            if cl < 0:
-                return None, "E_INVALID_REQUEST", "negative Content-Length"
+            cl = int(cl_s, 10)
             if cl > max_bytes:
                 self.close_connection = True
                 return None, "E_REQUEST_TOO_LARGE", f"request size {cl} exceeds {max_bytes}B ceiling"
@@ -2242,8 +2657,12 @@ def _make_http_handler(
                     resp = runtime._rpc_error(None, -32600, err_msg, error_code=err_code, raw_bytes=b"")
                     self._send_json(status, resp)
                     return
-                mcp_method_hdr = self.headers.get("Mcp-Method")
-                mcp_name_hdr = self.headers.get("Mcp-Name")
+                ok_mm, mcp_method_hdr = self._get_unique_header("Mcp-Method", required=False)
+                if not ok_mm:
+                    return
+                ok_mn, mcp_name_hdr = self._get_unique_header("Mcp-Name", required=False)
+                if not ok_mn:
+                    return
                 resp = runtime.handle_jsonrpc(
                     body,
                     mcp_method_header=mcp_method_hdr,
@@ -2410,7 +2829,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--transport", choices=["http", "stdio"], default="http", help="Transport mode (default http)")
     parser.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default 127.0.0.1)")
     parser.add_argument("--port", type=int, default=0, help="Bind port (0 = ephemeral)")
-    parser.add_argument("--save-on-exit", action="store_true", help="Atomically re-seal updated .valun passport on clean exit")
+    parser.add_argument(
+        "--save-on-exit",
+        dest="save_on_exit",
+        action="store_true",
+        default=True,
+        help="Atomically re-seal updated .valun passport on state advance and clean exit (default: enabled)",
+    )
+    parser.add_argument(
+        "--no-save-on-exit",
+        dest="save_on_exit",
+        action="store_false",
+        help="Disable automatic re-sealing of updated .valun passport (opt-out)",
+    )
     parser.add_argument("--export-path", default=None, help="Optional destination path to re-seal updated .valun on exit")
     parser.add_argument("--duration-sec", type=float, default=None, help="Optional auto-stop duration in seconds")
     parser.add_argument("--admin-token-file", default=None, help="Optional path to admin bearer token file (>= 16 chars)")
@@ -2423,8 +2854,15 @@ def main(argv: list[str] | None = None) -> int:
         admin_token = os.environ["VALUN_ADMIN_TOKEN"].strip()
 
     seal_kp = load_seal_key(args.seal_key)
-    runtime = PassportRuntime.open_sealed(args.passport, seal_kp, args.state_db)
     export_dst = args.export_path if args.export_path else (args.passport if args.save_on_exit else None)
+    runtime = PassportRuntime.open_sealed(
+        args.passport,
+        seal_kp,
+        args.state_db,
+        save_on_exit=(export_dst is not None),
+        write_through=(export_dst is not None),
+        persist_path=export_dst,
+    )
 
     try:
         if args.transport == "stdio":

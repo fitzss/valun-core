@@ -562,6 +562,8 @@ def test_unified_x402_ap2_erc8004_and_agentkit_proxy_wiring(tmp_path: Path) -> N
             default_warrant=bridged.warrant,
             default_mandate_id16=bridged.mandate_id16,
             default_ap2_mandate=sd_jwt,
+            expected_lattice_scale=100_000,
+            expected_asset="BTC-SAT",
         )
 
         # $0 default passport MUST deny before x402 payment
@@ -820,3 +822,254 @@ def test_unified_x402_ap2_erc8004_and_agentkit_proxy_wiring(tmp_path: Path) -> N
             assert frt.health()["total_spent"] == 300
         finally:
             psrv.stop()
+
+
+def test_v120_01_and_v120_03_proxy_tool_pay_hardening(tmp_path: Path) -> None:
+    owner_kp = KeyPair.from_seed(b"seal-pay-owner")
+    root_kp = KeyPair.from_seed(b"seal-pay-root")
+    other_kp = KeyPair.from_seed(b"seal-pay-other")
+    root_sk = int.from_bytes(root_kp.secret_bytes, "big")
+    _, merch_pk = S.keypair_from_seed(b"seal-pay-merch")
+    vault_nft = bytes.fromhex("f2" * 32)
+    issuer_uri = "https://wallet.valun.local"
+    issuer_sk = _p256_sk(b"seal-pay-issuer")
+    clock = [1_790_000_000]
+
+    with S.FrostQuorum.run_dkg(b"seal-pay-quorum", vault_nft) as quorum:
+        sd_jwt, issuer_pub = AP2.issue_ap2_sd_jwt(
+            issuer_sk,
+            issuer=issuer_uri,
+            mandate_id="mnd-proxy-1",
+            max_amount=300,
+            per_tx_max_amount=200,
+            currency="BTC-SAT",
+            merchant_allowlist=["merchant:good"],
+            agent_pk=root_kp.pubkey,
+            not_before=clock[0] + 10,
+            expires_at=clock[0] + 600,
+            issued_at=clock[0],
+        )
+        bridged = AP2.bridge_ap2_to_warrant(
+            sd_jwt,
+            issuer_pub,
+            vault_nft_id=vault_nft,
+            claimant_pk=merch_pk,
+            payout_cap=10_000_000,
+            expiry_height=1_942_720,
+            quorum=quorum,
+            lattice_scale=1,
+            now=clock[0] + 10,
+        )
+        xclient = X402.X402NettedClient(
+            agent_sk=root_sk,
+            agent_pk=root_kp.pubkey,
+            default_warrant=bridged.warrant,
+            default_mandate_id16=bridged.mandate_id16,
+            expected_lattice_scale=1,
+            expected_asset="BTC-SAT",
+            clock_fn=lambda: clock[0],
+        )
+        pp = P.create_passport(
+            owner_kp,
+            root_agent_key=root_kp,
+            unit="SATS",
+            root_cap=5_000,
+            allowed_domains=["api.local"],
+            allowed_schemes=["https", "valun-netted"],
+            now=clock[0],
+        )
+        srv = X402.X402NettedServer(
+            pay_to="merchant:good",
+            vault_id=vault_nft,
+            quorum_pk=quorum.group_pk,
+            claimant_pk=merch_pk,
+            asset="BTC-SAT",
+            lattice_scale=1,
+            clock_fn=lambda: clock[0],
+        )
+        pr_good, _ = srv.build_payment_required("https://api.local/v1/work", method="POST", price=150)
+
+        with P.PassportStateStore(tmp_path / "seal_pay.db") as store, RP.PassportRuntime(
+            pp,
+            store,
+            x402_client=xclient,
+            ap2_issuer_keys={issuer_uri: issuer_pub},
+            clock=lambda: clock[0],
+        ) as rt:
+            # V120-01: Inflated extra.latticeScale rejected.
+            pr_inflated = json.loads(json.dumps(pr_good))
+            pr_inflated["accepts"][0]["extra"]["latticeScale"] = 999_999
+            with pytest.raises(P.PassportValidationError) as exc_sc:
+                rt.call_tool(
+                    "valun_pay",
+                    {"domain": "api.local", "scheme": "valun-netted", "url": "https://api.local/v1/work", "amount": "150", "payment_required": pr_inflated, "request_id": "v01-scale"},
+                )
+            assert exc_sc.value.error_code == "E_X402_ERROR"
+
+            # V120-01: Mismatched asset vs passport unit rejected.
+            pr_usd = json.loads(json.dumps(pr_good))
+            pr_usd["accepts"][0]["asset"] = "USD"
+            with pytest.raises(P.PassportValidationError) as exc_as:
+                rt.call_tool(
+                    "valun_pay",
+                    {"domain": "api.local", "scheme": "valun-netted", "url": "https://api.local/v1/work", "amount": "150", "payment_required": pr_usd, "request_id": "v01-asset"},
+                )
+            assert exc_as.value.error_code == "E_UNIT_MISMATCH"
+
+            # V120-03: nbf enforced (clock < nbf -> rejected).
+            with pytest.raises(P.PassportAuthError) as exc_nbf:
+                rt.call_tool(
+                    "valun_pay",
+                    {"domain": "api.local", "scheme": "valun-netted", "url": "https://api.local/v1/work", "amount": "150", "payment_required": pr_good, "ap2_mandate": sd_jwt, "request_id": "v03-nbf"},
+                )
+            assert exc_nbf.value.error_code == "E_AP2_ERROR"
+
+            clock[0] += 15  # now active
+
+            # V120-03: per_tx_max_amount enforced (250 > 200).
+            pr_250, _ = srv.build_payment_required("https://api.local/v1/work", method="POST", price=250)
+            with pytest.raises(D.DelegationError) as exc_ptx:
+                rt.call_tool(
+                    "valun_pay",
+                    {"domain": "api.local", "scheme": "valun-netted", "url": "https://api.local/v1/work", "amount": "250", "payment_required": pr_250, "ap2_mandate": sd_jwt, "request_id": "v03-ptx"},
+                )
+            assert exc_ptx.value.error_code == "E_PER_TX_CAP"
+
+            # V120-03: merchant_allowlist enforced.
+            pr_evil_m = json.loads(json.dumps(pr_good))
+            pr_evil_m["accepts"][0]["payTo"] = "merchant:evil"
+            with pytest.raises(D.DelegationError) as exc_m:
+                rt.call_tool(
+                    "valun_pay",
+                    {"domain": "api.local", "scheme": "valun-netted", "url": "https://api.local/v1/work", "amount": "150", "payment_required": pr_evil_m, "ap2_mandate": sd_jwt, "request_id": "v03-merch"},
+                )
+            assert exc_m.value.error_code == "E_AP2_ERROR"
+
+            # V120-03: currency mismatch enforced.
+            bad_cur_jwt, _ = AP2.issue_ap2_sd_jwt(
+                issuer_sk, issuer=issuer_uri, mandate_id="mnd-cur", max_amount=500, currency="USD",
+                merchant_allowlist=["merchant:good"], agent_pk=root_kp.pubkey, expires_at=clock[0] + 600, issued_at=clock[0],
+            )
+            with pytest.raises(P.PassportValidationError) as exc_cur:
+                rt.call_tool(
+                    "valun_pay",
+                    {"domain": "api.local", "scheme": "https", "pay_to": "merchant:good", "amount": "10", "ap2_mandate": bad_cur_jwt, "request_id": "v03-cur"},
+                )
+            assert exc_cur.value.error_code == "E_UNIT_MISMATCH"
+
+            # V120-03: agent_pk mismatch enforced.
+            wrong_pk_jwt, _ = AP2.issue_ap2_sd_jwt(
+                issuer_sk, issuer=issuer_uri, mandate_id="mnd-pk", max_amount=500, currency="BTC-SAT",
+                merchant_allowlist=["merchant:good"], agent_pk=other_kp.pubkey, expires_at=clock[0] + 600, issued_at=clock[0],
+            )
+            with pytest.raises(P.PassportAuthError) as exc_pk:
+                rt.call_tool(
+                    "valun_pay",
+                    {"domain": "api.local", "scheme": "https", "pay_to": "merchant:good", "amount": "10", "ap2_mandate": wrong_pk_jwt, "request_id": "v03-pk"},
+                )
+            assert exc_pk.value.error_code == "E_AP2_ERROR"
+
+            # V120-03: Cumulative cap enforced across multiple valun_pay calls (150 + 150 = 300 ok, +1 fails).
+            assert rt.call_tool(
+                "valun_pay",
+                {"domain": "api.local", "scheme": "https", "pay_to": "merchant:good", "amount": "150", "ap2_mandate": sd_jwt, "request_id": "v03-c1"},
+            )["ok"] is True
+            assert rt.call_tool(
+                "valun_pay",
+                {"domain": "api.local", "scheme": "https", "pay_to": "merchant:good", "amount": "150", "ap2_mandate": sd_jwt, "request_id": "v03-c2"},
+            )["ok"] is True
+            with pytest.raises(D.DelegationError) as exc_cum:
+                rt.call_tool(
+                    "valun_pay",
+                    {"domain": "api.local", "scheme": "https", "pay_to": "merchant:good", "amount": "1", "ap2_mandate": sd_jwt, "request_id": "v03-c3"},
+                )
+            assert exc_cum.value.error_code == "E_CAP_EXCEEDED"
+            assert rt.health()["total_spent"] == 300
+
+
+def test_v120_07_http11_duplicate_headers_and_missing_host(tmp_path: Path) -> None:
+    import socket
+
+    owner_kp = KeyPair.from_seed(b"v07-owner")
+    root_kp = KeyPair.from_seed(b"v07-root")
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, root_cap=1_000, allowed_domains=["api.local"])
+
+    def _raw_send(port: int, payload: bytes) -> tuple[int, dict[str, Any]]:
+        with socket.create_connection(("127.0.0.1", port), timeout=5.0) as sock:
+            sock.sendall(payload)
+            buf = b""
+            while True:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+        head, _, body = buf.partition(b"\r\n\r\n")
+        status = int(head.splitlines()[0].split()[1])
+        return status, json.loads(body.decode("utf-8"))
+
+    with P.PassportStateStore(tmp_path / "v07.db") as store, RP.PassportRuntime(pp, store) as rt:
+        srv = RP.ValunProxyHttpServer(rt, host="127.0.0.1", port=0, admin_token="secret-admin-token-12345678")
+        srv.start_background()
+        try:
+            p = srv.port
+            body = b'{"jsonrpc":"2.0","id":1,"method":"ping"}'
+            cases = [
+                f"GET /health HTTP/1.1\r\nConnection: close\r\n\r\n".encode(),  # missing Host
+                f"GET /health HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nHost: 127.0.0.1:{p}\r\nConnection: close\r\n\r\n".encode(),
+                f"GET /health HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nOrigin: http://127.0.0.1:1\r\nOrigin: http://127.0.0.1:2\r\nConnection: close\r\n\r\n".encode(),
+                f"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nContent-Length: {len(body)}\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body,
+                f"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nContent-Length: {len(body)}\r\nMcp-Method: ping\r\nMcp-Method: tools/call\r\n\r\n".encode() + body,
+                f"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nContent-Length: {len(body)}\r\nMcp-Name: a\r\nMcp-Name: b\r\n\r\n".encode() + body,
+                f"GET /health HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nX-Valun-Admin-Token: a\r\nX-Valun-Admin-Token: b\r\n\r\n".encode(),
+                f"GET /health HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nX-Valun-Owner-Signature: a\r\nX-Valun-Owner-Signature: b\r\n\r\n".encode(),
+                f"GET /health HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nAuthorization: Bearer a\r\nAuthorization: Bearer b\r\n\r\n".encode(),
+            ]
+            for raw in cases:
+                st, resp = _raw_send(p, raw)
+                assert st == 400, (raw, st, resp)
+                assert resp.get("ok") is False
+                assert RP.verify_denial_receipt(resp["denial_receipt"], root_kp.pubkey.hex())
+        finally:
+            srv.stop()
+
+
+def test_v120_08_default_heartbeat_lease_and_mcp_ops(tmp_path: Path) -> None:
+    owner_kp = KeyPair.from_seed(b"v08-owner")
+    root_kp = KeyPair.from_seed(b"v08-root")
+    sub_kp = KeyPair.from_seed(b"v08-sub")
+    grand_kp = KeyPair.from_seed(b"v08-grand")
+    clock = [1_795_000_000]
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, root_cap=2_000, allowed_domains=["api.local"], now=clock[0])
+
+    with P.PassportStateStore(tmp_path / "v08.db") as store, RP.PassportRuntime(pp, store, clock=lambda: clock[0]) as rt:
+        # Mint without heartbeat_lease_sec defaults to WORKER_HEARTBEAT_LEASE_SEC (30s).
+        m1 = rt.call_tool(
+            "valun_delegate_budget",
+            {"op": "mint", "delegate_pubkey": sub_kp.pubkey.hex(), "cap": "500", "ttl_sec": 300, "domains": ["api.local"], "request_id": "m1"},
+        )
+        assert m1["heartbeat_lease_sec"] == D.WORKER_HEARTBEAT_LEASE_SEC == 30
+        w1_id = m1["warrant"]["warrant_id"]
+        w1 = D.SubWarrant.from_dict(m1["warrant"], verify=True)
+
+        # Signed warrant registration also defaults to 30s (or min(30, ttl)).
+        w2 = D.mint_subwarrant(
+            issuer_signer=sub_kp, policy=pp.policy, delegate_pubkey=grand_kp.pubkey.hex(),
+            cap=200, ttl_sec=20, domains=["api.local"], parent=w1, now=clock[0],
+        )
+        m2 = rt.call_tool("valun_delegate_budget", {"op": "mint", "signed_warrant": w2.to_dict(), "request_id": "m2"})
+        assert m2["heartbeat_lease_sec"] == 20
+
+        # Refresh w1 via MCP op="heartbeat" at t+20, so w1 stays alive at t+40 while w2 expires at t+21.
+        clock[0] += 20
+        hb = rt.call_tool("valun_delegate_budget", {"op": "heartbeat", "warrant_id": w1_id, "request_id": "hb1"})
+        assert hb["ok"] is True and hb["op"] == "heartbeat"
+        assert hb["lease_expires_at"] == clock[0] + 30
+
+        clock[0] += 20  # t+40: w1 last heartbeat was at t+20 (age 20 <= 30) -> active!
+        assert rt.get_warrant_summary(w1_id)["status"] == "ACTIVE"
+
+        # Silent past 30s (t+51) -> reclaimed via MCP op="reclaim_stale".
+        clock[0] += 11
+        rs = rt.call_tool("valun_delegate_budget", {"op": "reclaim_stale", "request_id": "rs1"})
+        assert rs["ok"] is True and rs["reclaimed"] == "500"
+        assert rt.health()["reserved"] == 0

@@ -944,9 +944,10 @@ class PassportState:
     consumed_spend_nonces: list[str]
     vault_nft_id: str | None
     updated_at: int
+    ap2_mandate_spent: dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "state_seq": self.state_seq,
             "total_spent": self.total_spent,
             "reserved": self.reserved,
@@ -961,13 +962,16 @@ class PassportState:
             "vault_nft_id": self.vault_nft_id,
             "updated_at": self.updated_at,
         }
+        if self.ap2_mandate_spent:
+            out["ap2_mandate_spent"] = {k: int(v) for k, v in sorted(self.ap2_mandate_spent.items())}
+        return out
 
     def state_hash_hex(self) -> str:
         return domain_digest(STATE_DOMAIN_TAG, self.to_dict()).hex()
 
     @classmethod
     def from_dict(cls, raw: Any) -> PassportState:
-        allowed = {
+        required = {
             "state_seq",
             "total_spent",
             "reserved",
@@ -982,7 +986,8 @@ class PassportState:
             "vault_nft_id",
             "updated_at",
         }
-        obj = require_closed_keys(raw, allowed=allowed, required=allowed, context="state")
+        allowed = required | {"ap2_mandate_spent"}
+        obj = require_closed_keys(raw, allowed=allowed, required=required, context="state")
         if not isinstance(obj["local_frozen"], bool):
             raise PassportValidationError("local_frozen must be boolean")
         reason = obj["local_frozen_reason"]
@@ -1001,6 +1006,14 @@ class PassportState:
         vnft = obj["vault_nft_id"]
         if vnft is not None:
             vnft = validate_hex(vnft, 32, "vault_nft_id")
+        raw_ap2_spent = obj.get("ap2_mandate_spent")
+        ap2_spent: dict[str, int] = {}
+        if raw_ap2_spent is not None:
+            if not isinstance(raw_ap2_spent, dict):
+                raise PassportValidationError("ap2_mandate_spent must be a mapping")
+            for mk, mv in raw_ap2_spent.items():
+                clean_mk = validate_hex(mk, 16, "ap2_mandate_id16")
+                ap2_spent[clean_mk] = validate_u63(mv, f"ap2_mandate_spent[{clean_mk}]")
         return cls(
             state_seq=validate_u63(obj["state_seq"], "state_seq"),
             total_spent=validate_u63(obj["total_spent"], "total_spent"),
@@ -1017,6 +1030,7 @@ class PassportState:
             consumed_spend_nonces=sorted(set(validated_nonces)),
             vault_nft_id=vnft,
             updated_at=validate_u63(obj["updated_at"], "updated_at"),
+            ap2_mandate_spent=ap2_spent,
         )
 
 
@@ -1807,6 +1821,20 @@ class PassportStateStore:
         """Persist a verified post-mutation passport inside an open `transaction()`."""
         self._check_hwm(db, passport)
         self._write_passport_locked(db, passport, ts=now, event_type=event_type, audit_payload=audit_payload)
+
+    def load_current_raw(self, passport_id: str) -> tuple[str, str, str, str] | None:
+        """Read latest `(policy_json, state_json, state_hash, snapshot_signature)` under `FairFifoWriterLock`."""
+        with self._lock:
+            row = self._db.execute(
+                """
+                SELECT policy_json, state_json, state_hash, snapshot_signature
+                FROM passport_current WHERE passport_id = ?
+                """,
+                (passport_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            return str(row[0]), str(row[1]), str(row[2]), str(row[3])
 
     def load_policy_and_state_in_tx(
         self,
