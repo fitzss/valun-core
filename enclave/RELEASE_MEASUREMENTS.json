@@ -1,7 +1,7 @@
 {
   "release": {
     "profile": "OFFLINE_FIXTURE_ONLY/v1",
-    "commit": "771301c1858a578a49586633685a2bace5b2c66e",
+    "commit": "8d8a4a7cfa7ed42711263437b0bad9cfe984a26d",
     "git_sources": {
       "LICENSE": {
         "git_blob": "ecc09d6e293b0d16c5542d65dfc3952fce75b1d0",
@@ -47,9 +47,13 @@
         "git_blob": "0885cd01739104326a32c147c9760068a371a323",
         "sha256": "1c163164753f8f6568352e4eae44068cebc40a6fa592118835d7418da3449472"
       },
+      "enclave/valun_owner_cockpit.html": {
+        "git_blob": "e3c0e1939d4ffe85dd1c5414f65e2aa18c6db321",
+        "sha256": "6e7c767a9be234105f263f74a80df90b0eda4ab1eb7f519a2acfcc01b5dc5934"
+      },
       "enclave/valun_proof_viewer.html": {
-        "git_blob": "e7a2e582deca62aa978d5046badbe988e7f21b6b",
-        "sha256": "50b04038f61611c3f27848967f076cb412664a2c97e7609bac6412bfc574935f"
+        "git_blob": "34fe6c9544406d65b8aaaddd19b4858fa162d780",
+        "sha256": "b3fcaa412e755748df77580fbfea5c44adfe87f843a10de3d9dfb67ab70a13a7"
       },
       "enclave/verify_attestation.py": {
         "git_blob": "9f7d806dd55752c0d9da02fd14ab8d484a9ce906",
@@ -60,16 +64,16 @@
         "sha256": "876c5854f88dd1e5b0ad4fb8ef3a0bb5aa4bf1cad71b864c48121e3a851d5da4"
       },
       "enclave/verify_reproducible.py": {
-        "git_blob": "25c568fcbf31d7747c642d426e7f915e296a1f01",
-        "sha256": "a8d4ed47fd18cea6d2c5477b3fcd8998c126f55c565365b48d46ec6e360c3179"
+        "git_blob": "e23f01db5fa1bbfefe3ab610ee69b8ae1aaddeeb",
+        "sha256": "bc802bc758e260744d3cdc42b8a33cfbc78da10b3a1221aa4f26fc8b725101ce"
       },
       "infra/gcp-enclave/Caddyfile": {
         "git_blob": "3210de32a1e69b25cbc940cf66b092b54056bce6",
         "sha256": "8bcdf0872dddb20cebbab1e09bb97fec3286043f81ec553e3cc6e822ccac409e"
       },
       "pyproject.toml": {
-        "git_blob": "a5f7685db8d594ddfdec43bde7b059e7a0df6d72",
-        "sha256": "fc1b33661e271b1a24465fdae46e465f02db2dc765b2d877de67056cd3d85fba"
+        "git_blob": "d897637ff0eb658f2e46f8ff449698f97eae7896",
+        "sha256": "5969936bdace83470f77b2a28d4ad7bd274e7f16bd50235f8726cccbc58a8a68"
       },
       "valun_core/__init__.py": {
         "git_blob": "f13c05338540a36f227e670fc96ce0cf905120cb",
@@ -88,12 +92,12 @@
         "sha256": "7507b5837fb44635d83231c3ec61f4f2e5da055402338dd912ba5110a858e12b"
       },
       "valun_core/agentkit_provider.py": {
-        "git_blob": "6b1cd8d2c9821acf3a93a4b0cf6022d76a5d4d30",
-        "sha256": "25821a98f412d44ee499dcfa1345d3416b043114e7d4b3aae7eb1de5ebbe1202"
+        "git_blob": "c4f4bacd8210db72ec425bbf61c6600dded1c11f",
+        "sha256": "08ceb1fcf59a8d01cc7748a6eb37cd7f8882d6620459d98ba8825d84c45f00eb"
       },
       "valun_core/ap2_bridge.py": {
-        "git_blob": "eeaa733118bd82a37c6f8bfa05c1e7e3618dad37",
-        "sha256": "723a49178b080fd2c39def0a3ef044400173502aff8f8a0b0f5340db0e163c7b"
+        "git_blob": "2979424db222722b4267b969e114fc958e754955",
+        "sha256": "9ba74a75ff5d663c1e2fc7594bf9a86520286439ed55f3263b46deb833f91b28"
       },
       "valun_core/avl.py": {
         "git_blob": "30004e190e879212b4cb13d2839c25c4394c1c1d",
@@ -120,24 +124,28 @@
         "sha256": "c8689fc4af3d3b95cdd4813e840c2a9e8d9029aac5fe6c1b1ea6bbc6554031c6"
       },
       "valun_core/clearing.py": {
-        "git_blob": "24ef6d2790ae0a599cd4abaf65acb3efebbe32e0",
-        "sha256": "92a11eeb84efb5d9a0b578c44eabd7ac8e43726ceffca0434adac1a17dd05931"
+        "git_blob": "82a35c6550cb5353168a21122444cd9437472edd",
+        "sha256": "cce7f17c322a62987b7dbac85a25b85288834c69787b32d4d47060b6a26ae639"
       },
       "valun_core/cli.py": {
         "git_blob": "227c19cdc98cad8327407a039347f2cc3b80818c",
         "sha256": "7d30e5bce5e86bbb5edd7a032c422537a3d8c7feba7ef14e4a5bedfa8749332c"
       },
+      "valun_core/cockpit_bridge.py": {
+        "git_blob": "3d9db4789d1441e020b0aa74b375690785452ebd",
+        "sha256": "f402100d01ca47d19a715a5349ff841b85eac5161b483ca64ee71ccc3ed4902e"
+      },
       "valun_core/delegation.py": {
-        "git_blob": "32e03002ae59c98a28959d871195eace87d04a6e",
-        "sha256": "00851e7de04623fc13421bb4ee52e2a51514e7026a9f2f3c71ecd141c3ca3bfd"
+        "git_blob": "5b0553dab1a06905c72e58bbb8571efc7de3f6bd",
+        "sha256": "f90349f0589a8a6dd845f1133620e50d0718a21ee4d4432786396313a163b683"
       },
       "valun_core/discounting.py": {
         "git_blob": "527e7c2e178d7bdcbb7d3b3e9dccbf40847a1ea2",
         "sha256": "026496e52557d908d246688a415839e635154dd6b3721e126745ce431d310bf6"
       },
       "valun_core/erc8004_accountability.py": {
-        "git_blob": "54826b9e2333c679b99b50e6f25a6d7dc9131191",
-        "sha256": "91a05815a861434b1591d953e645ff0fd39a3368d32599d50f871b1bf3c41840"
+        "git_blob": "106fb8e1dfac56da3fbcbd481a92c7895fc8f4eb",
+        "sha256": "e326ec73ffc9e03ea41299293c79755d3f94a804c19a7775b28346d31f73cf3d"
       },
       "valun_core/ergo_mainnet.py": {
         "git_blob": "93eb77511f84a11c7dee182c5eeb1edf3b7d9b2f",
@@ -192,8 +200,8 @@
         "sha256": "1673522ff8e62d260a8d1d372f78db65ac991708721594ac2bccbf4a1f441e87"
       },
       "valun_core/nipopow_builder.py": {
-        "git_blob": "77f4e75dceb3fbe53a14714624ed61390bceb505",
-        "sha256": "bd3e3059213a80b41fe37a747f4e9cef4d4e9d07925431e74e6264e322d37928"
+        "git_blob": "3ddf9edd7d8b7c01410963979e2bb89a653f2e1c",
+        "sha256": "b8d6d068419ddc1c531480b95e2645caf50a5f624d74393f666be033f79d90d1"
       },
       "valun_core/node.py": {
         "git_blob": "dd35e2eeaa753e943cf493d6dead6c8f1308c882",
@@ -472,8 +480,8 @@
         "sha256": "5ce9013c33ebeccc7f2ac0db4e0d1d4b74e9df6b8d7e043837d5b506b0d67a44"
       },
       "valun_core/passport.py": {
-        "git_blob": "7d8a223b8f289146d5bbb7cd76177097430e58dc",
-        "sha256": "86b453f91129ca339c6d1a642e64215fbe0d2228cef2a329bca36a667422998b"
+        "git_blob": "bf25a63d2ac64b31e9e840af9bce01f998c1cc99",
+        "sha256": "bede9f370efb7a8278209f9877c3cef8821d7ef3b956bee0f60ad36e51fa1fd6"
       },
       "valun_core/pq_hybrid_envelope.py": {
         "git_blob": "7303ad904e64975be94f9467e4ad0d6c7c139214",
@@ -484,8 +492,8 @@
         "sha256": "5358d2baab77a8f1988a46afddffbde98bd2cf93a2e1d59ea8da4fa70176bcb4"
       },
       "valun_core/runtime_proxy.py": {
-        "git_blob": "c74e50260948d0bed4212e357797b8a898f7b6b2",
-        "sha256": "871c86224ed893cee139339f929d65eb0681dc4cba0fb20f62075e4d04e45f5a"
+        "git_blob": "7b5f9c168c99a0d8a52c864846863f0087aa9134",
+        "sha256": "c5c6594f958c2671083496bde27c6a4586e2a0c55b565973e2a2d5326b6a9ebd"
       },
       "valun_core/schnorr.py": {
         "git_blob": "9c4b8482f05ab764e26736c4f4d2c2fd66d50e5e",
@@ -494,6 +502,10 @@
       "valun_core/surety_kernel.py": {
         "git_blob": "1986c47df7e1461d72fc047ea39073c0b83a799b",
         "sha256": "9422dbd47e252b0fee04d2783a0836f5c83e81c21b8dcccd9d29b213b52d648f"
+      },
+      "valun_core/swarm_demo.py": {
+        "git_blob": "4ab68cfa6c2b882a2856b54144a4fb1dfc21433e",
+        "sha256": "b3fed2e6c826971bdfc5d0b4d9d4b9bbe408745277915ef8e70daef3fee2d904"
       },
       "valun_core/taproot.py": {
         "git_blob": "acdc53f341eecd643604834c9b8737adf90787cf",
@@ -504,8 +516,8 @@
         "sha256": "e677bac5a11b89dcd8e42ce2f0edb0e514e93abe3bca43354e13244f9d6dd0d5"
       },
       "valun_core/three_vendor_dkg.py": {
-        "git_blob": "1df35c71fa800e58850899ebfec3e079d4e28ab6",
-        "sha256": "d7907295c646fba4201edd5ead70c6430afacad52dc584a1ecbfcfeeb06e6f9a"
+        "git_blob": "251d39ab9d192e99d79947a48d6473ed0dd7ef33",
+        "sha256": "9f3761dd48b4003076f0521eec9bafd662e82438332d4a02584f25cf7120783d"
       },
       "valun_core/treasury.py": {
         "git_blob": "b19f8daf9806dd795bb57fbbd4ac464b9566d9c6",
@@ -516,20 +528,20 @@
         "sha256": "52e7d88452b931a2275dd6dac72b5539c5a653416969cbe106518ac9a6d4a832"
       },
       "valun_core/valun_cli.py": {
-        "git_blob": "042cb92ef57b1372c6e4f787ca88723b7860a848",
-        "sha256": "08c24227f8b17ce49d757f7fd234e723886b07bb4629ad08d22c8f965bd32e22"
+        "git_blob": "c54c67d18df9ca3efe4b48b716160901105cb34b",
+        "sha256": "f1a3ae39894f250ecc47d55858a0047b40df1fbf5deeb1ca311ed82bb90d8797"
       },
       "valun_core/work_notes.py": {
-        "git_blob": "3b2cb969bd1c18cafe54fad4a1e6b576058d599d",
-        "sha256": "23afe5a4bdc2229533a2f4135fc9d06a39c17fe9bdaa65db04741f904794576d"
+        "git_blob": "ad91d5f8867e39ab6946b95f8945c3206fbd39e0",
+        "sha256": "12fe042ade0054d167e2f2a655eae19ea3167d045cbf1cf9f75f4682e63cc863"
       },
       "valun_core/work_oracle.py": {
         "git_blob": "70572fddea80d9e996fc06e0189fbbc89bd82eb8",
         "sha256": "bd43344486510905b241de42d90ec97e10e2081c103bd483f349f6d88811d15c"
       },
       "valun_core/x402_netted.py": {
-        "git_blob": "a827799f49a8d05a471666d78ba0a8e98e46708e",
-        "sha256": "5d16669079439fddd3fc082e9d8784cb38a743304228da6decbb32ca15cc0c1f"
+        "git_blob": "2a94adcc6eec122a63ff8c12cb2a458ca1dcc2a5",
+        "sha256": "1917d816d9eaafc0c1f9dee2e336a4a7c76e39851c1e7bf055da82bf8f63ee67"
       },
       "valun_core/zk_credit_bureau.py": {
         "git_blob": "908df6a854dc44427acc4c7fed68b15bfb2262ed",
@@ -556,25 +568,25 @@
         "sha256": "27b9f184c071e1a464d2a406cf0cb1cb258fa5ccdc635140579601615c70ae99"
       }
     },
-    "source_sha256": "973479a1599da7ba5adbf0a1239a06a85b04d64f9512bff7b891a736289fe1ed",
+    "source_sha256": "b70b029cb8ae47f4c0cf465ad0940e9fdeef4dc73a0b4b373c52d52f1ddd85dd",
     "measurements": {
-      "tdx_oci_sha256": "sha256:a59aed36cf4737faac03b91e5212af2c402f8b654276fe0562e21182785e8bac",
-      "sev_snp_oci_sha256": "sha256:44c7900dd2287ad73f34d48ab4bb87aa56581814169a93a7ad74092377d3e512",
-      "tdx_mrtd": "e2e9f522f2f0ade2d1faddc62314db2f64da3a1d3581c7aa2b578abe1f5c72f9af89d47d01dd3478d273cc59215a8862",
-      "snp_measurement": "3fdc78635e31b3a8b67fa5eedbd00eecf04fb6a04e6d1269339493a4899d2a01f2108751bd5af6c160f315ff65b176e3",
-      "nitro_eif_pcr0_sha384": "30aea5482b06702fc4bec7dbe810b051843fa83fb016dd059c35287841e267cda70794f17509e2f560147c55f505c5e0",
-      "pcr1": "92eb77f964506f522a1d7f659fce2b6c64d77fb70643beff4cc8fc2615a93904a3c76f9ee6424ebeb0c64aa22771dcf3",
-      "pcr2": "b64eb2b2c7be4371093f2d1459a6f7fb996c3af150126861a8f6a6ef704ad096b611a6e62108490c3dbb4731d3d7d216",
-      "pcr8": "8747e6e9b1cd4a8f70451c3b596656f42011db3302399ee45fb8e8796f878da590f07769da6c3cbf84cb0472a049dedd",
-      "rtmr0": "57d1ae88c2ea82e34f730a0cd848c3189b1991f2e04911b294a399e0a43355516491d5f1573db21c91c30dfbb4ee072b",
-      "rtmr1": "d2c186b4923e4a7a003f0323a9c0c63a3cb16100d7ed94915519fd46f6cb356e9e786e92612183f77a2a9bc41f2bf062",
-      "rtmr2": "b26137bbe28d8f3ed540a33cb3840275c4f9cb7b6a697625788caf701dcc24de0dfbf77fd6c5a05f749ad21ad9a48b0d",
-      "rtmr3": "99b5c0e906dd58ccf03c6dcf75ae56f27b052cf8f1cbcc028e95ec3feed93f149b963052684d97804897bd4d71f5134b"
+      "tdx_oci_sha256": "sha256:615ecffcbe5a4903af53cf188da3eb93afc2d7d06da106a8f165e7e931f00ce3",
+      "sev_snp_oci_sha256": "sha256:798b3bbd2f356c468038cb663a4b342ed4364bd8a6084967db3408f2f857ab4e",
+      "tdx_mrtd": "e018036c5bb5e125d879ef0de6f9bdc73932c7aae50b0d254633020954fc4560fd1db451cf237669f65e055ecef33613",
+      "snp_measurement": "00fb742a228003ceb2726d256f94879b87e9162ca2afa46ba2bf0c4ead7f57bd00fccc8e992dfea2512c6bbc14b98eab",
+      "nitro_eif_pcr0_sha384": "a4f8ef6c574f9d3da2b6a255fd159b8c63ccac0cecca864253a863e504b20d81209600cdb810b0eb7fa94ee2410f7509",
+      "pcr1": "52e80a718f2bc67ef3d89faa54cf7fb3c352e7930e57f2fd539921b6f70d35e5fda9c065483947934f686aacd94ca8ae",
+      "pcr2": "5a2927015950c4a94b6655d2c51da8bf19d9d48533034d7c83cd512a3d69f5624436ff62a20143806d34f8cdd1a00cf4",
+      "pcr8": "a7a1212fe2cd711e201160d2208f15f7198ae6fc1f4cc603129e4c19255c78843e4cc1af8b2f014a7fc9290b2e1b47d1",
+      "rtmr0": "0a3794b80b11ffe4560a1e083ea3101cdfaca1ae00e0a51adb81d267a346cb9ec3de188267c1c3c84de89b6a427432e1",
+      "rtmr1": "274423157a972b8443e4f5a7be4620cd6dab1e4110dfe3539527b2ad315c8a1f687b698e148b2e64a5e572a318dec5a1",
+      "rtmr2": "db0c0ffdb8ba8e7ba2ae5acbad74dde7ccf70ad8f3d989c7848799d5aa8f92d953cd3c7d4dc3d0df2c468451640e6bf6",
+      "rtmr3": "470494d3099243e9ef60b2a3a1ae8c0a3b818b582e95b92e3f208d985eb64c489c35acf77751829e5d84d1bf08a3462e"
     },
     "minimum_swversion": 261200,
     "network": "841e5eccd6540b0be57cb80af247919da01b1275a6c938dbeb598850f274fbc6",
     "vault": "998a96ed908d71544b05ecaf2a26b31cd3341441f300ac69b3b2a242dae5c72e",
     "epoch": 1
   },
-  "ed25519_signature": "50f63f267aaa37cfda504535bf648108f21797c6a7ba7193839a6043776f68f8497f3c1bfb237c03e8aba54d7d9ac0fe3992eb87d571295db39438eef9c02803"
+  "ed25519_signature": "3fabf7bc4822e25f76d90febaeeb86432cfd4868b3a7cd2678c4a9eb7baa54b18b7a1e941782c2b99f3bd57631ce31be0ccf0af33a4200fc7549fb92fe10650e"
 }
