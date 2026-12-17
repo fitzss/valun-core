@@ -378,8 +378,10 @@ def test_erc8004_zero_third_party_imports_viewer_csp_and_frozen_rng_hedging(
     assert "connect-src 'none'" in html_src
     assert "./nipopow_verifier.mjs" in html_src
     assert "./verify_attestation_browser.js" in html_src
-    for forbidden in ("fonts.googleapis.com", "cdn.", "unpkg.com", "jsdelivr.net", "fetch(", "XMLHttpRequest"):
-        assert forbidden not in html_src, f"Forbidden external/RPC token in viewer HTML: {forbidden}"
+    for forbidden in ("fonts.googleapis.com", "cdn.", "unpkg.com", "jsdelivr.net", "fetch(", "XMLHttpRequest", "policyInput.value ="):
+        assert forbidden not in html_src, f"Forbidden external/RPC/policy-overwrite token in viewer HTML: {forbidden}"
+    assert "E_UNTRUSTED_POLICY_REJECTED" in html_src
+    assert "verificationRunId" in html_src
 
     # Freeze OS RNG and verify two distinct ERC-8004 presentations still hedge every curve point & Schnorr nonce
     monkeypatch.setattr(os, "urandom", lambda n: b"\x00" * n)

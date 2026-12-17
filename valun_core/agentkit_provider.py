@@ -96,6 +96,7 @@ _SAFE_ERROR_MESSAGES: dict[str, str] = {
     "E_NOT_ELIGIBLE": "One or more notes are not eligible for mutual credit clearing.",
     "E_NETTING": "Mutual credit netting calculation failed.",
     "E_ALREADY_APPLIED": "Clearing plan has already been applied.",
+    "E_STALE_PLAN": "Clearing plan is stale because ledger state changed.",
     "E_INSOLVENT": "Reserve balance is below total active liabilities plus reserve floor.",
     "E_INVALID_NETWORK": "Unsupported settlement network.",
     "E_INSUFFICIENT_FUNDS": "Funding output is insufficient to cover amount plus fee.",
@@ -929,12 +930,26 @@ class WorkNoteActionProvider:
         *,
         expected_view_pubkey_hex: str | None = None,
         expected_auditor_nonce: str | None = None,
+        expected_liability_root_hex: str | None = None,
+        expected_reserve_commitment_hex: str | None = None,
+        expected_state_root_hex: str | None = None,
+        expected_anchor_pubkey_hex: str | None = None,
+        expected_aggregate_liability_commitment_hex: str | None = None,
+        required_commitment_hexes: tuple[str, ...] | list[str] = (),
+        max_attested_reserve_sats: int | None = None,
     ) -> bool:
         """Stateless external verifier entry point for `prove_solvency_selective` proofs."""
         return verify_solvency_selective(
             proof,
             expected_view_pubkey_hex=expected_view_pubkey_hex,
             expected_auditor_nonce=expected_auditor_nonce,
+            expected_liability_root_hex=expected_liability_root_hex,
+            expected_reserve_commitment_hex=expected_reserve_commitment_hex,
+            expected_state_root_hex=expected_state_root_hex,
+            expected_anchor_pubkey_hex=expected_anchor_pubkey_hex,
+            expected_aggregate_liability_commitment_hex=expected_aggregate_liability_commitment_hex,
+            required_commitment_hexes=required_commitment_hexes,
+            max_attested_reserve_sats=max_attested_reserve_sats,
         )
 
     # ------------------------------------------------------------------
@@ -1147,6 +1162,19 @@ class WorkNoteActionProvider:
         mat_ts = _require_int(args["maturity_ts"], "maturity_ts", lo=1, hi=(1 << 63) - 1)
         work_spec = _require_str(args.get("work_spec", ""), "work_spec", min_len=0, max_len=4096)
 
+        # H-03: Pre-validate all ledger invariants (agents, self-note, maturity, predicate terms)
+        # BEFORE calling the mutating proxy spend hook so invalid notes never consume proxy budget.
+        self._ledger.validate_issue_note(
+            issuer_id=issuer_id,
+            payee_id=payee_id,
+            face_sats=amount_sats,
+            predicate_type=pred_type,
+            predicate_terms=pred_terms,
+            maturity_height=mat_h,
+            maturity_ts=mat_ts,
+            work_spec=work_spec,
+        )
+
         denied = self._enforce_proxy_cap("issue_work_note", args, args.get("request_id"))
         if denied is not None:
             return {"__proxy_denied__": denied}
@@ -1334,6 +1362,26 @@ class WorkNoteActionProvider:
                 if not isinstance(args["note_ids"], list):
                     raise ActionValidationError("note_ids must be an array.", "E_INVALID_PARAM")
                 note_ids = [_require_str(nid, "note_ids[]", min_len=64, max_len=64) for nid in args["note_ids"]]
+            min_confs_val: int | None = None
+            if mode == "build_and_confirm":
+                if self._broadcaster is None:
+                    raise ActionValidationError("No settlement broadcaster configured.", "E_INVALID_PARAM")
+                min_confs_val = _require_int(args.get("min_confs", self._default_min_confs), "min_confs", lo=1, hi=52_560)
+
+            # H-03: Pre-validate all settlement invariants (agents, network gate, funding, notes,
+            # duplicates, reservations) BEFORE calling the mutating proxy spend hook.
+            self._ledger.validate_residual_bitcoin_settlement(
+                payer_id=payer_id,
+                payee_id=payee_id,
+                amount_sats=amount_sats,
+                funding_txid=funding_txid,
+                funding_vout=funding_vout,
+                funding_amount_sats=funding_amount,
+                fee_sats=fee_sats,
+                note_ids=note_ids,
+                expiry_height=expiry_h,
+                network=network,
+            )
 
             denied = self._enforce_proxy_cap("settle_net_bitcoin", args, args.get("request_id"))
             if denied is not None:
@@ -1353,11 +1401,9 @@ class WorkNoteActionProvider:
                 funding_is_tweaked=tweaked,
             )
             if mode == "build_and_confirm":
-                if self._broadcaster is None:
-                    raise ActionValidationError("No settlement broadcaster configured.", "E_INVALID_PARAM")
+                assert self._broadcaster is not None and min_confs_val is not None
                 spv_proof = self._broadcaster(tx)
-                min_confs = _require_int(args.get("min_confs", self._default_min_confs), "min_confs", lo=1, hi=52_560)
-                receipt = self._ledger.confirm_bitcoin_settlement(tx.settlement_id, spv_proof, min_confs=min_confs)
+                receipt = self._ledger.confirm_bitcoin_settlement(tx.settlement_id, spv_proof, min_confs=min_confs_val)
                 return self._sanitize_settlement_receipt(receipt)
 
             return {

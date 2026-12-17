@@ -541,3 +541,245 @@ test("V7. Streaming raw-DEFLATE zip-bomb and oversized #proof=v1z fragments fail
     JSON.parse = origJsonParse;
   }
 });
+
+function createFakeElement(id) {
+  const listeners = new Map();
+  const classes = new Set();
+  return {
+    id,
+    value: "",
+    textContent: "",
+    hidden: false,
+    files: [],
+    dataset: {},
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    async dispatch(type, ev = {}) {
+      for (const fn of listeners.get(type) || []) {
+        await fn(ev);
+      }
+    },
+  };
+}
+
+async function loadViewerWithDom() {
+  const ids = [
+    "verification-verdict", "verdict-title", "verdict-latency", "verdict-detail",
+    "fragment-bytes-pill", "proof-input", "policy-input", "synthetic-policy-warning",
+    "proof-dropzone", "proof-file-input", "btn-verify", "btn-clear",
+    "gate-card-1", "gate-chip-1", "gate-card-2", "gate-chip-2",
+    "gate-card-3", "gate-chip-3", "gate-card-4", "gate-chip-4",
+    "g1-subject", "g1-score", "g1-hash", "g2-hw", "g2-card", "g2-pq",
+    "g3-work", "g3-nft", "g3-r8", "g4-tier", "g4-ring", "g4-warranty",
+  ];
+  const els = Object.fromEntries(ids.map((id) => [id, createFakeElement(id)]));
+  els["synthetic-policy-warning"].hidden = true;
+  const winListeners = new Map();
+  const fakeWindow = {
+    location: { hash: "" },
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+  };
+  const fakeDocument = {
+    querySelector: (sel) => (sel.startsWith("#") ? els[sel.slice(1)] ?? null : null),
+    getElementById: (id) => els[id] ?? null,
+  };
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  globalThis.document = fakeDocument;
+  globalThis.window = fakeWindow;
+  try {
+    await loadViewerModuleFromHtml();
+  } catch (err) {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    throw err;
+  }
+  return {
+    els,
+    cleanup() {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    },
+  };
+}
+
+test("V8. V120-05: untrusted dropzone/file input NEVER overwrites #policy-input or auto-verifies with pinnedPolicy", async () => {
+  const { els, cleanup } = await loadViewerWithDom();
+  try {
+    const auditorPolicy = JSON.stringify({ ...FIXTURES.policyPre, expectedAgentId: 999 }, null, 2);
+    els["policy-input"].value = auditorPolicy;
+
+    const attackerPolicy = clone(FIXTURES.policyPre);
+    attackerPolicy.nipopowPolicy.allow_synthetic_bundle = true;
+    const poisonedPayload = JSON.stringify({
+      proofBundle: FIXTURES.show1Bundle,
+      pinnedPolicy: attackerPolicy,
+    });
+
+    await els["proof-dropzone"].dispatch("drop", {
+      preventDefault() {},
+      dataTransfer: { files: [{ text: async () => poisonedPayload }] },
+    });
+
+    assert.equal(els["policy-input"].value, auditorPolicy, "#policy-input MUST NOT be overwritten by dropped file");
+    assert.equal(els["proof-input"].value.includes("pinnedPolicy"), false, "pinnedPolicy MUST be stripped from #proof-input");
+    assert.equal(els["verification-verdict"].dataset.state, "failed");
+    assert.ok(els["verdict-title"].textContent.includes("E_UNTRUSTED_POLICY_REJECTED"));
+    for (let i = 1; i <= 4; i++) {
+      assert.equal(els[`gate-card-${i}`].dataset.gateState, "not_run");
+      assert.equal(els[`gate-chip-${i}`].textContent, "NOT_RUN");
+    }
+
+    // Same guard for #proof-file-input change event
+    await els["proof-file-input"].dispatch("change");
+    els["proof-file-input"].files = [{ text: async () => JSON.stringify({ pinnedPolicy: attackerPolicy }) }];
+    await els["proof-file-input"].dispatch("change");
+    assert.equal(els["policy-input"].value, auditorPolicy);
+    assert.equal(els["proof-input"].value, "");
+    assert.ok(els["verdict-title"].textContent.includes("E_UNTRUSTED_POLICY_REJECTED"));
+
+    // Dropping a non-JSON fragment file must NOT throw an unhandled SyntaxError
+    els["policy-input"].value = "";
+    await els["proof-dropzone"].dispatch("drop", {
+      preventDefault() {},
+      dataTransfer: { files: [{ text: async () => "#proof=v1z.not_valid_json" }] },
+    });
+    assert.equal(els["verification-verdict"].dataset.state, "failed");
+    assert.ok(els["verdict-title"].textContent.includes("E_POLICY_REQUIRED"));
+
+    // Explicitly pinned allow_synthetic_bundle=true renders warning banner (not green production 'verified')
+    els["proof-input"].value = FIXTURES.show1Url;
+    els["policy-input"].value = JSON.stringify(attackerPolicy);
+    await els["btn-verify"].dispatch("click");
+    assert.equal(els["verification-verdict"].dataset.state, "warning");
+    assert.ok(els["verdict-title"].textContent.includes("SYNTHETIC / OFFLINE FIXTURE VERIFIED"));
+  } finally {
+    cleanup();
+  }
+});
+
+test("V9. M-03: clicking Clear invalidates an in-flight async verification and pending file drop", async () => {
+  const { els, cleanup } = await loadViewerWithDom();
+  const origDigest = globalThis.crypto.subtle.digest.bind(globalThis.crypto.subtle);
+  let releaseDigest;
+  let digestBlockedResolve;
+  const digestBlocked = new Promise((r) => { digestBlockedResolve = r; });
+  let interceptFirst = true;
+
+  globalThis.crypto.subtle.digest = async (alg, data) => {
+    if (interceptFirst) {
+      interceptFirst = false;
+      digestBlockedResolve();
+      await new Promise((r) => { releaseDigest = r; });
+    }
+    return origDigest(alg, data);
+  };
+
+  try {
+    els["proof-input"].value = FIXTURES.show1Url;
+    els["policy-input"].value = JSON.stringify(FIXTURES.policyPre);
+
+    const verifyPromise = els["btn-verify"].dispatch("click");
+    await digestBlocked;
+
+    // Click Clear while async verification is mid-flight
+    await els["btn-clear"].dispatch("click");
+    assert.equal(els["verification-verdict"].dataset.state, "idle");
+    assert.equal(els["proof-input"].value, "");
+
+    // Now release the stale verification and wait for it to finish
+    releaseDigest();
+    await verifyPromise;
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(els["verification-verdict"].dataset.state, "idle", "stale verification overwrote cleared UI");
+    assert.equal(els["verdict-title"].textContent.includes("VERIFIED"), false);
+    assert.equal(els["proof-input"].value, "");
+    for (let i = 1; i <= 4; i++) {
+      assert.equal(els[`gate-card-${i}`].dataset.gateState, "idle");
+      assert.equal(els[`gate-chip-${i}`].textContent, "IDLE");
+    }
+
+    // Also verify Clear cancels a pending async file.text() drop
+    let releaseFile;
+    let fileStartedResolve;
+    const fileStarted = new Promise((r) => { fileStartedResolve = r; });
+    const dropPromise = els["proof-dropzone"].dispatch("drop", {
+      preventDefault() {},
+      dataTransfer: {
+        files: [{
+          text: () => {
+            fileStartedResolve();
+            return new Promise((r) => { releaseFile = r; });
+          },
+        }],
+      },
+    });
+    await fileStarted;
+    await els["btn-clear"].dispatch("click");
+    releaseFile(FIXTURES.show1Url);
+    await dropPromise;
+    assert.equal(els["proof-input"].value, "");
+    assert.equal(els["verification-verdict"].dataset.state, "idle");
+  } finally {
+    globalThis.crypto.subtle.digest = origDigest;
+    cleanup();
+  }
+});
+
+test("V10. M-04: missing or invalid trust policy marks unexecuted gates NOT_RUN (never PASS)", async () => {
+  const { els, cleanup } = await loadViewerWithDom();
+  try {
+    // 1. Empty policy -> E_POLICY_REQUIRED, all 4 gates NOT_RUN
+    els["proof-input"].value = FIXTURES.show1Url;
+    els["policy-input"].value = "";
+    await els["btn-verify"].dispatch("click");
+    assert.equal(els["verification-verdict"].dataset.state, "failed");
+    assert.ok(els["verdict-title"].textContent.includes("E_POLICY_REQUIRED"));
+    for (let i = 1; i <= 4; i++) {
+      assert.equal(els[`gate-card-${i}`].dataset.gateState, "not_run", `gate ${i} must be not_run`);
+      assert.equal(els[`gate-chip-${i}`].textContent, "NOT_RUN", `gate ${i} chip must be NOT_RUN`);
+    }
+
+    // 2. Policy missing nipopowPolicy -> E_POLICY_REQUIRED, all 4 gates NOT_RUN
+    els["policy-input"].value = "{}";
+    await els["btn-verify"].dispatch("click");
+    assert.ok(els["verdict-title"].textContent.includes("E_POLICY_REQUIRED"));
+    for (let i = 1; i <= 4; i++) {
+      assert.equal(els[`gate-card-${i}`].dataset.gateState, "not_run");
+      assert.equal(els[`gate-chip-${i}`].textContent, "NOT_RUN");
+    }
+
+    // 3. Malformed policy JSON -> E_POLICY_INVALID, all 4 gates NOT_RUN
+    els["policy-input"].value = "{bad json";
+    await els["btn-verify"].dispatch("click");
+    assert.ok(els["verdict-title"].textContent.includes("E_POLICY_INVALID"));
+    for (let i = 1; i <= 4; i++) {
+      assert.equal(els[`gate-card-${i}`].dataset.gateState, "not_run");
+      assert.equal(els[`gate-chip-${i}`].textContent, "NOT_RUN");
+    }
+
+    // 4. Gate 3 failure marks Gates 1-2 PASS, Gate 3 FAIL, Gate 4 NOT_RUN
+    els["proof-input"].value = FIXTURES.syntheticNipopowUrl;
+    els["policy-input"].value = JSON.stringify(FIXTURES.policyPre);
+    await els["btn-verify"].dispatch("click");
+    assert.equal(els["gate-card-1"].dataset.gateState, "pass");
+    assert.equal(els["gate-card-2"].dataset.gateState, "pass");
+    assert.equal(els["gate-card-3"].dataset.gateState, "fail");
+    assert.equal(els["gate-chip-3"].textContent, "E_SYNTHETIC_BUNDLE");
+    assert.equal(els["gate-card-4"].dataset.gateState, "not_run");
+    assert.equal(els["gate-chip-4"].textContent, "NOT_RUN");
+  } finally {
+    cleanup();
+  }
+});

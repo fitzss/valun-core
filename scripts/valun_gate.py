@@ -38,6 +38,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -58,6 +59,7 @@ MAX_VAULT_BOX_BYTES = 1_350
 MAX_SLOT4_BOX_BYTES = 1_000
 MAX_PREDICATE_BOX_BYTES = 1_000
 MAX_K8_WIRE_BYTES = 98_304
+MIN_FULL_PYTEST_PASSED = 850
 
 EXPECTED_REQUIRED_CONTRACTS: tuple[str, ...] = (
     "v03c_prepaid_channel.es",
@@ -677,7 +679,7 @@ def _parse_pytest_output(output: str) -> dict[str, Any]:
         if m:
             matched_line = m.group(1)
     if matched_line:
-        for num, label in re.findall(r"(\d+)\s+(passed|failed|skipped|errors?|xfailed|xpassed|warnings?)", matched_line):
+        for num, label in re.findall(r"(\d+)\s+(passed|failed|skipped|errors?|xfailed|xpassed|deselected|warnings?)", matched_line):
             key = "error" if label.startswith("error") else ("warning" if label.startswith("warning") else label)
             counts[key] = int(num)
     skip_lines = [ln.strip() for ln in output.splitlines() if ln.strip().startswith("SKIPPED ")]
@@ -697,15 +699,132 @@ def check_mainnet_gate_only() -> CheckOutcome:
     )
 
 
+_PYTEST_FORBIDDEN_FILTER_FLAGS: tuple[str, ...] = (
+    "-k",
+    "-m",
+    "--ignore",
+    "--ignore-glob",
+    "--deselect",
+    "--lf",
+    "--last-failed",
+    "--ff",
+    "--failed-first",
+    "--nf",
+    "--new-first",
+    "--sw",
+    "--stepwise",
+    "--sw-skip",
+    "--stepwise-skip",
+    "--maxfail",
+    "-x",
+    "--exitfirst",
+    "--collect-only",
+    "--co",
+    "--noconftest",
+)
+_PYTEST_SAFE_VALUE_FLAGS: frozenset[str] = frozenset(
+    {
+        "-o",
+        "--override-ini",
+        "-c",
+        "-n",
+        "--numprocesses",
+        "--rootdir",
+        "--basetemp",
+        "--junitxml",
+        "--timeout",
+        "--tb",
+        "--color",
+        "--durations",
+        "--durations-min",
+        "-W",
+        "--log-cli-level",
+        "--log-level",
+        "-r",
+    }
+)
+
+
+def _find_pytest_selection_restrictions(extra_args: list[str], env_addopts: str) -> list[str]:
+    """Return any CLI or `PYTEST_ADDOPTS` tokens that could narrow `--full` pytest selection."""
+    tokens: list[tuple[str, str]] = [("extra_arg", str(tok)) for tok in extra_args]
+    if env_addopts.strip():
+        try:
+            for tok in shlex.split(env_addopts):
+                tokens.append(("PYTEST_ADDOPTS", tok))
+        except ValueError:
+            return ["PYTEST_ADDOPTS (unparseable)"]
+
+    hits: list[str] = []
+    idx = 0
+    while idx < len(tokens):
+        src, tok = tokens[idx]
+        if tok == "--":
+            hits.append(f"{src}:--")
+            break
+        matched_forbidden = False
+        for flag in _PYTEST_FORBIDDEN_FILTER_FLAGS:
+            if tok == flag or tok.startswith(flag + "="):
+                hits.append(f"{src}:{tok}")
+                matched_forbidden = True
+                break
+            if len(flag) == 2 and flag.startswith("-") and tok.startswith(flag) and len(tok) > 2:
+                hits.append(f"{src}:{tok}")
+                matched_forbidden = True
+                break
+        if matched_forbidden:
+            if tok in ("-k", "-m", "--ignore", "--ignore-glob", "--deselect", "--maxfail") and idx + 1 < len(tokens) and tokens[idx + 1][0] == src:
+                idx += 2
+                continue
+            idx += 1
+            continue
+        if tok in _PYTEST_SAFE_VALUE_FLAGS:
+            if idx + 1 < len(tokens) and tokens[idx + 1][0] == src:
+                idx += 2
+                continue
+        if not tok.startswith("-"):
+            # Positional file/directory/nodeid argument narrows collection away from the full suite.
+            hits.append(f"{src}:{tok}")
+        idx += 1
+    return hits
+
+
 def check_pytest_full(
     runner: GateRunner,
     *,
     crypto_python: Path | None,
     extra_args: list[str],
+    min_tests: int = MIN_FULL_PYTEST_PASSED,
 ) -> CheckOutcome:
     t0 = time.perf_counter()
     gate_ok, gate_errs = _verify_mainnet_fail_closed()
     errors: list[str] = list(gate_errs)
+
+    if isinstance(min_tests, bool) or not isinstance(min_tests, int) or min_tests < 1:
+        errors.append(f"invalid min_tests threshold: {min_tests!r}")
+        min_tests = MIN_FULL_PYTEST_PASSED
+
+    restrictions = _find_pytest_selection_restrictions(list(extra_args), os.environ.get("PYTEST_ADDOPTS", ""))
+    if restrictions:
+        errors.append(f"pytest_full rejects restricted test selection: {restrictions}")
+        return CheckOutcome(
+            name="pytest_full",
+            ok=False,
+            summary=f"FAIL: restricted pytest selection rejected ({', '.join(restrictions)})",
+            elapsed_s=round(time.perf_counter() - t0, 3),
+            details={
+                "primary_python": sys.executable,
+                "exit_code": None,
+                "passed": 0,
+                "failed": 0,
+                "skipped": 0,
+                "deselected": 0,
+                "min_tests": min_tests,
+                "restrictions": restrictions,
+                "mainnet_fail_closed": gate_ok,
+                "errors": errors,
+            },
+        )
 
     cmd = [sys.executable, "-m", "pytest", "-rs", "-q", *extra_args]
     runner.log(f"  -> running: {' '.join(cmd)}")
@@ -716,10 +835,13 @@ def check_pytest_full(
     passed = counts.get("passed", 0)
     failed = counts.get("failed", 0) + counts.get("error", 0)
     skipped = counts.get("skipped", 0)
+    deselected = counts.get("deselected", 0)
     skip_reasons = parsed["skip_reasons"]
 
     if rc != 0 or failed > 0 or passed == 0:
         errors.append(f"pytest exited {rc} (passed={passed}, failed={failed})")
+    if deselected > 0:
+        errors.append(f"pytest_full deselected {deselected} test(s); full suite must not be filtered")
 
     for ln in skip_reasons:
         low = ln.lower()
@@ -760,11 +882,22 @@ def check_pytest_full(
         if crc != 0 or c_failed > 0 or c_skipped > 0 or c_passed == 0:
             errors.append(f"cryptography-venv pytest failed or skipped (rc={crc}, passed={c_passed}, failed={c_failed}, skipped={c_skipped})")
 
+    effective_passed = passed + (
+        crypto_run["passed"]
+        if crypto_run is not None and crypto_run["exit_code"] == 0 and crypto_run["failed"] == 0
+        else 0
+    )
+    if effective_passed < min_tests:
+        errors.append(
+            f"pytest_full executed only {effective_passed} passed test(s), below required minimum {min_tests}"
+        )
+
     ok = gate_ok and len(errors) == 0
     extra_txt = ""
     if crypto_run is not None:
         extra_txt = f" | crypto-venv subset: {crypto_run['passed']} passed, {crypto_run['failed']} failed, {crypto_run['skipped']} skipped"
-    summary = f"primary: {passed} passed, {failed} failed, {skipped} skipped ({dur:.1f}s){extra_txt} | MainnetActivationBlockedError=OK"
+    desel_txt = f", {deselected} deselected" if deselected else ""
+    summary = f"primary: {passed} passed, {failed} failed, {skipped} skipped{desel_txt} ({dur:.1f}s){extra_txt} | min>={min_tests} | MainnetActivationBlockedError=OK"
     if not gate_ok:
         summary = summary.replace("MainnetActivationBlockedError=OK", "MainnetActivationBlockedError=FAIL")
     return CheckOutcome(
@@ -776,8 +909,12 @@ def check_pytest_full(
             "primary_python": sys.executable,
             "exit_code": rc,
             "passed": passed,
+            "effective_passed": effective_passed,
             "failed": failed,
             "skipped": skipped,
+            "deselected": deselected,
+            "min_tests": min_tests,
+            "restrictions": restrictions,
             "skip_reasons": skip_reasons,
             "failures": parsed["failures"],
             "crypto_venv_run": crypto_run,

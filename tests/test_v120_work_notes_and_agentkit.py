@@ -50,6 +50,8 @@ from valun_core.cbor import blake2b256
 from valun_core.schnorr import KeyPair
 from valun_core.taproot_adaptor import MainnetActivationBlockedError
 from valun_core.work_notes import (
+    DEFAULT_NETTING_EPOCH_SEC,
+    L1_CHECKPOINT_CADENCE_SEC,
     PREDICATE_ARTIFACT,
     PREDICATE_BTC_SPV,
     PREDICATE_GIT_CI,
@@ -57,10 +59,13 @@ from valun_core.work_notes import (
     STATE_DELIVERED,
     STATE_EXTINGUISHED,
     STATE_ISSUED,
+    STATE_PENDING_BTC_SETTLEMENT,
     STATE_SETTLED_BTC,
+    WorkNoteError,
     WorkNoteLedger,
     build_taproot_settlement_tx,
     compute_artifact_sha256,
+    compute_git_ci_policy_id,
     compute_merkle_branch,
     compute_schema_hash,
     execute_breach_warranty_on_vm,
@@ -479,7 +484,7 @@ def test_three_agent_work_loop_and_live_bitcoind_regtest_spv() -> None:
         # Prepare deterministic work deliverables
         commit_sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
         suite_hash = compute_artifact_sha256(b"pytest-suite-v1.2.0-deterministic")
-        ci_policy16 = blake2b256(b"valun/ci/org-valun-pr-42")[:16]
+        ci_policy16 = compute_git_ci_policy_id("valun-org/security-audit", commit_sha, suite_hash)
         ci_secret = "Bearer ghp_SuperSecretCiTokenMustStayRedacted999"
 
         audit_artifact = b'{"findings":[],"verified_commits":1,"score":100}'
@@ -762,7 +767,7 @@ def test_zero_arbiter_breach_slashing_live_ergo6_vm() -> None:
             # --- Case A: `pred_zktls_attested_breach.es` (forged deliverable / CI shortfall) ---
             expected_commit = "11" * 20
             suite_hash = compute_artifact_sha256(b"strict-ci-suite")
-            policy_a = blake2b256(b"valun/worknote/breach-a")[:16]
+            policy_a = compute_git_ci_policy_id("valun-org/critical-fix", expected_commit, suite_hash)
             note_a = provider.invoke(
                 "issue_work_note",
                 {
@@ -1003,11 +1008,15 @@ def test_selective_disclosure_solvency_privacy() -> None:
     assert_zero_ergo_jargon(sol_resp, "prove_solvency_selective")
 
     proof = sol_resp["proof"]
-    # External verifier (zero secrets) accepts proof
+    anchor = ledger.get_solvency_anchor("IssuerBank")
+    assert anchor["state_root_hex"] == proof["state_root_hex"]
+    # External verifier (zero secrets) accepts proof when pinned to signed ledger anchor
     assert provider.verify_solvency_proof(
         proof,
         expected_view_pubkey_hex=issuer_pub["view_pubkey_hex"],
         expected_auditor_nonce=nonce,
+        expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex,
+        expected_state_root_hex=anchor["state_root_hex"],
     ) is True
 
     # Strict zero-flake privacy leakage audit across entire serialized response:
@@ -1028,6 +1037,11 @@ def test_selective_disclosure_solvency_privacy() -> None:
         "aggregate_liability_commitment_hex",
         "surplus_commitment_hex",
         "surplus_range_proof",
+        "liability_root_hex",
+        "reserve_commitment_hex",
+        "state_root_hex",
+        "ledger_anchor_pubkey_hex",
+        "ledger_anchor_signature_hex",
         "viewing_key_binding",
     }
     expected_rp_keys = {
@@ -1102,19 +1116,21 @@ def test_selective_disclosure_solvency_privacy() -> None:
     # Tampered proof rejections
     bad_reserve = deepcopy(proof)
     bad_reserve["reserve_sats"] = 500_001
-    assert verify_solvency_selective(bad_reserve) is False
+    assert verify_solvency_selective(bad_reserve, expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex) is False
 
     bad_nonce = deepcopy(proof)
     bad_nonce["auditor_nonce"] = "wrong-nonce"
-    assert verify_solvency_selective(bad_nonce) is False
+    assert verify_solvency_selective(bad_nonce, expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex) is False
 
     assert verify_solvency_selective(
-        proof, expected_view_pubkey_hex=KeyPair.from_seed(b"wrong-vk").pubkey.hex()
+        proof,
+        expected_view_pubkey_hex=KeyPair.from_seed(b"wrong-vk").pubkey.hex(),
+        expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex,
     ) is False
 
     bad_rp = deepcopy(proof)
     bad_rp["surplus_range_proof"]["e0_hex"][0] = "0" * 64
-    assert verify_solvency_selective(bad_rp) is False
+    assert verify_solvency_selective(bad_rp, expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex) is False
 
     # 1-note book hides even the single note amount when reveal_aggregate_total=False
     one_pub = ledger.register_agent("IssuerOne", reserve_sats=200_000, seed=b"iss-one")
@@ -1134,7 +1150,11 @@ def test_selective_disclosure_solvency_privacy() -> None:
     assert r_one["ok"] is True
     sol_one = provider.invoke("prove_solvency_selective", {"agent_id": "IssuerOne", "auditor_nonce": "n-one"})
     assert sol_one["ok"] is True
-    assert verify_solvency_selective(sol_one["proof"], expected_view_pubkey_hex=one_pub["view_pubkey_hex"]) is True
+    assert verify_solvency_selective(
+        sol_one["proof"],
+        expected_view_pubkey_hex=one_pub["view_pubkey_hex"],
+        expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex,
+    ) is True
     blob_one = json.dumps(sol_one)
     assert "total_liabilities_sats" not in sol_one["proof"]
     assert "surplus_sats" not in sol_one["proof"]
@@ -1158,7 +1178,14 @@ def test_selective_disclosure_solvency_privacy() -> None:
     zero_pub = ledger.register_agent("IssuerZero", reserve_sats=10_000, seed=b"iss-zero")
     sol_zero = provider.invoke("prove_solvency_selective", {"agent_id": "IssuerZero", "auditor_nonce": "n-zero"})
     assert sol_zero["ok"] is True
-    assert verify_solvency_selective(sol_zero["proof"], expected_view_pubkey_hex=zero_pub["view_pubkey_hex"]) is True
+    zero_anchor = ledger.get_solvency_anchor("IssuerZero")
+    assert zero_anchor["state_root_hex"] == sol_zero["proof"]["state_root_hex"]
+    assert verify_solvency_selective(
+        sol_zero["proof"],
+        expected_view_pubkey_hex=zero_pub["view_pubkey_hex"],
+        expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex,
+        expected_state_root_hex=zero_anchor["state_root_hex"],
+    ) is True
 
     # Insolvent issuer rejected, then becomes solvent after cycle netting shrinks residual!
     l2 = WorkNoteLedger()
@@ -1190,7 +1217,11 @@ def test_selective_disclosure_solvency_privacy() -> None:
     assert cr["ok"] is True and cr["cancelled_sats"] == 270_000
     post_sol = p2.invoke("prove_solvency_selective", {"agent_id": "A", "auditor_nonce": "post-net", "reveal_aggregate_total": True})
     assert post_sol["ok"] is True and post_sol["proof"]["total_liabilities_sats"] == 10_000
-    assert verify_solvency_selective(post_sol["proof"], expected_auditor_nonce="post-net") is True
+    assert verify_solvency_selective(
+        post_sol["proof"],
+        expected_auditor_nonce="post-net",
+        expected_anchor_pubkey_hex=l2.anchor_pubkey_hex,
+    ) is True
 
 
 # ---------------------------------------------------------------------------
@@ -1294,3 +1325,549 @@ def test_mainnet_gate_and_spv_predicate_hardening() -> None:
     )
     assert bad_spv["ok"] is False
     assert_zero_ergo_jargon(bad_spv, "bad-spv")
+
+
+# ---------------------------------------------------------------------------
+# Test 7: V120-02 + H-01 — Duplicate note_ids, Pending Reservation & State Machine
+# ---------------------------------------------------------------------------
+
+def _issue_and_deliver_artifact(ledger: WorkNoteLedger, issuer: str, payee: str, sats: int, tag: bytes) -> str:
+    sch = compute_schema_hash("v1")
+    note = ledger.issue_note(
+        issuer_id=issuer,
+        payee_id=payee,
+        face_sats=sats,
+        predicate_type=PREDICATE_ARTIFACT,
+        predicate_terms={"expected_artifact_sha256": compute_artifact_sha256(tag), "expected_schema_hash": sch},
+        maturity_height=1_934_500,
+        maturity_ts=1_800_000_000,
+    )
+    ledger.submit_delivery_proof(note.note_id, {"artifact_bytes": tag, "schema_hash": sch}, now_ts=1_797_400_000)
+    return note.note_id
+
+
+def test_v120_02_and_h01_duplicate_note_ids_reservation_and_state_machine() -> None:
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("Alice", reserve_sats=5_000, seed=b"h01-alice")
+    ledger.register_agent("Bob", reserve_sats=50_000, seed=b"h01-bob")
+
+    nid_ab = _issue_and_deliver_artifact(ledger, "Alice", "Bob", 10_000, b"ab-work")
+
+    # V120-02: Duplicate note_ids with 2x amount_sats MUST be rejected
+    with pytest.raises(WorkNoteError) as dup_exc:
+        ledger.build_residual_bitcoin_settlement(
+            payer_id="Alice",
+            payee_id="Bob",
+            amount_sats=20_000,
+            funding_txid="11" * 32,
+            funding_vout=0,
+            funding_amount_sats=50_000,
+            fee_sats=500,
+            note_ids=[nid_ab, nid_ab],
+        )
+    assert dup_exc.value.error_code == "E_INVALID_PARAM"
+    assert ledger.get_note(nid_ab).state == STATE_DELIVERED
+
+    # Build a valid 10,000-sat settlement -> note transitions to PENDING_BTC_SETTLEMENT
+    stx = ledger.build_residual_bitcoin_settlement(
+        payer_id="Alice",
+        payee_id="Bob",
+        amount_sats=10_000,
+        funding_txid="22" * 32,
+        funding_vout=0,
+        funding_amount_sats=50_000,
+        fee_sats=500,
+        note_ids=[nid_ab],
+        expiry_height=900_000,
+    )
+    assert ledger.get_note(nid_ab).state == STATE_PENDING_BTC_SETTLEMENT
+    assert ledger.get_note(nid_ab).reserved_settlement_id == stx.settlement_id
+    assert stx.locked_residuals == {nid_ab: 10_000}
+
+    # Pending BTC settlement is still an active liability until confirmed on L1
+    with pytest.raises(WorkNoteError) as insol_exc:
+        ledger.prove_solvency_selective("Alice")
+    assert insol_exc.value.error_code == "E_INSOLVENT"
+
+    # H-01: Concurrent re-settlement on already-pending note is rejected
+    with pytest.raises(WorkNoteError) as res_exc:
+        ledger.build_residual_bitcoin_settlement(
+            payer_id="Alice",
+            payee_id="Bob",
+            amount_sats=10_000,
+            funding_txid="33" * 32,
+            funding_vout=0,
+            funding_amount_sats=50_000,
+            fee_sats=500,
+            note_ids=[nid_ab],
+        )
+    assert res_exc.value.error_code == "E_INVALID_STATE"
+
+    # H-01: Deliver B->A 3,000 and attempt netting -> reserved A->B is NOT netted
+    nid_ba = _issue_and_deliver_artifact(ledger, "Bob", "Alice", 3_000, b"ba-work")
+    plan = ledger.compute_netting_plan(include_v182_proofs=False, apply=True)
+    assert plan.cancelled_sats == 0
+    assert ledger.get_note(nid_ab).residual_sats == 10_000
+    assert ledger.get_note(nid_ab).state == STATE_PENDING_BTC_SETTLEMENT
+    with pytest.raises(WorkNoteError) as elig_exc:
+        ledger.compute_netting_plan(note_ids=[nid_ab, nid_ba], include_v182_proofs=False)
+    assert elig_exc.value.error_code == "E_NOT_ELIGIBLE"
+
+    # V120-02: Concurrent Slot 3 breach warranty claim while pending BTC settlement is rejected
+    with pytest.raises(WorkNoteError) as breach_exc:
+        ledger.claim_breach_warranty(
+            note_id=nid_ab,
+            claimant_id="Bob",
+            predicate_kind="unpaid_bill",
+            current_height=1_937_000,
+            evidence={},
+            payout_sats=9_900,
+            execute_vm=False,
+        )
+    assert breach_exc.value.error_code == "E_INVALID_STATE"
+
+    # V120-02: confirm_bitcoin_settlement strictly rejects tampered/terminal note states
+    dummy_spv = {
+        "tx_index": 1,
+        "tx_merkle_branch": ["00" * 32],
+        "coinbase_raw_tx_hex": stx.raw_tx_hex,
+        "coinbase_merkle_branch": ["00" * 32],
+        "block_header_hex": "00" * 80,
+        "btc_height": 120,
+    }
+    note_obj = ledger.get_note(nid_ab)
+    for bad_state in (STATE_BREACHED_SLASHED, STATE_EXTINGUISHED, STATE_SETTLED_BTC, STATE_DELIVERED):
+        note_obj.state = bad_state
+        with pytest.raises(WorkNoteError) as conf_exc:
+            ledger.confirm_bitcoin_settlement(stx.settlement_id, dummy_spv)
+        assert conf_exc.value.error_code == "E_INVALID_STATE"
+    note_obj.state = STATE_PENDING_BTC_SETTLEMENT
+
+    # Premature cancel rejected before expiry_height; post-expiry cancel releases note & invalidates tx
+    with pytest.raises(WorkNoteError) as prec_exc:
+        ledger.cancel_bitcoin_settlement(stx.settlement_id, current_btc_height=899_999)
+    assert prec_exc.value.error_code == "E_INVALID_STATE"
+
+    cancel_res = ledger.cancel_bitcoin_settlement(stx.settlement_id, current_btc_height=900_000)
+    assert cancel_res["cancelled"] is True and cancel_res["released_note_ids"] == [nid_ab]
+    assert ledger.get_note(nid_ab).state == STATE_DELIVERED
+    assert ledger.get_note(nid_ab).reserved_settlement_id is None
+
+    with pytest.raises(WorkNoteError) as after_c_exc:
+        ledger.confirm_bitcoin_settlement(stx.settlement_id, dummy_spv)
+    assert after_c_exc.value.error_code == "E_INVALID_STATE"
+
+    # Slashing after release clears residual_sats to 0 and blocks re-settlement
+    slash_res = ledger.claim_breach_warranty(
+        note_id=nid_ab,
+        claimant_id="Bob",
+        predicate_kind="unpaid_bill",
+        current_height=1_937_000,
+        evidence={},
+        payout_sats=9_900,
+        execute_vm=False,
+    )
+    assert slash_res["slashed"] is True
+    assert ledger.get_note(nid_ab).state == STATE_BREACHED_SLASHED
+    assert ledger.get_note(nid_ab).residual_sats == 0
+    with pytest.raises(WorkNoteError) as post_s_exc:
+        ledger.build_residual_bitcoin_settlement(
+            payer_id="Alice",
+            payee_id="Bob",
+            amount_sats=10_000,
+            funding_txid="44" * 32,
+            funding_vout=0,
+            funding_amount_sats=50_000,
+            fee_sats=500,
+            note_ids=[nid_ab],
+        )
+    assert post_s_exc.value.error_code == "E_INVALID_STATE"
+
+
+# ---------------------------------------------------------------------------
+# Test 8: H-02 — Stale Netting Plan Accounting Drift Rejection
+# ---------------------------------------------------------------------------
+
+def test_h02_stale_netting_plan_rejected_and_totals_match_delta() -> None:
+    ledger = WorkNoteLedger(network="regtest")
+    for name in ("A", "B", "C"):
+        ledger.register_agent(name, seed=f"h02-{name}".encode())
+
+    ab = _issue_and_deliver_artifact(ledger, "A", "B", 10_000, b"ab")
+    ba = _issue_and_deliver_artifact(ledger, "B", "A", 3_000, b"ba")
+    bc = _issue_and_deliver_artifact(ledger, "B", "C", 2_000, b"bc")
+    ca = _issue_and_deliver_artifact(ledger, "C", "A", 2_000, b"ca")
+
+    plan_p = ledger.compute_netting_plan(note_ids=[ab, ba], include_v182_proofs=False, apply=False)
+    assert plan_p.gross_sats == 13_000 and plan_p.cancelled_sats == 6_000 and plan_p.residual_sats == 7_000
+    assert plan_p.ledger_version == ledger.ledger_version
+    assert len(plan_p.active_notes_digest) == 64
+
+    # Apply overlapping 3-cycle cancelling 2,000 from A->B (leaving 8,000)
+    ledger.compute_netting_plan(note_ids=[ab, bc, ca], include_v182_proofs=False, apply=True)
+    assert ledger.get_note(ab).residual_sats == 8_000
+
+    # Stale plan P MUST fail closed (ValueError / E_STALE_PLAN) without mutating residuals
+    with pytest.raises(ValueError) as stale_exc:
+        ledger.apply_netting_plan(plan_p)
+    assert isinstance(stale_exc.value, WorkNoteError) and stale_exc.value.error_code == "E_STALE_PLAN"
+    assert ledger.get_note(ab).residual_sats == 8_000
+    assert ledger.get_note(ba).residual_sats == 3_000
+
+    # Tampered digest at matching ledger_version is also rejected
+    from dataclasses import replace
+
+    fresh = ledger.compute_netting_plan(note_ids=[ab, ba], include_v182_proofs=False, apply=False)
+    bad_digest = replace(fresh, active_notes_digest="ff" * 32)
+    with pytest.raises(WorkNoteError) as dig_exc:
+        ledger.apply_netting_plan(bad_digest)
+    assert dig_exc.value.error_code == "E_STALE_PLAN"
+
+    # Applying the fresh plan succeeds and matches committed ledger delta exactly
+    before_sum = ledger.get_note(ab).residual_sats + ledger.get_note(ba).residual_sats
+    applied = ledger.apply_netting_plan(fresh)
+    after_sum = ledger.get_note(ab).residual_sats + ledger.get_note(ba).residual_sats
+    assert applied.gross_sats == before_sum == 11_000
+    assert applied.cancelled_sats == before_sum - after_sum == 6_000
+    assert applied.residual_sats == after_sum == 5_000
+
+
+# ---------------------------------------------------------------------------
+# Test 9: H-03 — Proxy Spend Never Consumed Before Ledger Validation
+# ---------------------------------------------------------------------------
+
+def test_h03_proxy_spend_not_consumed_on_invalid_note_or_settlement() -> None:
+    from valun_core import passport as P
+    from valun_core import runtime_proxy as RP
+
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("Coder", seed=b"h03-coder")
+    ledger.register_agent("Auditor", seed=b"h03-auditor")
+    owner_kp = KeyPair.from_seed(b"h03-owner")
+    root_kp = KeyPair.from_seed(b"h03-root")
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=10_000, allowed_domains=["worknotes.local"])
+
+    hook_calls: list[str] = []
+
+    def counting_hook(action: str, _args: dict[str, Any]) -> None:
+        hook_calls.append(action)
+        return None
+
+    art_hash = compute_artifact_sha256(b"payload")
+    sch_hash = compute_schema_hash("v1")
+
+    with P.PassportStateStore(":memory:") as store, RP.PassportRuntime(pp, store) as rt:
+        prov = WorkNoteActionProvider(ledger, proxy=rt, proxy_domain="worknotes.local", cap_hook=counting_hook)
+
+        # Invalid issue_work_note calls MUST fail without consuming proxy budget or calling hook
+        invalid_issues = [
+            ({"issuer_id": "Coder", "payee_id": "Ghost", "amount_sats": 1_200, "predicate_type": PREDICATE_ARTIFACT, "predicate_terms": {"expected_artifact_sha256": art_hash, "expected_schema_hash": sch_hash}, "maturity_height": 100_000, "maturity_ts": 1_800_000_000}, "E_UNKNOWN_AGENT"),
+            ({"issuer_id": "Coder", "payee_id": "Coder", "amount_sats": 1_200, "predicate_type": PREDICATE_ARTIFACT, "predicate_terms": {"expected_artifact_sha256": art_hash, "expected_schema_hash": sch_hash}, "maturity_height": 100_000, "maturity_ts": 1_800_000_000}, "E_SELF_NOTE"),
+            ({"issuer_id": "Coder", "payee_id": "Auditor", "amount_sats": 1_200, "predicate_type": PREDICATE_ARTIFACT, "predicate_terms": {"expected_artifact_sha256": "not-hex"}, "maturity_height": 100_000, "maturity_ts": 1_800_000_000}, "E_INVALID_PARAM"),
+            ({"issuer_id": "Coder", "payee_id": "Auditor", "amount_sats": 1_200, "predicate_type": "bogus_pred", "predicate_terms": {}, "maturity_height": 100_000, "maturity_ts": 1_800_000_000}, "E_INVALID_PREDICATE"),
+            ({"issuer_id": "Coder", "payee_id": "Auditor", "amount_sats": 1_200, "predicate_type": PREDICATE_ARTIFACT, "predicate_terms": {"expected_artifact_sha256": art_hash, "expected_schema_hash": sch_hash}, "maturity_height": 0, "maturity_ts": 1_800_000_000}, "E_INVALID_PARAM"),
+        ]
+        for args, expected_code in invalid_issues:
+            res = prov.invoke("issue_work_note", args)
+            assert res["ok"] is False and res["error_code"] == expected_code, res
+        assert rt.health()["total_spent"] == 0
+        assert len(hook_calls) == 0
+        assert len(ledger.list_notes()) == 0
+
+        # One valid issuance spends 1,000 sats
+        valid_args = {
+            "issuer_id": "Coder",
+            "payee_id": "Auditor",
+            "amount_sats": 1_000,
+            "predicate_type": PREDICATE_ARTIFACT,
+            "predicate_terms": {"expected_artifact_sha256": art_hash, "expected_schema_hash": sch_hash},
+            "maturity_height": 100_000,
+            "maturity_ts": 1_800_000_000,
+            "request_id": "h03-req-1",
+        }
+        ok_res = prov.invoke("issue_work_note", valid_args)
+        assert ok_res["ok"] is True
+        nid = ok_res["note"]["note_id"]
+        assert rt.health()["total_spent"] == 1_000
+        assert len(hook_calls) == 1
+
+        # Conflicting duplicate request_id spends 0 additional sats
+        dup_res = prov.invoke("issue_work_note", {**valid_args, "amount_sats": 2_000})
+        assert dup_res["ok"] is False and dup_res["error_code"] == "E_IDEMPOTENCY"
+        assert rt.health()["total_spent"] == 1_000
+        assert len(hook_calls) == 1
+
+        # Invalid settle_net_bitcoin calls spend 0 additional sats
+        invalid_settles = [
+            ({"mode": "build", "payer_id": "Coder", "payee_id": "Ghost", "amount_sats": 1_000, "funding_txid": "aa" * 32, "funding_vout": 0, "funding_amount_sats": 5_000, "fee_sats": 500}, "E_UNKNOWN_AGENT"),
+            ({"mode": "build", "payer_id": "Coder", "payee_id": "Auditor", "amount_sats": 1_000, "funding_txid": "aa" * 32, "funding_vout": 0, "funding_amount_sats": 5_000, "fee_sats": 500, "note_ids": [nid]}, "E_INVALID_STATE"),
+            ({"mode": "build", "payer_id": "Coder", "payee_id": "Auditor", "amount_sats": 1_000, "funding_txid": "aa" * 32, "funding_vout": 0, "funding_amount_sats": 1_200, "fee_sats": 500}, "E_INSUFFICIENT_FUNDS"),
+            ({"mode": "build", "payer_id": "Coder", "payee_id": "Auditor", "amount_sats": 1_000, "funding_txid": "aa" * 32, "funding_vout": 0, "funding_amount_sats": 5_000, "fee_sats": 500, "network": "mainnet"}, "E_MAINNET_GATED"),
+            ({"mode": "build_and_confirm", "payer_id": "Coder", "payee_id": "Auditor", "amount_sats": 1_000, "funding_txid": "aa" * 32, "funding_vout": 0, "funding_amount_sats": 5_000, "fee_sats": 500}, "E_INVALID_PARAM"),
+        ]
+        for args, expected_code in invalid_settles:
+            res = prov.invoke("settle_net_bitcoin", args)
+            assert res["ok"] is False and res["error_code"] == expected_code, res
+        assert rt.health()["total_spent"] == 1_000
+        assert len(hook_calls) == 1
+
+
+# ---------------------------------------------------------------------------
+# Test 10: V120-04 — Artifact Preimage, Git/CI Binding & Solvency Anchoring
+# ---------------------------------------------------------------------------
+
+def test_v120_04_delivery_preimage_git_ci_binding_and_solvency_anchoring() -> None:
+    vault_nft = bytes.fromhex("51" * 32)
+    base_ts = 1_797_400_000
+
+    with _make_zktls_fixture(vault_nft) as (root_ca_sk, proxy_sk, verifier, quorum):
+        ledger = WorkNoteLedger(network="regtest", vault_nft_id=vault_nft, zktls_verifier=verifier)
+        iss_pub = ledger.register_agent("Issuer", reserve_sats=100_000, seed=b"v04-iss")
+        ledger.register_agent("Worker", seed=b"v04-wrk")
+        sch_h = compute_schema_hash("v1")
+
+        # 1. Artifact delivery rejects bare echoed SHA-256 and enforces max_size_bytes
+        big_data = b"X" * 64
+        small_data = b"Y" * 16
+        big_sha = compute_artifact_sha256(big_data)
+        small_sha = compute_artifact_sha256(small_data)
+        n_big = ledger.issue_note(
+            issuer_id="Issuer", payee_id="Worker", face_sats=1_000, predicate_type=PREDICATE_ARTIFACT,
+            predicate_terms={"expected_artifact_sha256": big_sha, "expected_schema_hash": sch_h, "max_size_bytes": 32},
+            maturity_height=100_000, maturity_ts=base_ts + 3600,
+        )
+        # Bare echoed hash (with or without forged byte_length) is rejected
+        for bad_payload in (
+            {"artifact_sha256": big_sha, "schema_hash": sch_h},
+            {"artifact_sha256": big_sha, "byte_length": 1, "schema_hash": sch_h},
+            {"artifact_bytes": big_data, "schema_hash": sch_h},  # exceeds max_size_bytes=32
+        ):
+            with pytest.raises(WorkNoteError) as exc:
+                ledger.submit_delivery_proof(n_big.note_id, bad_payload, now_ts=base_ts)
+            assert exc.value.error_code == "E_DELIVERY_PROOF_INVALID"
+
+        n_small = ledger.issue_note(
+            issuer_id="Issuer", payee_id="Worker", face_sats=1_000, predicate_type=PREDICATE_ARTIFACT,
+            predicate_terms={"expected_artifact_sha256": small_sha, "expected_schema_hash": sch_h, "max_size_bytes": 32},
+            maturity_height=100_000, maturity_ts=base_ts + 3600,
+        )
+        # Conflicting artifact_sha256 alongside valid preimage rejected
+        with pytest.raises(WorkNoteError):
+            ledger.submit_delivery_proof(
+                n_small.note_id, {"artifact_bytes": small_data, "artifact_sha256": big_sha, "schema_hash": sch_h}, now_ts=base_ts
+            )
+        ledger.submit_delivery_proof(n_small.note_id, {"artifact_bytes": small_data, "schema_hash": sch_h}, now_ts=base_ts)
+
+        # 2. Git/CI delivery requires canonical (repo_id, commit_sha, test_suite_hash) policy binding & blocks replay
+        c_a = "aa" * 20
+        c_b = "bb" * 20
+        s_a = compute_artifact_sha256(b"suite-a")
+        s_b = compute_artifact_sha256(b"suite-b")
+        pid_a = compute_git_ci_policy_id("org/repo-a", c_a, s_a)
+
+        # Unbound policy_id_hex rejected at issuance
+        with pytest.raises(WorkNoteError) as ub_exc:
+            ledger.issue_note(
+                issuer_id="Issuer", payee_id="Worker", face_sats=1_000, predicate_type=PREDICATE_GIT_CI,
+                predicate_terms={
+                    "repo_id": "org/repo-a", "expected_commit_sha": c_a, "expected_test_suite_hash": s_a,
+                    "api_domain": "api.github.com", "min_tls_ts": base_ts - 60, "max_tls_ts": base_ts + 60,
+                    "policy_id_hex": ("99" * 16), "min_passed_checks": 5, "zktls_quorum_pubkey_hex": quorum.group_pk.hex(),
+                },
+                maturity_height=100_000, maturity_ts=base_ts + 3600,
+            )
+        assert ub_exc.value.error_code == "E_INVALID_PREDICATE"
+
+        # Produce a valid 145 B attestation for (org/repo-a, c_a, s_a)
+        wp = Z.build_proxy_web_proof(
+            root_ca_sk=root_ca_sk, proxy_notary_sk=proxy_sk, server_domain="api.github.com",
+            tls_timestamp_sec=base_ts, policy_id16=pid_a, mode=F.ZKTLS_MODE_SAAS_SPEND_CAP,
+            observed_amount_nanoerg=8, redacted_secret_header_value="Bearer secret",
+        )
+        n_ci_1 = ledger.issue_note(
+            issuer_id="Issuer", payee_id="Worker", face_sats=1_000, predicate_type=PREDICATE_GIT_CI,
+            predicate_terms={
+                "repo_id": "org/repo-a", "expected_commit_sha": c_a, "expected_test_suite_hash": s_a,
+                "api_domain": "api.github.com", "min_tls_ts": base_ts - 60, "max_tls_ts": base_ts + 60,
+                "policy_id_hex": pid_a.hex(), "min_passed_checks": 5, "zktls_quorum_pubkey_hex": quorum.group_pk.hex(),
+            },
+            maturity_height=100_000, maturity_ts=base_ts + 3600,
+        )
+        # Try transplanting attestation to a different repo / commit / test_suite_hash
+        for bad_repo, bad_commit, bad_suite in (
+            ("org/repo-b", c_a, s_a),
+            ("org/repo-a", c_b, s_a),
+            ("org/repo-a", c_a, s_b),
+        ):
+            bad_pid = compute_git_ci_policy_id(bad_repo, bad_commit, bad_suite)
+            n_other = ledger.issue_note(
+                issuer_id="Issuer", payee_id="Worker", face_sats=1_000, predicate_type=PREDICATE_GIT_CI,
+                predicate_terms={
+                    "repo_id": bad_repo, "expected_commit_sha": bad_commit, "expected_test_suite_hash": bad_suite,
+                    "api_domain": "api.github.com", "min_tls_ts": base_ts - 60, "max_tls_ts": base_ts + 60,
+                    "policy_id_hex": bad_pid.hex(), "min_passed_checks": 5, "zktls_quorum_pubkey_hex": quorum.group_pk.hex(),
+                },
+                maturity_height=100_000, maturity_ts=base_ts + 3600,
+            )
+            with pytest.raises(WorkNoteError) as tr_exc:
+                ledger.submit_delivery_proof(
+                    n_other.note_id,
+                    {"commit_sha": bad_commit, "test_suite_hash": bad_suite, "ci_passed": True, "web_proof": wp},
+                    now_ts=base_ts,
+                )
+            assert tr_exc.value.error_code == "E_DELIVERY_PROOF_INVALID"
+
+        # Open-commit note cannot accept a commit SHA not matching its policy_id
+        n_open = ledger.issue_note(
+            issuer_id="Issuer", payee_id="Worker", face_sats=1_000, predicate_type=PREDICATE_GIT_CI,
+            predicate_terms={
+                "repo_id": "org/repo-a", "expected_test_suite_hash": s_a,
+                "api_domain": "api.github.com", "min_tls_ts": base_ts - 60, "max_tls_ts": base_ts + 60,
+                "policy_id_hex": pid_a.hex(), "min_passed_checks": 5, "zktls_quorum_pubkey_hex": quorum.group_pk.hex(),
+            },
+            maturity_height=100_000, maturity_ts=base_ts + 3600,
+        )
+        with pytest.raises(WorkNoteError):
+            ledger.submit_delivery_proof(
+                n_open.note_id,
+                {"commit_sha": c_b, "test_suite_hash": s_a, "ci_passed": True, "web_proof": wp},
+                now_ts=base_ts,
+            )
+
+        # Deliver n_ci_1 legitimately, then replay its 145 B attestation on n_open -> blocked!
+        delivered_ci = ledger.submit_delivery_proof(
+            n_ci_1.note_id,
+            {"commit_sha": c_a, "test_suite_hash": s_a, "ci_passed": True, "web_proof": wp},
+            now_ts=base_ts,
+        )
+        att_hex = delivered_ci.delivery_proof["attestation_hex"]
+        assert len(bytes.fromhex(att_hex)) == 145
+        with pytest.raises(WorkNoteError) as rep_exc:
+            ledger.submit_delivery_proof(
+                n_open.note_id,
+                {"commit_sha": c_a, "test_suite_hash": s_a, "ci_passed": True, "attestation_hex": att_hex},
+                now_ts=base_ts,
+            )
+        assert rep_exc.value.error_code == "E_DELIVERY_PROOF_INVALID"
+
+        # 3. Solvency anchoring: unanchored, omitted note, inflated reserve, duplicate commit, rogue anchor
+        honest_proof = ledger.prove_solvency_selective("Issuer", auditor_nonce="v04-n1")
+        honest_anchor = ledger.get_solvency_anchor("Issuer")
+
+        # Unanchored verification MUST fail closed
+        assert verify_solvency_selective(honest_proof, expected_view_pubkey_hex=iss_pub["view_pubkey_hex"]) is False
+        # Partial anchor (only liability root without reserve commitment) MUST fail closed
+        assert verify_solvency_selective(honest_proof, expected_liability_root_hex=honest_anchor["liability_root_hex"]) is False
+        # Both liability root and reserve commitment succeed
+        assert verify_solvency_selective(
+            honest_proof,
+            expected_liability_root_hex=honest_anchor["liability_root_hex"],
+            expected_reserve_commitment_hex=honest_anchor["reserve_commitment_hex"],
+        ) is True
+
+        # Rogue issuer holds view_sk and runs a shadow ledger omitting notes & inflating reserve
+        rogue_anchor_kp = KeyPair.from_seed(b"rogue-anchor")
+        shadow = WorkNoteLedger(network="regtest", vault_nft_id=vault_nft, anchor_keypair=rogue_anchor_kp)
+        shadow.register_agent("Issuer", reserve_sats=999_999_999, seed=b"v04-iss")
+        forged_proof = shadow.prove_solvency_selective("Issuer", auditor_nonce="v04-n1")
+        # Even though view_pubkey matches identically, pinned honest anchor / roots / creditor commitment reject it!
+        assert verify_solvency_selective(
+            forged_proof,
+            expected_view_pubkey_hex=iss_pub["view_pubkey_hex"],
+            expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex,
+        ) is False
+        assert verify_solvency_selective(
+            forged_proof,
+            expected_state_root_hex=honest_anchor["state_root_hex"],
+        ) is False
+        assert verify_solvency_selective(
+            forged_proof,
+            expected_anchor_pubkey_hex=rogue_anchor_kp.pubkey.hex(),
+            required_commitment_hexes=[n_small.pedersen_commitment_hex],
+        ) is False
+        assert verify_solvency_selective(
+            forged_proof,
+            expected_anchor_pubkey_hex=rogue_anchor_kp.pubkey.hex(),
+            max_attested_reserve_sats=100_000,
+        ) is False
+
+        # Duplicate liability commitment entry rejected
+        dup_proof = deepcopy(honest_proof)
+        dup_proof["liability_commitments_hex"].append(dup_proof["liability_commitments_hex"][0])
+        dup_proof["liability_range_proofs"].append(dup_proof["liability_range_proofs"][0])
+        dup_proof["note_count"] += 1
+        assert verify_solvency_selective(dup_proof, expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex) is False
+
+
+# ---------------------------------------------------------------------------
+# Test 11: V120-08 — Active Lane 5 Cadence & Exact Integer Threshold
+# ---------------------------------------------------------------------------
+
+def test_v120_08_active_cadence_enforcement_and_exact_integer_threshold() -> None:
+    # Exact integer threshold: float 45e15 / (90e15 + 1) == 0.5 in IEEE-754, but 2*used < cap!
+    huge_cap = 90_000_000_000_000_001
+    ledger_big = WorkNoteLedger(slot3_epoch_cap_nanoerg=huge_cap)
+    assert ledger_big.should_flush_netting_epoch(elapsed_sec=0, surety_utilized_nanoerg=45_000_000_000_000_000) is False
+    assert ledger_big.should_flush_netting_epoch(elapsed_sec=0, surety_utilized_nanoerg=45_000_000_000_000_001) is True
+
+    # Controllable clock + auto_flush_netting
+    now = [1_000.0]
+    ledger = WorkNoteLedger(
+        slot3_epoch_cap_nanoerg=2_000_000_000,  # 2 ERG cap -> 1 ERG (10,000 sats) triggers 50% early flush
+        clock_fn=lambda: now[0],
+        auto_flush_netting=True,
+    )
+    ledger.register_agent("A", seed=b"v08-a")
+    ledger.register_agent("B", seed=b"v08-b")
+    assert ledger.netting_epoch_sec == DEFAULT_NETTING_EPOCH_SEC == 30
+    assert ledger.l1_checkpoint_cadence_sec == L1_CHECKPOINT_CADENCE_SEC == 120
+
+    ab = _issue_and_deliver_artifact(ledger, "A", "B", 1_000, b"c-ab")
+    ba = _issue_and_deliver_artifact(ledger, "B", "A", 1_000, b"c-ba")
+    assert ledger.netting_flush_due is False and ledger.l1_checkpoint_due is False
+
+    # Advance 29s: still below 30s cadence
+    now[0] = 1_029.0
+    sch = compute_schema_hash("v1")
+    ledger.issue_note(
+        issuer_id="A", payee_id="B", face_sats=10_000, predicate_type=PREDICATE_ARTIFACT,
+        predicate_terms={"expected_artifact_sha256": compute_artifact_sha256(b"keep"), "expected_schema_hash": sch},
+        maturity_height=1_934_500, maturity_ts=1_800_000_000,
+    )
+    assert ledger.netting_flush_due is False
+    assert ledger.get_note(ab).state == STATE_DELIVERED
+
+    # Advance to 30s: next runtime transition triggers automatic netting flush of A<->B cycle!
+    now[0] = 1_030.0
+    n_slash = ledger.issue_note(
+        issuer_id="A", payee_id="B", face_sats=12_000, predicate_type=PREDICATE_ARTIFACT,
+        predicate_terms={"expected_artifact_sha256": compute_artifact_sha256(b"slash"), "expected_schema_hash": sch},
+        maturity_height=1_934_500, maturity_ts=1_800_000_000,
+    )
+    kinds = [e["kind"] for e in ledger.cadence_events]
+    assert "NETTING_FLUSH_DUE" in kinds and "NETTING_AUTO_FLUSHED" in kinds
+    assert ledger.get_note(ab).state == STATE_EXTINGUISHED
+    assert ledger.get_note(ba).state == STATE_EXTINGUISHED
+    assert ledger.l1_checkpoint_due is False
+
+    # Advance to 120s: checkpoint due emitted and reset upon mark_l1_checkpoint_anchored()
+    now[0] = 1_120.0
+    ledger.submit_delivery_proof(n_slash.note_id, {"artifact_bytes": b"slash", "schema_hash": sch})
+    assert ledger.l1_checkpoint_due is True
+    assert any(e["kind"] == "L1_CHECKPOINT_DUE" for e in ledger.cadence_events)
+    ledger.mark_l1_checkpoint_anchored()
+    assert ledger.l1_checkpoint_due is False
+
+    # Slashing >= 50% of Slot 3 epoch cap (1.0 ERG >= 50% of 2.0 ERG) immediately flags surety_utilization early flush
+    now[0] = 1_121.0
+    rec = ledger.claim_breach_warranty(
+        note_id=n_slash.note_id,
+        claimant_id="B",
+        predicate_kind="unpaid_bill",
+        current_height=1_937_000,
+        evidence={},
+        payout_sats=10_000,  # 1.0 ERG
+        execute_vm=False,
+    )
+    assert rec["netting_flush_due"] is True
+    assert ledger.flush_due_reason == "surety_utilization"
