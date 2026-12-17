@@ -96,6 +96,9 @@ AP2_VCT_OPEN = "mandate.payment.open.1"
 AP2_SUPPORTED_VCTS: frozenset[str] = frozenset({AP2_VCT_CLOSED, AP2_VCT_OPEN})
 AP2_ALLOWED_TYPS: frozenset[str] = frozenset({"dc+sd-jwt", "vc+sd-jwt", "ap2+sd-jwt", "sd-jwt"})
 AP2_ALLOWED_SD_ALGS: frozenset[str] = frozenset({"sha-256"})
+AP2_SECURITY_CRITICAL_CLAIMS: frozenset[str] = frozenset(
+    {"merchant_allowlist", "agent_pk", "per_tx_max_amount", "nbf", "max_amount", "currency"}
+)
 
 PRED_AGENT_MANDATE_BREACH_CONTRACT = "pred_agent_mandate_breach.es"
 PRED_AGENT_MANDATE_BREACH_MIN_RECEIPTS = 2
@@ -346,10 +349,10 @@ class VerifiedAP2Mandate:
         return self.vct == AP2_VCT_CLOSED
 
     def check_merchant_allowed(self, merchant: str) -> bool:
-        """Return True iff `merchant` is authorized under this mandate."""
+        """Return True iff `merchant` is authorized under this mandate (open wildcard requires explicit '*')."""
         if not isinstance(merchant, str) or not merchant:
             return False
-        if self.is_open and (not self.merchant_allowlist or "*" in self.merchant_allowlist):
+        if self.is_open and "*" in self.merchant_allowlist:
             return True
         return merchant in self.merchant_allowlist
 
@@ -663,6 +666,7 @@ def _parse_disclosure(disc_b64: str) -> tuple[str, str, Any]:
 def _unpack_sd_object(
     obj: Any,
     disc_map: dict[str, tuple[str, Any]],
+    declared_digests: set[str],
     consumed: set[str],
     disclosed_out: dict[str, Any],
     *,
@@ -672,9 +676,17 @@ def _unpack_sd_object(
     if depth > _MAX_SD_DEPTH:
         raise AP2DisclosureError("SD-JWT nesting exceeds maximum allowed depth")
     if isinstance(obj, list):
-        return [_unpack_sd_object(item, disc_map, consumed, disclosed_out, depth=depth + 1, prefix=prefix) for item in obj]
+        return [
+            _unpack_sd_object(item, disc_map, declared_digests, consumed, disclosed_out, depth=depth + 1, prefix=prefix)
+            for item in obj
+        ]
     if not isinstance(obj, dict):
         return obj
+
+    if depth > 0 and "_sd_alg" in obj:
+        raise AP2DisclosureError("_sd_alg is only permitted in the top-level JWT payload")
+    if "..." in obj:
+        raise AP2DisclosureError("array-element '...' selective disclosures are not supported")
 
     out: dict[str, Any] = {}
     sd_list = obj.get("_sd")
@@ -684,6 +696,9 @@ def _unpack_sd_object(
         if len(set(sd_list)) != len(sd_list):
             raise AP2DisclosureError("duplicate digest entry inside _sd array")
         for digest in sd_list:
+            if digest in declared_digests:
+                raise AP2DisclosureError(f"duplicate digest entry across _sd arrays: {digest}")
+            declared_digests.add(digest)
             if digest in disc_map:
                 if digest in consumed:
                     raise AP2DisclosureError(f"disclosure digest referenced more than once: {digest}")
@@ -693,7 +708,7 @@ def _unpack_sd_object(
                     raise AP2DisclosureError(f"disclosed claim collides with existing property: {claim_name!r}")
                 path = f"{prefix}.{claim_name}" if prefix else claim_name
                 resolved = _unpack_sd_object(
-                    claim_val, disc_map, consumed, disclosed_out, depth=depth + 1, prefix=path
+                    claim_val, disc_map, declared_digests, consumed, disclosed_out, depth=depth + 1, prefix=path
                 )
                 out[claim_name] = resolved
                 disclosed_out[path] = resolved
@@ -702,7 +717,9 @@ def _unpack_sd_object(
         if k in ("_sd", "_sd_alg"):
             continue
         path = f"{prefix}.{k}" if prefix else k
-        out[k] = _unpack_sd_object(v, disc_map, consumed, disclosed_out, depth=depth + 1, prefix=path)
+        out[k] = _unpack_sd_object(
+            v, disc_map, declared_digests, consumed, disclosed_out, depth=depth + 1, prefix=path
+        )
     return out
 
 
@@ -727,7 +744,7 @@ def verify_ap2_sd_jwt(
     issuer_pub: Any,
     *,
     now: int | None = None,
-    require_all_disclosed: bool = False,
+    require_all_disclosed: bool = True,
     expected_issuer: str | None = None,
     expected_vct: str | None = None,
     expected_kb_aud: str | None = None,
@@ -787,9 +804,10 @@ def verify_ap2_sd_jwt(
         disc_map[digest] = (claim_name, claim_val)
         disc_digests_order.append(digest)
 
+    declared_digests: set[str] = set()
     consumed: set[str] = set()
     disclosed_claims: dict[str, Any] = {}
-    claims = _unpack_sd_object(raw_payload, disc_map, consumed, disclosed_claims, depth=0)
+    claims = _unpack_sd_object(raw_payload, disc_map, declared_digests, consumed, disclosed_claims, depth=0)
 
     # Every supplied disclosure MUST match an _sd digest inside the signed JWT (or nested disclosed obj).
     unmatched = set(disc_map.keys()) - consumed
@@ -798,12 +816,21 @@ def verify_ap2_sd_jwt(
             f"disclosure digest mismatch: {len(unmatched)} supplied disclosure(s) not present in signed _sd"
         )
 
-    if require_all_disclosed:
-        declared_sd = raw_payload.get("_sd") or []
-        if isinstance(declared_sd, list) and len(consumed) < len(declared_sd):
-            raise AP2DisclosureError("missing required selective disclosure(s)")
+    undisclosed = declared_digests - consumed
+    if undisclosed:
+        if require_all_disclosed:
+            raise AP2DisclosureError(f"missing {len(undisclosed)} required selective disclosure(s)")
+        # Even if require_all_disclosed=False, fail closed if any security-critical claim is absent
+        # because an undisclosed _sd digest could conceal a withheld mandate restriction.
+        if any(k not in claims for k in AP2_SECURITY_CRITICAL_CLAIMS):
+            raise AP2DisclosureError(
+                f"undisclosed _sd digest(s) cannot conceal security-critical mandate constraints"
+            )
 
     # Validate optional or required Key-Binding JWT (RFC 9901 §4.3).
+    # Require key binding automatically whenever cnf.jwk is present in the signed issuer claims.
+    cnf_present = isinstance(claims.get("cnf"), Mapping) and "jwk" in claims["cnf"]
+    eff_require_kb = bool(require_key_binding) or cnf_present
     kb_verified = False
     if kb_jwt:
         cnf = claims.get("cnf")
@@ -834,7 +861,7 @@ def verify_ap2_sd_jwt(
         if expected_kb_nonce is not None and kp.get("nonce") != expected_kb_nonce:
             raise AP2MandateError("kb+jwt nonce mismatch")
         kb_verified = True
-    elif require_key_binding:
+    elif eff_require_kb:
         raise AP2SignatureError("key-binding JWT (kb+jwt) is required")
 
     # Validate AP2 Payment Mandate schema & vct.
@@ -983,7 +1010,7 @@ def bridge_ap2_to_warrant(
     else:
         if issuer_pub is None:
             raise AP2SignatureError("issuer_pub is required when bridging a raw SD-JWT string")
-        mandate = verify_ap2_sd_jwt(mandate_or_sd_jwt, issuer_pub, now=now)
+        mandate = verify_ap2_sd_jwt(mandate_or_sd_jwt, issuer_pub, now=now, require_all_disclosed=True)
 
     if expected_merchant is not None and not mandate.check_merchant_allowed(expected_merchant):
         raise AP2MandateError(

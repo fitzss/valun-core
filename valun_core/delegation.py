@@ -1291,14 +1291,16 @@ def register_subwarrant_mint(
         parent_rec.reserved += warrant.cap
         parent_rec.updated_at = ts
 
-    eff_hb_lease = (
-        None if heartbeat_lease_sec is None else validate_u63(heartbeat_lease_sec, "heartbeat_lease_sec", lo=1, hi=_MAX_TTL_SEC)
-    )
+    ttl_span = max(1, warrant.expires_at - warrant.issued_at)
+    if heartbeat_lease_sec is None:
+        eff_hb_lease: int | None = min(WORKER_HEARTBEAT_LEASE_SEC, ttl_span)
+    else:
+        eff_hb_lease = validate_u63(heartbeat_lease_sec, "heartbeat_lease_sec", lo=1, hi=_MAX_TTL_SEC)
     new_rec = SubWarrantRecord(
         warrant=warrant,
         status=STATUS_ACTIVE,
         updated_at=ts,
-        last_heartbeat_at=ts if eff_hb_lease is not None else None,
+        last_heartbeat_at=ts,
         heartbeat_lease_sec=eff_hb_lease,
     )
     recs.append(new_rec)

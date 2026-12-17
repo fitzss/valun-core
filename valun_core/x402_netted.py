@@ -28,11 +28,13 @@ import base64
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from fractions import Fraction
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import count
 import json
+import math
 import os
 import re
 import struct
@@ -68,6 +70,7 @@ __all__ = [
     "DEFAULT_NETTING_EPOCH_SEC",
     "L1_CHECKPOINT_CADENCE_SEC",
     "EARLY_FLUSH_SURETY_UTILIZATION",
+    "MAX_BODY_BYTES",
     "MainnetActivationBlockedError",
     "ReadinessAttestation",
     "assert_btc_network_allowed",
@@ -116,6 +119,30 @@ DEFAULT_NETTING_EPOCH_SEC = 30
 L1_CHECKPOINT_CADENCE_SEC = 120
 EARLY_FLUSH_SURETY_UTILIZATION = 0.50
 _MAX_HEADER_BYTES = 65_536
+MAX_BODY_BYTES = 65_536
+_MAX_BODY_BYTES = MAX_BODY_BYTES
+_REDIRECT_STATUSES: frozenset[int] = frozenset({301, 302, 303, 307, 308})
+_VOUCHER_REQUIRED_KEYS: frozenset[str] = frozenset(
+    {
+        "version",
+        "quoteId",
+        "method",
+        "url",
+        "amount",
+        "asset",
+        "payTo",
+        "payer",
+        "nonce",
+        "seq",
+        "issuedAt",
+        "expiresAt",
+        "vaultId",
+        "mandateId",
+        "merchantId16",
+        "receipt97Hex",
+        "signatureHex",
+    }
+)
 _VOUCHER_DOMAIN = b"valun/x402-netted/voucher/2:"
 _ASSET_ID_DOMAIN = b"valun/x402/asset/1:"
 _BOOK_DOMAIN_ID = _sk.blake2b256(b"valun/x402-netted/clearing-domain/2")
@@ -220,9 +247,13 @@ def normalize_request_url(url: str) -> str:
     hostname = (parts.hostname or "").lower()
     if not hostname:
         raise X402Error("URL missing host", error_reason="quote_url_mismatch")
-    port = parts.port
+    try:
+        port = parts.port
+    except ValueError as exc:
+        raise X402Error(f"invalid URL port: {exc}", error_reason="quote_url_mismatch") from exc
     default_port = 80 if scheme == "http" else 443
-    netloc = hostname if (port is None or port == default_port) else f"{hostname}:{port}"
+    host_out = f"[{hostname}]" if ":" in hostname else hostname
+    netloc = host_out if (port is None or port == default_port) else f"{host_out}:{port}"
     path = parts.path or "/"
     return urllib.parse.urlunsplit((scheme, netloc, path, parts.query, ""))
 
@@ -356,9 +387,21 @@ def voucher_signing_message(
     return _sk.blake2b256(bytes(buf))
 
 
-def compute_voucher_tx_id(voucher: Mapping[str, Any]) -> str:
-    """Deterministic 64-hex off-chain transaction identifier for a settled x402 voucher."""
-    return _sk.blake2b256(b"valun/x402-netted/tx/2:" + _canonical_json_bytes(dict(voucher))).hex()
+def compute_voucher_tx_id(
+    voucher: Mapping[str, Any],
+    *,
+    warranty_header: str | None = None,
+    ap2_mandate: str | None = None,
+    credit_proof_b64: str | None = None,
+) -> str:
+    """Deterministic 64-hex off-chain transaction identifier bound strictly to canonical signed fields."""
+    canonical_msg = voucher_signing_message(
+        voucher,
+        warranty_header=warranty_header,
+        ap2_mandate=ap2_mandate,
+        credit_proof_b64=credit_proof_b64,
+    )
+    return _sk.blake2b256(b"valun/x402-netted/tx/2:" + canonical_msg).hex()
 
 
 # ---------------------------------------------------------------------------
@@ -417,6 +460,10 @@ class MultilateralNettingBook:
         netting_epoch_sec: int = DEFAULT_NETTING_EPOCH_SEC,
         l1_checkpoint_cadence_sec: int = L1_CHECKPOINT_CADENCE_SEC,
         early_flush_surety_utilization: float = EARLY_FLUSH_SURETY_UTILIZATION,
+        clock_fn: Callable[[], float] | None = None,
+        surety_cap: int = 0,
+        auto_flush_epoch: bool = False,
+        on_flush_signal: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         if type(asset) is not str or not asset.strip():
             raise ValueError("asset must be a non-empty string")
@@ -426,14 +473,32 @@ class MultilateralNettingBook:
             raise ValueError("netting_epoch_sec must be a positive integer")
         if type(l1_checkpoint_cadence_sec) is not int or l1_checkpoint_cadence_sec <= 0:
             raise ValueError("l1_checkpoint_cadence_sec must be a positive integer")
-        if isinstance(early_flush_surety_utilization, bool) or not (0.0 < float(early_flush_surety_utilization) <= 1.0):
+        if isinstance(early_flush_surety_utilization, bool) or not isinstance(
+            early_flush_surety_utilization, (int, float, Fraction)
+        ):
             raise ValueError("early_flush_surety_utilization must be in (0.0, 1.0]")
+        ef_float = float(early_flush_surety_utilization)
+        if not math.isfinite(ef_float) or not (0.0 < ef_float <= 1.0):
+            raise ValueError("early_flush_surety_utilization must be in (0.0, 1.0]")
+        ef_frac = (
+            Fraction(early_flush_surety_utilization)
+            if isinstance(early_flush_surety_utilization, (int, Fraction))
+            else Fraction(str(ef_float))
+        )
+        if type(surety_cap) is not int or surety_cap < 0:
+            raise ValueError("surety_cap must be a non-negative integer")
         self.asset = asset
         self.asset_id = _sk.blake2b256(_ASSET_ID_DOMAIN + asset.encode("utf-8"))
         self.domain_id = domain_id
         self.netting_epoch_sec = netting_epoch_sec
         self.l1_checkpoint_cadence_sec = l1_checkpoint_cadence_sec
-        self.early_flush_surety_utilization = float(early_flush_surety_utilization)
+        self.early_flush_surety_utilization = ef_float
+        self._early_flush_num: int = ef_frac.numerator
+        self._early_flush_den: int = ef_frac.denominator
+        self._clock_fn: Callable[[], float] = clock_fn if clock_fn is not None else time.time
+        self.surety_cap = surety_cap
+        self.auto_flush_epoch = bool(auto_flush_epoch)
+        self.on_flush_signal = on_flush_signal
         self._lock = threading.RLock()
         self._seq_counter = count(1)
         self._epoch_counter = count(1)
@@ -443,6 +508,12 @@ class MultilateralNettingBook:
         self._batches: list[NettingBatch] = []
         self._voucher_batch: dict[str, str] = {}
         self._pending_batch_tag = f"pending-epoch-1"
+        init_ts = float(self._clock_fn())
+        self._last_flush_ts: float = init_ts
+        self._last_checkpoint_ts: float = init_ts
+        self.epoch_flush_due: bool = False
+        self.l1_checkpoint_due: bool = False
+        self.flush_signals: list[dict[str, Any]] = []
         # Optional cross-merchant mandate receipt watchtower keyed by (agent_pk_hex, mandate_id16_hex).
         self._receipts: dict[tuple[str, str], list[bytes]] = {}
         self.l1_tx_count: int = 0
@@ -476,6 +547,10 @@ class MultilateralNettingBook:
         with self._lock:
             return list(self._receipts.get(key, ()))
 
+    def has_seen_voucher(self, voucher_id: str) -> bool:
+        with self._lock:
+            return voucher_id in self._seen_vouchers
+
     def record_obligation(
         self,
         *,
@@ -490,13 +565,17 @@ class MultilateralNettingBook:
         url: str | None = None,
         coverage_atoms: int | None = None,
         enforcement_class: _clearing.EnforcementClass = _clearing.EnforcementClass.ERG_COVENANT,
+        now: float | None = None,
+        surety_utilized: int | None = None,
+        surety_cap: int | None = None,
     ) -> tuple[NettedObligationRecord, str]:
-        """Append a single-asset obligation to the open book and return `(record, pending_batch_id)`."""
+        """Append a single-asset obligation to the open book and evaluate active flush/checkpoint hooks."""
         eff_asset = self.asset if asset is None else asset
         if eff_asset != self.asset:
             raise _clearing.ClearingError(f"mixed-asset clearing forbidden: {eff_asset!r} != {self.asset!r}")
         if type(amount) is not int or amount <= 0:
             raise _clearing.ClearingError("obligation amount must be a positive integer")
+        signal_to_emit: dict[str, Any] | None = None
         with self._lock:
             d_id = self.resolve_party(debtor)
             c_id = self.resolve_party(creditor)
@@ -505,7 +584,8 @@ class MultilateralNettingBook:
             if voucher_id in self._seen_vouchers:
                 raise _clearing.ClearingError(f"duplicate voucher_id {voucher_id!r}")
             reg_seq = next(self._seq_counter)
-            mat = int(time.time() * 1000) + 86_400_000 if maturity_ms is None else int(maturity_ms)
+            ts_now = float(self._clock_fn()) if now is None else float(now)
+            mat = int(ts_now * 1000) + 86_400_000 if maturity_ms is None else int(maturity_ms)
             cov = amount if coverage_atoms is None else int(coverage_atoms)
             rec = NettedObligationRecord(
                 voucher_id=voucher_id,
@@ -523,8 +603,46 @@ class MultilateralNettingBook:
             )
             self._seen_vouchers.add(voucher_id)
             self._open[voucher_id] = rec
-            self._voucher_batch[voucher_id] = self._pending_batch_tag
-            return rec, self._pending_batch_tag
+            batch_tag = self._pending_batch_tag
+            self._voucher_batch[voucher_id] = batch_tag
+
+            epoch_elapsed = max(0.0, ts_now - self._last_flush_ts)
+            ckpt_elapsed = max(0.0, ts_now - self._last_checkpoint_ts)
+            eff_cap = self.surety_cap if surety_cap is None else int(surety_cap)
+            eff_used = sum(r.amount for r in self._open.values()) if surety_utilized is None else int(surety_utilized)
+            flush_due = self.should_flush_epoch(
+                elapsed_sec=epoch_elapsed, surety_utilized=eff_used, surety_cap=eff_cap
+            )
+            ckpt_due = self.should_anchor_l1_checkpoint(elapsed_sec=ckpt_elapsed)
+            self.epoch_flush_due = flush_due
+            self.l1_checkpoint_due = ckpt_due
+            if flush_due or ckpt_due:
+                reasons: list[str] = []
+                if epoch_elapsed >= self.netting_epoch_sec:
+                    reasons.append("netting_epoch_elapsed")
+                if eff_cap > 0 and eff_used >= 0 and eff_used * self._early_flush_den >= eff_cap * self._early_flush_num:
+                    reasons.append("early_flush_surety_utilization")
+                if ckpt_due:
+                    reasons.append("l1_checkpoint_due")
+                signal_to_emit = {
+                    "voucher_id": voucher_id,
+                    "epoch_flush_due": flush_due,
+                    "l1_checkpoint_due": ckpt_due,
+                    "epoch_elapsed_sec": epoch_elapsed,
+                    "checkpoint_elapsed_sec": ckpt_elapsed,
+                    "surety_utilized": eff_used,
+                    "surety_cap": eff_cap,
+                    "reasons": tuple(reasons),
+                    "ts": ts_now,
+                }
+                self.flush_signals.append(signal_to_emit)
+                if flush_due and self.auto_flush_epoch:
+                    batch = self.clear_batch()
+                    self._last_flush_ts = ts_now
+                    batch_tag = batch.batch_id
+        if signal_to_emit is not None and self.on_flush_signal is not None:
+            self.on_flush_signal(signal_to_emit)
+        return rec, batch_tag
 
     @property
     def open_obligations(self) -> list[NettedObligationRecord]:
@@ -568,16 +686,23 @@ class MultilateralNettingBook:
         surety_utilized: int = 0,
         surety_cap: int = 0,
     ) -> bool:
-        """Return True when the off-chain netting tick (30 s) or 50% Slot 3 surety threshold is reached."""
+        """Return True when the off-chain netting tick (30 s) or 50% Slot 3 surety threshold is reached (exact integer math)."""
         if elapsed_sec >= self.netting_epoch_sec:
             return True
-        if surety_cap > 0 and (surety_utilized / surety_cap) >= self.early_flush_surety_utilization:
-            return True
+        if surety_cap > 0 and surety_utilized >= 0:
+            if surety_utilized * self._early_flush_den >= surety_cap * self._early_flush_num:
+                return True
         return False
 
     def should_anchor_l1_checkpoint(self, *, elapsed_sec: float) -> bool:
         """Return True when the 1-Ergo-block (120 s) L1 AVL+ checkpoint cadence has elapsed."""
         return elapsed_sec >= self.l1_checkpoint_cadence_sec
+
+    def mark_l1_checkpoint_anchored(self, *, now: float | None = None) -> None:
+        """Reset the L1 checkpoint cadence timer after an AVL+ checkpoint is anchored."""
+        with self._lock:
+            self._last_checkpoint_ts = float(self._clock_fn()) if now is None else float(now)
+            self.l1_checkpoint_due = False
 
     def clear_batch(
         self,
@@ -620,6 +745,8 @@ class MultilateralNettingBook:
                 self._voucher_batch[vid] = batch_id
             self._open.clear()
             self._pending_batch_tag = f"pending-epoch-{epoch_seq + 1}"
+            self._last_flush_ts = float(self._clock_fn())
+            self.epoch_flush_due = False
             batch = NettingBatch(
                 batch_id=batch_id,
                 epoch_seq=epoch_seq,
@@ -720,6 +847,41 @@ class SettlementOutcome:
     breach: MandateBreachRecord | None = None
 
 
+@dataclass(frozen=True)
+class _PreparedSettlement:
+    ver: VerificationOutcome
+    payer_pk: bytes
+    mandate_id16_hex: str
+    mandate_id16: bytes
+    mkey: tuple[str, str]
+    seq_key: tuple[str, str, int]
+    spend_cap: int | None
+    quote_was_used: bool
+
+
+def _stricter_credit_tier(a: int, b: int) -> int:
+    """Combine two max-tier requirements where 0 means no tier required and smaller >0 is stricter."""
+    if a <= 0:
+        return b
+    if b <= 0:
+        return a
+    return min(a, b)
+
+
+def _format_host_for_url(host: str) -> str:
+    cleaned = str(host).strip()
+    if ":" in cleaned and not (cleaned.startswith("[") and cleaned.endswith("]")):
+        return f"[{cleaned}]"
+    return cleaned
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Fail-closed redirect handler preventing automatic cross-host/unpinned redirects."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
 RouteHandler = Callable[[str, str, Mapping[str, str], bytes], tuple[int, Mapping[str, str], bytes]]
 
 
@@ -778,12 +940,16 @@ class X402NettedServer:
         lattice_scale: int = 1,
         scheme_for_url: str = "http",
         l1_slash_builder: Callable[[_sk.ValunBearerWarrant, _ap2.MandateBreachWitness], _ap2.Slot3SlashingTransaction] | None = None,
+        allow_external_facilitator_settle: bool = False,
+        max_body_bytes: int = MAX_BODY_BYTES,
     ) -> None:
         assert_x402_network_allowed(network, btc_network=btc_network, readiness_attestation=readiness_attestation)
         if not isinstance(pay_to, str) or not pay_to.strip():
             raise ValueError("pay_to must be a non-empty string")
         if type(lattice_scale) is not int or lattice_scale <= 0:
             raise ValueError("lattice_scale must be a positive integer")
+        if type(max_body_bytes) is not int or max_body_bytes <= 0:
+            raise ValueError("max_body_bytes must be a positive integer")
 
         self.pay_to = pay_to
         self.vault_id = _as_bytes(vault_id, 32, "vault_id")
@@ -807,7 +973,11 @@ class X402NettedServer:
         self.vault_maturity = vault_maturity
         self._height_fn = current_height_fn if current_height_fn is not None else (lambda h=current_height: h)
         self._clock_fn = clock_fn if clock_fn is not None else (lambda: int(time.time()))
-        self.clearing_book = clearing_book if clearing_book is not None else MultilateralNettingBook(asset=asset)
+        self.clearing_book = (
+            clearing_book
+            if clearing_book is not None
+            else MultilateralNettingBook(asset=asset, clock_fn=self._clock_fn)
+        )
         if self.claimant_pk is not None:
             self.clearing_book.register_party(self.pay_to, self.claimant_pk.hex())
         else:
@@ -819,8 +989,11 @@ class X402NettedServer:
         self.lattice_scale = lattice_scale
         self.scheme_for_url = scheme_for_url
         self.l1_slash_builder = l1_slash_builder
+        self.allow_external_facilitator_settle = bool(allow_external_facilitator_settle)
+        self.max_body_bytes = max_body_bytes
 
         self._lock = threading.RLock()
+        self._in_flight_vouchers: set[str] = set()
         self._quote_secret = os.urandom(32)
         self._quote_counter = count(1)
         self._quotes: dict[str, IssuedQuote] = {}
@@ -1070,31 +1243,20 @@ class X402NettedServer:
         if not isinstance(voucher, Mapping):
             return fail("invalid_payment_signature", "missing payload.voucher object")
 
-        required_keys = (
-            "version",
-            "quoteId",
-            "method",
-            "url",
-            "amount",
-            "asset",
-            "payTo",
-            "payer",
-            "nonce",
-            "seq",
-            "issuedAt",
-            "expiresAt",
-            "vaultId",
-            "mandateId",
-            "merchantId16",
-            "receipt97Hex",
-            "signatureHex",
-        )
-        for rk in required_keys:
-            if rk not in voucher:
-                return fail("invalid_payment_signature", f"missing voucher field {rk!r}")
+        v_keys = set(voucher.keys())
+        missing_keys = _VOUCHER_REQUIRED_KEYS - v_keys
+        if missing_keys:
+            return fail("invalid_payment_signature", f"missing voucher field {sorted(missing_keys)[0]!r}")
+        extra_keys = v_keys - _VOUCHER_REQUIRED_KEYS
+        if extra_keys:
+            return fail("invalid_payment_signature", f"unexpected voucher field(s): {sorted(extra_keys)}")
 
         if voucher["version"] != X402_VERSION:
             return fail("unsupported_x402_version", "voucher version must be 2")
+
+        for skey in ("quoteId", "method", "url", "asset", "payTo", "nonce"):
+            if type(voucher[skey]) is not str:
+                return fail("invalid_payment_signature", f"voucher.{skey} must be a string")
 
         try:
             payer_pk = _parse_hex_bytes(voucher["payer"], 33, "voucher.payer")
@@ -1149,7 +1311,7 @@ class X402NettedServer:
                 return fail("quote_asset_mismatch", f"expected asset {quote.asset!r}, got {v_asset!r}", payer_hex)
             if v_pay_to != quote.pay_to or v_pay_to != self.pay_to:
                 return fail("quote_payto_mismatch", "voucher payTo mismatch", payer_hex)
-            credit_tier_required = max(credit_tier_required, quote.credit_tier_required)
+            credit_tier_required = _stricter_credit_tier(credit_tier_required, quote.credit_tier_required)
             warranty_required = warranty_required or quote.warranty_required
         elif allow_external_requirements is not None:
             try:
@@ -1170,7 +1332,7 @@ class X402NettedServer:
                 if type(exp_ext) is int and now > exp_ext:
                     return fail("quote_expired", "paymentRequirements quote expired", payer_hex)
                 if type(extra.get("creditTierRequired")) is int:
-                    credit_tier_required = max(credit_tier_required, int(extra["creditTierRequired"]))
+                    credit_tier_required = _stricter_credit_tier(credit_tier_required, int(extra["creditTierRequired"]))
                 if type(extra.get("warrantyRequired")) is bool:
                     warranty_required = warranty_required or bool(extra["warrantyRequired"])
         else:
@@ -1219,7 +1381,7 @@ class X402NettedServer:
         if ap2_raw:
             try:
                 pub_key = self._resolve_ap2_key(ap2_raw)
-                mandate = _ap2.verify_ap2_sd_jwt(ap2_raw, pub_key, now=now)
+                mandate = _ap2.verify_ap2_sd_jwt(ap2_raw, pub_key, now=now, require_all_disclosed=True)
             except _ap2.AP2Error as exc:
                 return fail(exc.error_reason, str(exc), payer_hex)
             if not mandate.check_merchant_allowed(self.pay_to):
@@ -1324,7 +1486,12 @@ class X402NettedServer:
             is_valid=True,
             payer=payer_hex,
             voucher=dict(voucher),
-            voucher_id=compute_voucher_tx_id(voucher),
+            voucher_id=compute_voucher_tx_id(
+                voucher,
+                warranty_header=eff_warranty_b64,
+                ap2_mandate=ap2_raw,
+                credit_proof_b64=credit_b64,
+            ),
             quote=quote,
             warrant=warrant,
             mandate=mandate,
@@ -1381,103 +1548,28 @@ class X402NettedServer:
         self.breaches.append(rec)
         return rec
 
-    def settle_payment(
+    def _check_shared_replay_and_cap_locked(
         self,
-        payment_obj_or_header: str | Mapping[str, Any],
+        ver: VerificationOutcome,
         *,
-        url: str,
-        method: str = "POST",
-        warranty_header: str | None = None,
-        expected_amount: int | None = None,
-        expected_asset: str | None = None,
-        credit_tier_required: int = 0,
-        warranty_required: bool = True,
-        payment_requirements: Mapping[str, Any] | None = None,
-    ) -> SettlementOutcome:
-        """Atomically verify, check breach/equivocation, escalate if breached, or record into the netting book."""
-        with self._lock:
-            ver = self._verify_locked(
-                payment_obj_or_header,
-                url=url,
-                method=method,
-                warranty_header=warranty_header,
-                expected_amount=expected_amount,
-                expected_asset=expected_asset,
-                credit_tier_required=credit_tier_required,
-                warranty_required=warranty_required,
-                allow_external_requirements=payment_requirements,
-            )
-            if not ver.is_valid:
-                return self._make_error_response(
-                    ver.error_reason or "invalid_payment_signature",
-                    ver.error_message,
-                    payer=ver.payer,
-                    http_status=402,
-                )
+        payer_pk: bytes,
+        mandate_id16_hex: str,
+        mandate_id16: bytes,
+        local_recs: list[bytes],
+        spend_cap: int | None,
+    ) -> SettlementOutcome | None:
+        assert ver.receipt is not None
+        shared_recs = self.clearing_book.get_receipts(ver.payer, mandate_id16_hex)
+        prior_combined = list(local_recs)
+        for sr in shared_recs:
+            if sr not in prior_combined:
+                prior_combined.append(sr)
 
-            assert ver.voucher is not None and ver.receipt is not None
-            payer_pk = bytes.fromhex(ver.payer)
-            mandate_id16_hex = str(ver.voucher["mandateId"]).lower()
-            mandate_id16 = bytes.fromhex(mandate_id16_hex)
-            mkey = (ver.payer, mandate_id16_hex)
-            seq_key = (ver.payer, mandate_id16_hex, ver.receipt.seq)
-
-            if ver.spend_cap_lattice is not None:
-                self._mandate_caps.setdefault(mkey, ver.spend_cap_lattice)
-            spend_cap = self._mandate_caps.get(mkey)
-
-            # Gather prior receipts (local + shared clearinghouse watchtower).
-            local_recs = self._mandate_receipts.setdefault(mkey, [])
-            shared_recs = self.clearing_book.get_receipts(ver.payer, mandate_id16_hex)
-            prior_combined = list(local_recs)
-            for sr in shared_recs:
-                if sr not in prior_combined:
-                    prior_combined.append(sr)
-
-            # 1. Nonce replay / equivocation check.
-            prior_seq = self._seen_seqs.get(seq_key)
-            if prior_seq is not None:
-                if prior_seq.amount != ver.receipt.amount or prior_seq.merchant_id16 != ver.receipt.merchant_id16:
-                    if ver.receipt.raw97 not in local_recs:
-                        local_recs.append(ver.receipt.raw97)
-                    self.clearing_book.record_receipt(ver.payer, mandate_id16_hex, ver.receipt.raw97)
-                    if ver.warrant is not None and spend_cap is not None:
-                        witness = _ap2.select_breach_evidence(
-                            [prior_seq.raw97, ver.receipt.raw97],
-                            vault_nft_id=self.vault_id,
-                            agent_pk=payer_pk,
-                            mandate_id16=mandate_id16,
-                            spend_cap=spend_cap,
-                            payout_cap=ver.warrant.payout_cap,
-                            warrant_id=ver.warrant.warrant_id,
-                        )
-                        if witness is not None:
-                            breach_rec = self._record_breach(ver.warrant, witness)
-                            return self._make_error_response(
-                                "mandate_nonce_equivocation",
-                                f"equivocating receipt for seq={ver.receipt.seq}; L1 slashing proof generated",
-                                payer=ver.payer,
-                                http_status=409,
-                                breach=breach_rec,
-                            )
-                    return self._make_error_response(
-                        "mandate_nonce_equivocation",
-                        f"conflicting receipt for already-used seq={ver.receipt.seq}",
-                        payer=ver.payer,
-                        http_status=409,
-                    )
-                return self._make_error_response(
-                    "nonce_replay",
-                    f"duplicate receipt replay for seq={ver.receipt.seq}",
-                    payer=ver.payer,
-                    http_status=402,
-                )
-
-            # Check cross-merchant equivocation in shared watchtower too.
-            for raw_prev in prior_combined:
-                prev_seq, prev_amt = struct.unpack(">QQ", raw_prev[:16])
-                prev_merch = raw_prev[16:32]
-                if prev_seq == ver.receipt.seq and (prev_amt != ver.receipt.amount or prev_merch != ver.receipt.merchant_id16):
+        for raw_prev in prior_combined:
+            prev_seq, prev_amt = struct.unpack(">QQ", raw_prev[:16])
+            prev_merch = raw_prev[16:32]
+            if prev_seq == ver.receipt.seq:
+                if prev_amt != ver.receipt.amount or prev_merch != ver.receipt.merchant_id16:
                     if ver.receipt.raw97 not in local_recs:
                         local_recs.append(ver.receipt.raw97)
                     self.clearing_book.record_receipt(ver.payer, mandate_id16_hex, ver.receipt.raw97)
@@ -1506,87 +1598,278 @@ class X402NettedServer:
                         payer=ver.payer,
                         http_status=409,
                     )
-
-            # 2. Spend-cap breach check.
-            if spend_cap is not None:
-                candidate_recs = list(prior_combined)
-                if ver.receipt.raw97 not in candidate_recs:
-                    candidate_recs.append(ver.receipt.raw97)
-                cum_lattice = sum(struct.unpack(">Q", r[8:16])[0] for r in candidate_recs)
-                if cum_lattice > spend_cap:
-                    if ver.receipt.raw97 not in local_recs:
-                        local_recs.append(ver.receipt.raw97)
-                    self.clearing_book.record_receipt(ver.payer, mandate_id16_hex, ver.receipt.raw97)
-                    if ver.warrant is not None:
-                        witness = _ap2.select_breach_evidence(
-                            candidate_recs,
-                            vault_nft_id=self.vault_id,
-                            agent_pk=payer_pk,
-                            mandate_id16=mandate_id16,
-                            spend_cap=spend_cap,
-                            payout_cap=ver.warrant.payout_cap,
-                            warrant_id=ver.warrant.warrant_id,
-                        )
-                        if witness is not None:
-                            breach_rec = self._record_breach(ver.warrant, witness)
-                            return self._make_error_response(
-                                "mandate_cap_breach",
-                                f"cumulative spend {cum_lattice} exceeds AP2 cap {spend_cap}; L1 slashing proof generated",
-                                payer=ver.payer,
-                                http_status=409,
-                                breach=breach_rec,
-                            )
-                    return self._make_error_response(
-                        "ap2_amount_exceeds_cap",
-                        f"cumulative spend {cum_lattice} exceeds AP2 cap {spend_cap}",
-                        payer=ver.payer,
-                        http_status=402,
-                    )
-
-            # 3. Happy path: burn quote & seq, record obligation into clearing book (0 L1 TXs!).
-            try:
-                _, batch_id = self.clearing_book.record_obligation(
-                    debtor=ver.payer,
-                    creditor=self.pay_to,
-                    amount=ver.amount,
-                    voucher_id=ver.voucher_id,
-                    asset=str(ver.voucher["asset"]),
-                    warrant_id=ver.warrant.warrant_id.hex() if ver.warrant is not None else None,
-                    mandate_id16_hex=mandate_id16_hex,
-                    url=normalize_request_url(url),
+                return self._make_error_response(
+                    "nonce_replay",
+                    f"duplicate receipt replay for seq={ver.receipt.seq}",
+                    payer=ver.payer,
+                    http_status=402,
                 )
-            except _clearing.ClearingError as exc:
-                return self._make_error_response("settlement_failed", str(exc), payer=ver.payer, http_status=402)
 
-            if ver.quote is not None:
-                ver.quote.used = True
-            self._seen_seqs[seq_key] = ver.receipt
-            local_recs.append(ver.receipt.raw97)
-            self.clearing_book.record_receipt(ver.payer, mandate_id16_hex, ver.receipt.raw97)
-            self.settled_count += 1
+        if spend_cap is not None:
+            candidate_recs = list(prior_combined)
+            if ver.receipt.raw97 not in candidate_recs:
+                candidate_recs.append(ver.receipt.raw97)
+            cum_lattice = sum(struct.unpack(">Q", r[8:16])[0] for r in candidate_recs)
+            if cum_lattice > spend_cap:
+                if ver.receipt.raw97 not in local_recs:
+                    local_recs.append(ver.receipt.raw97)
+                self.clearing_book.record_receipt(ver.payer, mandate_id16_hex, ver.receipt.raw97)
+                if ver.warrant is not None:
+                    witness = _ap2.select_breach_evidence(
+                        candidate_recs,
+                        vault_nft_id=self.vault_id,
+                        agent_pk=payer_pk,
+                        mandate_id16=mandate_id16,
+                        spend_cap=spend_cap,
+                        payout_cap=ver.warrant.payout_cap,
+                        warrant_id=ver.warrant.warrant_id,
+                    )
+                    if witness is not None:
+                        breach_rec = self._record_breach(ver.warrant, witness)
+                        return self._make_error_response(
+                            "mandate_cap_breach",
+                            f"cumulative spend {cum_lattice} exceeds AP2 cap {spend_cap}; L1 slashing proof generated",
+                            payer=ver.payer,
+                            http_status=409,
+                            breach=breach_rec,
+                        )
+                return self._make_error_response(
+                    "ap2_amount_exceeds_cap",
+                    f"cumulative spend {cum_lattice} exceeds AP2 cap {spend_cap}",
+                    payer=ver.payer,
+                    http_status=402,
+                )
+        return None
 
-            wid_hex = ver.warrant.warrant_id.hex() if ver.warrant is not None else ""
-            resp_payload: dict[str, Any] = {
-                "x402Version": X402_VERSION,
-                "success": True,
-                "transaction": ver.voucher_id,
-                "network": self.network,
-                "payer": ver.payer,
-                "nettingBatchId": batch_id,
-                "warrantyId": wid_hex,
-                "l1Transactions": 0,
-                "settlementMode": "offchain-netted",
-            }
-            return SettlementOutcome(
-                success=True,
-                http_status=200,
-                response_payload=resp_payload,
-                response_header=encode_x402_header(resp_payload),
+    def _prepare_settlement_locked(
+        self,
+        payment_obj_or_header: str | Mapping[str, Any],
+        *,
+        url: str,
+        method: str = "POST",
+        warranty_header: str | None = None,
+        expected_amount: int | None = None,
+        expected_asset: str | None = None,
+        credit_tier_required: int = 0,
+        warranty_required: bool = True,
+        payment_requirements: Mapping[str, Any] | None = None,
+    ) -> tuple[_PreparedSettlement | None, SettlementOutcome | None]:
+        eff_ext_reqs = payment_requirements if self.allow_external_facilitator_settle else None
+        ver = self._verify_locked(
+            payment_obj_or_header,
+            url=url,
+            method=method,
+            warranty_header=warranty_header,
+            expected_amount=expected_amount,
+            expected_asset=expected_asset,
+            credit_tier_required=credit_tier_required,
+            warranty_required=warranty_required,
+            allow_external_requirements=eff_ext_reqs,
+        )
+        if not ver.is_valid:
+            return None, self._make_error_response(
+                ver.error_reason or "invalid_payment_signature",
+                ver.error_message,
                 payer=ver.payer,
-                transaction=ver.voucher_id,
-                netting_batch_id=batch_id,
-                warranty_id=wid_hex,
+                http_status=402,
             )
+
+        assert ver.voucher is not None and ver.receipt is not None
+        payer_pk = bytes.fromhex(ver.payer)
+        mandate_id16_hex = str(ver.voucher["mandateId"]).lower()
+        mandate_id16 = bytes.fromhex(mandate_id16_hex)
+        mkey = (ver.payer, mandate_id16_hex)
+        seq_key = (ver.payer, mandate_id16_hex, ver.receipt.seq)
+
+        if ver.spend_cap_lattice is not None:
+            self._mandate_caps.setdefault(mkey, ver.spend_cap_lattice)
+        spend_cap = self._mandate_caps.get(mkey)
+        local_recs = self._mandate_receipts.setdefault(mkey, [])
+
+        # 1. Local nonce replay / equivocation check.
+        prior_seq = self._seen_seqs.get(seq_key)
+        if prior_seq is not None:
+            if prior_seq.amount != ver.receipt.amount or prior_seq.merchant_id16 != ver.receipt.merchant_id16:
+                if prior_seq.raw97 not in local_recs:
+                    local_recs.append(prior_seq.raw97)
+                if ver.receipt.raw97 not in local_recs:
+                    local_recs.append(ver.receipt.raw97)
+                self.clearing_book.record_receipt(ver.payer, mandate_id16_hex, ver.receipt.raw97)
+                if ver.warrant is not None and spend_cap is not None:
+                    witness = _ap2.select_breach_evidence(
+                        [prior_seq.raw97, ver.receipt.raw97],
+                        vault_nft_id=self.vault_id,
+                        agent_pk=payer_pk,
+                        mandate_id16=mandate_id16,
+                        spend_cap=spend_cap,
+                        payout_cap=ver.warrant.payout_cap,
+                        warrant_id=ver.warrant.warrant_id,
+                    )
+                    if witness is not None:
+                        breach_rec = self._record_breach(ver.warrant, witness)
+                        return None, self._make_error_response(
+                            "mandate_nonce_equivocation",
+                            f"equivocating receipt for seq={ver.receipt.seq}; L1 slashing proof generated",
+                            payer=ver.payer,
+                            http_status=409,
+                            breach=breach_rec,
+                        )
+                return None, self._make_error_response(
+                    "mandate_nonce_equivocation",
+                    f"conflicting receipt for already-used seq={ver.receipt.seq}",
+                    payer=ver.payer,
+                    http_status=409,
+                )
+            return None, self._make_error_response(
+                "nonce_replay",
+                f"duplicate receipt replay for seq={ver.receipt.seq}",
+                payer=ver.payer,
+                http_status=402,
+            )
+
+        if ver.voucher_id in self._in_flight_vouchers or self.clearing_book.has_seen_voucher(ver.voucher_id):
+            return None, self._make_error_response(
+                "nonce_replay",
+                f"duplicate voucher replay for voucher_id={ver.voucher_id[:16]}...",
+                payer=ver.payer,
+                http_status=402,
+            )
+
+        # 2. Shared watchtower equivocation / identical-seq replay / spend-cap check.
+        err = self._check_shared_replay_and_cap_locked(
+            ver,
+            payer_pk=payer_pk,
+            mandate_id16_hex=mandate_id16_hex,
+            mandate_id16=mandate_id16,
+            local_recs=local_recs,
+            spend_cap=spend_cap,
+        )
+        if err is not None:
+            return None, err
+
+        # Reserve quote, seq, and voucher_id without mutating the clearing book until commit.
+        quote_was_used = bool(ver.quote.used) if ver.quote is not None else False
+        if ver.quote is not None:
+            ver.quote.used = True
+        self._seen_seqs[seq_key] = ver.receipt
+        self._in_flight_vouchers.add(ver.voucher_id)
+        return (
+            _PreparedSettlement(
+                ver=ver,
+                payer_pk=payer_pk,
+                mandate_id16_hex=mandate_id16_hex,
+                mandate_id16=mandate_id16,
+                mkey=mkey,
+                seq_key=seq_key,
+                spend_cap=spend_cap,
+                quote_was_used=quote_was_used,
+            ),
+            None,
+        )
+
+    def _rollback_prepared_locked(self, prep: _PreparedSettlement) -> None:
+        self._in_flight_vouchers.discard(prep.ver.voucher_id)
+        if prep.ver.quote is not None and not prep.quote_was_used:
+            prep.ver.quote.used = False
+        local_recs = self._mandate_receipts.get(prep.mkey, ())
+        assert prep.ver.receipt is not None
+        if self._seen_seqs.get(prep.seq_key) == prep.ver.receipt and prep.ver.receipt.raw97 not in local_recs:
+            self._seen_seqs.pop(prep.seq_key, None)
+
+    def _commit_prepared_locked(self, prep: _PreparedSettlement, url: str) -> SettlementOutcome:
+        ver = prep.ver
+        assert ver.voucher is not None and ver.receipt is not None
+        local_recs = self._mandate_receipts.setdefault(prep.mkey, [])
+        err = self._check_shared_replay_and_cap_locked(
+            ver,
+            payer_pk=prep.payer_pk,
+            mandate_id16_hex=prep.mandate_id16_hex,
+            mandate_id16=prep.mandate_id16,
+            local_recs=local_recs,
+            spend_cap=prep.spend_cap,
+        )
+        if err is not None:
+            self._rollback_prepared_locked(prep)
+            return err
+
+        now_ts = float(self._clock_fn())
+        try:
+            _, batch_id = self.clearing_book.record_obligation(
+                debtor=ver.payer,
+                creditor=self.pay_to,
+                amount=ver.amount,
+                voucher_id=ver.voucher_id,
+                asset=str(ver.voucher["asset"]),
+                warrant_id=ver.warrant.warrant_id.hex() if ver.warrant is not None else None,
+                mandate_id16_hex=prep.mandate_id16_hex,
+                url=normalize_request_url(url),
+                now=now_ts,
+            )
+        except _clearing.ClearingError as exc:
+            self._rollback_prepared_locked(prep)
+            return self._make_error_response("settlement_failed", str(exc), payer=ver.payer, http_status=402)
+
+        self._in_flight_vouchers.discard(ver.voucher_id)
+        if ver.receipt.raw97 not in local_recs:
+            local_recs.append(ver.receipt.raw97)
+        self.clearing_book.record_receipt(ver.payer, prep.mandate_id16_hex, ver.receipt.raw97)
+        self.settled_count += 1
+
+        wid_hex = ver.warrant.warrant_id.hex() if ver.warrant is not None else ""
+        resp_payload: dict[str, Any] = {
+            "x402Version": X402_VERSION,
+            "success": True,
+            "transaction": ver.voucher_id,
+            "network": self.network,
+            "payer": ver.payer,
+            "nettingBatchId": batch_id,
+            "warrantyId": wid_hex,
+            "l1Transactions": 0,
+            "settlementMode": "offchain-netted",
+            "epochFlushDue": bool(self.clearing_book.epoch_flush_due),
+            "checkpointDue": bool(self.clearing_book.l1_checkpoint_due),
+        }
+        return SettlementOutcome(
+            success=True,
+            http_status=200,
+            response_payload=resp_payload,
+            response_header=encode_x402_header(resp_payload),
+            payer=ver.payer,
+            transaction=ver.voucher_id,
+            netting_batch_id=batch_id,
+            warranty_id=wid_hex,
+        )
+
+    def settle_payment(
+        self,
+        payment_obj_or_header: str | Mapping[str, Any],
+        *,
+        url: str,
+        method: str = "POST",
+        warranty_header: str | None = None,
+        expected_amount: int | None = None,
+        expected_asset: str | None = None,
+        credit_tier_required: int = 0,
+        warranty_required: bool = True,
+        payment_requirements: Mapping[str, Any] | None = None,
+    ) -> SettlementOutcome:
+        """Atomically verify, check breach/equivocation, escalate if breached, or record into the netting book."""
+        with self._lock:
+            prep, err_out = self._prepare_settlement_locked(
+                payment_obj_or_header,
+                url=url,
+                method=method,
+                warranty_header=warranty_header,
+                expected_amount=expected_amount,
+                expected_asset=expected_asset,
+                credit_tier_required=credit_tier_required,
+                warranty_required=warranty_required,
+                payment_requirements=payment_requirements,
+            )
+            if err_out is not None or prep is None:
+                assert err_out is not None
+                return err_out
+            return self._commit_prepared_locked(prep, url)
 
     def _handle_facilitator_endpoint(
         self, path: str, body: bytes
@@ -1654,13 +1937,34 @@ class X402NettedServer:
             raw = _canonical_json_bytes({"isValid": False, "invalidReason": ver.error_reason, "payer": ver.payer})
             return 200, {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: out.response_header}, raw
 
-        # `/settle`
+        # `/settle` — strictly bound to server-issued `self._quotes` (and registered route policy)
+        # unless `allow_external_facilitator_settle=True` was explicitly enabled.
+        exp_amt: int | None = None
+        exp_asset: str | None = None
+        tier_req = 0
+        w_req = True
+        try:
+            r_path = urllib.parse.urlsplit(url).path or "/"
+        except ValueError:
+            r_path = "/"
+        with self._lock:
+            r_entry = self._routes.get(r_path)
+        if r_entry is not None:
+            rcfg = r_entry[0]
+            exp_amt = rcfg.price
+            exp_asset = rcfg.asset
+            tier_req = rcfg.credit_tier_required
+            w_req = rcfg.warranty_required
         out = self.settle_payment(
             payment_input,
             url=url,
             method=method,
             warranty_header=warranty_hdr,
-            payment_requirements=reqs,
+            expected_amount=exp_amt,
+            expected_asset=exp_asset,
+            credit_tier_required=tier_req,
+            warranty_required=w_req,
+            payment_requirements=(reqs if self.allow_external_facilitator_settle else None),
         )
         raw = _canonical_json_bytes(out.response_payload)
         return out.http_status, {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: out.response_header}, raw
@@ -1687,11 +1991,25 @@ class X402NettedServer:
         with self._lock:
             entry = self._routes.get(path)
         if entry is None:
-            return 404, {"Content-Type": "application/json"}, b'{"error":"not_found"}'
+            out_404 = self._make_error_response("route_not_found", f"unknown path {path!r}", http_status=404)
+            return (
+                404,
+                {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: out_404.response_header},
+                _canonical_json_bytes({"error": "not_found", **out_404.response_payload}),
+            )
 
         route_cfg, handler = entry
         if meth not in route_cfg.methods:
-            return 405, {"Content-Type": "application/json"}, b'{"error":"method_not_allowed"}'
+            out_405 = self._make_error_response("method_not_allowed", f"method {meth!r} not allowed", http_status=405)
+            return (
+                405,
+                {
+                    "Content-Type": "application/json",
+                    "Allow": ", ".join(route_cfg.methods),
+                    HEADER_PAYMENT_RESPONSE: out_405.response_header,
+                },
+                _canonical_json_bytes({"error": "method_not_allowed", **out_405.response_payload}),
+            )
 
         pay_sig = lower_hdrs.get(HEADER_PAYMENT_SIGNATURE.lower())
         warranty_hdr = lower_hdrs.get(HEADER_VALUN_WARRANTY.lower())
@@ -1707,33 +2025,74 @@ class X402NettedServer:
                 _canonical_json_bytes(req_payload),
             )
 
-        out = self.settle_payment(
-            pay_sig,
-            url=url,
-            method=meth,
-            warranty_header=warranty_hdr,
-            expected_amount=route_cfg.price,
-            expected_asset=route_cfg.asset,
-            credit_tier_required=route_cfg.credit_tier_required,
-            warranty_required=route_cfg.warranty_required,
-        )
-        if not out.success:
+        with self._lock:
+            prep, err_out = self._prepare_settlement_locked(
+                pay_sig,
+                url=url,
+                method=meth,
+                warranty_header=warranty_hdr,
+                expected_amount=route_cfg.price,
+                expected_asset=route_cfg.asset,
+                credit_tier_required=route_cfg.credit_tier_required,
+                warranty_required=route_cfg.warranty_required,
+            )
+        if err_out is not None or prep is None:
+            assert err_out is not None
             resp_hdrs: dict[str, str] = {
                 "Content-Type": "application/json",
-                HEADER_PAYMENT_RESPONSE: out.response_header,
+                HEADER_PAYMENT_RESPONSE: err_out.response_header,
             }
-            if out.http_status == 402:
+            if err_out.http_status == 402:
                 _, fresh_b64 = self.build_payment_required(
-                    url, method=meth, route_cfg=route_cfg, error=out.error_reason or "payment_failed"
+                    url, method=meth, route_cfg=route_cfg, error=err_out.error_reason or "payment_failed"
                 )
                 resp_hdrs[HEADER_PAYMENT_REQUIRED] = fresh_b64
-            return out.http_status, resp_hdrs, _canonical_json_bytes(out.response_payload)
+            return err_out.http_status, resp_hdrs, _canonical_json_bytes(err_out.response_payload)
 
-        status, h_hdrs, h_body = handler(meth, url, headers, body)
-        final_hdrs = dict(h_hdrs)
+        try:
+            status, h_hdrs, h_body = handler(meth, url, headers, body)
+            status_int = int(status)
+            final_hdrs = dict(h_hdrs)
+            body_bytes = bytes(h_body)
+        except Exception as exc:
+            with self._lock:
+                self._rollback_prepared_locked(prep)
+            fail_out = self._make_error_response(
+                "handler_failed",
+                f"paid resource handler raised {type(exc).__name__}",
+                payer=prep.ver.payer,
+                http_status=500,
+            )
+            return (
+                500,
+                {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: fail_out.response_header},
+                _canonical_json_bytes(fail_out.response_payload),
+            )
+
+        if not (200 <= status_int < 300):
+            with self._lock:
+                self._rollback_prepared_locked(prep)
+            fail_out = self._make_error_response(
+                "handler_error",
+                f"paid resource handler returned HTTP {status_int}",
+                payer=prep.ver.payer,
+                http_status=status_int,
+            )
+            final_hdrs.setdefault("Content-Type", route_cfg.mime_type)
+            final_hdrs[HEADER_PAYMENT_RESPONSE] = fail_out.response_header
+            return status_int, final_hdrs, body_bytes
+
+        with self._lock:
+            out = self._commit_prepared_locked(prep, url)
+        if not out.success:
+            return (
+                out.http_status,
+                {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: out.response_header},
+                _canonical_json_bytes(out.response_payload),
+            )
         final_hdrs.setdefault("Content-Type", route_cfg.mime_type)
         final_hdrs[HEADER_PAYMENT_RESPONSE] = out.response_header
-        return int(status), final_hdrs, bytes(h_body)
+        return status_int, final_hdrs, body_bytes
 
     def make_http_handler(self) -> type[BaseHTTPRequestHandler]:
         """Return a `BaseHTTPRequestHandler` subclass ready for `ThreadingHTTPServer`."""
@@ -1745,19 +2104,7 @@ class X402NettedServer:
             def log_message(self, fmt: str, *args: Any) -> None:
                 return
 
-            def _dispatch(self, method: str) -> None:
-                cl_raw = self.headers.get("Content-Length", "0")
-                try:
-                    cl = int(cl_raw)
-                except ValueError:
-                    cl = 0
-                body = self.rfile.read(cl) if cl > 0 else b""
-                host = self.headers.get("Host") or f"{self.server.server_address[0]}:{self.server.server_address[1]}"
-                url = f"{parent.scheme_for_url}://{host}{self.path}"
-                hdrs = {k: v for k, v in self.headers.items()}
-                status, resp_hdrs, resp_body = parent.handle_request(
-                    method=method, url=url, headers=hdrs, body=body
-                )
+            def _send_reply(self, status: int, resp_hdrs: Mapping[str, str], resp_body: bytes) -> None:
                 self.send_response(status)
                 for hk, hv in resp_hdrs.items():
                     if hk.lower() != "content-length":
@@ -1768,6 +2115,59 @@ class X402NettedServer:
                 self.wfile.write(resp_body)
                 self.close_connection = True
 
+            def _dispatch(self, method: str) -> None:
+                te_vals = self.headers.get_all("Transfer-Encoding") or []
+                if te_vals:
+                    err = parent._make_error_response("invalid_request", "Transfer-Encoding is not supported", http_status=400)
+                    self._send_reply(
+                        400,
+                        {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: err.response_header},
+                        _canonical_json_bytes(err.response_payload),
+                    )
+                    return
+                cl_vals = self.headers.get_all("Content-Length") or []
+                if len(cl_vals) > 1:
+                    err = parent._make_error_response("invalid_request", "duplicate Content-Length header", http_status=400)
+                    self._send_reply(
+                        400,
+                        {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: err.response_header},
+                        _canonical_json_bytes(err.response_payload),
+                    )
+                    return
+                cl = 0
+                if cl_vals:
+                    cl_s = cl_vals[0].strip()
+                    if not cl_s.isascii() or not cl_s.isdigit():
+                        err = parent._make_error_response("invalid_request", "invalid Content-Length header", http_status=400)
+                        self._send_reply(
+                            400,
+                            {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: err.response_header},
+                            _canonical_json_bytes(err.response_payload),
+                        )
+                        return
+                    cl = int(cl_s, 10)
+                    if cl > parent.max_body_bytes:
+                        err = parent._make_error_response(
+                            "payload_too_large",
+                            f"request body {cl} exceeds limit {parent.max_body_bytes}",
+                            http_status=413,
+                        )
+                        self._send_reply(
+                            413,
+                            {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: err.response_header},
+                            _canonical_json_bytes(err.response_payload),
+                        )
+                        return
+                body = self.rfile.read(cl) if cl > 0 else b""
+                srv_host = _format_host_for_url(str(self.server.server_address[0]))
+                host = self.headers.get("Host") or f"{srv_host}:{self.server.server_address[1]}"
+                url = f"{parent.scheme_for_url}://{host}{self.path}"
+                hdrs = {k: v for k, v in self.headers.items()}
+                status, resp_hdrs, resp_body = parent.handle_request(
+                    method=method, url=url, headers=hdrs, body=body
+                )
+                self._send_reply(status, resp_hdrs, resp_body)
+
             def do_GET(self) -> None:
                 self._dispatch("GET")
 
@@ -1776,6 +2176,9 @@ class X402NettedServer:
 
             def do_PUT(self) -> None:
                 self._dispatch("PUT")
+
+            def do_PATCH(self) -> None:
+                self._dispatch("PATCH")
 
             def do_DELETE(self) -> None:
                 self._dispatch("DELETE")
@@ -1787,7 +2190,7 @@ class X402NettedServer:
         """Run a background loopback `ThreadingHTTPServer` with guaranteed clean teardown."""
         httpd = ThreadingHTTPServer((host, port), self.make_http_handler())
         bound_port = httpd.server_address[1]
-        base_url = f"{self.scheme_for_url}://{host}:{bound_port}"
+        base_url = f"{self.scheme_for_url}://{_format_host_for_url(host)}:{bound_port}"
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
         try:
@@ -1801,10 +2204,11 @@ class X402NettedServer:
         """Return a PEP 3333 WSGI callable wrapping an optional downstream `app`."""
         parent = self
 
-        def _wsgi_app(environ: Mapping[str, Any], start_response: Callable[..., Any]) -> list[bytes]:
+        def _wsgi_app(environ: Mapping[str, Any], start_response: Callable[..., Any]) -> Iterable[bytes]:
             method = str(environ.get("REQUEST_METHOD", "GET")).upper()
             scheme = str(environ.get("wsgi.url_scheme", parent.scheme_for_url))
-            host = str(environ.get("HTTP_HOST") or f"{environ.get('SERVER_NAME', '127.0.0.1')}:{environ.get('SERVER_PORT', '80')}")
+            srv_name = _format_host_for_url(str(environ.get("SERVER_NAME", "127.0.0.1")))
+            host = str(environ.get("HTTP_HOST") or f"{srv_name}:{environ.get('SERVER_PORT', '80')}")
             path = str(environ.get("SCRIPT_NAME", "")) + str(environ.get("PATH_INFO", "/"))
             qs = str(environ.get("QUERY_STRING", ""))
             url = f"{scheme}://{host}{path}" + (f"?{qs}" if qs else "")
@@ -1812,7 +2216,32 @@ class X402NettedServer:
             with parent._lock:
                 handled = path in ("/verify", "/settle") or path in parent._routes
             if not handled and app is not None:
-                return list(app(environ, start_response))
+                return app(environ, start_response)
+
+            reason_map = {
+                200: "OK",
+                201: "Created",
+                202: "Accepted",
+                204: "No Content",
+                400: "Bad Request",
+                402: "Payment Required",
+                403: "Forbidden",
+                404: "Not Found",
+                405: "Method Not Allowed",
+                409: "Conflict",
+                413: "Payload Too Large",
+                500: "Internal Server Error",
+            }
+            if environ.get("HTTP_TRANSFER_ENCODING"):
+                err = parent._make_error_response("invalid_request", "Transfer-Encoding is not supported", http_status=400)
+                ebody = _canonical_json_bytes(err.response_payload)
+                ehdrs = {
+                    "Content-Type": "application/json",
+                    HEADER_PAYMENT_RESPONSE: err.response_header,
+                    "Content-Length": str(len(ebody)),
+                }
+                start_response(f"400 {reason_map[400]}", list(ehdrs.items()))
+                return [ebody]
 
             headers: dict[str, str] = {}
             for k, v in environ.items():
@@ -1821,27 +2250,41 @@ class X402NettedServer:
                     headers[hname] = str(v)
             if "CONTENT_TYPE" in environ and environ["CONTENT_TYPE"]:
                 headers["Content-Type"] = str(environ["CONTENT_TYPE"])
-            cl_str = str(environ.get("CONTENT_LENGTH") or "0")
-            try:
-                cl = int(cl_str)
-            except ValueError:
-                cl = 0
+            cl_raw = environ.get("CONTENT_LENGTH")
+            cl = 0
+            if cl_raw not in (None, ""):
+                cl_s = str(cl_raw).strip()
+                if not cl_s.isascii() or not cl_s.isdigit():
+                    err = parent._make_error_response("invalid_request", "invalid Content-Length header", http_status=400)
+                    ebody = _canonical_json_bytes(err.response_payload)
+                    ehdrs = {
+                        "Content-Type": "application/json",
+                        HEADER_PAYMENT_RESPONSE: err.response_header,
+                        "Content-Length": str(len(ebody)),
+                    }
+                    start_response(f"400 {reason_map[400]}", list(ehdrs.items()))
+                    return [ebody]
+                cl = int(cl_s, 10)
+                if cl > parent.max_body_bytes:
+                    err = parent._make_error_response(
+                        "payload_too_large",
+                        f"request body {cl} exceeds limit {parent.max_body_bytes}",
+                        http_status=413,
+                    )
+                    ebody = _canonical_json_bytes(err.response_payload)
+                    ehdrs = {
+                        "Content-Type": "application/json",
+                        HEADER_PAYMENT_RESPONSE: err.response_header,
+                        "Content-Length": str(len(ebody)),
+                    }
+                    start_response(f"413 {reason_map[413]}", list(ehdrs.items()))
+                    return [ebody]
             wsgi_in = environ.get("wsgi.input")
             body = wsgi_in.read(cl) if (wsgi_in is not None and cl > 0) else b""
 
             status, resp_hdrs, resp_body = parent.handle_request(
                 method=method, url=url, headers=headers, body=body
             )
-            reason_map = {
-                200: "OK",
-                400: "Bad Request",
-                402: "Payment Required",
-                403: "Forbidden",
-                404: "Not Found",
-                405: "Method Not Allowed",
-                409: "Conflict",
-                500: "Internal Server Error",
-            }
             resp_hdrs = {k: v for k, v in resp_hdrs.items() if k.lower() != "content-length"}
             resp_hdrs["Content-Length"] = str(len(resp_body))
             start_response(f"{status} {reason_map.get(status, 'Status')}", list(resp_hdrs.items()))
@@ -1849,7 +2292,7 @@ class X402NettedServer:
 
         return _wsgi_app
 
-    def __call__(self, environ: Mapping[str, Any], start_response: Callable[..., Any]) -> list[bytes]:
+    def __call__(self, environ: Mapping[str, Any], start_response: Callable[..., Any]) -> Iterable[bytes]:
         return self.wsgi_middleware(None)(environ, start_response)
 
 
@@ -1892,6 +2335,8 @@ class X402NettedClient:
         credit_proof149: bytes | None = None,
         seq_start: int = 1,
         max_auto_pay_amount: int | None = None,
+        expected_lattice_scale: int = 1,
+        expected_asset: str | None = None,
         btc_network: str = "offline",
         readiness_attestation: ReadinessAttestation | None = None,
         clock_fn: Callable[[], int] | None = None,
@@ -1900,6 +2345,10 @@ class X402NettedClient:
         assert_btc_network_allowed(btc_network, readiness_attestation)
         if type(agent_sk) is not int or not (1 <= agent_sk < _sk.N):
             raise ValueError("agent_sk must be in [1, N-1]")
+        if type(expected_lattice_scale) is not int or expected_lattice_scale <= 0:
+            raise ValueError("expected_lattice_scale must be a positive integer")
+        if expected_asset is not None and (type(expected_asset) is not str or not expected_asset.strip()):
+            raise ValueError("expected_asset must be a non-empty string when provided")
         derived_pk = _sk.encode_point(_sk.point_mul(agent_sk, _sk.G))
         if agent_pk is not None and agent_pk != derived_pk:
             raise ValueError("agent_pk does not match agent_sk")
@@ -1913,14 +2362,28 @@ class X402NettedClient:
         self.default_mandate_id16 = default_mandate_id16
         self.credit_proof149 = credit_proof149
         self.max_auto_pay_amount = max_auto_pay_amount
+        self._expected_lattice_scale = expected_lattice_scale
+        self._expected_asset = expected_asset
         self.btc_network = btc_network
         self.readiness_attestation = readiness_attestation
         self._clock_fn = clock_fn if clock_fn is not None else (lambda: int(time.time()))
-        self._urlopen = urlopen_fn if urlopen_fn is not None else urllib.request.urlopen
+        self._urlopen = (
+            urlopen_fn
+            if urlopen_fn is not None
+            else urllib.request.build_opener(_NoRedirectHandler()).open
+        )
         self._lock = threading.RLock()
         self._seq_counters: dict[bytes, int] = {}
         self._seq_start = int(seq_start)
         self.receipts: list[bytes] = []
+
+    @property
+    def expected_lattice_scale(self) -> int:
+        return self._expected_lattice_scale
+
+    @property
+    def expected_asset(self) -> str | None:
+        return self._expected_asset
 
     def _next_seq(self, mandate_id16: bytes) -> int:
         with self._lock:
@@ -1949,6 +2412,10 @@ class X402NettedClient:
         seq: int | None = None,
         credit_proof149: bytes | None = None,
         lattice_scale: int | None = None,
+        expected_asset: str | None = None,
+        authorized_spend_cap: int | None = None,
+        expected_pay_to: str | None = None,
+        allowed_merchants: Iterable[str] | None = None,
         amount_override: int | None = None,
         url_override: str | None = None,
         method_override: str | None = None,
@@ -1980,7 +2447,54 @@ class X402NettedClient:
             if expires_at_override is not None
             else int(extra.get("expiresAt", now + int(requirement.get("maxTimeoutSeconds", 60))))
         )
-        scale = int(extra.get("latticeScale", 1)) if lattice_scale is None else int(lattice_scale)
+        pinned_scale = self._expected_lattice_scale if lattice_scale is None else lattice_scale
+        if type(pinned_scale) is not int or pinned_scale <= 0:
+            raise X402Error("pinned lattice_scale must be a positive integer", error_reason="quote_amount_mismatch")
+        if "latticeScale" in extra:
+            raw_scale = extra["latticeScale"]
+            if type(raw_scale) is not int or raw_scale <= 0:
+                raise X402Error("extra.latticeScale must be a positive integer", error_reason="quote_amount_mismatch")
+            if raw_scale != pinned_scale:
+                raise X402Error(
+                    f"untrusted extra.latticeScale {raw_scale} != pinned lattice_scale {pinned_scale}",
+                    error_reason="quote_scale_mismatch",
+                )
+        scale = pinned_scale
+
+        pinned_asset = self._expected_asset if expected_asset is None else expected_asset
+        if pinned_asset is not None and asset != pinned_asset:
+            raise X402Error(
+                f"quoted asset {asset!r} != pinned asset {pinned_asset!r}",
+                error_reason="quote_asset_mismatch",
+            )
+        if expected_pay_to is not None and pay_to != expected_pay_to:
+            raise X402Error(
+                f"quoted payTo {pay_to!r} != expected {expected_pay_to!r}",
+                error_reason="quote_payto_mismatch",
+            )
+        if allowed_merchants is not None:
+            allowed_set = set(allowed_merchants)
+            if "*" not in allowed_set and pay_to not in allowed_set:
+                raise X402Error(
+                    f"quoted payTo {pay_to!r} not in authorized merchant allowlist",
+                    error_reason="ap2_merchant_not_allowed",
+                )
+        if type(amount) is not int or amount <= 0:
+            raise X402Error("amount must be a positive integer", error_reason="quote_amount_mismatch")
+        signed_receipt_amount = amount * scale
+        if not (1 <= signed_receipt_amount <= _ap2.PRED_AGENT_MANDATE_BREACH_AMOUNT_LIMIT):
+            raise X402Error(
+                f"signed receipt amount {signed_receipt_amount} exceeds mandate receipt limit",
+                error_reason="quote_amount_mismatch",
+            )
+        if authorized_spend_cap is not None:
+            if type(authorized_spend_cap) is not int or authorized_spend_cap < 0:
+                raise X402Error("authorized_spend_cap must be a non-negative integer", error_reason="quote_amount_mismatch")
+            if signed_receipt_amount > authorized_spend_cap * scale:
+                raise X402Error(
+                    f"signed receipt amount {signed_receipt_amount} exceeds authorized spend cap {authorized_spend_cap * scale}",
+                    error_reason="quote_amount_mismatch",
+                )
 
         eff_warrant = warrant or self.warrants.get(pay_to) or self.warrants.get("*") or self.default_warrant
         eff_ap2 = (
@@ -2003,7 +2517,7 @@ class X402NettedClient:
             vault_nft_id=vault_id,
             mandate_id16=eff_mid16,
             seq=eff_seq,
-            amount=amount * scale,
+            amount=signed_receipt_amount,
             merchant_id16=merch16,
             aux_seed=quote_id.encode("ascii"),
         )
@@ -2062,13 +2576,30 @@ class X402NettedClient:
     def _raw_http(
         self, url: str, method: str, body: bytes | None, headers: Mapping[str, str], timeout: float
     ) -> tuple[int, dict[str, str], bytes]:
+        norm_req_url = normalize_request_url(url)
         req = urllib.request.Request(url, data=body, method=method.upper(), headers=dict(headers))
         try:
             with self._urlopen(req, timeout=timeout) as resp:
-                return int(resp.status), {k: v for k, v in resp.headers.items()}, resp.read()
+                resp_url = getattr(resp, "geturl", lambda: None)()
+                if isinstance(resp_url, str) and resp_url and normalize_request_url(resp_url) != norm_req_url:
+                    raise X402Error(
+                        f"HTTP redirect to {resp_url!r} blocked; unpinned redirects are forbidden",
+                        error_reason="redirect_blocked",
+                    )
+                status = int(resp.status)
+                hdrs = {k: v for k, v in resp.headers.items()}
+                data = resp.read()
         except urllib.error.HTTPError as exc:
+            status = int(exc.code)
             hdrs = {k: v for k, v in exc.headers.items()} if exc.headers is not None else {}
-            return int(exc.code), hdrs, exc.read()
+            data = exc.read()
+        if status in _REDIRECT_STATUSES:
+            loc = next((v for k, v in hdrs.items() if k.lower() == "location"), "")
+            raise X402Error(
+                f"HTTP redirect ({status}) to {loc!r} blocked; cross-host/unpinned redirects are forbidden",
+                error_reason="redirect_blocked",
+            )
+        return status, hdrs, data
 
     def request(
         self,
@@ -2132,6 +2663,8 @@ class X402NettedClient:
                 error_reason="quote_amount_mismatch",
             )
 
+        if eff_cap is not None and "authorized_spend_cap" not in sign_kwargs:
+            sign_kwargs = dict(sign_kwargs, authorized_spend_cap=eff_cap)
         _, pay_sig_b64, w_hdr, receipt97 = self.sign_payment_for_requirement(
             chosen, resource, url=norm_url, method=meth, **sign_kwargs
         )
@@ -2144,7 +2677,7 @@ class X402NettedClient:
         lower2 = {k.lower(): v for k, v in r_hdrs2.items()}
         pr_hdr2 = lower2.get(HEADER_PAYMENT_RESPONSE.lower())
         parsed_resp = decode_x402_header(pr_hdr2) if pr_hdr2 else None
-        if st2 == 200:
+        if 200 <= st2 < 300 and (parsed_resp is None or parsed_resp.get("success") is True):
             with self._lock:
                 self.receipts.append(receipt97)
         return X402ClientResponse(

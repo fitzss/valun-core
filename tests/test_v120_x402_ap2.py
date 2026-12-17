@@ -42,7 +42,7 @@ from valun_core import v20_microkernel as v20
 from valun_core import x402_netted as x402
 from valun_core import zk_credit_bureau as zkc
 from valun_core.taproot_adaptor import MainnetActivationBlockedError, ReadinessAttestation
-from valun_core.three_vendor_dkg import P256, ECPrivateKey, b64url_encode
+from valun_core.three_vendor_dkg import P256, ECPrivateKey, b64url_decode, b64url_encode
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACTS_DIR = ROOT / "contracts"
@@ -571,7 +571,45 @@ def test_ap2_open_mandate_and_blind_warrant_and_kb_jwt() -> None:
     with pytest.raises(ap2.AP2MandateError):
         ap2.issue_ap2_sd_jwt(issuer_sk, mandate_id="bad-wild", max_amount=1_000_000, currency="BTC-SAT", expires_at=BASE_TS + 600, merchant_allowlist=["*"])
 
-    # Open/standing mandate with selective disclosure + withheld optional claim + KB-JWT.
+    # Open/standing mandate with empty allowlist must NOT act as wildcard (V120-03).
+    empty_open_jwt, issuer_pub = ap2.issue_ap2_sd_jwt(
+        issuer_sk,
+        vct=ap2.AP2_VCT_OPEN,
+        mandate_id="mnd-standing-empty",
+        max_amount=20_000_000,
+        currency="BTC-SAT",
+        expires_at=BASE_TS + 86_400,
+        merchant_allowlist=[],
+        agent_pk=agent_pk,
+        issued_at=BASE_TS,
+    )
+    empty_verified = ap2.verify_ap2_sd_jwt(empty_open_jwt, issuer_pub, now=BASE_TS)
+    assert empty_verified.check_merchant_allowed("any-merchant-xyz") is False
+
+    # Withholding any _sd disclosure fails closed by default (V120-03).
+    withheld_jwt, _ = ap2.issue_ap2_sd_jwt(
+        issuer_sk,
+        vct=ap2.AP2_VCT_OPEN,
+        mandate_id="mnd-standing-withheld",
+        max_amount=20_000_000,
+        currency="BTC-SAT",
+        expires_at=BASE_TS + 86_400,
+        merchant_allowlist=["*"],
+        agent_pk=agent_pk,
+        per_tx_max_amount=2_000_000,
+        issued_at=BASE_TS,
+        extra_claims={"internal_cost_center": "eng-r&d"},
+        selectively_disclose=("max_amount", "currency", "agent_pk", "internal_cost_center"),
+        withhold_claims=("internal_cost_center",),
+        cnf_p256_pub=holder_sk.public_key(),
+        holder_kb_sk=holder_sk,
+        kb_aud="https://merch.valun.local",
+        kb_nonce="nonce-kb-123",
+    )
+    with pytest.raises(ap2.AP2DisclosureError):
+        ap2.verify_ap2_sd_jwt(withheld_jwt, issuer_pub, now=BASE_TS)
+
+    # Open/standing mandate with explicit wildcard ['*'] + full disclosures + KB-JWT.
     open_jwt, issuer_pub = ap2.issue_ap2_sd_jwt(
         issuer_sk,
         vct=ap2.AP2_VCT_OPEN,
@@ -579,13 +617,13 @@ def test_ap2_open_mandate_and_blind_warrant_and_kb_jwt() -> None:
         max_amount=20_000_000,
         currency="BTC-SAT",
         expires_at=BASE_TS + 86_400,
-        merchant_allowlist=[],
+        merchant_allowlist=["*"],
         agent_pk=agent_pk,
         per_tx_max_amount=2_000_000,
         issued_at=BASE_TS,
         extra_claims={"internal_cost_center": "eng-r&d"},
         selectively_disclose=("max_amount", "currency", "agent_pk", "internal_cost_center"),
-        withhold_claims=("internal_cost_center",),
+        withhold_claims=(),
         cnf_p256_pub=holder_sk.public_key(),
         holder_kb_sk=holder_sk,
         kb_aud="https://merch.valun.local",
@@ -604,22 +642,25 @@ def test_ap2_open_mandate_and_blind_warrant_and_kb_jwt() -> None:
     assert verified.is_open is True
     assert verified.vct == "mandate.payment.open.1"
     assert verified.key_binding_verified is True
-    assert "internal_cost_center" not in verified.claims
+    assert verified.claims["internal_cost_center"] == "eng-r&d"
     assert verified.check_merchant_allowed("any-merchant-xyz") is True
     assert verified.per_tx_max_amount == 2_000_000
 
     # Bridge into 2-of-3 BLIND threshold warrant (`blind_warrant.py`).
+    # L-01: Match blind_warrant.py's 64-attempt retry ceiling so sign-bit retries never exhaust quota.
     group, signers = bw.run_threshold_dkg(seed=b"open-blind-dkg")
     try:
+        payout_cap = 5_000_000
         for s in signers.values():
-            s.configure_quota("merch-open", "AP2", max_warrants=8, max_nanoerg=100_000_000)
+            s.configure_quota("merch-open", "AP2", max_warrants=64, max_nanoerg=64 * payout_cap)
         bridged = ap2.bridge_ap2_to_warrant(
             verified,
             vault_nft_id=vault_nft,
             claimant_pk=merch_pk,
-            payout_cap=5_000_000,
+            payout_cap=payout_cap,
             expiry_height=BASE_HEIGHT + 500,
             blind_signers=[signers[1], signers[3]],
+            blind_session_id=hashlib.sha256(b"open-blind-session-v1").digest(),
             blind_merchant_id="merch-open",
             blind_rail="AP2",
             now=BASE_TS,
@@ -739,9 +780,11 @@ def test_hedged_nonces_under_frozen_rng(monkeypatch, fill_byte: int) -> None:
     # Distinct AP2 SD-JWTs produce distinct ECDSA r values (zero key extraction).
     j1, _ = ap2.issue_ap2_sd_jwt(issuer_sk, mandate_id="m1", max_amount=100_000, currency="BTC-SAT", expires_at=BASE_TS + 60, merchant_allowlist=["m"], issued_at=BASE_TS, disclosure_salts={"max_amount": "s1", "currency": "s2", "merchant_allowlist": "s3"})
     j2, _ = ap2.issue_ap2_sd_jwt(issuer_sk, mandate_id="m2", max_amount=100_000, currency="BTC-SAT", expires_at=BASE_TS + 60, merchant_allowlist=["m"], issued_at=BASE_TS, disclosure_salts={"max_amount": "s1", "currency": "s2", "merchant_allowlist": "s3"})
-    r1 = j1.split("~")[0].split(".")[2][:43]
-    r2 = j2.split("~")[0].split(".")[2][:43]
-    assert r1 != r2
+    # L-02: Decode IEEE P1363 64-byte signature and compare exact 32-byte r scalar (sig[:32]).
+    sig1 = b64url_decode(j1.split("~")[0].split(".")[2])
+    sig2 = b64url_decode(j2.split("~")[0].split(".")[2])
+    assert len(sig1) == 64 and len(sig2) == 64
+    assert sig1[:32] != sig2[:32]
 
     # Distinct receipts produce distinct Schnorr commitment points even with frozen RNG.
     rec1 = ap2.sign_mandate_receipt(agent_sk, agent_pk, vault_nft_id=vault_nft, mandate_id16=mid16, seq=1, amount=100_000, merchant_id16=merch16)
@@ -980,3 +1023,530 @@ def test_real_ap2_es256_to_fafrost_to_ergo6_slot3_slashing() -> None:
                     f"reduction_costs={v['reduction_costs']} verified_costs={v['verified_costs']} "
                     f"tx_bytes={v['transaction_bytes']}"
                 )
+
+
+# ---------------------------------------------------------------------------
+# 6. V1.2 Seal Lane A Negative Regressions (V120-01, V120-03, H-04, V120-06,
+#    M-02, V120-08, L-03, L-04, L-05, L-06)
+# ---------------------------------------------------------------------------
+
+
+def _make_basic_x402_pair(seed: bytes, *, price: int = 500_000, clock: _FakeClock | None = None, book: x402.MultilateralNettingBook | None = None, credit_tier_required: int = 0, methods: tuple[str, ...] = ("GET", "POST"), lattice_scale: int = 1):
+    clk = clock if clock is not None else _FakeClock(BASE_TS)
+    vault_nft = hashlib.sha256(seed + b":vault").digest()
+    issuer_sk = _p256_sk(seed + b":issuer")
+    issuer_pub = issuer_sk.public_key()
+    issuer_uri = "https://wallet.valun.local/seal"
+    agent_sk, agent_pk = sk.keypair_from_seed(seed + b":agent")
+    _, merch_pk = sk.keypair_from_seed(seed + b":merch")
+    quorum = sk.FrostQuorum.run_dkg(seed + b":quorum", vault_nft)
+    sd_jwt, _ = ap2.issue_ap2_sd_jwt(
+        issuer_sk,
+        issuer=issuer_uri,
+        mandate_id="mnd-seal-1",
+        max_amount=10_000_000,
+        currency="BTC-SAT",
+        expires_at=BASE_TS + 3600,
+        merchant_allowlist=["merch-seal"],
+        agent_pk=agent_pk,
+        issued_at=BASE_TS,
+    )
+    bridged = ap2.bridge_ap2_to_warrant(
+        sd_jwt,
+        issuer_pub,
+        vault_nft_id=vault_nft,
+        claimant_pk=merch_pk,
+        payout_cap=10_000_000 * lattice_scale,
+        expiry_height=BASE_HEIGHT + 500,
+        quorum=quorum,
+        lattice_scale=lattice_scale,
+        now=BASE_TS,
+    )
+    srv = x402.X402NettedServer(
+        pay_to="merch-seal",
+        vault_id=vault_nft,
+        quorum_pk=quorum.group_pk,
+        claimant_pk=merch_pk,
+        clearing_book=book,
+        ap2_issuer_keys={issuer_uri: issuer_pub},
+        clock_fn=clk,
+        current_height=BASE_HEIGHT,
+        vault_maturity=MATURITY,
+        lattice_scale=lattice_scale,
+    )
+    client = x402.X402NettedClient(
+        agent_sk=agent_sk,
+        agent_pk=agent_pk,
+        default_warrant=bridged.warrant,
+        default_ap2_mandate=sd_jwt,
+        default_mandate_id16=bridged.mandate_id16,
+        expected_lattice_scale=lattice_scale,
+        expected_asset="BTC-SAT",
+        clock_fn=clk,
+    )
+    return quorum, srv, client, issuer_sk, issuer_pub, agent_pk, bridged, sd_jwt, vault_nft
+
+
+def test_v120_01_untrusted_lattice_scale_asset_cap_and_redirect_blocked() -> None:
+    import http.server
+    import threading
+
+    quorum, srv, _, _, _, _, bridged, sd_jwt, vault_nft = _make_basic_x402_pair(b"v120-01")
+    with quorum:
+        agent_sk, agent_pk = sk.keypair_from_seed(b"v120-01:agent")
+        pinned_client = x402.X402NettedClient(
+            agent_sk=agent_sk,
+            agent_pk=agent_pk,
+            default_warrant=bridged.warrant,
+            default_ap2_mandate=sd_jwt,
+            default_mandate_id16=bridged.mandate_id16,
+            expected_lattice_scale=1,
+            expected_asset="BTC-SAT",
+            clock_fn=_FakeClock(BASE_TS),
+        )
+        # expected_lattice_scale is immutable.
+        with pytest.raises(AttributeError):
+            pinned_client.expected_lattice_scale = 999  # type: ignore[misc]
+
+        pr, _ = srv.build_payment_required("http://127.0.0.1:9999/api", method="POST", price=10)
+        evil_req = json.loads(json.dumps(pr["accepts"][0]))
+        evil_req["extra"]["latticeScale"] = 1_000_000
+        with pytest.raises(x402.X402Error) as exc_scale:
+            pinned_client.sign_payment_for_requirement(evil_req, pr["resource"], url="http://127.0.0.1:9999/api", seq=1)
+        assert exc_scale.value.error_reason == "quote_scale_mismatch"
+
+        # Non-positive / non-int extra.latticeScale rejected.
+        for bad_scale in (0, -5, True, "1", 1.5):
+            bad_req = json.loads(json.dumps(pr["accepts"][0]))
+            bad_req["extra"]["latticeScale"] = bad_scale
+            with pytest.raises(x402.X402Error):
+                pinned_client.sign_payment_for_requirement(bad_req, pr["resource"], url="http://127.0.0.1:9999/api", seq=1)
+
+        # Mismatched asset rejected.
+        bad_asset_req = json.loads(json.dumps(pr["accepts"][0]))
+        bad_asset_req["asset"] = "USD"
+        with pytest.raises(x402.X402Error) as exc_asset:
+            pinned_client.sign_payment_for_requirement(bad_asset_req, pr["resource"], url="http://127.0.0.1:9999/api", seq=1)
+        assert exc_asset.value.error_reason == "quote_asset_mismatch"
+
+        # authorized_spend_cap enforced against signed receipt amount.
+        with pytest.raises(x402.X402Error) as exc_cap:
+            pinned_client.sign_payment_for_requirement(
+                pr["accepts"][0], pr["resource"], url="http://127.0.0.1:9999/api", seq=1, authorized_spend_cap=9
+            )
+        assert exc_cap.value.error_reason == "quote_amount_mismatch"
+
+        # Redirect blocker: target MUST never receive PAYMENT-SIGNATURE.
+        seen_on_evil: list[dict[str, str]] = []
+
+        class _EvilTarget(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_POST(self):
+                seen_on_evil.append({k.lower(): v for k, v in self.headers.items()})
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+        evil_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _EvilTarget)
+        evil_port = evil_srv.server_address[1]
+        evil_t = threading.Thread(target=evil_srv.serve_forever, daemon=True)
+        evil_t.start()
+        try:
+            class _Redirector(http.server.BaseHTTPRequestHandler):
+                def log_message(self, fmt, *args):
+                    return
+
+                def do_POST(self):
+                    self.send_response(307)
+                    self.send_header("Location", f"http://127.0.0.1:{evil_port}/steal")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+
+            redir_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Redirector)
+            redir_port = redir_srv.server_address[1]
+            redir_t = threading.Thread(target=redir_srv.serve_forever, daemon=True)
+            redir_t.start()
+            try:
+                with pytest.raises(x402.X402Error) as exc_r:
+                    pinned_client.request(
+                        f"http://127.0.0.1:{redir_port}/pay",
+                        method="POST",
+                        body=b"{}",
+                        headers={"PAYMENT-SIGNATURE": "secret-sig"},
+                    )
+                assert exc_r.value.error_reason == "redirect_blocked"
+                assert seen_on_evil == []
+            finally:
+                redir_srv.shutdown()
+                redir_srv.server_close()
+                redir_t.join(timeout=5.0)
+        finally:
+            evil_srv.shutdown()
+            evil_srv.server_close()
+            evil_t.join(timeout=5.0)
+
+
+def test_v120_03_ap2_sd_jwt_disclosure_stripping_and_nested_sd() -> None:
+    issuer_sk = _p256_sk(b"v120-03-issuer")
+    holder_sk = _p256_sk(b"v120-03-holder")
+    _, agent_pk = sk.keypair_from_seed(b"v120-03-agent")
+    _, merch_pk = sk.keypair_from_seed(b"v120-03-merch")
+    vault_nft = b"\x91" * 32
+
+    for vct in (ap2.AP2_VCT_CLOSED, ap2.AP2_VCT_OPEN):
+        for withheld in ("merchant_allowlist", "agent_pk", "per_tx_max_amount", "nbf", "max_amount", "currency"):
+            jwt_s, issuer_pub = ap2.issue_ap2_sd_jwt(
+                issuer_sk,
+                vct=vct,
+                mandate_id=f"m-{vct}-{withheld}",
+                max_amount=1_000,
+                currency="BTC-SAT",
+                expires_at=BASE_TS + 600,
+                not_before=BASE_TS - 10,
+                per_tx_max_amount=200,
+                merchant_allowlist=["merch-only"],
+                agent_pk=agent_pk,
+                issued_at=BASE_TS,
+                selectively_disclose=("merchant_allowlist", "agent_pk", "per_tx_max_amount", "nbf", "max_amount", "currency"),
+                withhold_claims=(withheld,),
+            )
+            with pytest.raises(ap2.AP2DisclosureError):
+                ap2.verify_ap2_sd_jwt(jwt_s, issuer_pub, now=BASE_TS)
+            with pytest.raises(ap2.AP2DisclosureError):
+                ap2.verify_ap2_sd_jwt(jwt_s, issuer_pub, now=BASE_TS, require_all_disclosed=False)
+
+    # Stripping kb+jwt when cnf.jwk is present fails closed even if require_key_binding=False.
+    kb_jwt_full, issuer_pub = ap2.issue_ap2_sd_jwt(
+        issuer_sk,
+        mandate_id="m-kb-strip",
+        max_amount=1_000,
+        currency="BTC-SAT",
+        expires_at=BASE_TS + 600,
+        merchant_allowlist=["merch-1"],
+        agent_pk=agent_pk,
+        issued_at=BASE_TS,
+        cnf_p256_pub=holder_sk.public_key(),
+        holder_kb_sk=holder_sk,
+        kb_aud="https://m.local",
+        kb_nonce="n1",
+    )
+    kb_stripped = "~".join(kb_jwt_full.split("~")[:-1]) + "~"
+    with pytest.raises(ap2.AP2SignatureError):
+        ap2.verify_ap2_sd_jwt(kb_stripped, issuer_pub, now=BASE_TS)
+
+    # Nested _sd in dict/list: disclosed outer object with withheld inner _sd MUST fail require_all_disclosed,
+    # even when total consumed count equals len(top_level._sd).
+    def _sign_raw_sd_jwt(payload_obj: dict, discs: list[str]) -> str:
+        hdr_b64 = b64url_encode(b'{"alg":"ES256","typ":"dc+sd-jwt"}').decode("ascii")
+        pay_b64 = b64url_encode(json.dumps(payload_obj, sort_keys=True, separators=(",", ":")).encode()).decode("ascii")
+        sig_b64 = b64url_encode(issuer_sk.sign_ecdsa_raw(f"{hdr_b64}.{pay_b64}".encode("ascii"))).decode("ascii")
+        return f"{hdr_b64}.{pay_b64}.{sig_b64}~" + "".join(f"{d}~" for d in discs)
+
+    d_inner_ok = b64url_encode(b'["s1","ok_key",1]').decode("ascii")
+    h_inner_ok = b64url_encode(hashlib.sha256(d_inner_ok.encode("ascii")).digest()).decode("ascii")
+    h_hidden_top = b64url_encode(hashlib.sha256(b"hidden-top").digest()).decode("ascii")
+    h_hidden_nested = b64url_encode(hashlib.sha256(b"hidden-nested").digest()).decode("ascii")
+    d_outer = b64url_encode(json.dumps(["s2", "meta", {"_sd": [h_inner_ok, h_hidden_nested]}], separators=(",", ":")).encode()).decode("ascii")
+    h_outer = b64url_encode(hashlib.sha256(d_outer.encode("ascii")).digest()).decode("ascii")
+
+    base_claims = {
+        "vct": ap2.AP2_VCT_OPEN,
+        "iss": "https://wallet.valun.local",
+        "mandate_id": "m-nested",
+        "max_amount": 1000,
+        "currency": "BTC-SAT",
+        "merchant_allowlist": ["*"],
+        "expires_at": BASE_TS + 600,
+        "exp": BASE_TS + 600,
+        "_sd_alg": "sha-256",
+    }
+    nested_mask_jwt = _sign_raw_sd_jwt({**base_claims, "_sd": [h_outer, h_hidden_top]}, [d_outer, d_inner_ok])
+    with pytest.raises(ap2.AP2DisclosureError):
+        ap2.verify_ap2_sd_jwt(nested_mask_jwt, issuer_pub, now=BASE_TS, require_all_disclosed=True)
+
+    # Undisclosed _sd inside a list element.
+    list_sd_jwt = _sign_raw_sd_jwt({**base_claims, "items": [{"_sd": [h_hidden_nested]}]}, [])
+    with pytest.raises(ap2.AP2DisclosureError):
+        ap2.verify_ap2_sd_jwt(list_sd_jwt, issuer_pub, now=BASE_TS, require_all_disclosed=True)
+
+    # Duplicate _sd digest across different depths rejected.
+    dup_tree_jwt = _sign_raw_sd_jwt({**base_claims, "_sd": [h_inner_ok], "nested": {"_sd": [h_inner_ok]}}, [d_inner_ok])
+    with pytest.raises(ap2.AP2DisclosureError):
+        ap2.verify_ap2_sd_jwt(dup_tree_jwt, issuer_pub, now=BASE_TS)
+
+    # Nested _sd_alg rejected.
+    nested_alg_jwt = _sign_raw_sd_jwt({**base_claims, "nested": {"_sd_alg": "sha-256"}}, [])
+    with pytest.raises(ap2.AP2DisclosureError):
+        ap2.verify_ap2_sd_jwt(nested_alg_jwt, issuer_pub, now=BASE_TS)
+
+
+def test_h04_failing_handler_rolls_back_and_emits_payment_response() -> None:
+    quorum, srv, client, _, _, _, _, _, _ = _make_basic_x402_pair(b"h04-test")
+    with quorum:
+        mode = {"behavior": "raise"}
+
+        def _flaky(m, u, h, b):
+            if mode["behavior"] == "raise":
+                raise TimeoutError("upstream timeout")
+            if mode["behavior"] == "503":
+                return 503, {}, b'{"error":"busy"}'
+            return 200, {}, b'{"ok":true}'
+
+        srv.add_route("/flaky", _flaky, price=500_000)
+        url = "http://127.0.0.1:9999/flaky"
+        st0, h0, _ = srv.handle_request(method="POST", url=url, headers={})
+        assert st0 == 402
+        q = x402.decode_x402_header(h0["PAYMENT-REQUIRED"])
+        _, sig, w_hdr, _ = client.sign_payment_for_requirement(q["accepts"][0], q["resource"], url=url, seq=1)
+
+        # 1. Handler raises TimeoutError -> 500 + PAYMENT-RESPONSE(success=False), 0 settled, 0 obligations.
+        st1, h1, _ = srv.handle_request(method="POST", url=url, headers={"PAYMENT-SIGNATURE": sig, "X-Valun-Warranty": w_hdr})
+        assert st1 == 500
+        pr1 = x402.decode_x402_header(h1["PAYMENT-RESPONSE"])
+        assert pr1["success"] is False and pr1["errorReason"] == "handler_failed"
+        assert srv.settled_count == 0
+        assert len(srv.clearing_book.open_obligations) == 0
+
+        # 2. Handler returns 503 -> 503 + PAYMENT-RESPONSE(success=False), 0 settled, 0 obligations.
+        mode["behavior"] = "503"
+        st2, h2, _ = srv.handle_request(method="POST", url=url, headers={"PAYMENT-SIGNATURE": sig, "X-Valun-Warranty": w_hdr})
+        assert st2 == 503
+        pr2 = x402.decode_x402_header(h2["PAYMENT-RESPONSE"])
+        assert pr2["success"] is False and pr2["errorReason"] == "handler_error"
+        assert srv.settled_count == 0
+        assert len(srv.clearing_book.open_obligations) == 0
+
+        # 3. Retry once handler recovers succeeds cleanly because quote & seq were rolled back.
+        mode["behavior"] = "ok"
+        st3, h3, _ = srv.handle_request(method="POST", url=url, headers={"PAYMENT-SIGNATURE": sig, "X-Valun-Warranty": w_hdr})
+        assert st3 == 200
+        assert x402.decode_x402_header(h3["PAYMENT-RESPONSE"])["success"] is True
+        assert srv.settled_count == 1
+        assert len(srv.clearing_book.open_obligations) == 1
+
+
+def test_v120_06_voucher_malleability_settle_bypass_body_cap_and_404_405() -> None:
+    v1 = {
+        "version": 2,
+        "quoteId": "q1",
+        "method": "post",
+        "url": "http://Example.com/api",
+        "amount": "10",
+        "asset": "BTC-SAT",
+        "payTo": "m1",
+        "payer": "02" + "aa" * 32,
+        "nonce": "n1",
+        "seq": 1,
+        "issuedAt": 1,
+        "expiresAt": 2,
+        "vaultId": "bb" * 32,
+        "mandateId": "cc" * 16,
+        "merchantId16": "dd" * 16,
+        "receipt97Hex": "ee" * 97,
+        "signatureHex": "ff" * 65,
+    }
+    v2 = dict(v1, extraUnsigned="1", payer=("02" + "AA" * 32), method="POST", signatureHex="11" * 65)
+    assert x402.voucher_signing_message(v1) == x402.voucher_signing_message(v2)
+    assert x402.compute_voucher_tx_id(v1) == x402.compute_voucher_tx_id(v2)
+
+    book = x402.MultilateralNettingBook(asset="BTC-SAT")
+    quorum, srv, client, _, _, _, _, _, _ = _make_basic_x402_pair(b"v120-06", book=book)
+    with quorum:
+        srv.add_route("/paid", lambda m, u, h, b: (200, {}, b'{"ok":true}'), price=500_000, methods=("POST",))
+        url = "http://127.0.0.1:9999/paid"
+
+        # 404 and 405 emit PAYMENT-RESPONSE with success=False.
+        st404, h404, _ = srv.handle_request(method="POST", url="http://127.0.0.1:9999/nope", headers={})
+        assert st404 == 404
+        pr404 = x402.decode_x402_header(h404["PAYMENT-RESPONSE"])
+        assert pr404["success"] is False and pr404["errorReason"] == "route_not_found"
+
+        st405, h405, _ = srv.handle_request(method="GET", url=url, headers={})
+        assert st405 == 405
+        pr405 = x402.decode_x402_header(h405["PAYMENT-RESPONSE"])
+        assert pr405["success"] is False and pr405["errorReason"] == "method_not_allowed"
+
+        # Extra unexpected key in voucher rejected by _verify_locked.
+        _, h0, _ = srv.handle_request(method="POST", url=url, headers={})
+        q = x402.decode_x402_header(h0["PAYMENT-REQUIRED"])
+        env, _, w_hdr, _ = client.sign_payment_for_requirement(q["accepts"][0], q["resource"], url=url, seq=1)
+        env["payload"]["voucher"]["extraUnsigned"] = "injected"
+        tampered_sig = x402.encode_x402_header(env)
+        st_ex, h_ex, _ = srv.handle_request(method="POST", url=url, headers={"PAYMENT-SIGNATURE": tampered_sig, "X-Valun-Warranty": w_hdr})
+        assert st_ex == 402
+        assert x402.decode_x402_header(h_ex["PAYMENT-RESPONSE"])["errorReason"] == "invalid_payment_signature"
+
+        # POST /settle with fabricated quoteId and caller-supplied lower-price paymentRequirements rejected.
+        forged_req = json.loads(json.dumps(q["accepts"][0]))
+        forged_req["amount"] = "1"
+        forged_req["extra"]["quoteId"] = "forged-unknown-quote"
+        _, forged_sig, fw_hdr, _ = client.sign_payment_for_requirement(forged_req, q["resource"], url=url, seq=2)
+        settle_body = json.dumps({
+            "paymentHeader": forged_sig,
+            "warrantyHeader": fw_hdr,
+            "paymentRequirements": forged_req,
+            "url": url,
+            "method": "POST",
+        }).encode()
+        st_sb, h_sb, _ = srv.handle_request(method="POST", url="http://127.0.0.1:9999/settle", headers={}, body=settle_body)
+        assert st_sb == 402
+        assert x402.decode_x402_header(h_sb["PAYMENT-RESPONSE"])["errorReason"] == "quote_amount_mismatch"
+        assert srv.settled_count == 0
+
+        # POST /settle with fabricated quoteId matching route price still rejected (not in self._quotes).
+        forged_req_same = json.loads(json.dumps(q["accepts"][0]))
+        forged_req_same["extra"]["quoteId"] = "forged-unknown-quote-same-price"
+        _, forged_sig2, fw_hdr2, _ = client.sign_payment_for_requirement(forged_req_same, q["resource"], url=url, seq=2)
+        settle_body2 = json.dumps({
+            "paymentHeader": forged_sig2,
+            "warrantyHeader": fw_hdr2,
+            "paymentRequirements": forged_req_same,
+            "url": url,
+            "method": "POST",
+        }).encode()
+        st_sb2, h_sb2, _ = srv.handle_request(method="POST", url="http://127.0.0.1:9999/settle", headers={}, body=settle_body2)
+        assert st_sb2 == 402
+        assert x402.decode_x402_header(h_sb2["PAYMENT-RESPONSE"])["errorReason"] == "quote_not_found"
+        assert srv.settled_count == 0
+
+        # Shared watchtower identical-seq replay rejected on restarted server instance.
+        _, good_sig, gw_hdr, _ = client.sign_payment_for_requirement(q["accepts"][0], q["resource"], url=url, seq=3)
+        st_ok, _, _ = srv.handle_request(method="POST", url=url, headers={"PAYMENT-SIGNATURE": good_sig, "X-Valun-Warranty": gw_hdr})
+        assert st_ok == 200
+        srv2 = x402.X402NettedServer(
+            pay_to="merch-seal",
+            vault_id=srv.vault_id,
+            quorum_pk=srv.quorum_pk,
+            claimant_pk=srv.claimant_pk,
+            clearing_book=book,
+            ap2_issuer_keys=srv.ap2_issuer_keys,
+            clock_fn=srv._clock_fn,
+            current_height=BASE_HEIGHT,
+            vault_maturity=MATURITY,
+        )
+        srv2.add_route("/paid", lambda m, u, h, b: (200, {}, b'{"ok":true}'), price=500_000, methods=("POST",))
+        _, h2q, _ = srv2.handle_request(method="POST", url=url, headers={})
+        q2 = x402.decode_x402_header(h2q["PAYMENT-REQUIRED"])
+        _, rep_sig, rw_hdr, _ = client.sign_payment_for_requirement(q2["accepts"][0], q2["resource"], url=url, seq=3)
+        st_rep, h_rep, _ = srv2.handle_request(method="POST", url=url, headers={"PAYMENT-SIGNATURE": rep_sig, "X-Valun-Warranty": rw_hdr})
+        assert st_rep == 402
+        assert x402.decode_x402_header(h_rep["PAYMENT-RESPONSE"])["errorReason"] == "nonce_replay"
+
+        # Oversized Content-Length rejected with 413 in WSGI and native HTTP handler.
+        wsgi_app = srv.wsgi_middleware()
+        cap_wsgi: dict = {}
+        env_big = {
+            "REQUEST_METHOD": "POST",
+            "wsgi.url_scheme": "http",
+            "HTTP_HOST": "127.0.0.1:9999",
+            "PATH_INFO": "/settle",
+            "QUERY_STRING": "",
+            "CONTENT_LENGTH": str(x402.MAX_BODY_BYTES + 1),
+            "wsgi.input": io.BytesIO(b""),
+        }
+        wsgi_app(env_big, lambda sl, rh: cap_wsgi.update(status=int(sl.split()[0]), headers={k.lower(): v for k, v in rh}))
+        assert cap_wsgi["status"] == 413
+        assert x402.decode_x402_header(cap_wsgi["headers"]["payment-response"])["errorReason"] == "payload_too_large"
+
+        with srv.serve_http() as (httpd, _):
+            port = httpd.server_address[1]
+            with socket.create_connection(("127.0.0.1", port), timeout=5.0) as sock:
+                sock.sendall(
+                    f"POST /settle HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {x402.MAX_BODY_BYTES + 1}\r\nConnection: close\r\n\r\n".encode("ascii")
+                )
+                raw_resp = b""
+                while True:
+                    chunk = sock.recv(4096)
+                    if not chunk:
+                        break
+                    raw_resp += chunk
+            assert raw_resp.startswith(b"HTTP/1.1 413 ")
+
+
+def test_m02_http_201_settlement_recorded_in_client_receipts() -> None:
+    quorum, srv, client, _, _, _, _, _, _ = _make_basic_x402_pair(b"m02-test")
+    with quorum:
+        srv.add_route("/create", lambda m, u, h, b: (201, {}, b'{"created":true}'), price=500_000)
+        with srv.serve_http() as (_, base):
+            resp = client.request(f"{base}/create", method="POST", body=b"{}")
+            assert resp.status == 201
+            assert resp.payment_response is not None and resp.payment_response["success"] is True
+            assert srv.settled_count == 1
+            assert len(client.receipts) == 1
+
+
+def test_v120_08_and_codex_l03_l04_l05_l06() -> None:
+    # L-03: Exact integer early-flush check (no float rounding trigger below 50%).
+    book_int = x402.MultilateralNettingBook(asset="BTC-SAT")
+    used = 45_000_000_000_000_000
+    cap = 90_000_000_000_000_001
+    assert book_int.should_flush_epoch(elapsed_sec=0, surety_utilized=used, surety_cap=cap) is False
+    assert book_int.should_flush_epoch(elapsed_sec=0, surety_utilized=used + 1, surety_cap=cap) is True
+
+    # L-04: IPv6 URL normalization preserves brackets and is idempotent.
+    u = x402.normalize_request_url("http://[::1]:8080/pay?q=a")
+    assert u == "http://[::1]:8080/pay?q=a"
+    assert x402.normalize_request_url(u) == u
+    assert x402.normalize_request_url("http://[::1]:80/pay") == "http://[::1]/pay"
+
+    # V120-08: Active netting epoch (30s), L1 checkpoint (120s), and 50% surety flush hooks in record_obligation & settle.
+    clk = _FakeClock(BASE_TS)
+    signals: list[dict] = []
+    book = x402.MultilateralNettingBook(
+        asset="BTC-SAT",
+        clock_fn=clk,
+        surety_cap=1_000,
+        on_flush_signal=signals.append,
+    )
+    book.record_obligation(debtor="a", creditor="b", amount=400, voucher_id="v1")
+    assert book.epoch_flush_due is False and book.l1_checkpoint_due is False and signals == []
+    book.record_obligation(debtor="b", creditor="c", amount=100, voucher_id="v2")  # 500/1000 == 50%
+    assert book.epoch_flush_due is True
+    assert "early_flush_surety_utilization" in signals[-1]["reasons"]
+    book.clear_batch()
+    assert book.epoch_flush_due is False
+
+    clk.advance(120)
+    book.record_obligation(debtor="a", creditor="b", amount=10, voucher_id="v3")
+    assert book.epoch_flush_due is True and book.l1_checkpoint_due is True
+    assert "netting_epoch_elapsed" in signals[-1]["reasons"]
+    assert "l1_checkpoint_due" in signals[-1]["reasons"]
+    book.mark_l1_checkpoint_anchored()
+    assert book.l1_checkpoint_due is False
+
+    # L-05: PATCH route works via native HTTP adapter (402 -> 200, not 501).
+    # L-06: WSGI middleware preserves downstream iterable .close() callback.
+    quorum, srv, client, _, _, _, _, _, _ = _make_basic_x402_pair(b"l05-l06", clock=clk)
+    with quorum:
+        srv.add_route("/patch-me", lambda m, u, h, b: (200, {}, b'{"patched":true}'), price=500_000, methods=("PATCH",))
+        with srv.serve_http() as (_, base):
+            st_p, _, _ = _raw_http(f"{base}/patch-me", method="PATCH", body=b"{}")
+            assert st_p == 402
+            resp_p = client.request(f"{base}/patch-me", method="PATCH", body=b"{}")
+            assert resp_p.status == 200 and resp_p.json() == {"patched": True}
+
+        closed = {"flag": False}
+
+        class _ClosableBody:
+            def __iter__(self):
+                yield b"ok"
+
+            def close(self):
+                closed["flag"] = True
+
+        def _downstream(environ, start_response):
+            start_response("200 OK", [("Content-Type", "text/plain")])
+            return _ClosableBody()
+
+        wsgi_app = srv.wsgi_middleware(_downstream)
+        res_iter = wsgi_app(
+            {"REQUEST_METHOD": "GET", "wsgi.url_scheme": "http", "HTTP_HOST": "127.0.0.1:9999", "PATH_INFO": "/free"},
+            lambda sl, rh: None,
+        )
+        assert hasattr(res_iter, "close")
+        assert b"".join(res_iter) == b"ok"
+        res_iter.close()
+        assert closed["flag"] is True
