@@ -901,6 +901,8 @@ def run_swarm_demo(*, ergo_jar: Path | None = None, quiet: bool = False) -> dict
                             default_mandate_id16=bridged.mandate_id16,
                             default_ap2_mandate=sd_jwt,
                             max_auto_pay_amount=5_000,
+                            expected_lattice_scale=scale,
+                            expected_asset="BTC-SAT",
                         )
                         _, payee_url = servers[payee_nm]
                         xresp = xc.request(f"{payee_url}{route_path}", method="POST")
