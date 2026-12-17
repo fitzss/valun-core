@@ -2449,6 +2449,261 @@ def _cmd_connect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_passport(args: argparse.Namespace) -> int:
+    from .passport import (
+        OwnerPolicy,
+        PassportStateStore,
+        apply_owner_policy,
+        create_passport,
+        export_passport_file,
+        import_passport_file,
+        load_or_create_owner_key,
+        load_or_create_seal_key,
+        load_owner_key,
+        load_seal_key,
+    )
+
+    if args.passport_cmd == "init":
+        out_path = pathlib.Path(args.out)
+        owner_key_path = pathlib.Path(args.owner_key) if args.owner_key else pathlib.Path(f"{out_path}.owner.key")
+        seal_key_path = pathlib.Path(args.seal_key) if args.seal_key else pathlib.Path(f"{out_path}.seal.key")
+        owner_kp, owner_created = load_or_create_owner_key(owner_key_path)
+        seal_kp, seal_created = load_or_create_seal_key(seal_key_path)
+        passport = create_passport(owner_kp, unit=args.unit)
+        raw = export_passport_file(passport, out_path, seal_kp)
+        if args.state_db:
+            with PassportStateStore(args.state_db) as store:
+                store.mount_passport(passport)
+        res = {
+            "ok": True,
+            "passport_path": str(out_path.resolve()),
+            "envelope_bytes": len(raw),
+            "envelope_magic": raw[:8].decode("ascii"),
+            "owner_key_path": str(owner_key_path.resolve()),
+            "owner_key_created": owner_created,
+            "seal_key_path": str(seal_key_path.resolve()),
+            "seal_key_created": seal_created,
+            "passport": passport.to_public_summary(),
+        }
+        if args.json:
+            print(json.dumps(res, indent=2, sort_keys=True))
+        else:
+            s = res["passport"]
+            print(
+                f"Initialized VALUNPQ1 passport {s['passport_id'][:16]}... "
+                f"(unit={s['unit']}, root_cap={s['root_cap']} [fail-closed $0 default], {len(raw)} B)"
+            )
+            print(f"  Passport  : {out_path}")
+            print(f"  Owner key : {owner_key_path} (keep offline; never loaded by valun-proxy)")
+            print(f"  Seal key  : {seal_key_path}")
+        return 0
+
+    if args.passport_cmd == "inspect":
+        seal_kp = load_seal_key(args.seal_key)
+        passport = import_passport_file(args.passport, seal_kp)
+        summary = passport.to_public_summary()
+        if args.json:
+            print(json.dumps(summary, indent=2, sort_keys=True))
+        else:
+            print(
+                f"Passport {summary['passport_id'][:16]}... status={summary['status']} "
+                f"policy_seq={summary['policy_seq']} state_seq={summary['state_seq']}"
+            )
+            print(
+                f"  Cap ({summary['unit']}): root={summary['root_cap']} per_tx={summary['per_tx_cap']} "
+                f"daily={summary['daily_cap']} spent={summary['total_spent']} "
+                f"reserved={summary['reserved']} remaining={summary['remaining']}"
+            )
+            print(f"  Domains : {summary['allowed_domains'] or ['<none>']}")
+            print(f"  Schemes : {summary['allowed_schemes']}")
+            print(f"  Warrants: {summary['active_warrants_count']} active | Notes: {summary['notes_count']}")
+            print(f"  Credit  : {summary['credit_tier'] or '<none>'}")
+        return 0
+
+    if args.passport_cmd == "set-cap":
+        seal_kp = load_seal_key(args.seal_key)
+        owner_kp = load_owner_key(args.owner_key)
+        passport = import_passport_file(args.passport, seal_kp)
+        cur = passport.policy
+        new_root = cur.root_cap if args.root_cap is None else int(args.root_cap)
+        if args.per_tx_cap is not None:
+            new_ptx = int(args.per_tx_cap)
+        elif args.root_cap is not None:
+            new_ptx = new_root
+        else:
+            new_ptx = min(cur.per_tx_cap, new_root)
+        if args.daily_cap is not None:
+            new_daily = int(args.daily_cap)
+        elif args.root_cap is not None:
+            new_daily = new_root
+        else:
+            new_daily = min(cur.daily_cap, new_root)
+        new_domains = tuple(args.domain) if args.domain is not None else cur.allowed_domains
+        new_schemes = tuple(args.scheme) if args.scheme is not None else cur.allowed_schemes
+        if args.kill_switch is None:
+            new_ks = cur.kill_switch
+        else:
+            new_ks = args.kill_switch == "true"
+        new_mdepth = cur.max_delegation_depth if args.max_depth is None else int(args.max_depth)
+        now_ts = int(time.time())
+        new_exp = cur.expires_at if args.expires_in is None else (now_ts + int(args.expires_in))
+        new_policy = OwnerPolicy.sign_new(
+            owner_kp,
+            passport_id=passport.passport_id,
+            root_agent_pubkey=passport.root_agent_pubkey,
+            policy_seq=cur.policy_seq + 1,
+            unit=cur.unit,
+            root_cap=new_root,
+            per_tx_cap=new_ptx,
+            daily_cap=new_daily,
+            daily_window_sec=cur.daily_window_sec,
+            allowed_domains=new_domains,
+            allowed_schemes=new_schemes,
+            kill_switch=new_ks,
+            max_delegation_depth=new_mdepth,
+            issued_at=now_ts,
+            expires_at=new_exp,
+        )
+        apply_owner_policy(passport, new_policy, now=now_ts)
+        if args.state_db:
+            with PassportStateStore(args.state_db) as store:
+                store.mount_passport(passport, now=now_ts)
+        raw = export_passport_file(passport, args.passport, seal_kp)
+        summary = passport.to_public_summary()
+        if args.json:
+            print(json.dumps({"ok": True, "envelope_bytes": len(raw), "passport": summary}, indent=2, sort_keys=True))
+        else:
+            print(
+                f"Updated passport {summary['passport_id'][:16]}... -> policy_seq={summary['policy_seq']} "
+                f"root_cap={summary['root_cap']} per_tx={summary['per_tx_cap']} daily={summary['daily_cap']} "
+                f"kill_switch={summary['kill_switch']} ({len(raw)} B)"
+            )
+        return 0
+
+    raise ValueError(f"unknown passport subcommand: {args.passport_cmd}")
+
+
+def _cmd_delegate(args: argparse.Namespace) -> int:
+    from .delegation import SubWarrantRecord, mint_subwarrant
+    from .passport import load_owner_key, load_seal_key, write_bytes_atomic
+    from .runtime_proxy import PassportRuntime
+
+    seal_kp = load_seal_key(args.seal_key)
+    with PassportRuntime.open_sealed(args.passport, seal_kp, args.state_db) as runtime:
+        if args.delegate_cmd == "mint":
+            req_id = f"cli-mint-{int(time.time() * 1000)}"
+            if args.parent_warrant_id:
+                if not args.parent_key:
+                    raise ValueError("--parent-key is required when minting a child of --parent-warrant-id")
+                parent_kp = load_owner_key(args.parent_key)
+                parent_rec_raw = next(
+                    (
+                        w
+                        for w in runtime._passport.state.warrants
+                        if w.get("warrant", {}).get("warrant_id") == args.parent_warrant_id
+                    ),
+                    None,
+                )
+                if parent_rec_raw is None:
+                    raise ValueError(f"unknown parent_warrant_id {args.parent_warrant_id}")
+                parent_rec = SubWarrantRecord.from_dict(parent_rec_raw, verify_sig=False)
+                child = mint_subwarrant(
+                    issuer_signer=parent_kp,
+                    policy=runtime._passport.policy,
+                    delegate_pubkey=args.delegate_pubkey,
+                    cap=int(args.cap),
+                    ttl_sec=int(args.ttl),
+                    domains=list(args.domain),
+                    schemes=list(args.scheme) if args.scheme else None,
+                    parent=parent_rec.warrant,
+                    parent_remaining=parent_rec.remaining,
+                    max_depth=args.max_depth,
+                    domain_id=int(args.domain_id),
+                )
+                res = runtime.call_tool(
+                    "valun_delegate_budget",
+                    {"op": "mint", "request_id": req_id, "signed_warrant": child.to_dict()},
+                )
+            else:
+                call_args: dict[str, Any] = {
+                    "op": "mint",
+                    "request_id": req_id,
+                    "delegate_pubkey": args.delegate_pubkey,
+                    "cap": str(int(args.cap)),
+                    "ttl_sec": int(args.ttl),
+                    "domains": list(args.domain),
+                    "domain_id": int(args.domain_id),
+                }
+                if args.scheme:
+                    call_args["schemes"] = list(args.scheme)
+                if args.max_depth is not None:
+                    call_args["max_depth"] = int(args.max_depth)
+                res = runtime.call_tool("valun_delegate_budget", call_args)
+            runtime.export_sealed(args.passport)
+            if args.out:
+                write_bytes_atomic(args.out, (json.dumps(res["warrant"], indent=2, sort_keys=True) + "\n").encode("utf-8"))
+            if args.json:
+                print(json.dumps(res, indent=2, sort_keys=True))
+            else:
+                w = res["warrant"]
+                print(
+                    f"Minted sub-warrant {w['warrant_id'][:16]}... depth={w['depth']} "
+                    f"cap={w['cap']} {w['unit']} domains={w['domains']} expires_at={w['expires_at']}"
+                )
+            return 0
+
+        if args.delegate_cmd == "revoke":
+            req_id = f"cli-revoke-{int(time.time() * 1000)}"
+            res = runtime.call_tool(
+                "valun_delegate_budget",
+                {
+                    "op": "revoke",
+                    "request_id": req_id,
+                    "warrant_id": args.warrant_id,
+                    "reason": args.reason,
+                },
+            )
+            runtime.export_sealed(args.passport)
+            if args.json:
+                print(json.dumps(res, indent=2, sort_keys=True))
+            else:
+                print(
+                    f"Revoked sub-warrant {res['warrant_id'][:16]}... "
+                    f"cascaded={len(res['revoked_ids'])} reclaimed_to_root={res['reclaimed_to_root']}"
+                )
+            return 0
+
+    raise ValueError(f"unknown delegate subcommand: {args.delegate_cmd}")
+
+
+def _cmd_proxy(args: argparse.Namespace) -> int:
+    from .runtime_proxy import main as proxy_main
+
+    if args.proxy_cmd == "start":
+        forwarded = [
+            "--passport",
+            args.passport,
+            "--seal-key",
+            args.seal_key,
+            "--state-db",
+            args.state_db,
+            "--transport",
+            args.transport,
+            "--host",
+            args.host,
+            "--port",
+            str(args.port),
+        ]
+        if args.save_on_exit:
+            forwarded.append("--save-on-exit")
+        if args.export_path:
+            forwarded.extend(["--export-path", args.export_path])
+        if args.duration_sec is not None:
+            forwarded.extend(["--duration-sec", str(args.duration_sec)])
+        return int(proxy_main(forwarded) or 0)
+    raise ValueError(f"unknown proxy subcommand: {args.proxy_cmd}")
+
+
 def main(argv: list[str] | None = None) -> int:
     for _stream in (sys.stdout, sys.stderr):
         if hasattr(_stream, "reconfigure"):
@@ -2723,6 +2978,81 @@ def main(argv: list[str] | None = None) -> int:
 
     p_mcp = sub.add_parser("mcp", help="Run canonical 6-tool valun-bank/1 local stdio MCP server")
     p_mcp.add_argument("mcp_args", nargs=argparse.REMAINDER)
+
+    p_pass = sub.add_parser("passport", help="Manage VALUNPQ1-sealed portable .valun economic passports")
+    pass_sub = p_pass.add_subparsers(dest="passport_cmd", required=True)
+    p_pi = pass_sub.add_parser("init", help="Create a new $0 fail-closed .valun passport (VALUNPQ1)")
+    p_pi.add_argument("--out", required=True, help="Output .valun passport path")
+    p_pi.add_argument("--owner-key", default=None, help="Owner secp256k1 secret key file (default <out>.owner.key)")
+    p_pi.add_argument("--seal-key", default=None, help="PQ hybrid seal key file (default <out>.seal.key)")
+    p_pi.add_argument("--unit", choices=["USD_CENTS", "SATS", "ATOMIC"], default="USD_CENTS", help="Atomic cap unit")
+    p_pi.add_argument("--state-db", default=None, help="Optional SQLite WAL state DB to initialize anti-rollback HWM")
+    p_pi.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_pi.set_defaults(func=_cmd_passport)
+
+    p_pin = pass_sub.add_parser("inspect", help="Unseal and inspect non-secret metadata of a .valun passport")
+    p_pin.add_argument("--passport", required=True, help="Path to .valun passport file")
+    p_pin.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file")
+    p_pin.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_pin.set_defaults(func=_cmd_passport)
+
+    p_psc = pass_sub.add_parser("set-cap", help="Sign and install a higher-seq owner policy onto a .valun passport")
+    p_psc.add_argument("--passport", required=True, help="Path to .valun passport file")
+    p_psc.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file")
+    p_psc.add_argument("--owner-key", required=True, help="Path to offline owner secp256k1 secret key file")
+    p_psc.add_argument("--root-cap", type=int, default=None, help="New root spend cap in passport units")
+    p_psc.add_argument("--per-tx-cap", type=int, default=None, help="New per-transaction ceiling (<= root-cap)")
+    p_psc.add_argument("--daily-cap", type=int, default=None, help="New daily window ceiling (<= root-cap)")
+    p_psc.add_argument("--domain", action="append", default=None, help="Allowlisted FQDN (repeatable)")
+    p_psc.add_argument("--scheme", action="append", default=None, help="Allowlisted scheme (repeatable)")
+    p_psc.add_argument("--kill-switch", choices=["true", "false"], default=None, help="Enable or clear kill switch")
+    p_psc.add_argument("--max-depth", type=int, default=None, help="Max recursive delegation depth (0..8)")
+    p_psc.add_argument("--expires-in", type=int, default=None, help="Policy expiry offset in seconds from now")
+    p_psc.add_argument("--state-db", default=None, help="Optional SQLite WAL state DB to update atomically")
+    p_psc.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_psc.set_defaults(func=_cmd_passport)
+
+    p_del = sub.add_parser("delegate", help="Mint or revoke recursive valun-subwarrant/1 sub-agent budgets")
+    del_sub = p_del.add_subparsers(dest="delegate_cmd", required=True)
+    p_dm = del_sub.add_parser("mint", help="Mint a narrowed recursive sub-warrant")
+    p_dm.add_argument("--passport", required=True, help="Path to .valun passport file")
+    p_dm.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file")
+    p_dm.add_argument("--state-db", required=True, help="Path to SQLite WAL state DB")
+    p_dm.add_argument("--delegate-pubkey", required=True, help="66-hex compressed secp256k1 sub-agent pubkey")
+    p_dm.add_argument("--cap", type=int, required=True, help="Sub-warrant spend cap (<= parent remaining)")
+    p_dm.add_argument("--ttl", type=int, required=True, help="Sub-warrant TTL in seconds")
+    p_dm.add_argument("--domain", action="append", required=True, help="Allowlisted FQDN subset (repeatable)")
+    p_dm.add_argument("--scheme", action="append", default=None, help="Allowlisted scheme subset (repeatable)")
+    p_dm.add_argument("--parent-warrant-id", default=None, help="Optional 64-hex parent warrant ID for depth >= 2")
+    p_dm.add_argument("--parent-key", default=None, help="Parent delegate secret key file (for depth >= 2)")
+    p_dm.add_argument("--max-depth", type=int, default=None, help="Optional narrowed max delegation depth")
+    p_dm.add_argument("--domain-id", type=int, choices=[1, 2, 3], default=1, help="NonceJournal fault domain (1..3)")
+    p_dm.add_argument("--out", default=None, help="Optional output JSON file for signed sub-warrant")
+    p_dm.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_dm.set_defaults(func=_cmd_delegate)
+
+    p_dr = del_sub.add_parser("revoke", help="Revoke a sub-warrant (cascading) and reclaim unused budget")
+    p_dr.add_argument("--passport", required=True, help="Path to .valun passport file")
+    p_dr.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file")
+    p_dr.add_argument("--state-db", required=True, help="Path to SQLite WAL state DB")
+    p_dr.add_argument("--warrant-id", required=True, help="64-hex sub-warrant ID to revoke")
+    p_dr.add_argument("--reason", default="revoked", help="Optional revocation reason")
+    p_dr.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_dr.set_defaults(func=_cmd_delegate)
+
+    p_prx = sub.add_parser("proxy", help="Run out-of-process valun-proxy firewall & 5-tool MCP daemon")
+    prx_sub = p_prx.add_subparsers(dest="proxy_cmd", required=True)
+    p_prx_s = prx_sub.add_parser("start", help="Start valun-proxy HTTP/JSON-RPC or stdio MCP daemon")
+    p_prx_s.add_argument("--passport", required=True, help="Path to .valun passport file")
+    p_prx_s.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file")
+    p_prx_s.add_argument("--state-db", required=True, help="Path to SQLite WAL state DB")
+    p_prx_s.add_argument("--transport", choices=["http", "stdio"], default="http", help="Transport (default http)")
+    p_prx_s.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default 127.0.0.1)")
+    p_prx_s.add_argument("--port", type=int, default=0, help="Bind port (0 = ephemeral)")
+    p_prx_s.add_argument("--save-on-exit", action="store_true", help="Re-seal updated .valun passport on clean exit")
+    p_prx_s.add_argument("--export-path", default=None, help="Optional export .valun path on clean exit")
+    p_prx_s.add_argument("--duration-sec", type=float, default=None, help="Optional auto-stop duration in seconds")
+    p_prx_s.set_defaults(func=_cmd_proxy)
 
     p_vtee = sub.add_parser("verify-tee", help="Verify Intel TDX Confidential Space hardware attestation for a live peer")
     p_vtee.add_argument("verify_tee_args", nargs=argparse.REMAINDER)
