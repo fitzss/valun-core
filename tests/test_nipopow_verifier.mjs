@@ -419,12 +419,13 @@ test("N3. Zero-RPC verifyRemoteEnclave integrates nipopowBundle with ZERO fetch(
     );
     assert.equal(fetchedUrls.length, 0, "Synthetic bundle rejected locally with zero network calls");
 
-    // 1. Positive Zero-RPC end-to-end verification (with explicit allowSyntheticNipopow: true for offline fixture)
+    // 1. Positive Zero-RPC end-to-end verification (with explicit allowSyntheticNipopow & requirePqBinding opt-out for legacy v2 offline fixture)
     const res = await verifyRemoteEnclave("https://enclave.valun.tech", {
       expectedDigest: EXPECTED_DIGEST,
       expectedPubkey: bankHotPk,
       expectedVaultNftId: vaultNft,
       requireL1Anchor: true,
+      requirePqBinding: false,
       nipopowBundle: bundleWithoutReceipt,
       nipopowPolicy: pinnedPolicy,
       allowSyntheticNipopow: true,
@@ -445,7 +446,6 @@ test("N3. Zero-RPC verifyRemoteEnclave integrates nipopowBundle with ZERO fetch(
     // Only the enclave attestation & card endpoints were called — ZERO Ergo RPC calls!
     assert.equal(fetchedUrls.length, 2);
     assert.ok(fetchedUrls[0].startsWith("https://enclave.valun.tech/bank/attestation?nonce="));
-    assert.ok(fetchedUrls[0].includes("&bind_pq=1"));
     assert.equal(fetchedUrls[1], "https://enclave.valun.tech/valun/p2p/card.json");
 
     // 2. Enclave claiming a rolled-back R8 against valid Zero-RPC NiPoPoW bundle MUST fail closed!
@@ -456,6 +456,7 @@ test("N3. Zero-RPC verifyRemoteEnclave integrates nipopowBundle with ZERO fetch(
         expectedPubkey: bankHotPk,
         expectedVaultNftId: vaultNft,
         requireL1Anchor: true,
+        requirePqBinding: false,
         nipopowBundle: bundleWithoutReceipt,
         nipopowPolicy: pinnedPolicy,
         allowSyntheticNipopow: true,
@@ -498,6 +499,7 @@ test("N3. Zero-RPC verifyRemoteEnclave integrates nipopowBundle with ZERO fetch(
       expectedPubkey: bankHotPk,
       expectedVaultNftId: vaultNft,
       requireL1Anchor: true,
+      requirePqBinding: false,
       nipopowBundle: bundleWithoutReceipt,
       nipopowPolicy: { ...pinnedPolicy, min_confirmations: 2 },
       allowSyntheticNipopow: true,
@@ -932,6 +934,49 @@ test("N6. V110-WB-MED-02 browser verifyRemoteEnclave enforces bind_pq=1, PeerCar
       }),
       (err) => err instanceof AttestationVerificationError && err.code === "E_CARD_SIGNATURE",
     );
+
+    // 5. V110-FINAL-MED-01: DEFAULT options reject simultaneous proxy strip of &bind_pq=1 (v2 response)
+    //    AND minimal unsigned {"bank_pubkey": bankPk} card -> E_PQ_DOWNGRADE
+    attMode = "v2";
+    cardPayload = { bank_pubkey: bankPk };
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST,
+        expectedPubkey: bankPk,
+        jwks,
+        nowTs: NOW_TS,
+        verifySchnorr: strictVerifySchnorr,
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_PQ_DOWNGRADE",
+    );
+
+    // 6. V110-FINAL-MED-01: DEFAULT options reject v3 response paired with minimal unsigned {"bank_pubkey": bankPk} -> E_CARD_SIGNATURE
+    attMode = "v3";
+    cardPayload = { bank_pubkey: bankPk };
+    await assert.rejects(
+      verifyRemoteEnclave("https://enclave.valun.tech", {
+        expectedDigest: EXPECTED_DIGEST,
+        expectedPubkey: bankPk,
+        jwks,
+        nowTs: NOW_TS,
+        verifySchnorr: strictVerifySchnorr,
+      }),
+      (err) => err instanceof AttestationVerificationError && err.code === "E_CARD_SIGNATURE",
+    );
+
+    // 7. Explicit requirePqBinding: false permits legacy v2 + minimal card
+    attMode = "v2";
+    cardPayload = { bank_pubkey: bankPk };
+    const legacyRes = await verifyRemoteEnclave("https://enclave.valun.tech", {
+      expectedDigest: EXPECTED_DIGEST,
+      expectedPubkey: bankPk,
+      requirePqBinding: false,
+      jwks,
+      nowTs: NOW_TS,
+      verifySchnorr: strictVerifySchnorr,
+    });
+    assert.equal(legacyRes.ok, true);
+    assert.equal(legacyRes.pq_hybrid_pubkey_sha256, null);
   } finally {
     globalThis.fetch = origFetch;
   }

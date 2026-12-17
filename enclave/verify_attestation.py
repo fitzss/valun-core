@@ -1046,7 +1046,7 @@ def verify_remote_enclave(
     verify_pki_if_present: bool = True,
     require_ephemeral: bool = True,
     pq_hybrid_pubkey: bytes | str | None = None,
-    require_pq_binding: bool | None = None,
+    require_pq_binding: bool = True,
 ) -> AttestationVerificationResult:
     _check_url(base_url, https_only=False)
     if "?" in base_url or "#" in base_url:
@@ -1088,13 +1088,18 @@ def verify_remote_enclave(
         if not isinstance(state_receipt, dict):
             raise AttestationVerificationError("E_STATE_SIG", "signed state_receipt required (anti-downgrade)")
 
-    pq_required = (require_pq_binding is True) or (pq_hybrid_pubkey is not None) or (card_pq_key is not None)
+    pq_required = send_bind_pq or (card_pq_key is not None)
     if pq_required:
         ev_pq = evidence.get("pq_hybrid_pubkey_hex")
         if evidence.get("schema") != "valun-tee-attestation/3" or not isinstance(ev_pq, str) or not ev_pq:
             raise AttestationVerificationError(
                 "E_PQ_DOWNGRADE",
                 "enclave downgraded below valun-tee-attestation/3 while PQ binding is required",
+            )
+        if cross_check_card and not card_sig_verified:
+            raise AttestationVerificationError(
+                "E_CARD_SIGNATURE",
+                "signed PeerCard required when cross_check_card and PQ binding are enabled",
             )
 
     evidence_pq_hex: str | None = None
@@ -1208,7 +1213,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expected-pubkey")
     parser.add_argument("--expected-vault-nft-id", default=None, help="expected 64-hex Ergo L1 V17 vault singleton NFT ID for anti-rollback cross-check")
     parser.add_argument("--require-l1-anchor", action="store_true", help="fail closed unless enclave attests a verified Ergo L1 boot anchor (state_receipt/2)")
-    parser.add_argument("--require-pq-binding", action="store_true", help="fail closed unless enclave attests valun-tee-attestation/3 bound to pq_hybrid_pubkey")
+    parser.add_argument("--require-pq-binding", action="store_true", help="fail closed unless enclave attests valun-tee-attestation/3 bound to pq_hybrid_pubkey (default)")
+    parser.add_argument("--allow-legacy-no-pq", action="store_true", help="explicitly opt out of valun-tee-attestation/3 PQ binding for legacy v1.0 peers")
     parser.add_argument("--audience", default=None)
     parser.add_argument("--token-type", choices=("auto", "oidc", "pki"), default="auto")
     parser.add_argument("--skip-card-check", action="store_true")
@@ -1262,7 +1268,7 @@ def main(argv: list[str] | None = None) -> int:
                 expected_pubkey=args.expected_pubkey,
                 expected_vault_nft_id=args.expected_vault_nft_id,
                 require_l1_anchor=bool(args.require_l1_anchor),
-                require_pq_binding=True if args.require_pq_binding else None,
+                require_pq_binding=bool(args.require_pq_binding) or (not args.allow_legacy_no_pq),
                 expected_audience=audience,
                 cross_check_card=not args.skip_card_check,
                 cross_check_health=not args.skip_health_check,

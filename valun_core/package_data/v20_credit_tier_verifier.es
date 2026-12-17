@@ -9,6 +9,8 @@
   val in0 = INPUTS(0)
   val idx = if (in0.id == SELF.id) 0 else 1
   val out = OUTPUTS(idx)
+  val ob = out.bytesWithoutRef
+  val os = ob.size
   val out0 = OUTPUTS(0)
   val tok = SELF.tokens
   val outTree = out.R4[AvlTree].get
@@ -19,8 +21,8 @@
   val base = INPUTS(idx).id == SELF.id && pinOk &&
     tok.size == 1 && tok(0)._2 == 1L &&
     out.propositionBytes == SELF.propositionBytes && out.value >= SELF.value &&
-    out.tokens == tok && out.R6[GroupElement].isDefined && out.bytes.size <= 1000 &&
-    out.bytes.slice(out.bytes.size - 66, out.bytes.size - 33) == hot.getEncoded
+    out.tokens == tok && out.R6[GroupElement].get == hot && os <= 956 &&
+    ob.slice(os - 33, os) == hot.getEncoded
   if (base) {
     val outCfg = out.R5[Coll[Int]].get
     val c2 = cfg(2)

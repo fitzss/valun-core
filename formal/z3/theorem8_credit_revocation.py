@@ -26,12 +26,18 @@ signed `Long` / `Int` consensus bounds for `Sidecar Slot 4` (`v20_credit_tier_ve
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
+import sys
 import time
 from typing import Any
 
 import z3 as z
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 SECP256K1_N: int = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
 INT32_MAX: int = (1 << 31) - 1
@@ -40,12 +46,155 @@ INT64_MIN: int = -(1 << 63)
 
 AXES = ("g", "rev", "tier", "cnt", "bmp", "exp")
 
+_FORBIDDEN_SYNTHETIC_AXIOM_TOKENS: tuple[str, ...] = (
+    "agm" + "_binding_eqs",
+    "synthetic" + "_p1_axiom",
+    "p1" + "_subspace",
+    "p1" + "_axiom",
+    "force" + "_p1",
+    "strip" + "_generator_axiom",
+    "assert" + "_p1_in_span",
+)
+
+
+def _load_compiled_slot4_box_metrics() -> tuple[int, int]:
+    """Derive compiled `v20_credit_tier_verifier.es` (tree_bytes, worst_case_box_bytes) from manifest."""
+    from valun_core.ergo_tx import worst_case_covenant_box_bytes
+
+    manifest_path = REPO_ROOT / "contracts" / "COMPILED_MANIFEST.json"
+    if not manifest_path.is_file():
+        manifest_path = REPO_ROOT / "valun_core" / "package_data" / "COMPILED_MANIFEST.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    entry = manifest["contracts"]["v20_credit_tier_verifier.es"]
+    tree_bytes = int(entry["ergo_tree_bytes"])
+    worst_box_bytes = int(worst_case_covenant_box_bytes("v20_credit_tier_verifier.es", entry["ergo_tree_hex"]))
+    assert len(bytes.fromhex(entry["ergo_tree_hex"])) == tree_bytes
+    assert worst_box_bytes <= 1000, f"Slot 4 worst-case box {worst_box_bytes} B exceeds 1,000 B ceiling"
+    return tree_bytes, worst_box_bytes
+
+
+def _audit_ast_source(source_path: Path) -> list[dict[str, Any]]:
+    """Inspect theorem8 Python AST (excluding this audit function itself) for synthetic p1/AGM axiom names."""
+    tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
+    skipped_defs = {
+        "_audit_ast_source",
+        "_audit_runtime_z3_p1_assertions",
+    }
+    hits: list[dict[str, Any]] = []
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, ast.FunctionDef) and node.name in skipped_defs:
+            return
+        if isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                if isinstance(tgt, ast.Name) and tgt.id == "_FORBIDDEN_SYNTHETIC_AXIOM_TOKENS":
+                    return
+        ident: str | None = None
+        if isinstance(node, ast.Name):
+            ident = node.id
+        elif isinstance(node, ast.FunctionDef):
+            ident = node.name
+        elif isinstance(node, ast.arg):
+            ident = node.arg
+        elif isinstance(node, ast.Attribute):
+            ident = node.attr
+        if ident is not None:
+            low = ident.lower()
+            for tok in _FORBIDDEN_SYNTHETIC_AXIOM_TOKENS:
+                if tok in low:
+                    hits.append({"line": getattr(node, "lineno", 0), "identifier": ident, "matched": tok})
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    visit(tree)
+    return hits
+
+
+def _audit_runtime_z3_p1_assertions(assertions: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Audit every constructed Z3 solver assertion referencing any `*_p1_*` coordinate.
+
+    In `compiled_slot4_act0_model`, `p1` is permitted ONLY in:
+      1. Field-domain bounds `And(p1_ax >= 0, p1_ax < N)` (or each half), and
+      2. The compiled ErgoScript distinctness guard `Not(uPt == p1)`.
+    Any equality/inequality restricting `p1` to a synthetic subspace is flagged and counted.
+    """
+    p1_inspected = 0
+    hits: list[dict[str, str]] = []
+    n_val = SECP256K1_N
+
+    def collect_syms(expr: Any) -> set[str]:
+        out: set[str] = set()
+        stack = [expr]
+        seen: set[int] = set()
+        while stack:
+            cur = stack.pop()
+            cid = cur.get_id()
+            if cid in seen:
+                continue
+            seen.add(cid)
+            if z.is_const(cur) and cur.decl().kind() == z.Z3_OP_UNINTERPRETED:
+                out.add(cur.decl().name())
+            else:
+                stack.extend(cur.children())
+        return out
+
+    def is_p1_bound(expr: Any) -> bool:
+        if z.is_and(expr) and expr.num_args() == 2:
+            return is_p1_bound(expr.arg(0)) and is_p1_bound(expr.arg(1))
+        if z.is_ge(expr) or z.is_le(expr) or z.is_lt(expr) or z.is_gt(expr):
+            lhs, rhs = expr.arg(0), expr.arg(1)
+            if z.is_const(lhs) and z.is_int_value(rhs):
+                val = rhs.as_long()
+                if (z.is_ge(expr) and val == 0) or (z.is_lt(expr) and val == n_val):
+                    return True
+            if z.is_const(rhs) and z.is_int_value(lhs):
+                val = lhs.as_long()
+                if (z.is_le(expr) and val == 0) or (z.is_gt(expr) and val == n_val):
+                    return True
+        return False
+
+    def is_not_u_eq_p1(expr: Any) -> bool:
+        if not z.is_not(expr):
+            return False
+        inner = expr.arg(0)
+        clauses = list(inner.children()) if z.is_and(inner) else [inner]
+        if len(clauses) != len(AXES):
+            return False
+        for cl in clauses:
+            if not z.is_eq(cl):
+                return False
+            names = sorted(collect_syms(cl))
+            if len(names) != 2:
+                return False
+            a_n, b_n = names
+            if not (("_p1_" in a_n and "_u_" in b_n) or ("_u_" in a_n and "_p1_" in b_n)):
+                return False
+        return True
+
+    for check_id, expr in assertions:
+        syms = collect_syms(expr)
+        if not any("_p1_" in s for s in syms):
+            continue
+        p1_inspected += 1
+        if is_p1_bound(expr) or is_not_u_eq_p1(expr):
+            continue
+        hits.append({"check_id": check_id, "assertion": str(expr)[:240]})
+
+    return {
+        "total_assertions_inspected": len(assertions),
+        "p1_assertions_inspected": p1_inspected,
+        "runtime_p1_constraint_hits": len(hits),
+        "runtime_hits": hits,
+    }
+
 
 def run_theorem8(*, report_path: Path | None = None, quiet: bool = False) -> dict[str, Any]:
     """Execute all 15 non-axiomatic, vacuity-guarded Z3 checks for Theorem 8."""
     t0 = time.perf_counter()
     checks: list[dict[str, Any]] = []
     vacuity_all_sat = True
+    recorded_assertions: list[tuple[str, Any]] = []
+    slot4_tree_bytes, slot4_worst_box_bytes = _load_compiled_slot4_box_metrics()
 
     def prove_unsat(check_id: str, title: str, premises: list, bad_condition) -> None:
         nonlocal vacuity_all_sat
@@ -66,6 +215,8 @@ def run_theorem8(*, report_path: Path | None = None, quiet: bool = False) -> dic
         s = z.Solver()
         s.set(timeout=20_000)
         s.add(*premises, bad_condition)
+        for expr in ctrl.assertions():
+            recorded_assertions.append((check_id, expr))
         res = s.check()
         elapsed_ms = round((time.perf_counter() - c_t0) * 1000.0, 3)
 
@@ -529,9 +680,9 @@ def run_theorem8(*, report_path: Path | None = None, quiet: bool = False) -> dic
             slash_j >= z.BitVecVal(0, 64),
             slash_j <= z.BitVecVal(INT32_MAX, 64),
             slash_i != slash_j,
-            # Box wall & R7..R9 empty invariant (`R6` sits immediately before 33-byte `txId || vlq(idx)`):
+            # Box wall & R7..R9 empty invariant (compiled worst-case Slot 4 size loaded dynamically from COMPILED_MANIFEST.json):
             r7_bytes == 0,
-            box_size == 969 + r7_bytes,
+            box_size == slot4_worst_box_bytes + r7_bytes,
             box_size <= 1000,
         ],
         z.Or(
@@ -551,14 +702,31 @@ def run_theorem8(*, report_path: Path | None = None, quiet: bool = False) -> dic
     all_unsat = unsat_cnt == len(checks) and sat_cnt == 0 and unk_cnt == 0
     overall = "UNSAT (PROVEN)" if all_unsat else "FAILED"
 
+    ast_hits = _audit_ast_source(Path(__file__).resolve())
+    runtime_audit = _audit_runtime_z3_p1_assertions(recorded_assertions)
+    measured_count = len(ast_hits) + runtime_audit["runtime_p1_constraint_hits"]
+    assert measured_count == 0, (
+        f"Measured synthetic p1/AGM axioms != 0: ast={ast_hits}, runtime={runtime_audit['runtime_hits']}"
+    )
+    audit_report: dict[str, Any] = {
+        "method": "ast_and_z3_assertions",
+        "ast_hits_count": len(ast_hits),
+        "ast_hits": ast_hits,
+        **runtime_audit,
+        "measured_count": measured_count,
+    }
+
     report: dict[str, Any] = {
         "theorem": "T8",
         "theorem_id": "T8",
         "title": "V20 Zero-Knowledge Blind Credit Bureau, Non-Transferability & AVL+ Slash Revocation",
         "z3_version": z.get_version_string(),
         "contract": "v20_credit_tier_verifier.es",
+        "credit_verifier_tree_bytes": slot4_tree_bytes,
+        "credit_verifier_worst_case_box_bytes": slot4_worst_box_bytes,
         "secp256k1_order_hex": hex(SECP256K1_N),
-        "synthetic_p1_axioms": 0,
+        "synthetic_p1_axioms": measured_count,
+        "synthetic_p1_axiom_audit": audit_report,
         "vacuity_guards_all_sat": vacuity_all_sat,
         "overall_verdict": overall,
         "total_checks": len(checks),
@@ -598,7 +766,7 @@ def run_theorem():
             verdict=c["verdict"],
             elapsed_ms=float(c["elapsed_ms"]),
             model={"witness": c["counterexample"]} if c.get("counterexample") else None,
-            notes=f"vacuity_premises_sat={c['vacuity_premises_sat']};synthetic_axioms=0",
+            notes=f"vacuity_premises_sat={c['vacuity_premises_sat']};synthetic_axioms={raw['synthetic_p1_axioms']}",
             vm_target=False,
         )
         for c in raw["checks"]

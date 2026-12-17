@@ -51,12 +51,69 @@ if str(REPO_ROOT) not in sys.path:
 
 # Hard consensus & architectural ceilings (bytes)
 EXPECTED_COVENANT_COUNT = 35
+EXPECTED_PACKAGE_DATA_COUNT = 67
 MAX_PROPOSITION_BYTES = 4_096
 MAX_ERGOBOX_BYTES = 4_096
 MAX_VAULT_BOX_BYTES = 1_350
 MAX_SLOT4_BOX_BYTES = 1_000
 MAX_PREDICATE_BOX_BYTES = 1_000
 MAX_K8_WIRE_BYTES = 98_304
+
+EXPECTED_REQUIRED_CONTRACTS: tuple[str, ...] = (
+    "v03c_prepaid_channel.es",
+    "v03r_anti_omission_reserve.es",
+    "v09_acceptance_vault.es",
+    "v12_autonomous_bank_vault.es",
+    "v12_discount_claim.es",
+    "v13_clearing_syndicate_pool.es",
+    "v13_work_escrow_bill.es",
+    "v14_bitcoin_header_relay.es",
+    "v14_btc_settled_real_bill.es",
+    "v14b_relay_tip_bounty.es",
+    "v15_zk_dark_pool_bill.es",
+    "v15_zk_solvency_vault.es",
+    "v16_dark_pool_clearing_bank.es",
+    "v17_batchable_dark_pool_bill.es",
+    "v17_btc_spv_batch_dark_bank.es",
+    "v18_constant_shape_zeroleak_v2.es",
+    "v18_zk_cycle_netting.es",
+    "v19_demo1_backed_redemption.es",
+    "v19_demo3_customer_order.es",
+    "v19_demo3_house_guarantee.es",
+    "v20_microkernel_vault.es",
+    "v20_prorata_liquidation_pool.es",
+    "v20_mod_underwrite_quota.es",
+    "v20_mod_freeze_option.es",
+    "v20_mod_predicate_claim.es",
+    "v20_credit_tier_verifier.es",
+    "v20_dark_bill.es",
+    "v20_pair_clear.es",
+    "v100_adaptor_lock.es",
+    "pred_agent_mandate_breach.es",
+    "pred_btc_non_delivery.es",
+    "pred_unpaid_bill.es",
+    "pred_l2_equivocation.es",
+    "pred_zktls_attested_breach.es",
+    "pred_btc_l2_equivocation.es",
+)
+
+EXPECTED_PACKAGE_DATA_AUX: tuple[str, ...] = (
+    "BANK_HOT_MAINNET_OPS.json",
+    "BASIS_VS_V03R_VM_PROOF.json",
+    "btc_mainnet_977760_retarget_fixture.json",
+    "btc_mainnet_978288_fitz_taproot_spv.json",
+    "btc_mainnet_980061_spv_fixture.json",
+    "celaut_265_711_golden_vectors.json",
+    "ERGO_MAINNET_LIVE_PROOFS.json",
+    "ERGO_TESTNET_LIVE_PROOFS.json",
+    "ERGO6_CHAIN_PROOFS.json",
+    "TREASURY_PAYOUT_LOG.jsonl",
+    "V12_MAINNET_BANK_GENESIS.json",
+    "V14_V17_BTC_SPV_MAINNET_PROOFS.json",
+    "V15_MAINNET_ZK_TRANSITIONS.json",
+    "V16_MAINNET_LIFECYCLE_PROOFS.json",
+    "V17_MAINNET_BATCH_AND_KEEPER_PROOFS.json",
+)
 
 SLOT3_PREDICATES: tuple[str, ...] = (
     "pred_agent_mandate_breach.es",
@@ -356,37 +413,68 @@ def check_ast_zero_deps(runner: GateRunner) -> CheckOutcome:
 def check_covenants_and_ceilings(runner: GateRunner) -> CheckOutcome:
     t0 = time.perf_counter()
     from valun_core.ergo_tx import worst_case_covenant_box_bytes
-    from valun_core.valun_cli import verify_bundled_contracts
+    from valun_core.valun_cli import _VM_SUITES, verify_bundled_contracts
 
     contracts_dir = runner.repo_root / "contracts"
     pkg_dir = runner.repo_root / "valun_core" / "package_data"
     manifest = json.loads((contracts_dir / "COMPILED_MANIFEST.json").read_text(encoding="utf-8"))
     compiled: dict[str, dict[str, Any]] = manifest["contracts"]
 
+    expected_es = set(EXPECTED_REQUIRED_CONTRACTS)
+    expected_pkg = (
+        expected_es
+        | {"COMPILED_MANIFEST.json"}
+        | {row[1] for row in _VM_SUITES}
+        | set(EXPECTED_PACKAGE_DATA_AUX)
+    )
     pkg_files = sorted(p.name for p in pkg_dir.iterdir() if p.is_file())
-    parity_missing: list[str] = []
+    pkg_set = set(pkg_files)
+    parity_missing_contracts: list[str] = []
+    parity_missing_pkg: list[str] = []
     parity_mismatch: list[str] = []
+    pkg_matches = 0
     es_matches = 0
-    for name in pkg_files:
+    for name in sorted(expected_pkg):
         cp = contracts_dir / name
         pp = pkg_dir / name
+        if not pp.is_file():
+            parity_missing_pkg.append(name)
         if not cp.is_file():
-            parity_missing.append(name)
-        elif cp.read_bytes() != pp.read_bytes():
-            parity_mismatch.append(name)
-        elif name.endswith(".es"):
-            es_matches += 1
+            parity_missing_contracts.append(name)
+        if cp.is_file() and pp.is_file():
+            if cp.read_bytes() != pp.read_bytes():
+                parity_mismatch.append(name)
+            else:
+                pkg_matches += 1
+                if name.endswith(".es"):
+                    es_matches += 1
 
     c_es_files = sorted(p.name for p in contracts_dir.glob("*.es"))
     p_es_files = sorted(p.name for p in pkg_dir.glob("*.es"))
+    extra_pkg = sorted(pkg_set - expected_pkg)
 
     errors: list[str] = []
-    if len(compiled) != EXPECTED_COVENANT_COUNT:
-        errors.append(f"expected {EXPECTED_COVENANT_COUNT} compiled contracts, got {len(compiled)}")
-    if es_matches != EXPECTED_COVENANT_COUNT or len(c_es_files) != EXPECTED_COVENANT_COUNT or len(p_es_files) != EXPECTED_COVENANT_COUNT:
+    if len(expected_es) != EXPECTED_COVENANT_COUNT:
+        errors.append(f"internal expected_es count {len(expected_es)} != {EXPECTED_COVENANT_COUNT}")
+    if len(expected_pkg) != EXPECTED_PACKAGE_DATA_COUNT:
+        errors.append(f"internal expected_pkg count {len(expected_pkg)} != {EXPECTED_PACKAGE_DATA_COUNT}")
+    if set(compiled) != expected_es or len(compiled) != EXPECTED_COVENANT_COUNT:
+        errors.append(
+            f"COMPILED_MANIFEST.json inventory drift: count={len(compiled)} "
+            f"missing={sorted(expected_es - set(compiled))} extra={sorted(set(compiled) - expected_es)}"
+        )
+    if (
+        es_matches != EXPECTED_COVENANT_COUNT
+        or set(c_es_files) != expected_es
+        or set(p_es_files) != expected_es
+    ):
         errors.append(f".es parity mismatch: es_matches={es_matches}, contracts={len(c_es_files)}, package_data={len(p_es_files)}")
-    if parity_missing:
-        errors.append(f"missing in contracts/: {parity_missing}")
+    if parity_missing_pkg:
+        errors.append(f"missing in valun_core/package_data/: {parity_missing_pkg}")
+    if parity_missing_contracts:
+        errors.append(f"missing in contracts/: {parity_missing_contracts}")
+    if extra_pkg:
+        errors.append(f"unexpected extra files in valun_core/package_data/: {extra_pkg}")
     if parity_mismatch:
         errors.append(f"byte mismatch contracts/ vs package_data/: {parity_mismatch}")
 
@@ -441,7 +529,7 @@ def check_covenants_and_ceilings(runner: GateRunner) -> CheckOutcome:
 
     ok = len(errors) == 0
     summary = (
-        f"parity {es_matches}/{EXPECTED_COVENANT_COUNT} .es ({len(pkg_files) - len(parity_missing) - len(parity_mismatch)}/{len(pkg_files)} pkg) | "
+        f"parity {es_matches}/{EXPECTED_COVENANT_COUNT} .es ({pkg_matches}/{EXPECTED_PACKAGE_DATA_COUNT} pkg) | "
         f"vault {vault_info['box_bytes']}B (tree {vault_info['tree_bytes']}B) | "
         f"slot4 {slot4_info['box_bytes']}B (tree {slot4_info['tree_bytes']}B) | "
         f"preds max {max(v['box_bytes'] for v in pred_sizes.values())}B | "
@@ -454,7 +542,7 @@ def check_covenants_and_ceilings(runner: GateRunner) -> CheckOutcome:
         elapsed_s=round(time.perf_counter() - t0, 3),
         details={
             "es_parity": f"{es_matches}/{EXPECTED_COVENANT_COUNT}",
-            "package_data_parity": f"{len(pkg_files) - len(parity_missing) - len(parity_mismatch)}/{len(pkg_files)}",
+            "package_data_parity": f"{pkg_matches}/{EXPECTED_PACKAGE_DATA_COUNT}",
             "vault": vault_info,
             "slot4": slot4_info,
             "predicates": pred_sizes,
@@ -784,16 +872,26 @@ def check_z3(
     )
     synthetic_p1_axioms: Any = None
     t8_vacuity: Any = None
+    t8_audit: Any = None
     if t8_rc != 0:
         errors.append(f"theorem8_credit_revocation.py exited {t8_rc}: {t8_err[-300:]}")
     else:
         t8_data = json.loads(t8_out)
         synthetic_p1_axioms = t8_data.get("synthetic_p1_axioms")
         t8_vacuity = t8_data.get("vacuity_guards_all_sat")
+        t8_audit = t8_data.get("synthetic_p1_axiom_audit")
         if synthetic_p1_axioms != 0:
             errors.append(f"T8 synthetic_p1_axioms={synthetic_p1_axioms} != 0")
         if t8_vacuity is not True:
             errors.append(f"T8 vacuity_guards_all_sat={t8_vacuity} != True")
+        if (
+            not isinstance(t8_audit, dict)
+            or t8_audit.get("method") != "ast_and_z3_assertions"
+            or int(t8_audit.get("total_assertions_inspected", 0)) <= 0
+            or int(t8_audit.get("p1_assertions_inspected", 0)) <= 0
+            or t8_audit.get("measured_count") != 0
+        ):
+            errors.append(f"T8 synthetic_p1_axiom_audit invalid: {t8_audit}")
 
     ok = len(errors) == 0
     summary = (
@@ -858,6 +956,23 @@ def check_symbolic(runner: GateRunner) -> CheckOutcome:
         errors.append(f"symbolic timeouts={timeouts}")
     if open_chains != 0:
         errors.append(f"symbolic open_chain_warnings={open_chains}")
+
+    # Verify checked-in formal/symbolic/benchmarks.json LF-normalized digests match disk files (F-07)
+    checked_bench_path = src_dir / "benchmarks.json"
+    if checked_bench_path.is_file():
+        def _lf_sha256(p: Path) -> str:
+            return hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        cb = json.loads(checked_bench_path.read_text(encoding="utf-8"))
+        if cb.get("runner_sha256") != _lf_sha256(src_dir / "run_symbolic_proofs.py"):
+            errors.append("benchmarks.json runner_sha256 mismatch (LF-normalized)")
+        for sec in ("proverif", "proverif_fafrost", "tamarin", "tamarin_fafrost"):
+            sdata = cb.get(sec, {})
+            for key, field in (("model", "model_sha256"), ("log", "log_sha256")):
+                fname = sdata.get(key)
+                if not fname or not (src_dir / fname).is_file():
+                    errors.append(f"benchmarks.json missing {sec}.{key}={fname}")
+                elif sdata.get(field) != _lf_sha256(src_dir / fname):
+                    errors.append(f"benchmarks.json {sec}.{field} mismatch for {fname} (LF-normalized)")
 
     pv_n = bench["proverif"]["total"]
     pv_ff = bench["proverif_fafrost"]["total"]
@@ -952,7 +1067,7 @@ def check_node_and_enclave(runner: GateRunner) -> CheckOutcome:
         if rep_status != "PASS":
             errors.append(f"verify_reproducible status={rep_status}")
 
-    # 6d. RELEASE_MEASUREMENTS.json with verify_source_tree=True
+    # 6d. RELEASE_MEASUREMENTS.json full staged-tree provenance + clean commit binding (MED-02 / F-04)
     from valun_core import three_vendor_dkg as dkg
 
     manifest_path = runner.repo_root / "enclave" / "RELEASE_MEASUREMENTS.json"
@@ -963,12 +1078,36 @@ def check_node_and_enclave(runner: GateRunner) -> CheckOutcome:
             verify_source_tree=True,
             repo_root=runner.repo_root,
         )
+        m_commit = release["commit"]
+        staged_set = set(dkg.staged_source_files(runner.repo_root))
+        git_anc_rc, _, _, _ = runner.run_cmd(
+            ["git", "-C", str(runner.repo_root), "merge-base", "--is-ancestor", m_commit, "HEAD"],
+            timeout_s=30,
+        )
+        if git_anc_rc != 0:
+            raise ValueError(f"manifest commit {m_commit} is not an ancestor of HEAD")
+        git_diff_rc, diff_out, diff_err, _ = runner.run_cmd(
+            ["git", "-C", str(runner.repo_root), "diff", "--name-only", f"{m_commit}..HEAD"],
+            timeout_s=30,
+        )
+        if git_diff_rc != 0:
+            raise ValueError(f"git diff {m_commit}..HEAD failed: {diff_err.strip()}")
+        changed_since = [ln.strip() for ln in diff_out.splitlines() if ln.strip()]
+        disallowed_since = [f for f in changed_since if f != dkg.MANIFEST_RELPATH]
+        staged_changed_since = [f for f in changed_since if f in staged_set]
+        if staged_changed_since or disallowed_since:
+            raise ValueError(
+                f"files modified after manifest.commit {m_commit}: {disallowed_since} "
+                f"(staged={staged_changed_since})"
+            )
         manifest_info = {
             "ok": True,
             "profile": release["profile"],
-            "commit": release["commit"],
+            "commit": m_commit,
             "source_sha256": release["source_sha256"],
+            "staged_file_count": len(release["git_sources"]),
             "release_public": dkg.RELEASE_PUBLIC,
+            "changed_since_manifest_commit": changed_since,
         }
     except Exception as exc:
         manifest_info = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

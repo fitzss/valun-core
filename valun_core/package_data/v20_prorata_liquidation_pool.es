@@ -37,7 +37,7 @@
       // Warrant registration via Sidecar Slot 3 (`INPUTS(1)` = Slot 3, `INPUTS(2)` = ephemeral predIn).
       val nextOwners = out.R6[Coll[GroupElement]].get
       val nextFaces = out.R8[Coll[Long]].get
-      val appended = n.toLong < maxClaims && nextFaces.size == n + 1 && nextOwners.size == n + 1
+      val appended = n.toLong < SELF.tokens(1)._2 - 1L && nextFaces.size == n + 1 && nextOwners.size == n + 1
       val v = if (appended) nextFaces(n) else 0L
       val claimantPk = if (appended) nextOwners(n) else groupGenerator
       sigmaProp(sameBase && appended &&

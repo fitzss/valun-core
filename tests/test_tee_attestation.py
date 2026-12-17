@@ -337,7 +337,8 @@ class VerificationTests(unittest.TestCase):
                 self.assertEqual(down_err.exception.code, "E_EPHEMERAL")
                 seen.clear()
                 result = verify.verify_remote_enclave(f"http://127.0.0.1:{server.server_port}/",
-                    expected_digest=DIGEST, expected_pubkey=KEY, jwks=JWKS, timeout=3, require_ephemeral=False)
+                    expected_digest=DIGEST, expected_pubkey=KEY, jwks=JWKS, timeout=3,
+                    require_ephemeral=False, require_pq_binding=False)
             finally:
                 server.shutdown()
                 thread.join()

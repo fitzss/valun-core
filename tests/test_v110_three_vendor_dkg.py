@@ -167,10 +167,16 @@ def test_release_measurements_manifest_schema_and_ed25519_signature():
     release = dkg.authenticate_manifest(raw)
 
     assert release["profile"] == "OFFLINE_FIXTURE_ONLY/v1"
-    assert release["commit"] == dkg.REVISION
+    assert not hasattr(dkg, "REVISION"), "mutable REVISION must be externalized out of three_vendor_dkg.py"
+    assert re.fullmatch(r"[0-9a-f]{40}", release["commit"])
     assert release["minimum_swversion"] == 261200
     assert release["epoch"] == 1
-    assert set(release["git_sources"]) == set(dkg.INPUTS)
+    staged = set(dkg.staged_source_files(REPO_ROOT))
+    assert set(release["git_sources"]) == staged
+    assert dkg.MANIFEST_RELPATH not in release["git_sources"]
+    assert "valun_core/node.py" in release["git_sources"]
+    assert "valun_core/package_data/COMPILED_MANIFEST.json" in release["git_sources"]
+    assert "enclave/requirements-enclave.lock" in release["git_sources"]
     m = release["measurements"]
     assert m["tdx_oci_sha256"].startswith("sha256:") and len(m["tdx_oci_sha256"]) == 71
     assert m["sev_snp_oci_sha256"].startswith("sha256:") and len(m["sev_snp_oci_sha256"]) == 71
@@ -196,6 +202,7 @@ def test_release_measurements_manifest_schema_and_ed25519_signature():
         repo_root=REPO_ROOT,
     )
     assert authenticated["source_sha256"] == proj["source_sha256"]
+    assert dkg.authenticate_manifest(raw, verify_source_tree=True, repo_root=REPO_ROOT)["source_sha256"] == release["source_sha256"]
 
 
 def test_resign_manifest_helper_cli_and_offline_fixture_guard(tmp_path: Path):
@@ -312,6 +319,37 @@ def test_resign_manifest_helper_cli_and_offline_fixture_guard(tmp_path: Path):
         expected_commit=target_commit,
     )
     assert len(digests) == 3
+
+    # V110-FINAL-MED-02: mutating ANY staged file (including valun_core/*.py, package_data, lockfile, .mjs)
+    # MUST fail authenticate_manifest(..., verify_source_tree=True)!
+    import shutil
+
+    clone_root = tmp_path / "repo_clone"
+    for rel in dkg.staged_source_files(REPO_ROOT):
+        dst = clone_root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / rel, dst)
+    for victim in (
+        "valun_core/node.py",
+        "valun_core/pq_hybrid_envelope.py",
+        "valun_core/package_data/v20_microkernel_vault.es",
+        "enclave/requirements-enclave.lock",
+        "enclave/nipopow_verifier.mjs",
+    ):
+        vp = clone_root / victim
+        orig = vp.read_bytes()
+        try:
+            vp.write_bytes(orig + b"\n# tampered\n")
+            with pytest.raises(dkg.Reject, match="source projection"):
+                dkg.authenticate_manifest(
+                    manifest_bytes,
+                    release_public_hex=report["release_public"],
+                    verify_source_tree=True,
+                    repo_root=clone_root,
+                    expected_commit=target_commit,
+                )
+        finally:
+            vp.write_bytes(orig)
 
 
 # ---------------------------------------------------------------------------

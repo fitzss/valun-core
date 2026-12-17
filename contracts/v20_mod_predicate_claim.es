@@ -90,7 +90,7 @@
           val nextFaces = out.R8[Coll[Long]].get
           val n = a.R8[Coll[Long]].get.size
           modBaseOk && mod.R6[Coll[Long]].get == st &&
-            now < m(0) + 2160L && n < 32 && predIn.value == 2000000L &&
+            now < m(0) + 2160L && n.toLong < a.tokens(1)._2 - 1L && predIn.value == 2000000L &&
             out.propositionBytes == a.propositionBytes &&
             nextOwners.size == n + 1 && nextFaces.size == n + 1 &&
             nextOwners(n) == claimantPk && nextFaces(n) == payout

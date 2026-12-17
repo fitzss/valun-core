@@ -31,7 +31,7 @@ RECEIPT = "WARRANTY_KERNEL_VM_PROOFS.json"
 
 SURETY_P1_P4_SIZES = {
     "v20_microkernel_vault.es": (835, 1342, 1350),
-    "v20_mod_predicate_claim.es": (2463, 2672, 3000),
+    "v20_mod_predicate_claim.es": (2477, 2686, 3000),
     "pred_agent_mandate_breach.es": (783, 971, 1000),
     "pred_btc_non_delivery.es": (653, 872, 1000),
     "pred_unpaid_bill.es": (530, 766, 1000),
@@ -79,9 +79,9 @@ def test_slot3_and_predicates_1_to_4_manifest_and_box_bounds() -> None:
 def test_warranty_kernel_vm_proofs_receipt_integrity() -> None:
     receipt = json.loads((DATA / RECEIPT).read_bytes())
     rows = {r["case"]: r for r in receipt["cases"]}
-    assert receipt["cases_total"] == receipt["cases_passed"] == len(rows) == 113
+    assert receipt["cases_total"] == receipt["cases_passed"] == len(rows) == 114
     assert receipt["positive_cases"] == 42
-    assert receipt["adversarial_rejections"] == 71
+    assert receipt["adversarial_rejections"] == 72
     assert receipt["unsigned_claimant_control"] == {
         "input": 1,
         "unsigned_rejected": True,
@@ -91,7 +91,7 @@ def test_warranty_kernel_vm_proofs_receipt_integrity() -> None:
 
     pos = [r for r in rows.values() if r["expected"] == "accept"]
     neg = [r for r in rows.values() if r["expected"] == "reject"]
-    assert len(pos) == 42 and len(neg) == 71
+    assert len(pos) == 42 and len(neg) == 72
 
     for r in pos:
         assert r["passed"] is True
@@ -112,12 +112,13 @@ def test_warranty_kernel_vm_proofs_receipt_integrity() -> None:
         else:
             pytest.fail(f"Unexpected negative sigma_result for {r['case']}: {sr}")
 
-    assert script_false == 69 and avl_parse_errors == 2
+    assert script_false == 70 and avl_parse_errors == 2
     assert {
         "slot3.valid_frost_claim",
         "slot3.frost_failover_pair_1_3",
         "slot3.frost_failover_pair_2_3",
         "slot3.hot_key_rotation_resilience",
+        "slot3.reject.hybrid_pool_32nd_dust_warrant_lockout",
         "slot3.blind_warrant_role03_spend",
         "slot3.multi_warrant_surge.alice_w1_branch_b",
         "slot3.multi_warrant_surge.reject_early_treasury_sweep",
@@ -287,14 +288,14 @@ def test_scorex_avl_insert_and_surety_series_genesis_validator() -> None:
         )
 
 
-def test_t7_z3_all_34_unsat() -> None:
+def test_t7_z3_all_35_unsat() -> None:
     python = [sys.executable] if find_spec("z3") else ["uv", "run", "--no-project", "--with", "z3-solver", "python"]
     script = """
 from formal.z3.theorem7_predicate_warranty import run_theorem
 rep = run_theorem()
 assert rep.theorem_id == "T7"
-assert len(rep.checks) == 34
-assert rep.unsat_count == 34 and rep.sat_count == 0
+assert len(rep.checks) == 35
+assert rep.unsat_count == 35 and rep.sat_count == 0
 assert rep.overall_verdict == "UNSAT (PROVEN)"
 names = {c.check_id for c in rep.checks}
 assert {
@@ -302,6 +303,7 @@ assert {
     "T7.selgin_prorata_floor.multi_warrant_surge_conservation_and_no_deadlock",
     "T7.selgin_prorata_floor.multi_warrant_second_claimant_nonzero_recovery",
     "T7.selgin_prorata_floor.warrant_aware_forbids_early_treasury_sweep",
+    "T7.selgin_prorata_floor.hybrid_pool_reserves_senior_dark_bill_slots",
     "T7.selgin_prorata_floor.option_freeze_preserves_slot3_and_warrant_window",
 } <= names
 """

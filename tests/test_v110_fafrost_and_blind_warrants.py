@@ -773,7 +773,7 @@ def test_blind_warrant_zero_delta_anti_ros_and_unlinkability(tmp_path):
     l1 = bw.verify_l1_zero_byte_delta()
     assert l1["role"] == f.ROLE_WARRANT == 0x03
     assert l1["contract"] == "v20_mod_predicate_claim.es"
-    assert l1["single_signer_ergotree_bytes"] == 2463
+    assert l1["single_signer_ergotree_bytes"] == 2477
     assert l1["ergotree_byte_delta"] == 0
     assert l1["witness_byte_delta"] == 0
     assert l1["signature_bytes"] == 65

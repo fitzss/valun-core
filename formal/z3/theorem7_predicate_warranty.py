@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
+import sys
 import time
 from typing import Any, Callable
 
@@ -28,7 +29,10 @@ import z3
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 VM_PROOFS_PATH = REPO_ROOT / "contracts" / "WARRANTY_KERNEL_VM_PROOFS.json"
+COMPILED_MANIFEST_PATH = REPO_ROOT / "contracts" / "COMPILED_MANIFEST.json"
 
 INT32_MAX = (1 << 31) - 1
 INT64_MAX = (1 << 63) - 1
@@ -936,8 +940,25 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
                 "pred_l2_equivocation.es",
             )
         ]
+    elif COMPILED_MANIFEST_PATH.exists():
+        from valun_core.ergo_tx import worst_case_covenant_box_bytes
+
+        mf = json.loads(COMPILED_MANIFEST_PATH.read_text(encoding="utf-8"))["contracts"]
+        b_vault = int(worst_case_covenant_box_bytes("v20_microkernel_vault.es", mf["v20_microkernel_vault.es"]["ergo_tree_hex"]))
+        b_slot3 = int(worst_case_covenant_box_bytes("v20_mod_predicate_claim.es", mf["v20_mod_predicate_claim.es"]["ergo_tree_hex"]))
+        t_slot3 = int(mf["v20_mod_predicate_claim.es"]["ergo_tree_bytes"])
+        t_pool = int(mf["v20_prorata_liquidation_pool.es"]["ergo_tree_bytes"])
+        b_preds = [
+            int(worst_case_covenant_box_bytes(n, mf[n]["ergo_tree_hex"]))
+            for n in (
+                "pred_agent_mandate_breach.es",
+                "pred_btc_non_delivery.es",
+                "pred_unpaid_bill.es",
+                "pred_l2_equivocation.es",
+            )
+        ]
     else:
-        b_vault, b_slot3, t_slot3, t_pool, b_preds = 1269, 2672, 2463, 1535, [971, 872, 766, 983]
+        b_vault, b_slot3, t_slot3, t_pool, b_preds = 1342, 2686, 2477, 1548, [971, 872, 766, 983]
 
     ch_bv, idx_bv, pval_bv, auth_rem = bv64("ch_bv"), bv64("idx_bv"), bv64("pval_bv"), bv64("auth_rem")
     cuts4 = (128, 16384, 2097152, 268435456)
@@ -1095,6 +1116,27 @@ def run_theorem7(*, report_path: Path | None = None, quiet: bool = False) -> dic
             between(settle_now, open_h_bv, close_h_bv - c64(1)),
         ],
         safety_goal=z3.Not(can_settle),
+    )
+
+    # V110-FINAL-HIGH-01: Hybrid pool Branch C reserves `33 - auth._2` slots for all unregistered live dark bills!
+    hp_n, hp_auth, hp_unreg = bv64("hp_n"), bv64("hp_auth"), bv64("hp_unreg")
+    prove_unsat(
+        results,
+        check_id="T7.selgin_prorata_floor.hybrid_pool_reserves_senior_dark_bill_slots",
+        family="selgin_prorata_floor",
+        title="Branch C guard `n < auth._2 - 1` guarantees every unregistered live dark bill (33 - auth._2) retains a registration slot",
+        contract="v20_prorata_liquidation_pool.es",
+        hypotheses=[
+            between(hp_unreg, 0, 32),
+            hp_auth == c64(33) - hp_unreg,
+            between(hp_n, 0, 32),
+            hp_n + hp_unreg <= c64(32),
+            hp_n < hp_auth - c64(1),
+        ],
+        safety_goal=z3.And(
+            (hp_n + c64(1)) + hp_unreg <= c64(32),
+            hp_n + c64(1) <= c64(32),
+        ),
     )
 
     # Option Freeze (`v20_mod_freeze_option.es`) at maturity preserves Sidecar Slot 3 + extends warrant window past `due`!

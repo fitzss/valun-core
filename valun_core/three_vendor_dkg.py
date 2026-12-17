@@ -35,6 +35,7 @@ import base64
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
+import fnmatch
 from hashlib import blake2b, sha1, sha256, sha384, sha512
 import hmac
 from itertools import combinations, count, product
@@ -69,8 +70,8 @@ ISS = "https://confidentialcomputing.googleapis.com"
 AUD = "https://enclave.valun.tech/dkg/1"
 HEADER: dict[str, str] = {"alg": "RS256", "kid": "offline-google", "typ": "JWT"}
 
-RELEASE_PUBLIC = "9c35ba2586cdfab34ecd2ce7acc6558f22ed94ffe629fccdde328e789fa708af"
-REVISION = "767e817c8f5c63ab7b525fe21e424d7675f5f2e9"
+RELEASE_PUBLIC = "e7a2433e58dc57e93583702b2d09822ec55ec626b63d9ab8e99bc8a1d36f404b"
+MANIFEST_RELPATH = "enclave/RELEASE_MEASUREMENTS.json"
 INPUTS: tuple[str, ...] = (
     "enclave/Dockerfile.enclave",
     "enclave/build_reproducible.sh",
@@ -79,6 +80,18 @@ INPUTS: tuple[str, ...] = (
     "enclave/tee_attestation.py",
     "enclave/verify_attestation.py",
     "infra/gcp-enclave/Caddyfile",
+)
+REQUIRED_STAGED_INPUTS: tuple[str, ...] = INPUTS + (
+    "enclave/requirements-enclave.lock",
+    "enclave/nipopow_verifier.mjs",
+    "enclave/verify_attestation_browser.js",
+    "pyproject.toml",
+    "README.md",
+    "LICENSE",
+    "valun_core/__init__.py",
+    "valun_core/node.py",
+    "valun_core/three_vendor_dkg.py",
+    "valun_core/package_data/COMPILED_MANIFEST.json",
 )
 
 ROOTS: dict[int, str] = {
@@ -1706,15 +1719,95 @@ def chain_key(j: int, ders: list[bytes], anchor: bytes, *, clock: datetime | Non
 # Signed Release Manifest Authentication (`enclave/RELEASE_MEASUREMENTS.json`)
 # ---------------------------------------------------------------------------
 
+_STAGED_IGNORED_PATTERNS: tuple[str, ...] = (
+    ".git", ".venv", "__pycache__", "*.py[cod]", ".DS_Store",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".env", ".env.*",
+    "*.key", "*.pem", "*.tar", "*.digest", ".valun-build.*",
+)
+
+
+def staged_source_files(repo_root: Path | None = None) -> list[str]:
+    """Return sorted POSIX paths for every file staged into the enclave OCI context
+    (excluding `enclave/RELEASE_MEASUREMENTS.json` itself to avoid hash self-reference)."""
+    root = (Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[1]).resolve()
+    try:
+        from enclave import verify_reproducible as _vr
+
+        if hasattr(_vr, "list_staged_source_files"):
+            return list(_vr.list_staged_source_files(root, exclude=(MANIFEST_RELPATH,)))
+    except ImportError:
+        pass
+
+    collected: list[str] = []
+
+    def walk(source: Path) -> None:
+        if source.is_symlink() or (hasattr(source, "is_junction") and source.is_junction()):
+            raise ValueError(f"Linked build input: {source}")
+        if source.is_dir():
+            for child in sorted(source.iterdir()):
+                if not any(fnmatch.fnmatchcase(child.name, pat) for pat in _STAGED_IGNORED_PATTERNS):
+                    walk(child)
+        else:
+            if not source.is_file():
+                raise ValueError(f"Missing or invalid build input: {source}")
+            rel = source.relative_to(root).as_posix()
+            if rel != MANIFEST_RELPATH:
+                collected.append(rel)
+
+    core = root / "valun_core"
+    if not core.is_dir():
+        raise ValueError("Missing valun_core/")
+    walk(core)
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        walk(root / name)
+    enclave_dir = root / "enclave"
+    if not enclave_dir.is_dir():
+        raise ValueError("Missing enclave/")
+    walk(enclave_dir)
+    if not (root / "enclave" / "enclave_entrypoint.py").is_file():
+        raise ValueError("Missing enclave/enclave_entrypoint.py")
+    caddy = root / "infra" / "gcp-enclave" / "Caddyfile"
+    if not caddy.resolve().is_relative_to(root):
+        raise ValueError("Caddyfile outside context")
+    walk(caddy)
+    return sorted(collected)
+
+
+def default_release_commit(repo_root: Path | None = None) -> str:
+    """Resolve the release commit externally from git HEAD or `enclave/RELEASE_MEASUREMENTS.json`."""
+    root = (Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[1]).resolve()
+    manifest_path = root / MANIFEST_RELPATH
+    if manifest_path.is_file():
+        try:
+            doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+            rec = doc.get("release", {}).get("commit")
+            if isinstance(rec, str) and re.fullmatch(r"[0-9a-f]{40}", rec):
+                return rec
+        except (OSError, ValueError):
+            pass
+    try:
+        sha = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip().lower()
+        if re.fullmatch(r"[0-9a-f]{40}", sha):
+            return sha
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    raise ValueError("Unable to resolve release commit from manifest or git HEAD")
+
+
 def source_projection(repo_root: Path | None = None, *, commit: str | None = None) -> dict[str, Any]:
-    """Deterministic domain-separated test projection, never deployable image measurements."""
-    root = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[1]
-    resolved_commit = REVISION if commit is None else commit
+    """Deterministic domain-separated test projection over the entire staged enclave build tree."""
+    root = (Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[1]).resolve()
+    resolved_commit = default_release_commit(root) if commit is None else commit
     if not isinstance(resolved_commit, str) or not re.fullmatch(r"[0-9a-f]{40}", resolved_commit):
         raise ValueError(f"commit must be a 40-char lowercase hex git SHA, got {resolved_commit!r}")
     blobs: dict[str, dict[str, str]] = {}
-    for name in INPUTS:
-        data = (root / name).read_bytes().replace(b"\r\n", b"\n")
+    for name in staged_source_files(root):
+        raw = (root / name).read_bytes()
+        data = raw.replace(b"\r\n", b"\n") if b"\x00" not in raw else raw
         obj = b"blob " + str(len(data)).encode("ascii") + b"\0" + data
         blobs[name] = {
             "git_blob": sha1(obj, usedforsecurity=False).hexdigest(),
@@ -1763,7 +1856,27 @@ def _validate_release_schema(release: dict[str, Any]) -> None:
     check(isinstance(release["vault"], str) and bool(_HEX64_RE.fullmatch(release["vault"])), "manifest vault")
 
     sources = release["git_sources"]
-    check(isinstance(sources, dict) and set(sources) == set(INPUTS), "manifest sources")
+    check(
+        isinstance(sources, dict)
+        and set(REQUIRED_STAGED_INPUTS) <= set(sources)
+        and MANIFEST_RELPATH not in sources,
+        "manifest sources",
+    )
+    for rel, entry in sources.items():
+        check(
+            isinstance(rel, str)
+            and bool(rel)
+            and "\\" not in rel
+            and not rel.startswith("/")
+            and ".." not in rel.split("/")
+            and isinstance(entry, dict)
+            and set(entry) == {"git_blob", "sha256"}
+            and isinstance(entry["git_blob"], str)
+            and bool(re.fullmatch(r"[0-9a-f]{40}", entry["git_blob"]))
+            and isinstance(entry["sha256"], str)
+            and bool(_HEX64_RE.fullmatch(entry["sha256"])),
+            "manifest sources",
+        )
     basis = h(canonical(sources))
     check(release["source_sha256"] == basis.hex(), "source projection")
 
@@ -1812,9 +1925,15 @@ def authenticate_manifest(
     body = canonical(doc["release"])
     verify_call("release signature", ed25519_verify, pub, sig, body)
     _validate_release_schema(doc["release"])
+    if expected_commit is not None:
+        check(doc["release"]["commit"] == expected_commit, "source projection")
     if verify_source_tree:
-        target_commit = REVISION if expected_commit is None else expected_commit
-        check(body == canonical(source_projection(repo_root, commit=target_commit)), "source projection")
+        target_commit = doc["release"]["commit"] if expected_commit is None else expected_commit
+        try:
+            projected = source_projection(repo_root, commit=target_commit)
+        except (OSError, ValueError) as exc:
+            raise Reject("source projection") from exc
+        check(body == canonical(projected), "source projection")
     return doc["release"]
 
 
@@ -1867,15 +1986,8 @@ def resign_release_manifest(
             count=1,
             flags=re.M,
         )
-        new_src, n_rev = re.subn(
-            r'^REVISION = "[0-9a-f]{40}"$',
-            f'REVISION = "{commit}"',
-            new_src,
-            count=1,
-            flags=re.M,
-        )
-        if n_pub != 1 or n_rev != 1:
-            raise RuntimeError("Failed to update RELEASE_PUBLIC / REVISION constants in three_vendor_dkg.py")
+        if n_pub != 1:
+            raise RuntimeError("Failed to update RELEASE_PUBLIC constant in three_vendor_dkg.py")
         mod_path.write_text(new_src, encoding="utf-8")
 
     verified_ok = False
@@ -1895,6 +2007,7 @@ def resign_release_manifest(
         "commit": commit,
         "release_public": pub_hex,
         "source_sha256": proj["source_sha256"],
+        "staged_file_count": len(proj["git_sources"]),
         "profile": proj["profile"],
         "verify_source_tree": verified_ok,
         "updated_module_pins": bool(update_module_pins),

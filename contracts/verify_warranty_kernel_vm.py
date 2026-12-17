@@ -1751,6 +1751,64 @@ def main() -> int:
         )
         verify_case("slot3.option_freeze.warrant_branch_c_on_frozen_pool", tx_fz_bob)
 
+        # 8. Hostile `V110-FINAL-HIGH-01`: 32nd dust warrant (`0.0001 ERG`) on hybrid pool with 1 live unregistered
+        #    senior dark bill (`BILL_AUTH == 32`, `n == 31`) MUST reject `TrivialProp(False)` on BOTH pool & Slot 3!
+        avl_lock = S.ScorexBatchAVLProver(key_length=32, value_length_opt=1)
+        pool_hybrid_31 = S.make_ergo_box(
+            value=FLOOR + 2_000 * E + 31 * PAD,
+            ergo_tree_hex=tree_hex("v20_prorata_liquidation_pool.es"),
+            creation_height=MATURITY + 10,
+            assets=[token(VAULT_NFT, 1), token(BILL_AUTH, 32)],  # 33 - 1 = 32 -> 1 live dark bill unregistered!
+            registers={
+                "R4": S.sigma_group_element(treas_pk),
+                "R5": S.sigma_coll_long([OPT_OPEN, 1, 31 * UNIT, FLOOR, 1]),
+                "R6": S.sigma_coll_group_element([claimant_pk] * 31),
+                "R7": S.sigma_coll_byte(tree_hash("v20_dark_bill.es") + tree_hash("v20_mod_predicate_claim.es")),
+                "R8": S.sigma_coll_long([UNIT] * 31),
+            },
+            tx_id_hex="8c" * 32,
+            index=0,
+        )
+        s3_lock = make_slot3(avl_lock.digest(), last_h=0, epoch_paid=0, max_cap=50 * E, tid="8d" * 32)
+        wid_dust32, pbox_dust32, pext_dust32, pkeys_dust32 = build_pred_agent(
+            mandate_tag=b"high01-dust-warrant-32",
+            spend_cap=UNIT,
+            receipts=[(1, UNIT, b"dustM1"), (2, UNIT, b"dustM2")],
+            payout=UNIT,
+            claim_pk=claimant_pk,
+            pred_val=2 * PAD,
+            h=MATURITY + 20,
+            tid="8e" * 32,
+        )
+        war_dust32 = S.ValunBearerWarrant.issue(
+            warrant_quorum,
+            vault_nft_id=VAULT_NFT,
+            warrant_id=wid_dust32,
+            claimant_pk=claimant_pk,
+            payout_cap=UNIT,
+            expiry_height=MATURITY + 1000,
+            predicate_hash=pred1_hash,
+            pair=(1, 2),
+        )
+        tx_lockout, _ = make_pool_warrant_reg_tx(
+            height=MATURITY + 20,
+            pool_in=pool_hybrid_31,
+            slot3_in=s3_lock,
+            avl_prover=avl_lock,
+            warrant=war_dust32,
+            payout=UNIT,
+            pred_in=pbox_dust32,
+            pred_ext=pext_dust32,
+            pred_keys=pkeys_dust32,
+            claim_sk=claimant_sk,
+        )
+        verify_case("slot3.reject.hybrid_pool_32nd_dust_warrant_lockout", tx_lockout, negative=True)
+        lock_reds = cases["slot3.reject.hybrid_pool_32nd_dust_warrant_lockout"]["reductions"]
+        assert lock_reds[0]["script"] == "v20_prorata_liquidation_pool.es"
+        assert lock_reds[0]["result"] == {"op": -46, "condition": False}, lock_reds
+        assert lock_reds[1]["script"] == "v20_mod_predicate_claim.es"
+        assert lock_reds[1]["result"] == {"op": -46, "condition": False}, lock_reds
+
         # Hostile Slot 3 kernel rejections
         # 1. Expired warrant
         t_exp = deepcopy(tx1)

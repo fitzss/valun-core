@@ -43,6 +43,16 @@ namespaces = true
 
 [tool.setuptools.package-data]
 valun_core = ["package_data/*"]
+enclave = [
+    "verify_attestation_browser.js",
+    "nipopow_verifier.mjs",
+    "RELEASE_MEASUREMENTS.json",
+    "requirements-enclave.lock",
+    "Dockerfile.enclave",
+    "build_reproducible.sh",
+    ".dockerignore",
+    "BROWSER_VERIFIER_SPEC.md",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "sim/tests"]

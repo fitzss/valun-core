@@ -523,7 +523,7 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     allowSyntheticNipopow = false,
     verifyNipopow = null,
     pqHybridPubkey = null,
-    requirePqBinding = null,
+    requirePqBinding = true,
     maxAnchorAgeBlocks = 30,
     clockSkewSec = 60,
     nowTs,
@@ -625,10 +625,7 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
     }
   }
 
-  const pqBindingRequired =
-    requirePqBinding === true ||
-    pqHybridPubkey != null ||
-    cardPqPubkey != null;
+  const pqBindingRequired = sendBindPq || cardPqPubkey != null;
   if (pqBindingRequired) {
     if (
       evidence.schema !== "valun-tee-attestation/3" ||
@@ -638,6 +635,12 @@ export async function verifyRemoteEnclave(baseUrl, options = {}) {
       fail(
         "E_PQ_DOWNGRADE",
         "Enclave downgraded below valun-tee-attestation/3 while PQ binding is required",
+      );
+    }
+    if (crossCheckCard && !cardSignatureVerified) {
+      fail(
+        "E_CARD_SIGNATURE",
+        "Signed PeerCard required when crossCheckCard and PQ binding are enabled",
       );
     }
   }

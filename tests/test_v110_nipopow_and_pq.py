@@ -760,6 +760,52 @@ def test_verify_remote_enclave_enforces_bind_pq_and_peercard_sig_and_blocks_down
             )
     assert err_req.value.code == "E_PQ_DOWNGRADE"
 
+    # 7. V110-FINAL-MED-01: DEFAULT options reject simultaneous proxy strip of &bind_pq=1 (v2 response)
+    #    AND stripping pq_hybrid_pubkey/signature_hex/card_cbor_hex to minimal {"bank_pubkey": key} -> E_PQ_DOWNGRADE
+    with patch.object(
+        verify_att,
+        "_get_json",
+        side_effect=dispatch(card_override={"bank_pubkey": bank_kp.pubkey.hex()}, force_v2=True),
+    ):
+        with pytest.raises(verify_att.AttestationVerificationError) as err_def_down:
+            verify_att.verify_remote_enclave(
+                "https://enclave.valun.tech",
+                expected_digest=DIGEST,
+                expected_pubkey=bank_kp.pubkey.hex(),
+                jwks=JWKS,
+            )
+    assert err_def_down.value.code == "E_PQ_DOWNGRADE"
+
+    # 8. V110-FINAL-MED-01: DEFAULT options reject v3 response paired with unsigned minimal {"bank_pubkey": key} -> E_CARD_SIGNATURE
+    with patch.object(
+        verify_att,
+        "_get_json",
+        side_effect=dispatch(card_override={"bank_pubkey": bank_kp.pubkey.hex()}, force_v2=False),
+    ):
+        with pytest.raises(verify_att.AttestationVerificationError) as err_def_unsigned:
+            verify_att.verify_remote_enclave(
+                "https://enclave.valun.tech",
+                expected_digest=DIGEST,
+                expected_pubkey=bank_kp.pubkey.hex(),
+                jwks=JWKS,
+            )
+    assert err_def_unsigned.value.code == "E_CARD_SIGNATURE"
+
+    # 9. Explicit opt-out require_pq_binding=False permits legacy v2 server with minimal card
+    with patch.object(
+        verify_att,
+        "_get_json",
+        side_effect=dispatch(card_override={"bank_pubkey": bank_kp.pubkey.hex()}, force_v2=True),
+    ):
+        legacy_res = verify_att.verify_remote_enclave(
+            "https://enclave.valun.tech",
+            expected_digest=DIGEST,
+            expected_pubkey=bank_kp.pubkey.hex(),
+            require_pq_binding=False,
+            jwks=JWKS,
+        )
+    assert legacy_res.ok is True and legacy_res.pq_hybrid_pubkey_sha256 is None
+
 
 # ---------------------------------------------------------------------------
 # 6. AST Zero-Third-Party-Dependencies Check Across All of `valun_core/`

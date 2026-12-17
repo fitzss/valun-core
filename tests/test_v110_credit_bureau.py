@@ -232,25 +232,25 @@ def test_credit_bureau_vm_proofs_receipt_and_box_bounds() -> None:
     assert receipt["jar_sha256"] == S.EXPECTED_JAR_SHA256
     assert "ergo-6.0.8" in receipt["engine"]
     assert receipt["contract_file"] == v20.V20_CREDIT_SLOT4_CONTRACT
-    assert receipt["ergo_tree_bytes"] == slot4_entry["ergo_tree_bytes"] == 825
+    assert receipt["ergo_tree_bytes"] == slot4_entry["ergo_tree_bytes"] == 818
     assert receipt["ergo_tree_blake2b256"] == slot4_entry["ergo_tree_blake2b256"]
     assert receipt["source_sha256"] == slot4_entry["source_sha256"]
-    assert receipt["live_full_ergo_box_bytes"] == 975
+    assert receipt["live_full_ergo_box_bytes"] == 968
     assert receipt["worst_case_full_ergo_box_bytes"] == worst_case_covenant_box_bytes(
         v20.V20_CREDIT_SLOT4_CONTRACT, slot4_entry["ergo_tree_hex"]
-    ) == 997
+    ) == 990
     assert receipt["under_1000b_full_box_limit"] is True
     assert receipt["worst_case_full_ergo_box_bytes"] <= 1000 <= ERGO_MAX_BOX_BYTES
     assert receipt["size_probe"]["result"]["value"] == {"op": -45, "condition": True}
 
     rows = {r["case"]: r for r in receipt["cases"]}
-    assert receipt["cases_total"] == receipt["cases_passed"] == len(rows) == 18
+    assert receipt["cases_total"] == receipt["cases_passed"] == len(rows) == 19
     assert receipt["positive_cases"] == 5
-    assert receipt["adversarial_rejections"] == 13
+    assert receipt["adversarial_rejections"] == 14
 
     pos = [r for r in rows.values() if r["expected"] == "accept"]
     neg = [r for r in rows.values() if r["expected"] == "reject"]
-    assert len(pos) == 5 and len(neg) == 13
+    assert len(pos) == 5 and len(neg) == 14
     vault_sigma = rows["pos_action0_v20_sidecar_slot4_cospend"]["vault_slot4_dispatch_sigma"]
     assert isinstance(vault_sigma, dict) and vault_sigma.get("op") in (-105, 151)
     assert len(vault_sigma.get("args", [])) == 2
@@ -264,6 +264,8 @@ def test_credit_bureau_vm_proofs_receipt_and_box_bounds() -> None:
     assert rows["adv_wb_med01_avl_keylength1_and_r7_box_stuffing_rejected"]["act1_keylength1_rejected"] is True
     assert rows["adv_wb_med01_avl_keylength1_and_r7_box_stuffing_rejected"]["r7_2800b_stuffing_rejected"] is True
     assert rows["adv_wb_med01_avl_keylength1_and_r7_box_stuffing_rejected"]["r7_8b_stuffing_rejected"] is True
+    assert rows["adv_final_high02_r6_overwrite_p_burn_via_r7_suffix_rejected"]["r6_p_burn_suffix_shift_rejected"] is True
+    assert rows["adv_final_high02_r6_overwrite_p_burn_via_r7_suffix_rejected"]["r7_2b_sbyte_stuffing_rejected"] is True
     for r in neg:
         assert r["passed"] is True
         assert r["sigma_result"] == {"op": -46, "condition": False}
@@ -386,6 +388,11 @@ from formal.z3.theorem8_credit_revocation import run_theorem, run_theorem8
 raw = run_theorem8(quiet=True)
 assert raw["all_unsat"] is True
 assert raw["synthetic_p1_axioms"] == 0
+assert raw["synthetic_p1_axiom_audit"]["method"] == "ast_and_z3_assertions"
+assert raw["synthetic_p1_axiom_audit"]["measured_count"] == 0
+assert raw["synthetic_p1_axiom_audit"]["total_assertions_inspected"] > 0
+assert raw["credit_verifier_tree_bytes"] == 818
+assert raw["credit_verifier_worst_case_box_bytes"] == 990
 assert raw["vacuity_guards_all_sat"] is True
 assert raw["unsat_count"] == 15 and raw["sat_count"] == 0 and raw["unknown_count"] == 0
 rep = run_theorem()

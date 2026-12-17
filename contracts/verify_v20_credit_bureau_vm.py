@@ -1235,6 +1235,126 @@ def run_ergo6_verification(*, write_receipt: bool = True) -> dict[str, Any]:
             },
         )
 
+        # --- ADV 14 (`V110-FINAL-HIGH-02`): `act == 2` Unprivileged `R6 -> P_burn` via `R7` Suffix Shift ---
+        hot_sk_h2 = 1
+        while True:
+            cand_hot = zk.encode_point(zk.point_mul(hot_sk_h2, zk.G))
+            if cand_hot[31] == 0x02:  # valid 2-byte Sigma SByte constant `0x02 || cand_hot[32]`
+                break
+            hot_sk_h2 += 1
+        p_burn = None
+        for x0 in range(256):
+            x_int = int.from_bytes(bytes([x0]) + cand_hot[:31], "big")
+            if x_int == 0 or x_int >= zk.P:
+                continue
+            rhs = (pow(x_int, 3, zk.P) + 7) % zk.P
+            y_int = pow(rhs, (zk.P + 1) // 4, zk.P)
+            if (y_int * y_int) % zk.P == rhs:
+                p_burn = bytes([0x02 if (y_int % 2 == 0) else 0x03, x0]) + cand_hot[:31]
+                break
+        assert p_burn is not None and p_burn != cand_hot and (p_burn[2:33] + cand_hot[31:33]) == cand_hot
+
+        h2_in = make_ergo_box(
+            value=2_000_000,
+            ergo_tree_hex=ergo_tree_hex,
+            creation_height=1_940_000,
+            assets=[{"tokenId": bureau_nft, "amount": 1}],
+            registers={
+                "R4": sigma_avl_tree(registry.root_digest33, tree_flags=0x07, key_length=32),
+                "R5": sigma_coll_int([1, 12, 1]),
+                "R6": sigma_group_element(cand_hot),
+            },
+            tx_id_hex="3e" * 32,
+        )
+        h2_mut_out = make_ergo_box(
+            value=2_000_000,
+            ergo_tree_hex=ergo_tree_hex,
+            creation_height=1_940_010,
+            assets=[{"tokenId": bureau_nft, "amount": 1}],
+            registers={
+                "R4": h2_in["additionalRegisters"]["R4"],
+                "R5": h2_in["additionalRegisters"]["R5"],
+                "R6": sigma_group_element(p_burn),
+                "R7": cand_hot[31:33].hex(),
+            },
+            tx_id_hex="3f" * 32,
+        )
+        raw_h2_mut = serialize_ergo_box(
+            value=h2_mut_out["value"],
+            ergo_tree_hex=h2_mut_out["ergoTree"],
+            creation_height=h2_mut_out["creationHeight"],
+            assets=h2_mut_out["assets"],
+            registers=h2_mut_out["additionalRegisters"],
+            tx_id_hex=h2_mut_out["transactionId"],
+            index=h2_mut_out["index"],
+        )
+        assert len(raw_h2_mut) <= 1000
+        assert raw_h2_mut[-66:-33] == cand_hot
+        r_h2 = 5
+        u_h2 = zk.encode_point(zk.point_mul(r_h2, zk.H_REV))
+        slashed_q0 = zk.point_mul(firms_sk[0], zk.H_REV)
+        w_h2 = zk.encode_point(zk.point_mul(r_h2, slashed_q0))
+        v_h2 = zk.encode_point(zk.point_mul(7, zk.G))
+        ext_h2_act2 = {
+            "0": sigma_byte(2),
+            "1": sigma_coll_group_element([g_b, g_b, g_b, g_b, u_h2, v_h2]),
+            "2": sigma_int(0),
+            "3": sigma_coll_group_element([w_h2]),
+            "4": sigma_coll_coll_byte([idx0_prf]),
+        }
+        ctx_h2_overlap = make_ergo_context(
+            height=height + 10,
+            boxes_to_spend=[h2_in],
+            outputs=[h2_mut_out],
+            data_boxes=[cohort_data_box],
+            extension=ext_h2_act2,
+        )
+        st_h2, res_h2 = exec_vm(ctx_h2_overlap)
+        assert st_h2 == 200 and res_h2.get("value") == NO, (st_h2, res_h2)
+
+        # Variant B: preserve `R6 == cand_hot` while stuffing a 2-byte `SByte` `R7` -> must also reject
+        h2_r7_2b_out = make_ergo_box(
+            value=2_000_000,
+            ergo_tree_hex=ergo_tree_hex,
+            creation_height=1_940_010,
+            assets=[{"tokenId": bureau_nft, "amount": 1}],
+            registers={
+                "R4": h2_in["additionalRegisters"]["R4"],
+                "R5": h2_in["additionalRegisters"]["R5"],
+                "R6": sigma_group_element(cand_hot),
+                "R7": "0201",
+            },
+            tx_id_hex="40" * 32,
+        )
+        ctx_h2_r7 = make_ergo_context(
+            height=height + 10,
+            boxes_to_spend=[h2_in],
+            outputs=[h2_r7_2b_out],
+            data_boxes=[cohort_data_box],
+            extension=ext_h2_act2,
+        )
+        st_h2_r7, res_h2_r7 = exec_vm(ctx_h2_r7)
+        assert st_h2_r7 == 200 and res_h2_r7.get("value") == NO, (st_h2_r7, res_h2_r7)
+
+        record_case(
+            "adv_final_high02_r6_overwrite_p_burn_via_r7_suffix_rejected",
+            "reject",
+            st_h2,
+            res_h2,
+            (
+                st_h2 == 200
+                and res_h2.get("value") == NO
+                and st_h2_r7 == 200
+                and res_h2_r7.get("value") == NO
+            ),
+            {
+                "hot_key_trial_index": hot_sk_h2,
+                "mutated_box_bytes": h2_mut_out["_serialized_bytes_len"],
+                "r6_p_burn_suffix_shift_rejected": res_h2.get("value") == NO,
+                "r7_2b_sbyte_stuffing_rejected": res_h2_r7.get("value") == NO,
+            },
+        )
+
     pos_count = sum(1 for c in cases if c["expected"] == "accept")
     adv_count = sum(1 for c in cases if c["expected"] == "reject")
 

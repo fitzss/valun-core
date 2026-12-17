@@ -388,10 +388,10 @@ test("13. verifyRemoteEnclave fails closed on stripped state_receipt, missing ve
     }), { status: 200 });
   };
   try {
-    // Default requireStateReceipt=true rejects null state_receipt
+    // Default requireStateReceipt=true rejects null state_receipt (legacy v2 mock opts out of PQ binding)
     await assert.rejects(
       verifyRemoteEnclave("https://enclave.valun.tech", {
-        expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
+        expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true, requirePqBinding: false,
       }),
       (err) => err instanceof AttestationVerificationError && err.code === "E_STATE_RECEIPT",
     );
@@ -399,7 +399,7 @@ test("13. verifyRemoteEnclave fails closed on stripped state_receipt, missing ve
     mode = "v2";
     await assert.rejects(
       verifyRemoteEnclave("https://enclave.valun.tech", {
-        expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS,
+        expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, requirePqBinding: false,
       }),
       (err) => err instanceof AttestationVerificationError && err.code === "E_STATE_RECEIPT",
     );
@@ -409,6 +409,7 @@ test("13. verifyRemoteEnclave fails closed on stripped state_receipt, missing ve
       jwks,
       nowTs: NOW_TS,
       verifySchnorr: () => true,
+      requirePqBinding: false,
       expectedVaultNftId: nft,
       liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: r8 },
       liveChainHeight: 1_938_510,
@@ -422,6 +423,7 @@ test("13. verifyRemoteEnclave fails closed on stripped state_receipt, missing ve
         jwks,
         nowTs: NOW_TS,
         verifySchnorr: () => true,
+        requirePqBinding: false,
         expectedVaultNftId: nft,
         liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: "ff".repeat(32) },
         liveChainHeight: 1_938_510,
@@ -436,6 +438,7 @@ test("13. verifyRemoteEnclave fails closed on stripped state_receipt, missing ve
         jwks,
         nowTs: NOW_TS,
         verifySchnorr: () => true,
+        requirePqBinding: false,
         expectedVaultNftId: nft,
       }),
       (err) => err instanceof AttestationVerificationError && err.code === "E_L1_ANCHOR_UNVERIFIED",
@@ -482,6 +485,7 @@ test("14. rejects legacy v1 JWT (ephemeral_pubkey_hex: null) paired with unbound
         jwks,
         nowTs: NOW_TS,
         verifySchnorr: () => true,
+        requirePqBinding: false,
       }),
       (err) => err instanceof AttestationVerificationError && err.code === "E_STATE_RECEIPT",
     );
@@ -536,7 +540,7 @@ test("15. Lemma_1C parity: rejects future height, block-hash mismatch, unverifie
     await assert.rejects(
       verifyRemoteEnclave("https://enclave.valun.tech", {
         expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
-        requireL1Anchor: true, expectedVaultNftId: nft,
+        requirePqBinding: false, requireL1Anchor: true, expectedVaultNftId: nft,
       }),
       (err) => err instanceof AttestationVerificationError && err.code === "E_L1_ANCHOR_UNVERIFIED",
     );
@@ -544,7 +548,7 @@ test("15. Lemma_1C parity: rejects future height, block-hash mismatch, unverifie
     await assert.rejects(
       verifyRemoteEnclave("https://enclave.valun.tech", {
         expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
-        expectedVaultNftId: nft,
+        requirePqBinding: false, expectedVaultNftId: nft,
         liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: r8 },
         liveChainHeight: 1_938_499,
         liveBlockHash: bh,
@@ -555,7 +559,7 @@ test("15. Lemma_1C parity: rejects future height, block-hash mismatch, unverifie
     await assert.rejects(
       verifyRemoteEnclave("https://enclave.valun.tech", {
         expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
-        expectedVaultNftId: nft,
+        requirePqBinding: false, expectedVaultNftId: nft,
         liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: r8 },
         liveChainHeight: 1_938_505,
         liveBlockHash: "ef".repeat(32),
@@ -565,7 +569,7 @@ test("15. Lemma_1C parity: rejects future height, block-hash mismatch, unverifie
     // 4. Matching block hash + valid height passes
     const okMatch = await verifyRemoteEnclave("https://enclave.valun.tech", {
       expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
-      expectedVaultNftId: nft,
+      requirePqBinding: false, expectedVaultNftId: nft,
       liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: r8 },
       liveChainHeight: 1_938_505,
       liveBlockHash: bh,
@@ -576,7 +580,7 @@ test("15. Lemma_1C parity: rejects future height, block-hash mismatch, unverifie
     curStateRoot = EMPTY_AVL_DIGEST_HEX32 + "00";
     const okGen = await verifyRemoteEnclave("https://enclave.valun.tech", {
       expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
-      expectedVaultNftId: nft,
+      requirePqBinding: false, expectedVaultNftId: nft,
       liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: curR8, active_bill_count: 0 },
       liveChainHeight: 1_938_505,
       liveBlockHash: bh,
@@ -586,7 +590,7 @@ test("15. Lemma_1C parity: rejects future height, block-hash mismatch, unverifie
     await assert.rejects(
       verifyRemoteEnclave("https://enclave.valun.tech", {
         expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
-        expectedVaultNftId: nft,
+        requirePqBinding: false, expectedVaultNftId: nft,
         liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: curR8, active_bill_count: 1 },
         liveChainHeight: 1_938_505,
         liveBlockHash: bh,
@@ -598,7 +602,7 @@ test("15. Lemma_1C parity: rejects future height, block-hash mismatch, unverifie
     await assert.rejects(
       verifyRemoteEnclave("https://enclave.valun.tech", {
         expectedDigest: EXPECTED_DIGEST, jwks, nowTs: NOW_TS, verifySchnorr: () => true,
-        expectedVaultNftId: nft,
+        requirePqBinding: false, expectedVaultNftId: nft,
         liveVault: { vault_nft_id: nft, bank_hot_pubkey: PEER_PUBKEY, avl_digest_r8: curR8, active_bill_count: 0 },
         liveChainHeight: 1_938_505,
         liveBlockHash: bh,

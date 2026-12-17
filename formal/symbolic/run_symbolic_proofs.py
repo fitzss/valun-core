@@ -136,7 +136,7 @@ GROUPS = {
 
 
 def digest(name):
-    return hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+    return hashlib.sha256((ROOT / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def timing(ns):

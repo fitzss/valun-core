@@ -34,13 +34,13 @@ def test_valun_contracts_bundled_verification() -> None:
     assert res["v182_max_k8_wire_bytes"] == 98_236
     assert res["v100_adaptor_lock_vm_proofs_passed"] == "40/40"
     assert res["v100_adaptor_lock_adversarial_rejections"] == 35
-    assert res["warranty_kernel_vm_proofs_passed"] == "113/113"
-    assert res["warranty_kernel_adversarial_rejections"] == 71
+    assert res["warranty_kernel_vm_proofs_passed"] == "114/114"
+    assert res["warranty_kernel_adversarial_rejections"] == 72
     assert res["zktls_ark_vm_proofs_passed"] == "44/44"
     assert res["zktls_ark_adversarial_rejections"] == 30
-    assert res["v20_credit_bureau_vm_proofs_passed"] == "18/18"
-    assert res["v20_credit_bureau_adversarial_rejections"] == 13
-    assert res["v20_box_bytes"]["v20_prorata_liquidation_pool.es"] == 3127
+    assert res["v20_credit_bureau_vm_proofs_passed"] == "19/19"
+    assert res["v20_credit_bureau_adversarial_rejections"] == 14
+    assert res["v20_box_bytes"]["v20_prorata_liquidation_pool.es"] == 3140
     assert res["chain_proofs_mined_txs"] == 16
     assert res["chain_proofs_negative_rejected"] == 5
     assert res["v03r_tracker_free_exit_cost"] == 712
@@ -53,7 +53,7 @@ def test_valun_contracts_bundled_verification() -> None:
     )
     assert (
         b"+ V17 144/144 + V18 95/95 + V18.2 65/65 + V20 254/254 + V20-Pair 55/55 "
-        b"+ V100-Adaptor 40/40 + Warranty 113/113 + zkTLS-Ark 44/44 + Credit 18/18)" in result.stdout
+        b"+ V100-Adaptor 40/40 + Warranty 114/114 + zkTLS-Ark 44/44 + Credit 19/19)" in result.stdout
     )
 
 
@@ -71,8 +71,8 @@ def test_verify_ascii_receipt() -> None:
     assert all(len(line) == len(lines[0]) <= 78 for line in lines)
     assert all(line.startswith("| ") and line.endswith(" |") for line in lines[1:-1])
     for value in (
-        "OFFLINE", "3/3 PASS", "35/35 SHA-256 (all <= 4,096 B)", "1285/1285 unmodified ergo-6.0.8.jar",
-        "868 hostile rejections", "841 script-false + 22 gated-sig + 5 parse-error",
+        "OFFLINE", "3/3 PASS", "35/35 SHA-256 (all <= 4,096 B)", "1287/1287 unmodified ergo-6.0.8.jar",
+        "870 hostile rejections", "843 script-false + 22 gated-sig + 5 parse-error",
         "5 base rejections", "1,166 B  8bd4bd92073d0747", "1,761 B  ae40797bf7bb7c85",
         "Bitcoin Mainnet Taproot SPV", "5,671 sats", "double-SHA256 PoW #978,288..#978,290",
         "SegWit Merkle depth 12", "CVE-2017-12842 coinbase", "Scorex AVL+",
@@ -104,11 +104,11 @@ def test_verify_json_offline(monkeypatch, capsys) -> None:
         assert check["ok"] is True and 0 <= check["elapsed_ms"] <= report["elapsed_ms"]
 
     ergo = checks["ergo"]
-    assert ergo["covenants_verified"] == 35 and ergo["vm_proofs_passed"] == "1285/1285"
+    assert ergo["covenants_verified"] == 35 and ergo["vm_proofs_passed"] == "1287/1287"
     assert ergo["all_within_4096_bytes"] is True and ergo["max_covenant_bytes"] == 3425
     assert ergo["max_serialized_box_bytes"] == 3889
-    assert ergo["hostile_rejections"] == 868 and ergo["base_rejections"] == 5
-    assert ergo["rejection_breakdown"] == {"script_false": 841, "gated_sig": 22, "parse_error": 5}
+    assert ergo["hostile_rejections"] == 870 and ergo["base_rejections"] == 5
+    assert ergo["rejection_breakdown"] == {"script_false": 843, "gated_sig": 22, "parse_error": 5}
     assert ergo["v14b"]["ergo_tree_blake2b256"].startswith("8bd4bd92073d0747")
     assert ergo["v18"]["ergo_tree_blake2b256"].startswith("ae40797bf7bb7c85")
 
@@ -315,3 +315,32 @@ def test_valun_setup_and_mcp_persistent_identity(tmp_path: pathlib.Path, monkeyp
     s1 = _load_or_create_seed_file(tmp_path / "bank.seed")
     s2 = _load_or_create_seed_file(tmp_path / "bank.seed")
     assert len(s1) == 32 and s1 == s2
+
+
+def test_pyproject_declares_all_required_package_data() -> None:
+    """Codex F-03: pyproject.toml must declare all required valun_core and enclave runtime assets."""
+    import fnmatch
+    import tomllib
+
+    cfg = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    st = cfg["tool"]["setuptools"]
+    assert "valun_core*" in st["packages"]["find"]["include"]
+    assert "enclave*" in st["packages"]["find"]["include"]
+    pkg_data = st["package-data"]
+    assert "package_data/*" in pkg_data.get("valun_core", [])
+
+    enclave_patterns = list(pkg_data.get("enclave", []))
+    required_enclave_assets = (
+        "verify_attestation_browser.js",
+        "nipopow_verifier.mjs",
+        "RELEASE_MEASUREMENTS.json",
+        "requirements-enclave.lock",
+        "Dockerfile.enclave",
+        "build_reproducible.sh",
+        ".dockerignore",
+    )
+    for asset in required_enclave_assets:
+        assert (REPO_ROOT / "enclave" / asset).is_file(), f"missing enclave/{asset}"
+        assert any(fnmatch.fnmatchcase(asset, pat) for pat in enclave_patterns), (
+            f"enclave/{asset} not covered by [tool.setuptools.package-data].enclave"
+        )

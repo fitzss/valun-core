@@ -25,7 +25,7 @@ SIZES = {
     "v20_microkernel_vault.es": (835, 1342),
     "v20_mod_underwrite_quota.es": (1898, 1943),
     "v20_mod_freeze_option.es": (841, 886),
-    "v20_prorata_liquidation_pool.es": (1535, 3127),
+    "v20_prorata_liquidation_pool.es": (1548, 3140),
     "v20_dark_bill.es": (806, 1100),
 }
 V100_PHASE35_SIZES = {
@@ -34,8 +34,8 @@ V100_PHASE35_SIZES = {
     "v100_adaptor_lock.es": (475, 2044),
 }
 V110_SURETY_SIZES = {
-    "v20_mod_predicate_claim.es": (2463, 2672),
-    "v20_credit_tier_verifier.es": (825, 997),
+    "v20_mod_predicate_claim.es": (2477, 2686),
+    "v20_credit_tier_verifier.es": (818, 990),
     "pred_agent_mandate_breach.es": (783, 971),
     "pred_btc_non_delivery.es": (653, 872),
     "pred_unpaid_bill.es": (530, 766),
@@ -158,7 +158,7 @@ def test_vm_signed_controls_and_rejections():
     for name, k in [("issue.minimum", 1), ("issue.two", 2), ("issue.eight", 8)]:
         assert rows[name]["verification"]["proof_bytes"][1] == 88 + 2112 * k
         assert rows[name]["reductions"][1]["result"]["cor2_count"] == 24 * k
-    assert rows["full.stress_settle"]["pool_input_bytes"] == 3029
+    assert rows["full.stress_settle"]["pool_input_bytes"] == 3042
     assert rows["top.R9_long"]["output_bytes"] < 1845
     assert rows["top.R9_2923"]["r9_bytes"] == 2923
     assert {"top.R9_long", "top.R9_2923"} <= rejected

@@ -8,7 +8,7 @@ import time
 
 import z3 as z
 
-from formal.z3.common import TheoremReport, run_z3_check
+from formal.z3.common import CheckResult, TheoremReport, bv_signed_val
 from valun_core.ergo_tx import worst_case_covenant_box_bytes
 from valun_core.v20_microkernel import V20_CONTRACTS, load_v20_covenant_metadata
 
@@ -52,11 +52,6 @@ def run_theorem() -> TheoremReport:
         if premise.check() != z.sat:
             raise RuntimeError(f"could not establish premises for {name}: {premise.reason_unknown()}")
 
-        def build(solver):
-            solver.add(*hyp, z.Not(goal))
-            variables = z.z3util.get_vars(z.And(*hyp, goal))
-            return {str(v): v for v in variables}
-
         family = name.split(".")[0]
         target = {
             "issue": underwrite,
@@ -72,17 +67,57 @@ def run_theorem() -> TheoremReport:
             "slot4": vault,
             "range": underwrite,
         }.get(family, pool)
-        report.checks.append(
-            run_z3_check(
+        # Solve each check in a fresh z3.Context so global AST/hash state from earlier
+        # mixed Int/BV queries cannot perturb bit-blaster variable ordering (e.g. settle.waterfall).
+        ctx = z.Context()
+        solver = z.Solver(ctx=ctx)
+        solver.set("timeout", 120000)
+        for expr in (*hyp, z.Not(goal)):
+            solver.add(expr.translate(ctx))
+        t0 = time.perf_counter()
+        res = solver.check()
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        if res == z.unsat:
+            chk = CheckResult(
                 check_id="T5." + name,
                 title=name.replace(".", " ").replace("_", " "),
                 contract=target,
                 property_kind="safety",
                 semantics="ergo6_checked",
-                build_fn=build,
-                timeout_ms=60000,
+                status="UNSAT",
+                verdict="UNSAT (PROVEN)",
+                elapsed_ms=elapsed_ms,
+                model=None,
             )
-        )
+        elif res == z.sat:
+            variables = z.z3util.get_vars(z.And(*hyp, goal))
+            model = solver.model()
+            witness = {str(v): bv_signed_val(model, v.translate(ctx)) for v in variables}
+            chk = CheckResult(
+                check_id="T5." + name,
+                title=name.replace(".", " ").replace("_", " "),
+                contract=target,
+                property_kind="safety",
+                semantics="ergo6_checked",
+                status="SAT",
+                verdict="SAT (COUNTEREXAMPLE)",
+                elapsed_ms=elapsed_ms,
+                model=witness,
+            )
+        else:
+            chk = CheckResult(
+                check_id="T5." + name,
+                title=name.replace(".", " ").replace("_", " "),
+                contract=target,
+                property_kind="safety",
+                semantics="ergo6_checked",
+                status="UNKNOWN",
+                verdict="UNKNOWN",
+                elapsed_ms=elapsed_ms,
+                model=None,
+                notes=f"Z3 returned unknown ({solver.reason_unknown()}). ",
+            )
+        report.checks.append(chk)
 
     n, live, L, v, F, T, flag, _step, extra, ht, M, inp, out, action, local = bv(
         "n live L v floor reserve option delta extra height maturity inputCount outputCount action local"
@@ -107,7 +142,7 @@ def run_theorem() -> TheoremReport:
         z.And(extra == 0, width(33 - live) == 1, width(T) <= 9, width(ht) <= 5),
     )
     count = [between(n, 0, 32)]
-    # 1783 at tree=1535 with 64B warrant-aware R7 and 9B max warrant faces. The floor, sum and clock use maximal VLQs independently.
+    # 1796 at tree=1548 with 64B warrant-aware R7 and 9B max warrant faces. The floor, sum and clock use maximal VLQs independently.
     if not 0 < base_bytes <= 1800:
         raise ValueError("pool base exceeds budget")
     query(
