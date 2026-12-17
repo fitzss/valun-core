@@ -32,6 +32,8 @@ import struct
 import tempfile
 import threading
 import time
+import weakref
+from collections import deque
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -71,7 +73,10 @@ MAX_PASSPORT_PLAINTEXT_BYTES = 4 * 1024 * 1024
 MAX_PASSPORT_ENVELOPE_BYTES = MAX_PASSPORT_PLAINTEXT_BYTES + ENVELOPE_OVERHEAD_BYTES
 MAX_ALLOWED_DOMAINS = 256
 MAX_ALLOWED_SCHEMES = 16
-MAX_DELEGATION_DEPTH_LIMIT = 8
+MAX_DELEGATION_DEPTH = 3
+MAX_DELEGATION_DEPTH_LIMIT = MAX_DELEGATION_DEPTH
+MAX_RAW_WAL_WRITER_HANDLES = 1
+WAL_CONTENTION_CLIFF_HANDLES = 8
 MIN_DAILY_WINDOW_SEC = 60
 MAX_DAILY_WINDOW_SEC = 31_536_000
 
@@ -484,11 +489,12 @@ class OwnerPolicy:
     allowed_domains: tuple[str, ...] = ()
     allowed_schemes: tuple[str, ...] = DEFAULT_ALLOWED_SCHEMES
     kill_switch: bool = False
-    max_delegation_depth: int = 3
+    max_delegation_depth: int = MAX_DELEGATION_DEPTH
     expires_at: int | None = None
+    allow_batch_ttl_override: bool = False
 
     def unsigned_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "schema": POLICY_SCHEMA,
             "passport_id": self.passport_id,
             "owner_pubkey": self.owner_pubkey,
@@ -506,6 +512,9 @@ class OwnerPolicy:
             "issued_at": self.issued_at,
             "expires_at": self.expires_at,
         }
+        if self.allow_batch_ttl_override:
+            out["allow_batch_ttl_override"] = True
+        return out
 
     def to_dict(self) -> dict[str, Any]:
         out = self.unsigned_dict()
@@ -539,9 +548,10 @@ class OwnerPolicy:
         allowed_domains: list[str] | tuple[str, ...] = (),
         allowed_schemes: list[str] | tuple[str, ...] = DEFAULT_ALLOWED_SCHEMES,
         kill_switch: bool = False,
-        max_delegation_depth: int = 3,
+        max_delegation_depth: int = MAX_DELEGATION_DEPTH,
         issued_at: int | None = None,
         expires_at: int | None = None,
+        allow_batch_ttl_override: bool = False,
     ) -> OwnerPolicy:
         sk_int, owner_pk_bytes = _sk_to_int(owner_key)
         owner_pk_hex = owner_pk_bytes.hex()
@@ -558,6 +568,8 @@ class OwnerPolicy:
         schs = normalize_scheme_list(list(allowed_schemes))
         if not isinstance(kill_switch, bool):
             raise PassportValidationError("kill_switch must be boolean")
+        if not isinstance(allow_batch_ttl_override, bool):
+            raise PassportValidationError("allow_batch_ttl_override must be boolean")
         mdepth = validate_u63(max_delegation_depth, "max_delegation_depth", lo=0, hi=MAX_DELEGATION_DEPTH_LIMIT)
         iat = validate_u63(int(time.time()) if issued_at is None else issued_at, "issued_at")
         exp: int | None = None
@@ -581,6 +593,7 @@ class OwnerPolicy:
             kill_switch=kill_switch,
             max_delegation_depth=mdepth,
             expires_at=exp,
+            allow_batch_ttl_override=allow_batch_ttl_override,
         )
         sig = schnorr_sign_ergo(sk_int, draft.signing_digest(), aux_seed=POLICY_SCHEMA.encode("utf-8"))
         return cls(
@@ -600,11 +613,12 @@ class OwnerPolicy:
             kill_switch=kill_switch,
             max_delegation_depth=mdepth,
             expires_at=exp,
+            allow_batch_ttl_override=allow_batch_ttl_override,
         )
 
     @classmethod
     def from_dict(cls, raw: Any, *, verify: bool = True, expected_owner_pubkey: str | None = None) -> OwnerPolicy:
-        allowed = {
+        required = {
             "schema",
             "passport_id",
             "owner_pubkey",
@@ -623,7 +637,8 @@ class OwnerPolicy:
             "expires_at",
             "owner_signature",
         }
-        obj = require_closed_keys(raw, allowed=allowed, required=allowed, context="policy")
+        allowed = required | {"allow_batch_ttl_override"}
+        obj = require_closed_keys(raw, allowed=allowed, required=required, context="policy")
         if obj["schema"] != POLICY_SCHEMA:
             raise PassportValidationError(f"policy schema must be {POLICY_SCHEMA!r}")
         pid = validate_hex(obj["passport_id"], 32, "passport_id")
@@ -649,6 +664,11 @@ class OwnerPolicy:
             raise PassportValidationError("allowed_schemes must be strictly sorted unique normalized schemes")
         if not isinstance(obj["kill_switch"], bool):
             raise PassportValidationError("kill_switch must be boolean")
+        batch_override = False
+        if "allow_batch_ttl_override" in obj:
+            if obj["allow_batch_ttl_override"] is not True:
+                raise PassportValidationError("allow_batch_ttl_override must be omitted when false or strictly true")
+            batch_override = True
         mdepth = validate_u63(obj["max_delegation_depth"], "max_delegation_depth", lo=0, hi=MAX_DELEGATION_DEPTH_LIMIT)
         iat = validate_u63(obj["issued_at"], "issued_at")
         exp = obj["expires_at"]
@@ -672,6 +692,7 @@ class OwnerPolicy:
             kill_switch=obj["kill_switch"],
             max_delegation_depth=mdepth,
             expires_at=exp,
+            allow_batch_ttl_override=batch_override,
         )
         if verify:
             policy.verify_signature(expected_owner_pubkey=expected_owner_pubkey)
@@ -1173,8 +1194,9 @@ def create_passport(
     allowed_domains: list[str] | tuple[str, ...] = (),
     allowed_schemes: list[str] | tuple[str, ...] = DEFAULT_ALLOWED_SCHEMES,
     kill_switch: bool = False,
-    max_delegation_depth: int = 3,
+    max_delegation_depth: int = MAX_DELEGATION_DEPTH,
     expires_at: int | None = None,
+    allow_batch_ttl_override: bool = False,
     credit_tier_handle: CreditTierHandle | None = None,
     warrant_authority: WarrantAuthorityHandle | None = None,
     vault_nft_id: str | None = None,
@@ -1212,6 +1234,7 @@ def create_passport(
         max_delegation_depth=max_delegation_depth,
         issued_at=ts,
         expires_at=expires_at,
+        allow_batch_ttl_override=allow_batch_ttl_override,
     )
     signer = IsolatedSigner(root_sk_bytes, root_pk_bytes)
     state = PassportState(
@@ -1428,14 +1451,86 @@ class HighWaterMark:
     updated_at: int
 
 
+_LOCK_HANDOFF = object()
+
+
+class FairFifoWriterLock:
+    """Strict FIFO fair mutex with same-thread reentrancy (prevents SQLite WAL > 8 writer cliff)."""
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._owner: int | object | None = None
+        self._depth: int = 0
+        self._waiters: deque[threading.Event] = deque()
+
+    def acquire(self) -> None:
+        tid = threading.get_ident()
+        waiter: threading.Event | None = None
+        with self._guard:
+            if self._owner is None:
+                self._owner = tid
+                self._depth = 1
+                return
+            if self._owner == tid:
+                self._depth += 1
+                return
+            waiter = threading.Event()
+            self._waiters.append(waiter)
+        waiter.wait()
+        with self._guard:
+            self._owner = tid
+            self._depth = 1
+
+    def release(self) -> None:
+        tid = threading.get_ident()
+        with self._guard:
+            if self._owner != tid:
+                raise RuntimeError("cannot release FairFifoWriterLock not owned by current thread")
+            self._depth -= 1
+            if self._depth > 0:
+                return
+            if self._waiters:
+                next_waiter = self._waiters.popleft()
+                self._owner = _LOCK_HANDOFF
+                next_waiter.set()
+            else:
+                self._owner = None
+
+    def __enter__(self) -> FairFifoWriterLock:
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.release()
+
+
+_WRITER_LOCKS_GUARD = threading.Lock()
+_WRITER_LOCKS_BY_PATH: weakref.WeakValueDictionary[str, FairFifoWriterLock] = weakref.WeakValueDictionary()
+
+
+def get_fair_writer_lock(path: Path | str) -> FairFifoWriterLock:
+    """Return the process-wide fair FIFO writer lock for `path` (or a fresh lock for `:memory:`)."""
+    raw = str(path)
+    if raw == ":memory:":
+        return FairFifoWriterLock()
+    key = os.path.normcase(str(Path(raw).resolve()))
+    with _WRITER_LOCKS_GUARD:
+        lock = _WRITER_LOCKS_BY_PATH.get(key)
+        if lock is None:
+            lock = FairFifoWriterLock()
+            _WRITER_LOCKS_BY_PATH[key] = lock
+        return lock
+
+
 class PassportStateStore:
     """Atomic SQLite WAL store enforcing monotonic anti-rollback state (zero secret keys stored)."""
 
     def __init__(self, path: Path | str) -> None:
         self.path = str(path)
-        self._lock = threading.RLock()
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._writer_lock = get_fair_writer_lock(self.path)
+        self._lock = self._writer_lock
         self._db = sqlite3.connect(
             self.path,
             isolation_level=None,
@@ -1494,6 +1589,10 @@ class PassportStateStore:
         except BaseException:
             self.close()
             raise
+
+    @property
+    def writer_lock(self) -> FairFifoWriterLock:
+        return self._writer_lock
 
     def close(self) -> None:
         with self._lock:

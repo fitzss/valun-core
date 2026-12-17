@@ -333,6 +333,7 @@ def test_pyproject_declares_all_required_package_data() -> None:
     required_enclave_assets = (
         "verify_attestation_browser.js",
         "nipopow_verifier.mjs",
+        "valun_proof_viewer.html",
         "RELEASE_MEASUREMENTS.json",
         "requirements-enclave.lock",
         "Dockerfile.enclave",
@@ -344,3 +345,11 @@ def test_pyproject_declares_all_required_package_data() -> None:
         assert any(fnmatch.fnmatchcase(asset, pat) for pat in enclave_patterns), (
             f"enclave/{asset} not covered by [tool.setuptools.package-data].enclave"
         )
+
+    # Codex F-04: enclave/verify_reproducible.py must stage valun_proof_viewer.html into OCI & manifest source tree.
+    from enclave import verify_reproducible as vr
+
+    staged = set(vr.list_staged_source_files(REPO_ROOT))
+    assert "enclave/valun_proof_viewer.html" in staged
+    assert "enclave/nipopow_verifier.mjs" in staged
+    assert "enclave/verify_attestation_browser.js" in staged

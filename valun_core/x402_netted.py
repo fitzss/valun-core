@@ -65,6 +65,9 @@ __all__ = [
     "HEADER_PAYMENT_RESPONSE",
     "HEADER_VALUN_WARRANTY",
     "SLOT4_CREDIT_PROOF_BYTES",
+    "DEFAULT_NETTING_EPOCH_SEC",
+    "L1_CHECKPOINT_CADENCE_SEC",
+    "EARLY_FLUSH_SURETY_UTILIZATION",
     "MainnetActivationBlockedError",
     "ReadinessAttestation",
     "assert_btc_network_allowed",
@@ -109,6 +112,9 @@ HEADER_PAYMENT_RESPONSE = "PAYMENT-RESPONSE"
 HEADER_VALUN_WARRANTY = "X-Valun-Warranty"
 
 SLOT4_CREDIT_PROOF_BYTES = 149
+DEFAULT_NETTING_EPOCH_SEC = 30
+L1_CHECKPOINT_CADENCE_SEC = 120
+EARLY_FLUSH_SURETY_UTILIZATION = 0.50
 _MAX_HEADER_BYTES = 65_536
 _VOUCHER_DOMAIN = b"valun/x402-netted/voucher/2:"
 _ASSET_ID_DOMAIN = b"valun/x402/asset/1:"
@@ -408,14 +414,26 @@ class MultilateralNettingBook:
         *,
         asset: str = X402_ASSET_BTC_SAT,
         domain_id: bytes = _BOOK_DOMAIN_ID,
+        netting_epoch_sec: int = DEFAULT_NETTING_EPOCH_SEC,
+        l1_checkpoint_cadence_sec: int = L1_CHECKPOINT_CADENCE_SEC,
+        early_flush_surety_utilization: float = EARLY_FLUSH_SURETY_UTILIZATION,
     ) -> None:
         if type(asset) is not str or not asset.strip():
             raise ValueError("asset must be a non-empty string")
         if type(domain_id) is not bytes or len(domain_id) != 32:
             raise ValueError("domain_id must be 32 bytes")
+        if type(netting_epoch_sec) is not int or netting_epoch_sec <= 0:
+            raise ValueError("netting_epoch_sec must be a positive integer")
+        if type(l1_checkpoint_cadence_sec) is not int or l1_checkpoint_cadence_sec <= 0:
+            raise ValueError("l1_checkpoint_cadence_sec must be a positive integer")
+        if isinstance(early_flush_surety_utilization, bool) or not (0.0 < float(early_flush_surety_utilization) <= 1.0):
+            raise ValueError("early_flush_surety_utilization must be in (0.0, 1.0]")
         self.asset = asset
         self.asset_id = _sk.blake2b256(_ASSET_ID_DOMAIN + asset.encode("utf-8"))
         self.domain_id = domain_id
+        self.netting_epoch_sec = netting_epoch_sec
+        self.l1_checkpoint_cadence_sec = l1_checkpoint_cadence_sec
+        self.early_flush_surety_utilization = float(early_flush_surety_utilization)
         self._lock = threading.RLock()
         self._seq_counter = count(1)
         self._epoch_counter = count(1)
@@ -542,6 +560,24 @@ class MultilateralNettingBook:
                 )
             )
         return edges
+
+    def should_flush_epoch(
+        self,
+        *,
+        elapsed_sec: float = 0.0,
+        surety_utilized: int = 0,
+        surety_cap: int = 0,
+    ) -> bool:
+        """Return True when the off-chain netting tick (30 s) or 50% Slot 3 surety threshold is reached."""
+        if elapsed_sec >= self.netting_epoch_sec:
+            return True
+        if surety_cap > 0 and (surety_utilized / surety_cap) >= self.early_flush_surety_utilization:
+            return True
+        return False
+
+    def should_anchor_l1_checkpoint(self, *, elapsed_sec: float) -> bool:
+        """Return True when the 1-Ergo-block (120 s) L1 AVL+ checkpoint cadence has elapsed."""
+        return elapsed_sec >= self.l1_checkpoint_cadence_sec
 
     def clear_batch(
         self,
@@ -2043,6 +2079,7 @@ class X402NettedClient:
         headers: Mapping[str, str] | None = None,
         timeout: float = 10.0,
         auto_pay: bool = True,
+        max_auto_pay_amount: int | None = None,
         **sign_kwargs: Any,
     ) -> X402ClientResponse:
         """Perform an HTTP request, automatically negotiating x402 V2 on HTTP 402."""
@@ -2086,9 +2123,12 @@ class X402NettedClient:
             raise X402Error(f"server does not accept scheme {X402_SCHEME!r}", error_reason="unsupported_scheme")
 
         amt = _parse_amount_str(chosen["amount"])
-        if self.max_auto_pay_amount is not None and amt > self.max_auto_pay_amount:
+        eff_cap = self.max_auto_pay_amount
+        if max_auto_pay_amount is not None:
+            eff_cap = max_auto_pay_amount if eff_cap is None else min(eff_cap, max_auto_pay_amount)
+        if eff_cap is not None and amt > eff_cap:
             raise X402Error(
-                f"quoted amount {amt} exceeds client max_auto_pay_amount {self.max_auto_pay_amount}",
+                f"quoted amount {amt} exceeds client max_auto_pay_amount {eff_cap}",
                 error_reason="quote_amount_mismatch",
             )
 

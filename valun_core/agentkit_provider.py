@@ -22,12 +22,17 @@ schemas, descriptions, responses, or error messages):
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+import ipaddress
 import json
+import secrets
 import threading
 from typing import Any
+from urllib.parse import urlsplit
+import urllib.error
+import urllib.request
 
 from . import __version__
 from .cbor import domain_hash_jcs_sha256, jcs_encode
@@ -130,6 +135,21 @@ _SAFE_ERROR_MESSAGES: dict[str, str] = {
     "E_INVALID_REQUEST": "Malformed protocol request.",
     "E_METHOD_NOT_FOUND": "Unknown protocol method.",
     "E_CRYPTO": "Cryptographic verification failed.",
+    "E_ZERO_CAP": "Spending denied by passport zero-cap default.",
+    "E_CAP_EXCEEDED": "Requested amount exceeds available spend cap.",
+    "E_PER_TX_CAP": "Requested amount exceeds per-transaction cap.",
+    "E_DAILY_CAP": "Requested amount exceeds daily spend cap.",
+    "E_DOMAIN_DENIED": "Target domain is not allowlisted.",
+    "E_SCHEME_DENIED": "Target scheme is not allowlisted.",
+    "E_KILL_SWITCH": "Passport kill switch is active.",
+    "E_FROZEN": "Passport is locally frozen.",
+    "E_POLICY_DENIED": "Request denied by passport policy.",
+    "E_WARRANT_EXPIRED": "Delegated sub-warrant has expired.",
+    "E_WARRANT_REVOKED": "Delegated sub-warrant has been revoked.",
+    "E_UNIT_MISMATCH": "Passport unit does not match settlement unit.",
+    "E_MAINNET_BLOCKED": "Mainnet Bitcoin settlement requires an approved readiness attestation.",
+    "E_PROXY_DENIED": "Request denied by attached spend-cap firewall.",
+    "E_PROXY_UNAVAILABLE": "Attached spend-cap firewall is unavailable.",
     "E_INTERNAL": "Internal processing error.",
 }
 
@@ -625,13 +645,172 @@ class WorkNoteActionProvider:
         vm: Any | None = None,
         broadcaster: Callable[[BitcoinSettlementTx], dict[str, Any]] | None = None,
         default_min_confs: int = 1,
+        proxy: Any | None = None,
+        proxy_domain: str = "worknotes.local",
+        proxy_scheme: str = "https",
+        proxy_warrants: Mapping[str, str] | None = None,
+        cap_hook: Callable[[str, dict[str, Any]], dict[str, Any] | None] | None = None,
     ) -> None:
         self._ledger = ledger
         self._vm = vm
         self._broadcaster = broadcaster
         self._default_min_confs = int(default_min_confs)
+        self._proxy = proxy
+        self._proxy_domain = str(proxy_domain)
+        self._proxy_scheme = str(proxy_scheme)
+        self._proxy_warrants: dict[str, str] = dict(proxy_warrants or {})
+        self._cap_hook = cap_hook
+        if isinstance(proxy, str):
+            parts = urlsplit(proxy.strip())
+            host = (parts.hostname or "").strip().lower()
+            is_lb = host == "localhost"
+            if not is_lb and host:
+                try:
+                    is_lb = ipaddress.ip_address(host).is_loopback
+                except ValueError:
+                    is_lb = False
+            if parts.scheme.lower() not in ("http", "https") or not is_lb:
+                raise ActionValidationError("Proxy URL must target a loopback HTTP(S) host.", "E_PROXY_DENIED")
         self._lock = threading.RLock()
         self._idempotency: dict[str, tuple[str, str, dict[str, Any]]] = {}
+
+    def _call_proxy_tool(self, tool_name: str, tool_args: dict[str, Any]) -> dict[str, Any]:
+        """Forward a cap-enforcement check through an attached `valun-proxy` instance or loopback URL."""
+        proxy = self._proxy
+        frame = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool_name, "arguments": tool_args},
+        }
+        raw = jcs_encode(frame)
+        if hasattr(proxy, "handle_jsonrpc"):
+            resp = proxy.handle_jsonrpc(raw)
+        else:
+            base = str(proxy.url if hasattr(proxy, "url") else proxy).rstrip("/")
+            endpoint = base if base.endswith(("/mcp", "/rpc")) else f"{base}/mcp"
+            req = urllib.request.Request(
+                endpoint,
+                data=raw,
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "Content-Length": str(len(raw)),
+                    "Mcp-Method": "tools/call",
+                    "Mcp-Name": tool_name,
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=15.0) as http_resp:
+                    resp = json.loads(http_resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                body = exc.read()
+                try:
+                    resp = json.loads(body.decode("utf-8"))
+                except Exception:
+                    return {"ok": False, "error_code": "E_PROXY_DENIED", "message": _safe_error_text("E_PROXY_DENIED")}
+            except Exception:
+                return {"ok": False, "error_code": "E_PROXY_UNAVAILABLE", "message": _safe_error_text("E_PROXY_UNAVAILABLE")}
+
+        if isinstance(resp, dict) and isinstance(resp.get("result"), dict):
+            sc = resp["result"].get("structuredContent")
+            if isinstance(sc, dict):
+                return sc
+        if isinstance(resp, dict) and isinstance(resp.get("error"), dict):
+            data = resp["error"].get("data") or {}
+            return {
+                "ok": False,
+                "error_code": str(data.get("error_code", "E_PROXY_DENIED")),
+                "denial_receipt": data.get("denial_receipt"),
+            }
+        return {"ok": False, "error_code": "E_PROXY_DENIED", "message": _safe_error_text("E_PROXY_DENIED")}
+
+    def _enforce_proxy_cap(self, action_name: str, arguments: dict[str, Any], req_id: str | None) -> dict[str, Any] | None:
+        """Enforce optional `cap_hook` and attached `valun-proxy` cap BEFORE any ledger mutation."""
+        if self._cap_hook is not None:
+            verdict = self._cap_hook(action_name, deepcopy(arguments))
+            if isinstance(verdict, dict) and verdict.get("ok") is False:
+                code = str(verdict.get("error_code", "E_PROXY_DENIED"))
+                safe_code = code if code in _SAFE_ERROR_MESSAGES else "E_PROXY_DENIED"
+                out: dict[str, Any] = {"ok": False, "error_code": safe_code, "message": _safe_error_text(safe_code)}
+                if "denial_receipt" in verdict:
+                    out["denial_receipt"] = verdict["denial_receipt"]
+                return out
+
+        if self._proxy is None:
+            return None
+
+        proxy_req_id = f"ak-{req_id}" if req_id is not None else f"ak-{secrets.token_hex(12)}"
+        if action_name == "issue_work_note":
+            amt = arguments.get("amount_sats")
+            if isinstance(amt, bool) or not isinstance(amt, int) or amt <= 0:
+                return None
+            issuer_id = str(arguments.get("issuer_id", ""))
+            payee_id = str(arguments.get("payee_id", ""))
+            tool_args: dict[str, Any] = {
+                "domain": self._proxy_domain,
+                "scheme": self._proxy_scheme,
+                "amount": str(amt),
+                "request_id": proxy_req_id[:128],
+                "memo": f"work_note:{issuer_id}->{payee_id}"[:256],
+            }
+            wid = self._proxy_warrants.get(issuer_id) or self._proxy_warrants.get("*")
+            if wid:
+                tool_args["warrant_id"] = wid
+            res = self._call_proxy_tool("valun_pay", tool_args)
+            if not res.get("ok"):
+                code = str(res.get("error_code", "E_PROXY_DENIED"))
+                safe_code = code if code in _SAFE_ERROR_MESSAGES else "E_PROXY_DENIED"
+                out = {"ok": False, "error_code": safe_code, "message": _safe_error_text(safe_code)}
+                if "denial_receipt" in res:
+                    out["denial_receipt"] = res["denial_receipt"]
+                return out
+            return None
+
+        if action_name == "settle_net_bitcoin" and arguments.get("mode") in ("build", "build_and_confirm"):
+            amt = arguments.get("amount_sats")
+            fee = arguments.get("fee_sats", 0)
+            if isinstance(amt, bool) or not isinstance(amt, int) or amt <= 0:
+                return None
+            if isinstance(fee, bool) or not isinstance(fee, int) or fee < 0:
+                return None
+            payer_id = str(arguments.get("payer_id", ""))
+            payee_id = str(arguments.get("payee_id", ""))
+            raw_net = str(arguments.get("network") or self._ledger.network).strip().lower()
+            net = raw_net.removeprefix("bitcoin-")
+            dest = "bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202"
+            if payee_id:
+                try:
+                    payee = self._ledger.get_agent(payee_id)
+                    from .taproot import p2tr_address as _p2tr_address
+
+                    dest = _p2tr_address(payee.btc_xonly32, hrp="bc" if net == "mainnet" else ("tb" if net == "signet" else "bcrt"))
+                except Exception:
+                    pass
+            tool_args = {
+                "network": net,
+                "rail": "ONCHAIN",
+                "destination": dest,
+                "amount_sats": str(amt),
+                "max_fee_sats": str(fee),
+                "domain": self._proxy_domain,
+                "scheme": self._proxy_scheme,
+                "request_id": proxy_req_id[:128],
+            }
+            wid = self._proxy_warrants.get(payer_id) or self._proxy_warrants.get("*")
+            if wid:
+                tool_args["warrant_id"] = wid
+            res = self._call_proxy_tool("valun_settle_btc", tool_args)
+            if not res.get("ok"):
+                code = str(res.get("error_code", "E_PROXY_DENIED"))
+                safe_code = code if code in _SAFE_ERROR_MESSAGES else "E_PROXY_DENIED"
+                out = {"ok": False, "error_code": safe_code, "message": _safe_error_text(safe_code)}
+                if "denial_receipt" in res:
+                    out["denial_receipt"] = res["denial_receipt"]
+                return out
+            return None
+
+        return None
 
     @property
     def ledger(self) -> WorkNoteLedger:
@@ -801,6 +980,11 @@ class WorkNoteActionProvider:
                         return replay
                     return {"ok": False, "error_code": "E_IDEMPOTENCY", "message": _safe_error_text("E_IDEMPOTENCY")}
 
+                if action_name not in ("issue_work_note", "settle_net_bitcoin") and self._cap_hook is not None:
+                    denied = self._enforce_proxy_cap(action_name, arguments, req_id)
+                    if denied is not None:
+                        return denied
+
                 if action_name == "issue_work_note":
                     payload = self._handle_issue_work_note(arguments)
                 elif action_name == "submit_deliverable_proof":
@@ -815,6 +999,9 @@ class WorkNoteActionProvider:
                     payload = self._handle_claim_breach_warranty(arguments)
                 else:
                     return {"ok": False, "error_code": "E_UNKNOWN_ACTION", "message": _safe_error_text("E_UNKNOWN_ACTION")}
+
+                if "__proxy_denied__" in payload:
+                    return payload["__proxy_denied__"]
 
                 result = {"ok": True, **payload}
                 if req_id is not None:
@@ -959,6 +1146,10 @@ class WorkNoteActionProvider:
         mat_h = _require_int(args["maturity_height"], "maturity_height", lo=1, hi=(1 << 31) - 1)
         mat_ts = _require_int(args["maturity_ts"], "maturity_ts", lo=1, hi=(1 << 63) - 1)
         work_spec = _require_str(args.get("work_spec", ""), "work_spec", min_len=0, max_len=4096)
+
+        denied = self._enforce_proxy_cap("issue_work_note", args, args.get("request_id"))
+        if denied is not None:
+            return {"__proxy_denied__": denied}
 
         note = self._ledger.issue_note(
             issuer_id=issuer_id,
@@ -1143,6 +1334,10 @@ class WorkNoteActionProvider:
                 if not isinstance(args["note_ids"], list):
                     raise ActionValidationError("note_ids must be an array.", "E_INVALID_PARAM")
                 note_ids = [_require_str(nid, "note_ids[]", min_len=64, max_len=64) for nid in args["note_ids"]]
+
+            denied = self._enforce_proxy_cap("settle_net_bitcoin", args, args.get("request_id"))
+            if denied is not None:
+                return {"__proxy_denied__": denied}
 
             tx = self._ledger.build_residual_bitcoin_settlement(
                 payer_id=payer_id,

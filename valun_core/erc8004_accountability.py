@@ -2053,3 +2053,286 @@ def verify_erc8004_accountability_bundle(
             },
         },
     }
+
+
+def build_offline_erc8004_demo_bundle(
+    *,
+    agent_registry: str = "eip155:8453:0x8004000000000000000000000000000000008004",
+    agent_id: int = 42,
+    agent_name: str = "valun-sovereign-agent",
+    agent_description: str = "Valun ERC-8004 Slot-4 accountability bundle.",
+    request_hash: str | None = None,
+    validator_address: str = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+    viewer_base_url: str = PROOF_VIEWER_RELATIVE_PATH,
+    tier_bucket: int = 1,
+    clean_settlement_count: int = 15,
+    seed: bytes = b"valun-offline-erc8004-fixture-v120",
+    now_ts: int = 1_800_000_000,
+    current_height: int = 1_950_000,
+) -> dict[str, Any]:
+    """Build and self-verify a deterministic offline ERC-8004 fixture bundle (clearly marked non-live).
+
+    Uses real cryptographic primitives (2-of-3 FROST blind Slot 4 credential, Slot 3 bearer warrant,
+    RS256 TDX-shaped offline fixture token, PeerCard with VALUNPQ1 composite pubkey, and synthetic
+    Autolykos2 NiPoPoW with `live_l1_chain_backed=False` and `allow_synthetic_bundle=True`).
+    """
+    from . import pq_hybrid_envelope as _pq
+
+    p_rsa = int(
+        "ee62f85025eff64dca612bbab323736db50ab59d58981255ae7f35981b7305c3"
+        "924c4ea0e16ab7a5077b608bb0198ab1b88e9f5f4f2f14ee19d579de236602e3"
+        "8acb8a04da1477f1656be44cebbf0374dde2d265b68ac5b10aa4199a6f111906"
+        "dc03619dd53303f8c16002a16e8a96b1a8e28e60179f2eec787a6ef83989e9c5",
+        16,
+    )
+    q_rsa = int(
+        "e6c7fcdde4ca8da27c9aecd393027e4aae5095adef5ea278d136b46d6aeb5f45"
+        "2ce6f34cb04b54df7774b682abffc0717647e9f4f2ee4c7842ff1c0a377ab92a"
+        "5a100157783ef77988074562a22a2eaff8c0ebb2d5d7e12356758e630a26677c"
+        "ca37320b09c6eab9dfda617a07008ce83fb2a1226b0986dbca953ae86007a179",
+        16,
+    )
+    n_mod = p_rsa * q_rsa
+    exp_h = current_height + 50_000
+    digest = "sha256:" + ("c4" * 32)
+    req_h = request_hash or ("0x" + hashlib.sha256(seed + f":{agent_id}".encode("ascii")).hexdigest())
+    jwks = {
+        "keys": [
+            {
+                "kty": "RSA",
+                "alg": "RS256",
+                "use": "sig",
+                "kid": "tdx-offline-1",
+                "n": _b64url_encode(n_mod.to_bytes(256, "big")),
+                "e": "AQAB",
+            }
+        ]
+    }
+
+    def _sign_jwt(claims: dict[str, Any]) -> str:
+        hdr = _b64url_encode(json.dumps({"alg": "RS256", "kid": "tdx-offline-1"}, separators=(",", ":")).encode("ascii"))
+        pay = _b64url_encode(json.dumps(claims, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+        msg = f"{hdr}.{pay}"
+        h = hashlib.sha256(msg.encode("ascii")).digest()
+        em = b"\x00\x01" + (b"\xff" * 202) + b"\x00" + _SHA256_PKCS1_DER + h
+        m_int = int.from_bytes(em, "big")
+        s1 = pow(m_int, pow(65537, -1, p_rsa - 1), p_rsa)
+        s2 = pow(m_int, pow(65537, -1, q_rsa - 1), q_rsa)
+        sig = s2 + q_rsa * (((s1 - s2) * pow(q_rsa, -1, p_rsa)) % p_rsa)
+        return f"{msg}.{_b64url_encode(sig.to_bytes(256, 'big'))}"
+
+    bureau = _zk.FrostCreditBureau.setup_2of3(seed + b":bureau")
+    rev_reg = _zk.SlashRevocationRegistry()
+    firms_sk = [
+        _zk.hedged_nonce_scalar(seed + b":firm", i.to_bytes(4, "big"), aux_rand=blake2b256(seed + f":f-{i}".encode()))
+        for i in range(3)
+    ]
+    reqs = [
+        bureau.create_blind_request(
+            firms_sk[i],
+            tier_bucket=tier_bucket,
+            clean_settlement_count=max(1, clean_settlement_count) + i * 3,
+            default_epoch_bitmap=0,
+            expiry_height=exp_h,
+            aux_rand=blake2b256(seed + f":r-{i}".encode()),
+        )
+        for i in range(3)
+    ]
+    creds, cohort = bureau.issue_blind_batch_cohort(reqs, signer_ids=(2, 3), aux_rand=blake2b256(seed + b":coh"))
+    y_slash_sk = _zk.hedged_nonce_scalar(seed + b":slash", b"y", aux_rand=blake2b256(seed + b":ys"))
+    y_slash_pk = _zk.encode_point(_zk.point_mul(y_slash_sk, _zk.G))
+
+    vault_nft = bytes.fromhex("df41443ff8ab3f14f3b7039bdfe83d73544a52ffa251c3fd1316df302f269a16")
+    vault_r8 = "6f9c28a5d4108b7e3c51f29a4b07e8d61c39a2f5804b7d1e9c2a6f30518d4e7b"
+    bank_kp = KeyPair.from_seed(seed + b":bank")
+    eph_kp = KeyPair.from_seed(seed + b":eph")
+    pq_kp = _pq.derive_hybrid_keypair_from_seed(bank_kp.secret_bytes)
+
+    card = PeerCard(
+        peer_id="valun-offline-erc8004-enclave",
+        bank_pubkey33=bank_kp.pubkey,
+        endpoint_url=TEE_DEFAULT_AUDIENCE,
+        capabilities=("BANK", "ERC8004", "P2P", "WARRANTY"),
+        created_at=now_ts - 45,
+        pq_hybrid_pubkey=pq_kp.composite_pubkey_bytes,
+    ).sign(bank_kp)
+
+    raw_np = _nb.build_synthetic_nipopow_fixture(
+        chain_length=48,
+        m=6,
+        k=6,
+        anchor_offset_from_tip=2,
+        vault_nft_id_hex=vault_nft.hex(),
+        bank_hot_pubkey_hex=bank_kp.pubkey.hex(),
+        vault_r8_hex=vault_r8,
+        ephemeral_pubkey_hex=eph_kp.pubkey.hex(),
+        seed=20261216,
+    )
+    nipopow_bundle = {
+        "schema": raw_np["schema"],
+        "mode": "l1_autolykos2_nipopow",
+        "live_l1_chain_backed": False,
+        "proof": raw_np["proof"],
+    }
+    anchor_h = raw_np["proof"]["anchor_proof"]["anchor_height"]
+    anchor_bh = raw_np["proof"]["anchor_proof"]["anchor_block_hash"]
+
+    nonce_hex = blake2b256(seed + b":nonce").hex()
+    bind_v3 = compute_pq_hybrid_binding_hash_v3(
+        nonce_hex, bank_kp.pubkey.hex(), eph_kp.pubkey.hex(), pq_kp.composite_pubkey_hex
+    )
+    tok = _sign_jwt(
+        {
+            "iss": TEE_EXPECTED_ISSUER,
+            "aud": TEE_DEFAULT_AUDIENCE,
+            "iat": now_ts - 20,
+            "exp": now_ts + 300,
+            "hwmodel": TEE_DEFAULT_HWMODEL,
+            "swname": TEE_EXPECTED_SWNAME,
+            "secboot": True,
+            "dbgstat": TEE_EXPECTED_DBGSTAT,
+            "submods": {"container": {"image_digest": digest}},
+            "eat_nonce": [bind_v3],
+        }
+    )
+    sr_u = {
+        "schema": STATE_RECEIPT_SCHEMA_V2,
+        "audience": TEE_DEFAULT_AUDIENCE,
+        "caller_nonce_hex": nonce_hex,
+        "peer_pubkey_hex": bank_kp.pubkey.hex(),
+        "ephemeral_pubkey_hex": eph_kp.pubkey.hex(),
+        "state_root_hex": vault_r8 + "00",
+        "l1_vault_nft_id": vault_nft.hex(),
+        "l1_vault_r8_hex": vault_r8,
+        "l1_anchor_height": anchor_h,
+        "l1_anchor_block_hash": anchor_bh,
+        "l1_anchor_verified": True,
+        "issued_at": now_ts - 5,
+        "signature_alg": "secp256k1-schnorr-v1",
+    }
+    sr = {**sr_u, "signature_hex": schnorr_sign(build_state_receipt_v2_message(sr_u), eph_kp.secret_bytes, eph_kp.pubkey).hex()}
+    tee_att = {
+        "schema": TEE_ATTESTATION_SCHEMA_V3,
+        "enclave_mode": True,
+        "caller_nonce_hex": nonce_hex,
+        "peer_pubkey_hex": bank_kp.pubkey.hex(),
+        "ephemeral_pubkey_hex": eph_kp.pubkey.hex(),
+        "pq_hybrid_pubkey_hex": pq_kp.composite_pubkey_hex,
+        "token": tok,
+        "state_receipt": sr,
+    }
+
+    quorum = _surety.FrostQuorum.run_dkg(seed + b":quorum", vault_nft)
+    try:
+        _, merch_pk = _surety.keypair_from_seed(seed + b":merch")
+        pred_h = bytes.fromhex(SLOT3_PREDICATE_HASHES["pred_agent_mandate_breach.es"])
+        subj = bank_kp.pubkey + (b"\x99" * 16) + struct.pack(">Q", 10_000_000_000)
+        wid = _surety.compute_warrant_id(vault_nft, merch_pk, subj)
+        warrant = _surety.ValunBearerWarrant.issue(
+            quorum,
+            vault_nft_id=vault_nft,
+            warrant_id=wid,
+            claimant_pk=merch_pk,
+            payout_cap=10_000_000_000,
+            expiry_height=current_height + 720,
+            predicate_hash=pred_h,
+        )
+        q_pk = quorum.group_pk
+    finally:
+        quorum.close()
+
+    min_cycles = min(12, max(1, cohort.min_clean_cycles))
+    artifacts = build_erc8004_accountability_bundle(
+        agent_registry=agent_registry,
+        agent_id=agent_id,
+        agent_name=agent_name,
+        agent_description=agent_description,
+        request_hash=req_h,
+        validator_address=validator_address,
+        credential_or_149b=encode_blind_credential_149b(creds[0]),
+        sk_rep=firms_sk[0],
+        cohort=cohort,
+        bureau_pubkey33=bureau.group_pubkey_bytes,
+        revocation_registry=rev_reg,
+        warrant=warrant,
+        frost_quorum_pubkey33=q_pk,
+        bank_keypair=bank_kp,
+        peer_card=card,
+        tee_attestation=tee_att,
+        nipopow_bundle=nipopow_bundle,
+        current_height=current_height,
+        required_max_tier=tier_bucket,
+        min_clean_cycles=min_cycles,
+        y_slash_pubkey33=y_slash_pk,
+        viewer_base_url=viewer_base_url,
+    )
+
+    np_policy = {
+        "genesis_id": raw_np["policy"]["genesis_id"],
+        "autolykos_n": raw_np["policy"]["autolykos_n"],
+        "m": raw_np["policy"]["m"],
+        "k": raw_np["policy"]["k"],
+        "min_confirmations": 2,
+        "max_anchor_age_blocks": 30,
+        "min_nipopow_score": str(int(raw_np["policy"]["min_nipopow_score"]) * 8),
+        "min_cumulative_work": raw_np["policy"]["min_cumulative_work"],
+        "expected_vault_nft_id": vault_nft.hex(),
+        "expected_bank_pubkey_hex": bank_kp.pubkey.hex(),
+        "expected_ergo_tree_hash": _nb.DEFAULT_ERGO_TREE_HASH_HEX,
+        "max_target_nbits_hex": raw_np["proof"]["prefix"][0]["nbits_hex"],
+        "allow_synthetic_bundle": True,
+    }
+    py_policy = Erc8004VerificationPolicy(
+        expected_bureau_pubkey_hex=bureau.group_pubkey_bytes.hex(),
+        expected_frost_quorum_pubkey_hex=q_pk.hex(),
+        expected_image_digest=digest,
+        expected_bank_pubkey_hex=bank_kp.pubkey.hex(),
+        y_slash_pubkey_hex=y_slash_pk.hex(),
+        jwks=jwks,
+        nipopow_policy=np_policy,
+        current_height=current_height,
+        now_ts=now_ts,
+        required_max_tier=tier_bucket,
+        required_min_clean_cycles=min_cycles,
+        expected_avl_root_digest33_hex=_zk.SCOREX_EMPTY_DIGEST_HEX,
+        expected_active_slash_count=0,
+    )
+    verify_erc8004_accountability_bundle(
+        artifacts.zero_rpc_proof_url,
+        policy=py_policy,
+        registration_json=artifacts.registration_json,
+        validation_response=artifacts.validation_response,
+    )
+    js_policy = {
+        "expectedBureauPubkeyHex": bureau.group_pubkey_bytes.hex(),
+        "expectedFrostQuorumPubkeyHex": q_pk.hex(),
+        "expectedImageDigest": digest,
+        "expectedBankPubkeyHex": bank_kp.pubkey.hex(),
+        "ySlashPubkeyHex": y_slash_pk.hex(),
+        "jwks": jwks,
+        "currentHeight": current_height,
+        "nowTs": now_ts,
+        "requiredMaxTier": tier_bucket,
+        "requiredMinCleanCycles": min_cycles,
+        "expectedAvlRootDigest33Hex": _zk.SCOREX_EMPTY_DIGEST_HEX,
+        "expectedActiveSlashCount": 0,
+        "nipopowPolicy": np_policy,
+    }
+    return {
+        "artifacts": artifacts,
+        "policy": py_policy,
+        "js_policy": js_policy,
+        "credential": creds[0],
+        "sk_rep": firms_sk[0],
+        "cohort": cohort,
+        "revocation_registry": rev_reg,
+        "bureau_pubkey33": bureau.group_pubkey_bytes,
+        "y_slash_pubkey33": y_slash_pk,
+        "current_height": current_height,
+        "warrant": warrant,
+        "frost_quorum_pubkey33": q_pk,
+        "bank_keypair": bank_kp,
+        "peer_card": card,
+        "tee_attestation": tee_att,
+        "nipopow_bundle": nipopow_bundle,
+    }

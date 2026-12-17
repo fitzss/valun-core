@@ -505,6 +505,8 @@
     export const BLIND_CREDENTIAL_BYTES = 149;
     export const MAX_PROOF_FRAGMENT_CHARS = 98_304;
     export const MAX_PROOF_BUNDLE_BYTES = 131_072;
+    export const MAX_DECOMPRESSED_PROOF_BYTES = 256 * 1024;
+    const INFLATE_INPUT_CHUNK_BYTES = 1024;
     export const SCOREX_EMPTY_DIGEST33_HEX = EMPTY_AVL_DIGEST_HEX32 + "00";
 
     export const SLOT3_PREDICATE_HASHES = Object.freeze({
@@ -701,14 +703,27 @@
       if (typeof DecompressionStream !== "function") {
         fail("E_CRYPTO", "DecompressionStream('deflate-raw') unavailable");
       }
+      const ceiling = Math.min(maxBytes, MAX_DECOMPRESSED_PROOF_BYTES);
       const ds = new DecompressionStream("deflate-raw");
       const writer = ds.writable.getWriter();
       const reader = ds.readable.getReader();
-      const writeOutcome = writer
-        .write(compressedBytes)
-        .then(() => writer.close())
-        .then(() => null)
-        .catch((err) => err || new Error("deflate write error"));
+      let aborted = false;
+
+      const writeOutcome = (async () => {
+        try {
+          for (let off = 0; off < compressedBytes.byteLength; off += INFLATE_INPUT_CHUNK_BYTES) {
+            if (aborted) return null;
+            const slice = compressedBytes.subarray(off, Math.min(off + INFLATE_INPUT_CHUNK_BYTES, compressedBytes.byteLength));
+            await writer.write(slice);
+          }
+          if (!aborted) {
+            await writer.close();
+          }
+          return null;
+        } catch (err) {
+          return aborted ? null : (err || new Error("deflate write error"));
+        }
+      })();
 
       const chunks = [];
       let total = 0;
@@ -717,14 +732,20 @@
           const { value, done } = await reader.read();
           if (done) break;
           total += value.byteLength;
-          if (total > maxBytes) {
-            await reader.cancel().catch(() => {});
-            fail("E_BUNDLE_TOO_LARGE", `Decompressed proof bundle exceeds ${maxBytes} B ceiling`);
+          if (total > ceiling) {
+            aborted = true;
+            const bombErr = new Erc8004ProofVerificationError(
+              "E_BUNDLE_TOO_LARGE",
+              `Decompressed proof bundle exceeds ${ceiling} B ceiling`,
+            );
+            await Promise.allSettled([reader.cancel(bombErr), writer.abort(bombErr)]);
+            throw bombErr;
           }
           chunks.push(value);
         }
       } catch (err) {
-        await writeOutcome;
+        aborted = true;
+        await Promise.allSettled([reader.cancel().catch(() => {}), writer.abort().catch(() => {}), writeOutcome]);
         if (err instanceof Erc8004ProofVerificationError) throw err;
         fail("E_FRAGMENT_FORMAT", "Corrupt raw-DEFLATE stream in #proof=v1z fragment");
       }

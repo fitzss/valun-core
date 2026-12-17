@@ -39,6 +39,7 @@ from .frost_threshold import IDS as FROST_DOMAIN_IDS
 from .frost_threshold import Commitment, NonceJournal, NonceReuse
 from .passport import (
     ALLOWED_UNITS,
+    MAX_DELEGATION_DEPTH,
     MAX_DELEGATION_DEPTH_LIMIT,
     MAX_I63,
     IsolatedSigner,
@@ -48,6 +49,7 @@ from .passport import (
     PassportState,
     PassportValidationError,
     domain_digest,
+    get_fair_writer_lock,
     normalize_domain,
     normalize_domain_list,
     normalize_scheme,
@@ -68,6 +70,9 @@ VALID_STATUSES = (STATUS_ACTIVE, STATUS_EXPIRED, STATUS_REVOKED)
 
 _AVL_NEG_INF_HEX = "00" * 32
 _AVL_POS_INF_HEX = "ff" * 32
+DEFAULT_SUBWARRANT_TTL_SEC = 60
+WORKER_HEARTBEAT_LEASE_SEC = 30
+MAX_SUBWARRANT_TTL_SEC = 300
 _MAX_TTL_SEC = 31_536_000
 
 SLOT3_REQUIRED_CONTRACTS: tuple[str, ...] = (
@@ -252,8 +257,8 @@ class SubWarrant:
         pwid = obj["parent_warrant_id"]
         if pwid is not None:
             pwid = _validate_non_sentinel_id(pwid, "parent_warrant_id")
-        max_depth = validate_u63(obj["max_depth"], "max_depth", lo=1, hi=MAX_DELEGATION_DEPTH_LIMIT)
-        depth = validate_u63(obj["depth"], "depth", lo=1, hi=max_depth)
+        max_depth = validate_u63(obj["max_depth"], "max_depth", lo=1, hi=MAX_DELEGATION_DEPTH)
+        depth = validate_u63(obj["depth"], "depth", lo=1, hi=min(max_depth, MAX_DELEGATION_DEPTH))
         if depth == 1 and pwid is not None:
             raise PassportValidationError("depth=1 sub-warrant must have parent_warrant_id=null")
         if depth > 1 and pwid is None:
@@ -318,6 +323,8 @@ class SubWarrantRecord:
     reclaimed: int = 0
     revoked_reason: str | None = None
     updated_at: int = 0
+    last_heartbeat_at: int | None = None
+    heartbeat_lease_sec: int | None = None
 
     @property
     def remaining(self) -> int:
@@ -337,7 +344,7 @@ class SubWarrantRecord:
             raise DelegationError(f"closed sub-warrant {self.warrant.warrant_id} has unreclaimed balance")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "warrant": self.warrant.to_dict(),
             "status": self.status,
             "spent": self.spent,
@@ -347,10 +354,15 @@ class SubWarrantRecord:
             "revoked_reason": self.revoked_reason,
             "updated_at": self.updated_at,
         }
+        if self.last_heartbeat_at is not None:
+            out["last_heartbeat_at"] = self.last_heartbeat_at
+        if self.heartbeat_lease_sec is not None:
+            out["heartbeat_lease_sec"] = self.heartbeat_lease_sec
+        return out
 
     @classmethod
     def from_dict(cls, raw: Any, *, verify_sig: bool = False) -> SubWarrantRecord:
-        allowed = {
+        required = {
             "warrant",
             "status",
             "spent",
@@ -360,7 +372,8 @@ class SubWarrantRecord:
             "revoked_reason",
             "updated_at",
         }
-        obj = require_closed_keys(raw, allowed=allowed, required=allowed, context="warrant_record")
+        allowed = required | {"last_heartbeat_at", "heartbeat_lease_sec"}
+        obj = require_closed_keys(raw, allowed=allowed, required=required, context="warrant_record")
         sw = SubWarrant.from_dict(obj["warrant"], verify=verify_sig)
         status = obj["status"]
         if status not in VALID_STATUSES:
@@ -377,6 +390,14 @@ class SubWarrantRecord:
             reclaimed=validate_u63(obj["reclaimed"], "reclaimed"),
             revoked_reason=reason,
             updated_at=validate_u63(obj["updated_at"], "updated_at"),
+            last_heartbeat_at=(
+                None if obj.get("last_heartbeat_at") is None else validate_u63(obj["last_heartbeat_at"], "last_heartbeat_at")
+            ),
+            heartbeat_lease_sec=(
+                None
+                if obj.get("heartbeat_lease_sec") is None
+                else validate_u63(obj["heartbeat_lease_sec"], "heartbeat_lease_sec", lo=1, hi=_MAX_TTL_SEC)
+            ),
         )
         rec.assert_conserved()
         return rec
@@ -509,9 +530,9 @@ class WarrantNonceJournal:
 
     def __init__(self, path: Path | str) -> None:
         self.path = str(path)
-        self._lock = threading.RLock()
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = get_fair_writer_lock(self.path)
         self._frost = NonceJournal(self.path)
         meta_path = ":memory:" if self.path == ":memory:" else self.path
         self._db = sqlite3.connect(meta_path, isolation_level=None, check_same_thread=False, timeout=30.0)
@@ -762,7 +783,7 @@ def mint_subwarrant(
     policy: OwnerPolicy,
     delegate_pubkey: str,
     cap: int,
-    ttl_sec: int,
+    ttl_sec: int | None = None,
     domains: list[str] | tuple[str, ...],
     schemes: list[str] | tuple[str, ...] | None = None,
     parent: SubWarrant | None = None,
@@ -779,7 +800,14 @@ def mint_subwarrant(
     did = _validate_domain_id(domain_id)
     dpk = validate_pubkey_hex(delegate_pubkey, "delegate_pubkey")
     cap_val = validate_u63(cap, "cap")
-    ttl_val = validate_u63(ttl_sec, "ttl_sec", lo=1, hi=_MAX_TTL_SEC)
+    raw_ttl = DEFAULT_SUBWARRANT_TTL_SEC if ttl_sec is None else ttl_sec
+    ttl_val = validate_u63(raw_ttl, "ttl_sec", lo=1, hi=_MAX_TTL_SEC)
+    if ttl_val > MAX_SUBWARRANT_TTL_SEC and not policy.allow_batch_ttl_override:
+        raise DelegationAttenuationError(
+            f"sub-warrant ttl_sec {ttl_val} exceeds MAX_SUBWARRANT_TTL_SEC ({MAX_SUBWARRANT_TTL_SEC}) "
+            "without owner-signed allow_batch_ttl_override",
+            error_code="E_TTL_EXCEEDED",
+        )
     expires_at = ts + ttl_val
     if expires_at > MAX_I63:
         raise DelegationAttenuationError("expires_at overflow")
@@ -807,9 +835,10 @@ def mint_subwarrant(
         depth = parent.depth + 1
         if not hmac.compare_digest(issuer_pk_hex, parent.delegate_pubkey):
             raise PassportAuthError("child sub-warrant must be signed by parent delegate_pubkey", error_code="E_WARRANT_SIG")
-        if depth > parent.max_depth or depth > policy.max_delegation_depth:
+        if depth > MAX_DELEGATION_DEPTH or depth > parent.max_depth or depth > policy.max_delegation_depth:
             raise DelegationAttenuationError(
-                f"delegation depth {depth} exceeds max_depth {min(parent.max_depth, policy.max_delegation_depth)}"
+                f"delegation depth {depth} exceeds max_depth {min(MAX_DELEGATION_DEPTH, parent.max_depth, policy.max_delegation_depth)}",
+                error_code="ERR_MAX_DEPTH",
             )
         parent_max_depth = parent.max_depth
         parent_domains = set(parent.domains)
@@ -918,14 +947,27 @@ def verify_subwarrant_chain(
             raise DelegationAttenuationError("sub-warrant passport_id mismatch")
         if link.depth != idx:
             raise DelegationAttenuationError(f"expected depth {idx}, got {link.depth}")
-        if link.depth > policy.max_delegation_depth or link.max_depth > policy.max_delegation_depth:
-            raise DelegationAttenuationError("sub-warrant exceeds policy.max_delegation_depth")
+        if (
+            link.depth > MAX_DELEGATION_DEPTH
+            or link.max_depth > MAX_DELEGATION_DEPTH
+            or link.depth > policy.max_delegation_depth
+            or link.max_depth > policy.max_delegation_depth
+        ):
+            raise DelegationAttenuationError(
+                "sub-warrant exceeds maximum delegation depth",
+                error_code="ERR_MAX_DEPTH",
+            )
         if link.unit != policy.unit:
             raise DelegationAttenuationError("sub-warrant unit mismatch")
         if link.parent_policy_seq > policy.policy_seq:
             raise DelegationAttenuationError("sub-warrant references future policy_seq")
         if link.expires_at <= link.issued_at:
             raise DelegationAttenuationError("sub-warrant expires_at <= issued_at")
+        if (link.expires_at - link.issued_at) > MAX_SUBWARRANT_TTL_SEC and not policy.allow_batch_ttl_override:
+            raise DelegationAttenuationError(
+                f"sub-warrant TTL {link.expires_at - link.issued_at} exceeds MAX_SUBWARRANT_TTL_SEC ({MAX_SUBWARRANT_TTL_SEC})",
+                error_code="E_TTL_EXCEEDED",
+            )
         if require_active_ttl and ts > link.expires_at:
             raise DelegationPolicyError(f"sub-warrant {link.warrant_id} expired at {link.expires_at}", error_code="E_WARRANT_EXPIRED")
 
@@ -1047,36 +1089,126 @@ def _close_record(
     return 0
 
 
+def _is_record_stale_or_expired(rec: SubWarrantRecord, ts: int, *, default_lease_sec: int | None = None) -> str | None:
+    if ts > rec.warrant.expires_at:
+        return "expired"
+    lease = rec.heartbeat_lease_sec if rec.heartbeat_lease_sec is not None else default_lease_sec
+    if lease is not None:
+        anchor = rec.last_heartbeat_at if rec.last_heartbeat_at is not None else rec.warrant.issued_at
+        if ts > anchor + lease:
+            return "heartbeat_expired"
+    return None
+
+
 def reclaim_expired_warrants(state: PassportState, *, now: int | None = None) -> int:
-    """Automatically transition expired `ACTIVE` warrants to `EXPIRED` bottom-up and reclaim unused budget."""
+    """Automatically transition expired or heartbeat-stale `ACTIVE` warrants to `EXPIRED` bottom-up."""
     ts = int(time.time()) if now is None else validate_u63(now, "now")
     recs, by_id = _load_records(state)
-    to_expire: list[SubWarrantRecord] = []
+    to_expire: list[tuple[SubWarrantRecord, str]] = []
     for rec in recs:
         if rec.status != STATUS_ACTIVE:
             continue
-        if ts > rec.warrant.expires_at:
-            to_expire.append(rec)
+        reason = _is_record_stale_or_expired(rec, ts)
+        if reason is not None:
+            to_expire.append((rec, reason))
             continue
         # Cascade-expire if any ancestor is no longer active or already expired.
         cur = rec
         while cur.warrant.parent_warrant_id is not None:
             parent = by_id[cur.warrant.parent_warrant_id]
-            if parent.status != STATUS_ACTIVE or ts > parent.warrant.expires_at:
-                to_expire.append(rec)
+            p_reason = _is_record_stale_or_expired(parent, ts)
+            if parent.status != STATUS_ACTIVE or p_reason is not None:
+                to_expire.append((rec, p_reason or "expired"))
                 break
             cur = parent
     if not to_expire:
         return 0
-    to_expire.sort(key=lambda r: r.warrant.depth, reverse=True)
+    to_expire.sort(key=lambda item: item[0].warrant.depth, reverse=True)
     reclaimed_root = 0
-    for rec in to_expire:
+    for rec, reason in to_expire:
         reclaimed_root += _close_record(
             rec,
             by_id,
             state,
             new_status=STATUS_EXPIRED,
-            reason="expired",
+            reason=reason,
+            now=ts,
+        )
+    _store_records(state, recs)
+    return reclaimed_root
+
+
+def record_worker_heartbeat(
+    state: PassportState,
+    warrant_id: str,
+    *,
+    now: int | None = None,
+    lease_sec: int | None = None,
+) -> dict[str, Any]:
+    """Refresh a worker's heartbeat timestamp (and optional lease duration) on an active sub-warrant."""
+    ts = int(time.time()) if now is None else validate_u63(now, "now")
+    wid = _validate_non_sentinel_id(warrant_id, "warrant_id")
+    eff_lease = None if lease_sec is None else validate_u63(lease_sec, "lease_sec", lo=1, hi=_MAX_TTL_SEC)
+    recs, by_id = _load_records(state)
+    rec = by_id.get(wid)
+    if rec is None:
+        raise DelegationError(f"unknown warrant_id {wid}", error_code="E_UNKNOWN_WARRANT")
+    if rec.status != STATUS_ACTIVE:
+        raise DelegationPolicyError(f"sub-warrant {wid} is {rec.status}", error_code="E_WARRANT_INACTIVE")
+    rec.last_heartbeat_at = ts
+    if eff_lease is not None:
+        rec.heartbeat_lease_sec = eff_lease
+    elif rec.heartbeat_lease_sec is None:
+        rec.heartbeat_lease_sec = WORKER_HEARTBEAT_LEASE_SEC
+    rec.updated_at = max(ts, rec.updated_at)
+    _store_records(state, recs)
+    state.state_seq += 1
+    state.updated_at = max(ts, state.updated_at)
+    return {
+        "warrant_id": wid,
+        "last_heartbeat_at": rec.last_heartbeat_at,
+        "heartbeat_lease_sec": rec.heartbeat_lease_sec,
+        "lease_expires_at": rec.last_heartbeat_at + rec.heartbeat_lease_sec,
+    }
+
+
+def reclaim_stale_worker_holds(
+    state: PassportState,
+    *,
+    now: int | None = None,
+    lease_sec: int = WORKER_HEARTBEAT_LEASE_SEC,
+) -> int:
+    """Reclaim crashed/silent worker sub-warrant holds whose heartbeat exceeds `lease_sec` (default 30 s)."""
+    ts = int(time.time()) if now is None else validate_u63(now, "now")
+    eff_lease = validate_u63(lease_sec, "lease_sec", lo=1, hi=_MAX_TTL_SEC)
+    recs, by_id = _load_records(state)
+    to_expire: list[tuple[SubWarrantRecord, str]] = []
+    for rec in recs:
+        if rec.status != STATUS_ACTIVE:
+            continue
+        reason = _is_record_stale_or_expired(rec, ts, default_lease_sec=eff_lease)
+        if reason is not None:
+            to_expire.append((rec, reason))
+            continue
+        cur = rec
+        while cur.warrant.parent_warrant_id is not None:
+            parent = by_id[cur.warrant.parent_warrant_id]
+            p_reason = _is_record_stale_or_expired(parent, ts, default_lease_sec=eff_lease)
+            if parent.status != STATUS_ACTIVE or p_reason is not None:
+                to_expire.append((rec, p_reason or "heartbeat_expired"))
+                break
+            cur = parent
+    if not to_expire:
+        return 0
+    to_expire.sort(key=lambda item: item[0].warrant.depth, reverse=True)
+    reclaimed_root = 0
+    for rec, reason in to_expire:
+        reclaimed_root += _close_record(
+            rec,
+            by_id,
+            state,
+            new_status=STATUS_EXPIRED,
+            reason=reason,
             now=ts,
         )
     _store_records(state, recs)
@@ -1106,6 +1238,7 @@ def register_subwarrant_mint(
     *,
     now: int | None = None,
     nonce_journal: WarrantNonceJournal | None = None,
+    heartbeat_lease_sec: int | None = None,
 ) -> SubWarrantRecord:
     """Verify, anti-replay check, and atomically reserve budget for a minted `SubWarrant`."""
     ts = int(time.time()) if now is None else validate_u63(now, "now")
@@ -1158,7 +1291,16 @@ def register_subwarrant_mint(
         parent_rec.reserved += warrant.cap
         parent_rec.updated_at = ts
 
-    new_rec = SubWarrantRecord(warrant=warrant, status=STATUS_ACTIVE, updated_at=ts)
+    eff_hb_lease = (
+        None if heartbeat_lease_sec is None else validate_u63(heartbeat_lease_sec, "heartbeat_lease_sec", lo=1, hi=_MAX_TTL_SEC)
+    )
+    new_rec = SubWarrantRecord(
+        warrant=warrant,
+        status=STATUS_ACTIVE,
+        updated_at=ts,
+        last_heartbeat_at=ts if eff_hb_lease is not None else None,
+        heartbeat_lease_sec=eff_hb_lease,
+    )
     recs.append(new_rec)
     _store_records(state, recs)
     state.consumed_spend_nonces = sorted(set(state.consumed_spend_nonces) | {nkey})

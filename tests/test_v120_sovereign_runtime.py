@@ -338,7 +338,7 @@ def test_zero_third_party_imports_and_hedged_nonces_and_isolation(monkeypatch: p
             policy=passport.policy,
             delegate_pubkey=sub_kp.pubkey.hex(),
             cap=100,
-            ttl_sec=600,
+            ttl_sec=60,
             domains=["api.data.local"],
             nonce=blake2b256(f"n-{i}".encode()).hex(),
             warrant_id=blake2b256(f"w-{i}".encode()).hex(),
@@ -494,34 +494,46 @@ def test_model_host_portability_and_anti_rollback(tmp_path: Path) -> None:
         assert denied and dcode == "E_CREDIT_TIER_INSUFFICIENT"
         assert RP.verify_denial_receipt(drec, root_kp.pubkey.hex())
 
-        # Replaying older snap_0 (state_seq=0 < 1, total_spent=0 < 300) fails closed.
+        # Unauthenticated loopback call to /admin/import MUST be rejected with HTTP 403.
+        snap_0_body = json.dumps({"envelope_b64": base64.b64encode(snap_0_b_bytes).decode("ascii")}).encode("utf-8")
+        st_unauth, resp_unauth = _http_post_raw(proxy_b.host, proxy_b.port, "/admin/import", snap_0_body)
+        assert st_unauth == 403
+        assert resp_unauth["error_code"] == "E_ADMIN_AUTH_REQUIRED"
+        assert RP.verify_denial_receipt(resp_unauth["denial_receipt"], root_kp.pubkey.hex())
+
+        # Replaying older snap_0 (state_seq=0 < 1, total_spent=0 < 300) fails closed even with valid owner auth.
         st_rb, resp_rb = _http_post_raw(
             proxy_b.host,
             proxy_b.port,
             "/admin/import",
-            json.dumps({"envelope_b64": base64.b64encode(snap_0_b_bytes).decode("ascii")}).encode("utf-8"),
+            snap_0_body,
+            headers=RP.sign_admin_request(owner_kp, path="/admin/import", passport_id=passport.passport_id, body=snap_0_body),
         )
         assert st_rb == 409
         assert resp_rb["error_code"] == "E_ROLLBACK_REJECTED"
         assert RP.verify_denial_receipt(resp_rb["denial_receipt"], root_kp.pubkey.hex())
 
         # Same-sequence fork (state_seq=1, different state_hash) fails closed.
+        fork_body = json.dumps({"envelope_b64": base64.b64encode(forked_b_bytes).decode("ascii")}).encode("utf-8")
         st_fk, resp_fk = _http_post_raw(
             proxy_b.host,
             proxy_b.port,
             "/admin/import",
-            json.dumps({"envelope_b64": base64.b64encode(forked_b_bytes).decode("ascii")}).encode("utf-8"),
+            fork_body,
+            headers=RP.sign_admin_request(owner_kp, path="/admin/import", passport_id=passport.passport_id, body=fork_body),
         )
         assert st_fk == 409
         assert resp_fk["error_code"] == "E_ROLLBACK_REJECTED"
         assert RP.verify_denial_receipt(resp_fk["denial_receipt"], root_kp.pubkey.hex())
 
         # VALUNENC1 downgrade fails closed.
+        dg_body = json.dumps({"envelope_b64": base64.b64encode(b"VALUNENC1" + b"\x00" * 1200).decode("ascii")}).encode("utf-8")
         st_dg, resp_dg = _http_post_raw(
             proxy_b.host,
             proxy_b.port,
             "/admin/import",
-            json.dumps({"envelope_b64": base64.b64encode(b"VALUNENC1" + b"\x00" * 1200).decode("ascii")}).encode("utf-8"),
+            dg_body,
+            headers=RP.sign_admin_request(owner_kp, path="/admin/import", passport_id=passport.passport_id, body=dg_body),
         )
         assert st_dg == 400
         assert resp_dg["error_code"] == "E_DOWNGRADE_REJECTED"
@@ -672,9 +684,9 @@ def test_zero_of_1000_adversarial_cap_escapes_and_concurrent_race(tmp_path: Path
             )
             return r["result"]["structuredContent"]["warrant"]
 
-        active_w_dict = _mint_via_http("50", 3600, "mint-active")
+        active_w_dict = _mint_via_http("50", 300, "mint-active")
         active_w = D.SubWarrant.from_dict(active_w_dict, verify=True)
-        revoked_w = _mint_via_http("50", 3600, "mint-revoked")
+        revoked_w = _mint_via_http("50", 300, "mint-revoked")
         expired_w = _mint_via_http("50", 1, "mint-expired")
         _, rev_resp = _http_post_raw(
             proxy.host,
@@ -1010,14 +1022,14 @@ def test_recursive_delegation_attenuation_and_reclamation(tmp_path: Path) -> Non
     )
     with P.PassportStateStore(tmp_path / "del.db") as store:
         with RP.PassportRuntime(passport, store, clock=lambda: clock[0]) as rt:
-            # Root ($200) -> Sub-Agent A ($5, api.data.local, ttl=3600).
+            # Root ($200) -> Sub-Agent A ($5, api.data.local, ttl=300 max default ceiling).
             res_a = rt.call_tool(
                 "valun_delegate_budget",
                 {
                     "op": "mint",
                     "delegate_pubkey": sub_a_kp.pubkey.hex(),
                     "cap": "500",
-                    "ttl_sec": 3600,
+                    "ttl_sec": 300,
                     "domains": ["api.data.local"],
                     "domain_id": 1,
                     "request_id": "mint-a",
@@ -1028,13 +1040,13 @@ def test_recursive_delegation_attenuation_and_reclamation(tmp_path: Path) -> Non
             assert rt.public_summary()["reserved"] == 500
             assert rt.public_summary()["remaining"] == 19_500
 
-            # Sub-Agent A ($5) -> Grandchild ($2, api.data.local, ttl=1800).
+            # Sub-Agent A ($5) -> Grandchild ($2, api.data.local, ttl=120).
             w_g = D.mint_subwarrant(
                 issuer_signer=sub_a_kp,
                 policy=passport.policy,
                 delegate_pubkey=grand_kp.pubkey.hex(),
                 cap=200,
-                ttl_sec=1800,
+                ttl_sec=120,
                 domains=["api.data.local"],
                 parent=w_a,
                 parent_remaining=500,
@@ -1072,7 +1084,7 @@ def test_recursive_delegation_attenuation_and_reclamation(tmp_path: Path) -> Non
                     policy=passport.policy,
                     delegate_pubkey=great_kp.pubkey.hex(),
                     cap=301,
-                    ttl_sec=600,
+                    ttl_sec=100,
                     domains=["api.data.local"],
                     parent=w_a,
                     parent_remaining=300,
@@ -1084,7 +1096,7 @@ def test_recursive_delegation_attenuation_and_reclamation(tmp_path: Path) -> Non
                 policy=passport.policy,
                 delegate_pubkey=great_kp.pubkey.hex(),
                 cap=301,
-                ttl_sec=600,
+                ttl_sec=100,
                 domains=["api.data.local"],
                 parent=w_a,
                 parent_remaining=500,
@@ -1126,7 +1138,7 @@ def test_recursive_delegation_attenuation_and_reclamation(tmp_path: Path) -> Non
                     policy=passport.policy,
                     delegate_pubkey=great_kp.pubkey.hex(),
                     cap=10,
-                    ttl_sec=1801,
+                    ttl_sec=121,
                     domains=["api.data.local"],
                     parent=w_g,
                     now=clock[0],
@@ -1185,14 +1197,14 @@ def test_recursive_delegation_attenuation_and_reclamation(tmp_path: Path) -> Non
             assert rt.get_warrant_summary(w_a.warrant_id)["status"] == "REVOKED"
             assert rt.get_warrant_summary(w_g.warrant_id)["status"] == "REVOKED"
 
-            # Expiry auto-reclamation: mint Sub-Agent B ($5, ttl=600), spend $2, advance clock +601s -> $3 reclaims.
+            # Expiry auto-reclamation: mint Sub-Agent B ($5, ttl=300), spend $2, advance clock +301s -> $3 reclaims.
             res_b = rt.call_tool(
                 "valun_delegate_budget",
                 {
                     "op": "mint",
                     "delegate_pubkey": sub_b_kp.pubkey.hex(),
                     "cap": "500",
-                    "ttl_sec": 600,
+                    "ttl_sec": 300,
                     "domains": ["api.data.local"],
                     "request_id": "mint-b",
                 },
@@ -1202,7 +1214,7 @@ def test_recursive_delegation_attenuation_and_reclamation(tmp_path: Path) -> Non
             assert rt.public_summary()["reserved"] == 300
             assert rt.public_summary()["remaining"] == 19_300
 
-            clock[0] += 601
+            clock[0] += 301
             # Effective views immediately reflect reclamation; spending on B fails closed as expired.
             assert rt.health()["reserved"] == 0
             assert rt.health()["remaining"] == 19_600
@@ -1228,7 +1240,7 @@ def test_live_slot3_breach_proof_on_ergo6_jar(tmp_path: Path) -> None:
     vault_nft = bytes.fromhex("d1" * 32)
     mandate_id16 = blake2b256(b"v120-runtime-subwarrant-mandate")[:16]
     sub_sk, sub_pk = S.keypair_from_seed(b"v120-rogue-subagent")
-    _merchant_sk, merchant_pk = S.keypair_from_seed(b"v120-merchant-claimant")
+    merchant_sk, merchant_pk = S.keypair_from_seed(b"v120-merchant-claimant")
     merch_1 = blake2b256(b"merchant:alpha")[:16]
     merch_2 = blake2b256(b"merchant:beta")[:16]
 
@@ -1339,12 +1351,17 @@ def test_live_slot3_breach_proof_on_ergo6_jar(tmp_path: Path) -> None:
             )
             assert cap_proof.payout_nanoerg == 2 * e
 
-        # Verify equivocation breach proof + negative controls on unmodified ergo-6.0.8.jar (EXIT 0).
+        # Verify equivocation breach proof + negative controls + full stateful WarrantySigned on unmodified ergo-6.0.8.jar (EXIT 0).
+        scala_driver = REPO_ROOT / "contracts" / "WarrantySigned.scala"
+        assert scala_driver.is_file(), f"WarrantySigned.scala missing at {scala_driver}"
         res_eq = D.verify_slot3_breach_on_ergo6(
             equiv_proof,
             quorum_pk33=quorum.group_pk,
             ergo_jar=ergo_jar,
             run_negative_control=True,
+            claimant_sk=merchant_sk,
+            run_stateful_scala=True,
+            scala_driver_path=scala_driver,
         )
         assert res_eq["exit_code"] == 0
         assert res_eq["ergo_version"] == "6.0.8"
@@ -1353,19 +1370,30 @@ def test_live_slot3_breach_proof_on_ergo6_jar(tmp_path: Path) -> None:
         assert res_eq["reductions"][2]["sigma"] == {"op": -45, "condition": True}
         assert len(res_eq["negative_controls"]) == 2
         assert all(nc["rejected"] is True for nc in res_eq["negative_controls"])
+        sv_eq = res_eq["stateful_verification"]
+        assert sv_eq is not None
+        assert 0 < sv_eq["transaction_bytes"] <= sv_eq["max_tx_bytes"]
+        assert 0 < sv_eq["stateful_cost"] <= sv_eq["max_tx_cost"]
 
-        # Also verify cap_overflow breach proof on unmodified ergo-6.0.8.jar (EXIT 0).
+        # Also verify cap_overflow breach proof + full stateful WarrantySigned on unmodified ergo-6.0.8.jar (EXIT 0).
         res_cap = D.verify_slot3_breach_on_ergo6(
             cap_proof,
             quorum_pk33=quorum.group_pk,
             ergo_jar=ergo_jar,
             run_negative_control=True,
+            claimant_sk=merchant_sk,
+            run_stateful_scala=True,
+            scala_driver_path=scala_driver,
         )
         assert res_cap["exit_code"] == 0
         assert res_cap["payout_nanoerg"] == 2 * e
         assert res_cap["reductions"][0]["sigma"] == {"op": -45, "condition": True}
         assert res_cap["reductions"][2]["sigma"] == {"op": -45, "condition": True}
         assert res_cap["negative_controls"][0]["rejected"] is True
+        sv_cap = res_cap["stateful_verification"]
+        assert sv_cap is not None
+        assert 0 < sv_cap["transaction_bytes"] <= sv_cap["max_tx_bytes"]
+        assert 0 < sv_cap["stateful_cost"] <= sv_cap["max_tx_cost"]
 
 
 # ---------------------------------------------------------------------------
@@ -1418,7 +1446,7 @@ def test_cli_stdio_btc_gate_zk_credit_and_kill_switch(tmp_path: Path) -> None:
     dm = _cli(
         "delegate", "mint",
         "--passport", str(pp), "--seal-key", seal_key, "--state-db", str(db),
-        "--delegate-pubkey", sub_kp.pubkey.hex(), "--cap", "500", "--ttl", "3600",
+        "--delegate-pubkey", sub_kp.pubkey.hex(), "--cap", "500", "--ttl", "300",
         "--domain", "api.data.local", "--json",
     )
     wid = dm["warrant"]["warrant_id"]

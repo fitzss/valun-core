@@ -174,6 +174,9 @@ DEFAULT_V182_FLOOR = 1_000
 DEFAULT_VAULT_MATURITY = 1_944_000
 DEFAULT_VAULT_RESERVE_NANOERG = 500 * (10**9)
 DEFAULT_SLOT3_EPOCH_CAP_NANOERG = 100 * (10**9)
+DEFAULT_NETTING_EPOCH_SEC = 30
+L1_CHECKPOINT_CADENCE_SEC = 120
+EARLY_FLUSH_SURETY_UTILIZATION = 0.50
 
 _HEX32_RE = re.compile(r"^[0-9a-f]{32}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -1349,6 +1352,9 @@ class WorkNoteLedger:
         vault_reserve_nanoerg: int = DEFAULT_VAULT_RESERVE_NANOERG,
         slot3_epoch_cap_nanoerg: int = DEFAULT_SLOT3_EPOCH_CAP_NANOERG,
         vault_maturity_height: int = DEFAULT_VAULT_MATURITY,
+        netting_epoch_sec: int = DEFAULT_NETTING_EPOCH_SEC,
+        l1_checkpoint_cadence_sec: int = L1_CHECKPOINT_CADENCE_SEC,
+        early_flush_surety_utilization: float = EARLY_FLUSH_SURETY_UTILIZATION,
     ) -> None:
         net = str(network).strip().lower()
         if net not in BTC_NETWORK_HRP:
@@ -1385,6 +1391,11 @@ class WorkNoteLedger:
         self._slot3_max_cap = _require_int(
             slot3_epoch_cap_nanoerg, "slot3_epoch_cap_nanoerg", F.UNIT_NANOERG, F.VAULT_LIMIT_NANOERG
         )
+        self.netting_epoch_sec = _require_int(netting_epoch_sec, "netting_epoch_sec", 1, 86_400)
+        self.l1_checkpoint_cadence_sec = _require_int(l1_checkpoint_cadence_sec, "l1_checkpoint_cadence_sec", 1, 86_400)
+        if isinstance(early_flush_surety_utilization, bool) or not (0.0 < float(early_flush_surety_utilization) <= 1.0):
+            raise WorkNoteError("early_flush_surety_utilization must be in (0.0, 1.0]", "E_INVALID_PARAM")
+        self.early_flush_surety_utilization = float(early_flush_surety_utilization)
         self._slot3_last_h = 0
         self._slot3_epoch_paid = 0
         self._slot3_avl = F.ScorexBatchAVLProver(key_length=32, value_length_opt=1)
@@ -1962,6 +1973,24 @@ class WorkNoteLedger:
             "extensions_count": len(roll.extensions),
             "roll_floor_sats": self.v182_roll_floor,
         }
+
+    def should_flush_netting_epoch(
+        self,
+        *,
+        elapsed_sec: float = 0.0,
+        surety_utilized_nanoerg: int | None = None,
+    ) -> bool:
+        """Return True when off-chain netting cadence (30 s) or 50% Slot 3 surety threshold is hit."""
+        if elapsed_sec >= self.netting_epoch_sec:
+            return True
+        utilized = self._slot3_epoch_paid if surety_utilized_nanoerg is None else int(surety_utilized_nanoerg)
+        if self._slot3_max_cap > 0 and (utilized / self._slot3_max_cap) >= self.early_flush_surety_utilization:
+            return True
+        return False
+
+    def should_anchor_l1_checkpoint(self, *, elapsed_sec: float) -> bool:
+        """Return True when the 1-Ergo-block (120 s) L1 AVL+ checkpoint cadence has elapsed."""
+        return elapsed_sec >= self.l1_checkpoint_cadence_sec
 
     def compute_netting_plan(
         self,

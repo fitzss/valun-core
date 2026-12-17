@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import url from "node:url";
+import zlib from "node:zlib";
 
 import {
   AUTOLYKOS2_N_MAINNET_BASE,
@@ -487,4 +488,56 @@ test("V6. Post-slash revoked Slot-4 cohorts fail closed in Browser JS while un-s
   assert.equal(peerRes.ok, true);
   assert.equal(peerRes.validationScore, 100);
   assert.equal(peerRes.gates.slot4CreditAndWarranty.slot4.activeSlashExclusionsVerified, 1);
+});
+
+test("V7. Streaming raw-DEFLATE zip-bomb and oversized #proof=v1z fragments fail closed before JSON.parse()", async () => {
+  const V = await VIEWER_PROMISE;
+  assert.ok(V.MAX_PROOF_BUNDLE_BYTES <= V.MAX_DECOMPRESSED_PROOF_BYTES);
+  assert.ok(V.MAX_DECOMPRESSED_PROOF_BYTES <= 256 * 1024);
+
+  // 1. 4 MiB repetitive payload compresses to ~4 KiB (well under MAX_PROOF_FRAGMENT_CHARS) -> must abort with E_BUNDLE_TOO_LARGE.
+  const bombPlain = Buffer.alloc(4 * 1024 * 1024, 0x41);
+  const bombDeflated = zlib.deflateRawSync(bombPlain, { level: 9 });
+  assert.ok(bombDeflated.byteLength < 8192, `unexpected compressed bomb size: ${bombDeflated.byteLength}`);
+  const bombFrag = `enclave/valun_proof_viewer.html#proof=v1z.${V.b64urlEncode(new Uint8Array(bombDeflated))}`;
+  assert.ok(bombFrag.length < V.MAX_PROOF_FRAGMENT_CHARS);
+
+  let jsonParseCalls = 0;
+  const origJsonParse = JSON.parse;
+  JSON.parse = (...args) => {
+    jsonParseCalls += 1;
+    return origJsonParse(...args);
+  };
+  try {
+    await assert.rejects(
+      V.decodeProofFragment(bombFrag),
+      (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_BUNDLE_TOO_LARGE",
+    );
+    await assert.rejects(
+      V.verifyErc8004ProofBundle(bombFrag, FIXTURES.policyPre),
+      (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_BUNDLE_TOO_LARGE",
+    );
+
+    // 2. Just 1 byte over MAX_PROOF_BUNDLE_BYTES (valid JSON) also fails closed before JSON.parse().
+    const padLen = V.MAX_PROOF_BUNDLE_BYTES - '{"a":""}'.length + 1;
+    const overJson = Buffer.from(`{"a":"${"x".repeat(padLen)}"}`, "utf8");
+    assert.equal(overJson.byteLength, V.MAX_PROOF_BUNDLE_BYTES + 1);
+    const overDeflated = zlib.deflateRawSync(overJson, { level: 9 });
+    const overFrag = `#proof=v1z.${V.b64urlEncode(new Uint8Array(overDeflated))}`;
+    await assert.rejects(
+      V.decodeProofFragment(overFrag),
+      (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_BUNDLE_TOO_LARGE",
+    );
+
+    // 3. Corrupt raw-DEFLATE bytes fail closed with E_FRAGMENT_FORMAT before JSON.parse().
+    const corruptFrag = `#proof=v1z.${V.b64urlEncode(new Uint8Array([0xff, 0xff, 0x00, 0x12, 0x34, 0x56]))}`;
+    await assert.rejects(
+      V.decodeProofFragment(corruptFrag),
+      (err) => err instanceof V.Erc8004ProofVerificationError && err.code === "E_FRAGMENT_FORMAT",
+    );
+
+    assert.equal(jsonParseCalls, 0, "JSON.parse must NEVER be invoked on oversized or corrupt v1z fragments");
+  } finally {
+    JSON.parse = origJsonParse;
+  }
 });

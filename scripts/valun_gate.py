@@ -392,6 +392,9 @@ def check_ast_zero_deps(runner: GateRunner) -> CheckOutcome:
         scan(py, local_pkgs)
     if gate_file.is_file():
         scan(gate_file, {"valun_core", "enclave", "formal"})
+    swarm_demo = runner.repo_root / "examples" / "valun_swarm_demo.py"
+    if swarm_demo.is_file():
+        scan(swarm_demo, local_pkgs)
 
     ok = len(violations) == 0 and len(core_files) > 0
     return CheckOutcome(
@@ -1040,7 +1043,11 @@ def check_node_and_enclave(runner: GateRunner) -> CheckOutcome:
     total_pass = 0
     total_fail = 0
     total_skip = 0
-    for rel in ("tests/test_nipopow_verifier.mjs", "tests/test_verify_attestation_browser.mjs"):
+    for rel in (
+        "tests/test_nipopow_verifier.mjs",
+        "tests/test_verify_attestation_browser.mjs",
+        "tests/test_valun_proof_viewer.mjs",
+    ):
         rc_n, out_n, err_n, _ = runner.run_cmd([node_bin, rel], timeout_s=120)
         parsed = _parse_node_test_output(out_n + "\n" + err_n)
         suites_summary[rel] = parsed
@@ -1151,6 +1158,7 @@ def check_isolated_demos(runner: GateRunner, *, ergo_jar: Path | None) -> CheckO
     demos = (
         "examples/ap2_x402_mpp_surety_demo.py",
         "examples/ark_bitvm2_surety_demo.py",
+        "examples/valun_swarm_demo.py",
     )
     results: dict[str, Any] = {}
     errors: list[str] = []

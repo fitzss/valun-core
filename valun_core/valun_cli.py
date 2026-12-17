@@ -974,6 +974,78 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 0 if report["ok"] else 2
 
 
+def _cmd_demo_swarm(extra_argv: list[str]) -> int:
+    import importlib.util
+    from pathlib import Path
+
+    demo_path = Path(__file__).resolve().parents[1] / "examples" / "valun_swarm_demo.py"
+    if not demo_path.is_file():
+        print(f"error: swarm demo script not found at {demo_path}", file=sys.stderr)
+        return 2
+    spec = importlib.util.spec_from_file_location("valun_swarm_demo", str(demo_path))
+    if spec is None or spec.loader is None:
+        print(f"error: unable to load {demo_path}", file=sys.stderr)
+        return 2
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return int(mod.main(extra_argv) or 0)
+
+
+def _cmd_prove(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    from . import erc8004_accountability as _e8
+    from .passport import import_passport_file, load_seal_key
+
+    if args.prove_cmd == "erc8004":
+        cred_override = None
+        if args.passport:
+            if not args.seal_key:
+                raise ValueError("--seal-key is required when --passport is supplied")
+            seal_kp = load_seal_key(args.seal_key)
+            passport = import_passport_file(args.passport, seal_kp)
+            if passport.credit_tier_handle is not None:
+                cred_override = passport.credit_tier_handle
+        req_hash = args.request_hash or ("0x" + hashlib.sha256(f"valun-cli-erc8004:{args.agent_id}".encode("utf-8")).hexdigest())
+        built = _e8.build_offline_erc8004_demo_bundle(
+            agent_registry=args.agent_registry,
+            agent_id=int(args.agent_id),
+            agent_name=args.agent_name,
+            agent_description=args.agent_description,
+            request_hash=req_hash,
+            validator_address=args.validator_address,
+            viewer_base_url=args.viewer_base_url,
+            tier_bucket=cred_override.tier_bucket if cred_override is not None else int(args.tier),
+            clean_settlement_count=cred_override.clean_settlement_count if cred_override is not None else int(args.clean_cycles),
+        )
+        artifacts = built["artifacts"]
+        payload = {
+            "ok": True,
+            "mode": "offline_fixture",
+            "live_attestation": False,
+            "agent_registry": _e8.canonical_agent_registry(args.agent_registry),
+            "agent_id": int(args.agent_id),
+            "evidence_hash": artifacts.evidence_hash,
+            "proof_url": artifacts.zero_rpc_proof_url,
+            "proof_fragment": artifacts.proof_fragment,
+            "registration": artifacts.registration_json,
+            "validation_response": artifacts.validation_response,
+            "proof_bundle": artifacts.proof_bundle,
+            "js_policy": built["js_policy"],
+            "verified_offline": True,
+        }
+        if args.out:
+            Path(args.out).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        if args.json:
+            print(json.dumps(payload, indent=2, sort_keys=True))
+        else:
+            print(f"ERC-8004 Accountability Bundle (mode=offline_fixture, verified_offline=True)")
+            print(f"  Subject      : {payload['agent_registry']}:{payload['agent_id']}")
+            print(f"  Evidence Hash: {payload['evidence_hash']}")
+            print(f"  Proof URL    : {payload['proof_url']}")
+        return 0
+    raise ValueError(f"unknown prove subcommand: {args.prove_cmd}")
+
+
 def _cmd_demo(args: argparse.Namespace) -> int:
     res = run_live_demo()
     if args.json:
@@ -2545,6 +2617,10 @@ def _cmd_passport(args: argparse.Namespace) -> int:
         else:
             new_ks = args.kill_switch == "true"
         new_mdepth = cur.max_delegation_depth if args.max_depth is None else int(args.max_depth)
+        if args.allow_batch_ttl_override is None:
+            new_batch_override = cur.allow_batch_ttl_override
+        else:
+            new_batch_override = args.allow_batch_ttl_override == "true"
         now_ts = int(time.time())
         new_exp = cur.expires_at if args.expires_in is None else (now_ts + int(args.expires_in))
         new_policy = OwnerPolicy.sign_new(
@@ -2563,6 +2639,7 @@ def _cmd_passport(args: argparse.Namespace) -> int:
             max_delegation_depth=new_mdepth,
             issued_at=now_ts,
             expires_at=new_exp,
+            allow_batch_ttl_override=new_batch_override,
         )
         apply_owner_policy(passport, new_policy, now=now_ts)
         if args.state_db:
@@ -2700,6 +2777,8 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
             forwarded.extend(["--export-path", args.export_path])
         if args.duration_sec is not None:
             forwarded.extend(["--duration-sec", str(args.duration_sec)])
+        if getattr(args, "admin_token_file", None):
+            forwarded.extend(["--admin-token-file", str(args.admin_token_file)])
         return int(proxy_main(forwarded) or 0)
     raise ValueError(f"unknown proxy subcommand: {args.proxy_cmd}")
 
@@ -2722,9 +2801,27 @@ def main(argv: list[str] | None = None) -> int:
     p_verify.add_argument("--json", action="store_true", help="Output structured JSON")
     p_verify.set_defaults(func=_cmd_verify)
 
-    p_demo = sub.add_parser("demo", help="Run live 6-node + Acceptance House free-banking proof")
+    p_demo = sub.add_parser("demo", help="Run live free-banking proof (`valun demo`) or 60s swarm proof (`valun demo swarm`)")
     p_demo.add_argument("--json", action="store_true", help="Output structured JSON")
     p_demo.set_defaults(func=_cmd_demo)
+
+    p_prove = sub.add_parser("prove", help="Generate zero-RPC cryptographic accountability proof bundles")
+    prove_sub = p_prove.add_subparsers(dest="prove_cmd", required=True)
+    p_pe = prove_sub.add_parser("erc8004", help="Emit an ERC-8004 registration/validation bundle + #proof=v1z. viewer URL")
+    p_pe.add_argument("--agent-registry", default="eip155:8453:0x8004000000000000000000000000000000008004", help="ERC-8004 agentRegistry")
+    p_pe.add_argument("--agent-id", type=int, default=42, help="Numeric ERC-8004 agentId")
+    p_pe.add_argument("--agent-name", default="valun-sovereign-agent", help="Agent display name")
+    p_pe.add_argument("--agent-description", default="Valun ERC-8004 Slot-4 accountability bundle.", help="Agent description")
+    p_pe.add_argument("--request-hash", default=None, help="Optional 0x-prefixed 32-byte requestHash")
+    p_pe.add_argument("--validator-address", default="0x71C7656EC7ab88b098defB751B7401B5f6d8976F", help="EVM validatorAddress")
+    p_pe.add_argument("--viewer-base-url", default="enclave/valun_proof_viewer.html", help="Base viewer URL before #proof=v1z.")
+    p_pe.add_argument("--tier", type=int, default=1, help="Credit tier bucket (default 1)")
+    p_pe.add_argument("--clean-cycles", type=int, default=15, help="Clean settlement count (default 15)")
+    p_pe.add_argument("--passport", default=None, help="Optional .valun passport to read attached credit tier metadata")
+    p_pe.add_argument("--seal-key", default=None, help="PQ hybrid seal key file (required with --passport)")
+    p_pe.add_argument("--out", default=None, help="Optional output JSON file path")
+    p_pe.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_pe.set_defaults(func=_cmd_prove)
 
     p_priv = sub.add_parser("privacy", help="Run V15/V16 Zero-Knowledge Dark-Pool, 64-Bit Range Proof, Ring & Solvency proofs")
     priv_sub = p_priv.add_subparsers(dest="privacy_cmd", required=True)
@@ -3006,7 +3103,8 @@ def main(argv: list[str] | None = None) -> int:
     p_psc.add_argument("--domain", action="append", default=None, help="Allowlisted FQDN (repeatable)")
     p_psc.add_argument("--scheme", action="append", default=None, help="Allowlisted scheme (repeatable)")
     p_psc.add_argument("--kill-switch", choices=["true", "false"], default=None, help="Enable or clear kill switch")
-    p_psc.add_argument("--max-depth", type=int, default=None, help="Max recursive delegation depth (0..8)")
+    p_psc.add_argument("--max-depth", type=int, default=None, help="Max recursive delegation depth (0..3)")
+    p_psc.add_argument("--allow-batch-ttl-override", choices=["true", "false"], default=None, help="Allow sub-warrant TTL > 300s (owner-signed)")
     p_psc.add_argument("--expires-in", type=int, default=None, help="Policy expiry offset in seconds from now")
     p_psc.add_argument("--state-db", default=None, help="Optional SQLite WAL state DB to update atomically")
     p_psc.add_argument("--json", action="store_true", help="Output structured JSON")
@@ -3020,7 +3118,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dm.add_argument("--state-db", required=True, help="Path to SQLite WAL state DB")
     p_dm.add_argument("--delegate-pubkey", required=True, help="66-hex compressed secp256k1 sub-agent pubkey")
     p_dm.add_argument("--cap", type=int, required=True, help="Sub-warrant spend cap (<= parent remaining)")
-    p_dm.add_argument("--ttl", type=int, required=True, help="Sub-warrant TTL in seconds")
+    p_dm.add_argument("--ttl", type=int, default=60, help="Sub-warrant TTL in seconds (default 60, max 300 unless batch override)")
     p_dm.add_argument("--domain", action="append", required=True, help="Allowlisted FQDN subset (repeatable)")
     p_dm.add_argument("--scheme", action="append", default=None, help="Allowlisted scheme subset (repeatable)")
     p_dm.add_argument("--parent-warrant-id", default=None, help="Optional 64-hex parent warrant ID for depth >= 2")
@@ -3052,6 +3150,7 @@ def main(argv: list[str] | None = None) -> int:
     p_prx_s.add_argument("--save-on-exit", action="store_true", help="Re-seal updated .valun passport on clean exit")
     p_prx_s.add_argument("--export-path", default=None, help="Optional export .valun path on clean exit")
     p_prx_s.add_argument("--duration-sec", type=float, default=None, help="Optional auto-stop duration in seconds")
+    p_prx_s.add_argument("--admin-token-file", default=None, help="Optional path to admin bearer token file (>= 16 chars)")
     p_prx_s.set_defaults(func=_cmd_proxy)
 
     p_vtee = sub.add_parser("verify-tee", help="Verify Intel TDX Confidential Space hardware attestation for a live peer")
@@ -3063,6 +3162,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("manifest", help="Print active vs disabled denomination manifest (USE disabled)")
 
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if len(raw_argv) >= 2 and raw_argv[0] == "demo" and raw_argv[1] == "swarm":
+        return int(_cmd_demo_swarm(raw_argv[2:]) or 0)
     if raw_argv and raw_argv[0] == "mcp":
         return int(mcp_main(raw_argv[1:]) or 0)
     if raw_argv and raw_argv[0] == "verify-tee":
