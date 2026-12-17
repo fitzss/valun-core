@@ -2768,6 +2768,10 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
             forwarded.extend(["--duration-sec", str(args.duration_sec)])
         if getattr(args, "admin_token_file", None):
             forwarded.extend(["--admin-token-file", str(args.admin_token_file)])
+        if getattr(args, "cockpit", False):
+            forwarded.append("--cockpit")
+            forwarded.extend(["--cockpit-host", str(getattr(args, "cockpit_host", "127.0.0.1"))])
+            forwarded.extend(["--cockpit-port", str(int(getattr(args, "cockpit_port", 0)))])
         return int(proxy_main(forwarded) or 0)
     raise ValueError(f"unknown proxy subcommand: {args.proxy_cmd}")
 
@@ -3140,6 +3144,13 @@ def main(argv: list[str] | None = None) -> int:
     p_prx_s.add_argument("--export-path", default=None, help="Optional export .valun path on clean exit")
     p_prx_s.add_argument("--duration-sec", type=float, default=None, help="Optional auto-stop duration in seconds")
     p_prx_s.add_argument("--admin-token-file", default=None, help="Optional path to admin bearer token file (>= 16 chars)")
+    p_prx_s.add_argument(
+        "--cockpit",
+        action="store_true",
+        help="Serve the local loopback Owner Cockpit alongside valun-proxy (HTTP transport only)",
+    )
+    p_prx_s.add_argument("--cockpit-host", default="127.0.0.1", help="Loopback bind host for Owner Cockpit (default 127.0.0.1)")
+    p_prx_s.add_argument("--cockpit-port", type=int, default=0, help="Loopback bind port for Owner Cockpit (0 = ephemeral)")
     p_prx_s.set_defaults(func=_cmd_proxy)
 
     p_vtee = sub.add_parser("verify-tee", help="Verify Intel TDX Confidential Space hardware attestation for a live peer")

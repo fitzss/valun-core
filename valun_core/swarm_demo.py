@@ -48,7 +48,6 @@ import re
 import secrets
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -255,43 +254,32 @@ def _p256_sk(seed: bytes) -> ECPrivateKey:
     return ECPrivateKey.from_scalar(P256, val)
 
 
-def _free_local_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
 def _free_port(prefix: list[str]) -> int:
     if prefix:
         probe = "import socket; s=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1])"
         return int(subprocess.check_output([*prefix, "python3", "-c", probe], timeout=10))
-    return _free_local_port()
+    return WN.find_free_loopback_port()
 
 
-def _http_post_json(
+def _http_json(
     host: str,
     port: int,
+    method: str,
     path: str,
-    payload: dict[str, Any],
+    payload: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    hdrs = {"Content-Type": "application/json", "Content-Length": str(len(raw)), "Connection": "close"}
+    hdrs: dict[str, str] = {"Connection": "close"}
+    raw: bytes | None = None
+    if payload is not None:
+        raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        hdrs["Content-Type"] = "application/json"
+        hdrs["Content-Length"] = str(len(raw))
     if headers:
         hdrs.update(headers)
     conn = http.client.HTTPConnection(host, port, timeout=15.0)
     try:
-        conn.request("POST", path, body=raw, headers=hdrs)
-        resp = conn.getresponse()
-        return resp.status, json.loads(resp.read().decode("utf-8"))
-    finally:
-        conn.close()
-
-
-def _http_get_json(host: str, port: int, path: str) -> tuple[int, dict[str, Any]]:
-    conn = http.client.HTTPConnection(host, port, timeout=15.0)
-    try:
-        conn.request("GET", path, headers={"Connection": "close"})
+        conn.request(method, path, body=raw, headers=hdrs)
         resp = conn.getresponse()
         return resp.status, json.loads(resp.read().decode("utf-8"))
     finally:
@@ -408,9 +396,10 @@ class _SpawnedProxy:
             raise
 
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        st, resp = _http_post_json(
+        st, resp = _http_json(
             self.host,
             self.port,
+            "POST",
             "/mcp",
             {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}},
             headers={"Mcp-Method": "tools/call", "Mcp-Name": name},
@@ -419,7 +408,7 @@ class _SpawnedProxy:
         return dict(resp["result"]["structuredContent"])
 
     def health(self) -> dict[str, Any]:
-        st, data = _http_get_json(self.host, self.port, "/health")
+        st, data = _http_json(self.host, self.port, "GET", "/health")
         assert st == 200
         return data
 

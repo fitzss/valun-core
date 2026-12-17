@@ -32,7 +32,6 @@ from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from fractions import Fraction
-import hashlib
 import hmac
 import os
 import re
@@ -59,7 +58,7 @@ from .btc_spv import (
     strip_segwit_tx,
     verify_cve_2017_12842_coinbase,
 )
-from .cbor import blake2b256, domain_hash_cbor, jcs_encode
+from .cbor import blake2b256, domain_hash_cbor, jcs_encode, sha256
 from .clearing import (
     ClearingEdge,
     compute_net_positions,
@@ -211,10 +210,6 @@ class WorkNoteError(ValueError):
 # Pure Helpers: Hashing, Validation, Hedged Schnorr, Merkle Branches
 # ---------------------------------------------------------------------------
 
-def _sha256(data: bytes) -> bytes:
-    return hashlib.sha256(data).digest()
-
-
 def _require_int(value: Any, name: str, lo: int, hi: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise WorkNoteError(f"{name} must be an integer", "E_INVALID_PARAM")
@@ -261,7 +256,7 @@ def compute_artifact_sha256(data: bytes) -> str:
     """Return lowercase 64-hex SHA-256 of raw artifact bytes."""
     if not isinstance(data, (bytes, bytearray)):
         raise WorkNoteError("artifact data must be bytes", "E_INVALID_PARAM")
-    return hashlib.sha256(data).hexdigest()
+    return sha256(data).hex()
 
 
 def compute_schema_hash(schema: str | bytes | dict[str, Any]) -> str:
@@ -274,7 +269,7 @@ def compute_schema_hash(schema: str | bytes | dict[str, Any]) -> str:
         raw = bytes(schema)
     else:
         raise WorkNoteError("schema must be dict, str, or bytes", "E_INVALID_PARAM")
-    return hashlib.sha256(raw).hexdigest()
+    return sha256(raw).hex()
 
 
 def compute_git_ci_policy_id(repo_id: str, commit_sha: str, test_suite_hash: str) -> bytes:
@@ -756,11 +751,11 @@ def build_taproot_settlement_tx(
         b"\x00"  # hash_type = SIGHASH_DEFAULT
         + version_le
         + locktime_le
-        + _sha256(outpoint)
-        + _sha256(struct.pack("<Q", funding_amount_sats))
-        + _sha256(_encode_compact_size(len(funding_spk)) + funding_spk)
-        + _sha256(seq_le)
-        + _sha256(b"".join(outputs))
+        + sha256(outpoint)
+        + sha256(struct.pack("<Q", funding_amount_sats))
+        + sha256(_encode_compact_size(len(funding_spk)) + funding_spk)
+        + sha256(seq_le)
+        + sha256(b"".join(outputs))
         + b"\x00"  # spend_type = key-path, no annex
         + struct.pack("<I", 0)  # input_index
     )

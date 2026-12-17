@@ -25,7 +25,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
-import ipaddress
 import json
 import secrets
 import threading
@@ -36,6 +35,8 @@ import urllib.request
 
 from . import __version__
 from .cbor import domain_hash_jcs_sha256, jcs_encode
+from .passport import PassportValidationError, strict_json_loads_bytes
+from .runtime_proxy import _is_loopback_host
 from .taproot_adaptor import MainnetActivationBlockedError
 from .work_notes import (
     BitcoinSettlementTx,
@@ -167,23 +168,6 @@ class ActionValidationError(ValueError):
 # Strict JSON Parsing & Closed-Schema Validation
 # ---------------------------------------------------------------------------
 
-def _reject_float(raw: str) -> Any:
-    raise ActionValidationError(_SAFE_ERROR_MESSAGES["E_FLOAT_FORBIDDEN"], "E_FLOAT_FORBIDDEN")
-
-
-def _reject_constant(raw: str) -> Any:
-    raise ActionValidationError(_SAFE_ERROR_MESSAGES["E_FLOAT_FORBIDDEN"], "E_FLOAT_FORBIDDEN")
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for k, v in pairs:
-        if k in out:
-            raise ActionValidationError(f"Duplicate JSON key '{k}' rejected.", "E_DUPLICATE_KEY")
-        out[k] = v
-    return out
-
-
 def strict_json_loads(raw: bytes | str) -> Any:
     """Parse JSON strictly: reject oversized frames, floats, NaN/Inf, and duplicate keys."""
     if isinstance(raw, str):
@@ -192,23 +176,11 @@ def strict_json_loads(raw: bytes | str) -> Any:
         data = bytes(raw)
     else:
         raise ActionValidationError(_SAFE_ERROR_MESSAGES["E_PARSE_ERROR"], "E_PARSE_ERROR")
-    if len(data) > MAX_REQUEST_BYTES:
-        raise ActionValidationError(_SAFE_ERROR_MESSAGES["E_REQUEST_TOO_LARGE"], "E_REQUEST_TOO_LARGE")
     try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise ActionValidationError(_SAFE_ERROR_MESSAGES["E_PARSE_ERROR"], "E_PARSE_ERROR") from exc
-    try:
-        return json.loads(
-            text,
-            parse_float=_reject_float,
-            parse_constant=_reject_constant,
-            object_pairs_hook=_reject_duplicate_keys,
-        )
-    except ActionValidationError:
-        raise
-    except json.JSONDecodeError as exc:
-        raise ActionValidationError(_SAFE_ERROR_MESSAGES["E_PARSE_ERROR"], "E_PARSE_ERROR") from exc
+        return strict_json_loads_bytes(data, max_bytes=MAX_REQUEST_BYTES)
+    except PassportValidationError as exc:
+        code = exc.error_code if exc.error_code in _SAFE_ERROR_MESSAGES else "E_PARSE_ERROR"
+        raise ActionValidationError(_SAFE_ERROR_MESSAGES[code], code) from exc
 
 
 def _assert_no_floats(obj: Any) -> None:
@@ -663,14 +635,7 @@ class WorkNoteActionProvider:
         self._cap_hook = cap_hook
         if isinstance(proxy, str):
             parts = urlsplit(proxy.strip())
-            host = (parts.hostname or "").strip().lower()
-            is_lb = host == "localhost"
-            if not is_lb and host:
-                try:
-                    is_lb = ipaddress.ip_address(host).is_loopback
-                except ValueError:
-                    is_lb = False
-            if parts.scheme.lower() not in ("http", "https") or not is_lb:
+            if parts.scheme.lower() not in ("http", "https") or not _is_loopback_host(parts.hostname or ""):
                 raise ActionValidationError("Proxy URL must target a loopback HTTP(S) host.", "E_PROXY_DENIED")
         self._lock = threading.RLock()
         self._idempotency: dict[str, tuple[str, str, dict[str, Any]]] = {}

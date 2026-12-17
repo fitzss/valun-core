@@ -1184,6 +1184,7 @@ def check_node_and_enclave(runner: GateRunner) -> CheckOutcome:
         "tests/test_nipopow_verifier.mjs",
         "tests/test_verify_attestation_browser.mjs",
         "tests/test_valun_proof_viewer.mjs",
+        "tests/test_owner_cockpit.mjs",
     ):
         rc_n, out_n, err_n, _ = runner.run_cmd([node_bin, rel], timeout_s=120)
         parsed = _parse_node_test_output(out_n + "\n" + err_n)

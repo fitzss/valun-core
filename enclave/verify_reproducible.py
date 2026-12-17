@@ -178,6 +178,8 @@ def list_staged_source_files(root, *, exclude=("enclave/RELEASE_MEASUREMENTS.jso
             "Missing enclave/enclave_entrypoint.py")
     require((root / "enclave/valun_proof_viewer.html").is_file(),
             "Missing enclave/valun_proof_viewer.html")
+    require((root / "enclave/valun_owner_cockpit.html").is_file(),
+            "Missing enclave/valun_owner_cockpit.html")
     caddy = Path("infra/gcp-enclave/Caddyfile")
     require((root / caddy).resolve().is_relative_to(root), "Caddyfile outside context")
     walk(root / caddy)
@@ -221,6 +223,8 @@ def stage_context(root, stage, allow_stub_core):
             "Missing enclave/enclave_entrypoint.py")
     require((stage / "enclave/valun_proof_viewer.html").is_file(),
             "Missing enclave/valun_proof_viewer.html")
+    require((stage / "enclave/valun_owner_cockpit.html").is_file(),
+            "Missing enclave/valun_owner_cockpit.html")
     caddy = Path("infra/gcp-enclave/Caddyfile")
     require((root / caddy).resolve().is_relative_to(root), "Caddyfile outside context")
     (stage / caddy).parent.mkdir(parents=True)

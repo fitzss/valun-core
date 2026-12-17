@@ -47,6 +47,7 @@ from urllib.parse import urlsplit
 from . import __version__
 from . import zk_credit_bureau as _zk_credit
 from .cbor import blake2b256, jcs_encode
+from .mcp_server import _read_bounded_line
 from .delegation import (
     DEFAULT_SUBWARRANT_TTL_SEC,
     MAX_DELEGATION_DEPTH,
@@ -484,6 +485,32 @@ def _nonce_journal_path_for(state_db_path: Path | str) -> str:
     if raw == ":memory:":
         return ":memory:"
     return f"{raw}.nonces.sqlite"
+
+
+_UNIQUE_HTTP_HEADERS: tuple[str, ...] = (
+    "Host",
+    "Origin",
+    "Content-Length",
+    "Transfer-Encoding",
+    "Mcp-Method",
+    "Mcp-Name",
+    "Authorization",
+    "X-Valun-Admin-Token",
+    "X-Valun-Owner-Timestamp",
+    "X-Valun-Owner-Nonce",
+    "X-Valun-Owner-Signature",
+)
+
+
+def _find_duplicate_http_header(headers: Any) -> str | None:
+    """Return the first duplicate single-valued security/framing HTTP header name, or None (V120-07)."""
+    for hname in _UNIQUE_HTTP_HEADERS:
+        if len(headers.get_all(hname) or []) > 1:
+            return hname
+    for raw_k in {k.lower() for k in headers.keys()}:
+        if raw_k.startswith(("x-valun-admin-", "x-valun-owner-")) and len(headers.get_all(raw_k) or []) > 1:
+            return raw_k
+    return None
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -2450,19 +2477,6 @@ def _make_http_handler(
     allowed_origins: frozenset[str] = frozenset(),
 ) -> type[BaseHTTPRequestHandler]:
     _POST_ONLY_PATHS = frozenset({"/", "/mcp", "/rpc", "/admin/policy", "/admin/import"})
-    _UNIQUE_HEADERS: tuple[str, ...] = (
-        "Host",
-        "Origin",
-        "Content-Length",
-        "Transfer-Encoding",
-        "Mcp-Method",
-        "Mcp-Name",
-        "Authorization",
-        "X-Valun-Admin-Token",
-        "X-Valun-Owner-Timestamp",
-        "X-Valun-Owner-Nonce",
-        "X-Valun-Owner-Signature",
-    )
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -2501,15 +2515,35 @@ def _make_http_handler(
                 except OSError:
                     pass
 
+        def _send_denial(
+            self,
+            status: int,
+            *,
+            tool: str,
+            error_code: str,
+            reason: str,
+            request_bytes: bytes,
+            message: str | None = None,
+            extra_headers: Mapping[str, str] | None = None,
+        ) -> None:
+            receipt = runtime._build_denial_receipt(
+                tool=tool, error_code=error_code, reason=reason, request_bytes=request_bytes
+            )
+            payload: dict[str, Any] = {"ok": False, "error_code": error_code, "denial_receipt": receipt}
+            if message is not None:
+                payload["message"] = message
+            self._send_json(status, payload, extra_headers=extra_headers)
+
         def _reject_bad_header(self, reason: str, *, error_code: str = "E_INVALID_REQUEST") -> None:
             self.close_connection = True
-            receipt = runtime._build_denial_receipt(
+            self._send_denial(
+                400,
                 tool="http",
                 error_code=error_code,
                 reason=reason,
                 request_bytes=f"{self.command} {self.path} {reason}".encode("utf-8", errors="replace"),
+                message=reason,
             )
-            self._send_json(400, {"ok": False, "error_code": error_code, "message": reason, "denial_receipt": receipt})
 
         def _get_unique_header(self, name: str, *, required: bool = False) -> tuple[bool, str | None]:
             vals = self.headers.get_all(name) or []
@@ -2522,17 +2556,10 @@ def _make_http_handler(
             return True, (vals[0] if vals else None)
 
         def _check_origin_and_host(self) -> bool:
-            for hname in _UNIQUE_HEADERS:
-                vals = self.headers.get_all(hname) or []
-                if len(vals) > 1:
-                    self._reject_bad_header(f"duplicate HTTP header: {hname}")
-                    return False
-            for raw_k in {k.lower() for k in self.headers.keys()}:
-                if raw_k.startswith(("x-valun-admin-", "x-valun-owner-")):
-                    vals = self.headers.get_all(raw_k) or []
-                    if len(vals) > 1:
-                        self._reject_bad_header(f"duplicate HTTP header: {raw_k}")
-                        return False
+            dup_hdr = _find_duplicate_http_header(self.headers)
+            if dup_hdr is not None:
+                self._reject_bad_header(f"duplicate HTTP header: {dup_hdr}")
+                return False
 
             is_http11 = str(getattr(self, "request_version", "HTTP/1.1")).upper() == "HTTP/1.1"
             ok_host, host_hdr = self._get_unique_header("Host", required=is_http11)
@@ -2540,40 +2567,37 @@ def _make_http_handler(
                 return False
             if host_hdr is not None and not _validate_host_header(host_hdr):
                 self._drain_small_body()
-                receipt = runtime._build_denial_receipt(
+                self._send_denial(
+                    403,
                     tool="http",
                     error_code="E_HOST_FORBIDDEN",
                     reason=f"disallowed Host header {host_hdr!r}",
                     request_bytes=host_hdr.encode("utf-8", errors="replace"),
                 )
-                self._send_json(403, {"ok": False, "error_code": "E_HOST_FORBIDDEN", "denial_receipt": receipt})
                 return False
             ok_orig, origin_hdr = self._get_unique_header("Origin", required=False)
             if not ok_orig:
                 return False
             if origin_hdr is not None and not _validate_origin_header(origin_hdr, allowed_origins=allowed_origins):
                 self._drain_small_body()
-                receipt = runtime._build_denial_receipt(
+                self._send_denial(
+                    403,
                     tool="http",
                     error_code="E_ORIGIN_FORBIDDEN",
                     reason=f"disallowed Origin header {origin_hdr!r}",
                     request_bytes=origin_hdr.encode("utf-8", errors="replace"),
                 )
-                self._send_json(403, {"ok": False, "error_code": "E_ORIGIN_FORBIDDEN", "denial_receipt": receipt})
                 return False
             return True
 
         def _send_method_not_allowed(self, allow: str) -> None:
             self._drain_small_body()
-            receipt = runtime._build_denial_receipt(
+            self._send_denial(
+                405,
                 tool="http",
                 error_code="E_METHOD_NOT_ALLOWED",
                 reason=f"method {self.command} not allowed on {self.path!r}",
                 request_bytes=f"{self.command} {self.path}".encode("utf-8", errors="replace"),
-            )
-            self._send_json(
-                405,
-                {"ok": False, "error_code": "E_METHOD_NOT_ALLOWED", "denial_receipt": receipt},
                 extra_headers={"Allow": allow},
             )
 
@@ -2609,13 +2633,13 @@ def _make_http_handler(
             if self.path in _POST_ONLY_PATHS:
                 self._send_method_not_allowed("POST")
                 return
-            receipt = runtime._build_denial_receipt(
+            self._send_denial(
+                404,
                 tool="http",
                 error_code="E_NOT_FOUND",
                 reason=f"unknown path {self.path!r}",
                 request_bytes=self.path.encode("utf-8", errors="replace"),
             )
-            self._send_json(404, {"ok": False, "error_code": "E_NOT_FOUND", "denial_receipt": receipt})
 
         def _handle_unsupported_method(self) -> None:
             if not self._check_origin_and_host():
@@ -2677,10 +2701,7 @@ def _make_http_handler(
                 body, err_code, err_msg = self._read_body(MAX_REQUEST_BYTES)
                 if body is None:
                     assert err_code is not None and err_msg is not None
-                    receipt = runtime._build_denial_receipt(
-                        tool="admin/policy", error_code=err_code, reason=err_msg, request_bytes=b""
-                    )
-                    self._send_json(400, {"ok": False, "error_code": err_code, "denial_receipt": receipt})
+                    self._send_denial(400, tool="admin/policy", error_code=err_code, reason=err_msg, request_bytes=b"")
                     return
                 try:
                     runtime.verify_admin_request(
@@ -2693,31 +2714,20 @@ def _make_http_handler(
                     parsed = strict_json_loads_bytes(body, max_bytes=MAX_REQUEST_BYTES)
                     res = runtime.install_owner_policy(parsed)
                     self._send_json(200, res)
-                except PassportRollbackError as exc:
-                    receipt = runtime._build_denial_receipt(
-                        tool="admin/policy", error_code=exc.error_code, reason=str(exc), request_bytes=body
-                    )
-                    self._send_json(409, {"ok": False, "error_code": exc.error_code, "denial_receipt": receipt})
-                except PassportAuthError as exc:
-                    receipt = runtime._build_denial_receipt(
-                        tool="admin/policy", error_code=exc.error_code, reason=str(exc), request_bytes=body
-                    )
-                    self._send_json(403, {"ok": False, "error_code": exc.error_code, "denial_receipt": receipt})
                 except PassportError as exc:
-                    receipt = runtime._build_denial_receipt(
-                        tool="admin/policy", error_code=exc.error_code, reason=str(exc), request_bytes=body
+                    status = (
+                        409
+                        if isinstance(exc, PassportRollbackError)
+                        else (403 if isinstance(exc, PassportAuthError) else 400)
                     )
-                    self._send_json(400, {"ok": False, "error_code": exc.error_code, "denial_receipt": receipt})
+                    self._send_denial(status, tool="admin/policy", error_code=exc.error_code, reason=str(exc), request_bytes=body)
                 return
 
             if self.path == "/admin/import":
                 body, err_code, err_msg = self._read_body(MAX_ADMIN_IMPORT_BYTES)
                 if body is None:
                     assert err_code is not None and err_msg is not None
-                    receipt = runtime._build_denial_receipt(
-                        tool="admin/import", error_code=err_code, reason=err_msg, request_bytes=b""
-                    )
-                    self._send_json(400, {"ok": False, "error_code": err_code, "denial_receipt": receipt})
+                    self._send_denial(400, tool="admin/import", error_code=err_code, reason=err_msg, request_bytes=b"")
                     return
                 try:
                     runtime.verify_admin_request(
@@ -2755,50 +2765,30 @@ def _make_http_handler(
                             raise PassportValidationError("invalid envelope_b64", error_code="E_INVALID_PARAMS") from exc
                     res = runtime.import_sealed_envelope(raw_env)
                     self._send_json(200, res)
-                except PassportDowngradeError as exc:
-                    receipt = runtime._build_denial_receipt(
-                        tool="admin/import", error_code=exc.error_code, reason=str(exc), request_bytes=body[:1024]
-                    )
-                    self._send_json(400, {"ok": False, "error_code": exc.error_code, "denial_receipt": receipt})
-                except PassportRollbackError as exc:
-                    receipt = runtime._build_denial_receipt(
-                        tool="admin/import", error_code=exc.error_code, reason=str(exc), request_bytes=body[:1024]
-                    )
-                    self._send_json(409, {"ok": False, "error_code": exc.error_code, "denial_receipt": receipt})
-                except PassportAuthError as exc:
-                    receipt = runtime._build_denial_receipt(
-                        tool="admin/import", error_code=exc.error_code, reason=str(exc), request_bytes=body[:1024]
-                    )
-                    self._send_json(403, {"ok": False, "error_code": exc.error_code, "denial_receipt": receipt})
                 except PassportError as exc:
-                    receipt = runtime._build_denial_receipt(
-                        tool="admin/import", error_code=exc.error_code, reason=str(exc), request_bytes=body[:1024]
+                    status = (
+                        400
+                        if isinstance(exc, PassportDowngradeError)
+                        else (
+                            409
+                            if isinstance(exc, PassportRollbackError)
+                            else (403 if isinstance(exc, PassportAuthError) else 400)
+                        )
                     )
-                    self._send_json(400, {"ok": False, "error_code": exc.error_code, "denial_receipt": receipt})
+                    self._send_denial(
+                        status, tool="admin/import", error_code=exc.error_code, reason=str(exc), request_bytes=body[:1024]
+                    )
                 return
 
-            receipt = runtime._build_denial_receipt(
+            self._send_denial(
+                404,
                 tool="http",
                 error_code="E_NOT_FOUND",
                 reason=f"unknown path {self.path!r}",
                 request_bytes=self.path.encode("utf-8", errors="replace"),
             )
-            self._send_json(404, {"ok": False, "error_code": "E_NOT_FOUND", "denial_receipt": receipt})
 
     return Handler
-
-
-def _read_bounded_line(stream: Any, max_bytes: int = MAX_REQUEST_BYTES) -> bytes | None:
-    raw = stream.readline(max_bytes + 2)
-    if not raw:
-        return None
-    if len(raw) > max_bytes and not raw.endswith(b"\n"):
-        while True:
-            chunk = stream.readline(4096)
-            if not chunk or chunk.endswith(b"\n"):
-                break
-        return raw
-    return raw.rstrip(b"\r\n")
 
 
 def serve_stdio(runtime: PassportRuntime, *, stdin: Any = None, stdout: Any = None) -> int:
@@ -2845,7 +2835,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--export-path", default=None, help="Optional destination path to re-seal updated .valun on exit")
     parser.add_argument("--duration-sec", type=float, default=None, help="Optional auto-stop duration in seconds")
     parser.add_argument("--admin-token-file", default=None, help="Optional path to admin bearer token file (>= 16 chars)")
+    parser.add_argument(
+        "--cockpit",
+        action="store_true",
+        help="Serve the local loopback Owner Cockpit alongside valun-proxy (HTTP transport only)",
+    )
+    parser.add_argument(
+        "--cockpit-host",
+        default="127.0.0.1",
+        help="Loopback bind host for the Owner Cockpit (default 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--cockpit-port",
+        type=int,
+        default=0,
+        help="Loopback bind port for the Owner Cockpit (default 0 = ephemeral)",
+    )
     args = parser.parse_args(argv)
+
+    if args.cockpit and args.transport != "http":
+        parser.error("--cockpit requires --transport http")
+    if args.cockpit and not (0 <= args.cockpit_port <= 65535):
+        parser.error("--cockpit-port must be in 0..65535")
 
     admin_token: str | None = None
     if args.admin_token_file:
@@ -2884,26 +2895,55 @@ def main(argv: list[str] | None = None) -> int:
                 pass
 
         server.start_background()
-        ready = {
-            "ready": True,
-            "schema": PROXY_SCHEMA,
-            "host": server.host,
-            "port": server.port,
-            "url": f"{server.url}/mcp",
-            "health_url": f"{server.url}/health",
-            "passport_id": runtime.passport_id,
-            "root_agent_pubkey": runtime.root_agent_pubkey,
-        }
-        sys.stdout.write(jcs_encode(ready).decode("utf-8") + "\n")
-        sys.stdout.flush()
+        cockpit: Any = None
         try:
+            if args.cockpit:
+                from .cockpit_bridge import CockpitBridgeError, CockpitBridgeServer, resolve_enclave_asset_path
+
+                try:
+                    viewer_path = resolve_enclave_asset_path("valun_proof_viewer.html", required=False)
+                    cockpit = CockpitBridgeServer(
+                        host=args.cockpit_host,
+                        port=args.cockpit_port,
+                        viewer_html_path=viewer_path,
+                        proxy_url=server.url,
+                        state_db_path=args.state_db,
+                    )
+                    cockpit.start_background()
+                except CockpitBridgeError as exc:
+                    sys.stderr.write(
+                        jcs_encode({"ok": False, "error_code": exc.error_code, "message": str(exc)}).decode("utf-8") + "\n"
+                    )
+                    sys.stderr.flush()
+                    return 2
+
+            ready: dict[str, Any] = {
+                "ready": True,
+                "schema": PROXY_SCHEMA,
+                "host": server.host,
+                "port": server.port,
+                "url": f"{server.url}/mcp",
+                "health_url": f"{server.url}/health",
+                "passport_id": runtime.passport_id,
+                "root_agent_pubkey": runtime.root_agent_pubkey,
+            }
+            if cockpit is not None:
+                ready["cockpit_url"] = cockpit.url
+                ready["cockpit_host"] = cockpit.host
+                ready["cockpit_port"] = cockpit.port
+            sys.stdout.write(jcs_encode(ready).decode("utf-8") + "\n")
+            sys.stdout.flush()
             if args.duration_sec is not None:
                 stop_event.wait(timeout=max(0.0, float(args.duration_sec)))
             else:
                 while not stop_event.is_set():
                     stop_event.wait(timeout=0.5)
         finally:
-            server.stop()
+            try:
+                if cockpit is not None:
+                    cockpit.stop()
+            finally:
+                server.stop()
         return 0
     finally:
         try:

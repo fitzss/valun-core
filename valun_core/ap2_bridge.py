@@ -161,8 +161,7 @@ def _b64u_str(raw: bytes) -> str:
     return b64url_encode(raw).decode("ascii")
 
 
-def _len_frame(data: bytes) -> bytes:
-    return len(data).to_bytes(4, "big") + data
+_len_frame = _sk._len_frame
 
 
 def _canonical_json_bytes(obj: Any) -> bytes:

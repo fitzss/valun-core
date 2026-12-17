@@ -1,0 +1,3387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http://127.0.0.1:* http://localhost:*;" />
+  <meta name="theme-color" content="#05070B" />
+  <title>Valun Owner Cockpit · $0-Default Out-of-Process Agent Firewall</title>
+  <style>
+    :root {
+      --bg: #05070B;
+      --bg-elev: #0A0F18;
+      --bg-panel: #0D1422;
+      --bg-code: #060A11;
+      --bg-hover: #131D30;
+      --line: rgba(248, 250, 252, 0.11);
+      --line-strong: rgba(248, 250, 252, 0.22);
+      --ivory: #F8FAFC;
+      --ivory-soft: #CBD5E1;
+      --slate: #94A3B8;
+      --em: #34D399;
+      --em-bright: #6EE7B7;
+      --em-dim: rgba(52, 211, 153, 0.12);
+      --em-border: rgba(52, 211, 153, 0.44);
+      --sky: #38BDF8;
+      --sky-dim: rgba(56, 189, 248, 0.13);
+      --sky-border: rgba(56, 189, 248, 0.44);
+      --crimson: #F87171;
+      --crimson-strong: #DC2626;
+      --crimson-glow: #EF4444;
+      --crimson-dim: rgba(239, 68, 68, 0.15);
+      --crimson-border: rgba(248, 113, 113, 0.55);
+      --amber: #FBBF24;
+      --amber-dim: rgba(251, 191, 36, 0.13);
+      --amber-border: rgba(251, 191, 36, 0.44);
+      --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      --radius: 12px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ivory);
+      font-family: var(--sans);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    code, pre, input, textarea, select, button { font-family: inherit; }
+    .mono { font-family: var(--mono); }
+    [hidden] { display: none !important; }
+
+    /* Top Command Status Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(8, 12, 20, 0.96);
+      border-bottom: 1px solid var(--line-strong);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    }
+    .topbar-main {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand-cluster {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--ivory);
+    }
+    .brand-mark svg {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid var(--line-strong);
+      background: var(--bg-code);
+      color: var(--ivory-soft);
+      white-space: nowrap;
+    }
+    .badge-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--slate);
+      display: inline-block;
+    }
+    .badge[data-tone="live"] {
+      border-color: var(--em-border);
+      background: var(--em-dim);
+      color: var(--em-bright);
+    }
+    .badge[data-tone="live"] .badge-dot { background: var(--em); box-shadow: 0 0 8px var(--em); }
+    .badge[data-tone="replay"] {
+      border-color: var(--amber-border);
+      background: var(--amber-dim);
+      color: var(--amber);
+    }
+    .badge[data-tone="replay"] .badge-dot { background: var(--amber); }
+    .badge[data-tone="danger"] {
+      border-color: var(--crimson-border);
+      background: var(--crimson-dim);
+      color: var(--crimson);
+    }
+    .badge[data-tone="danger"] .badge-dot { background: var(--crimson-glow); box-shadow: 0 0 8px var(--crimson-glow); }
+    .badge[data-tone="pq"] {
+      border-color: var(--sky-border);
+      background: var(--sky-dim);
+      color: var(--sky);
+    }
+
+    /* Unmistakable Giant Kill Switch */
+    .kill-switch-btn {
+      appearance: none;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 11px 20px;
+      border-radius: 10px;
+      border: 2px solid #FCA5A5;
+      background: linear-gradient(180deg, #EF4444 0%, #B91C1C 100%);
+      color: #FFFFFF;
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.24), 0 8px 22px rgba(220, 38, 38, 0.45);
+      transition: transform 0.08s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+    .kill-switch-btn:hover {
+      filter: brightness(1.08);
+      box-shadow: 0 0 0 4px rgba(248, 113, 113, 0.38), 0 10px 26px rgba(239, 68, 68, 0.6);
+    }
+    .kill-switch-btn:active { transform: translateY(1px); }
+    .kill-switch-btn[data-engaged="true"] {
+      background: linear-gradient(180deg, #7F1D1D 0%, #450A0A 100%);
+      border-color: var(--crimson);
+      color: #FECACA;
+    }
+
+    /* Secondary Connection & Ephemeral RAM Vault Strip */
+    .control-strip {
+      border-top: 1px solid var(--line);
+      background: rgba(5, 7, 11, 0.88);
+    }
+    .control-strip-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 9px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .inline-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .input-compact {
+      background: var(--bg-code);
+      color: var(--ivory);
+      border: 1px solid var(--line-strong);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      min-width: 185px;
+    }
+    .input-compact:focus, textarea:focus, select:focus {
+      outline: 2px solid var(--sky);
+      outline-offset: 1px;
+    }
+    .btn {
+      appearance: none;
+      cursor: pointer;
+      border-radius: 7px;
+      border: 1px solid var(--line-strong);
+      background: var(--bg-panel);
+      color: var(--ivory);
+      padding: 6px 12px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .btn:hover { background: var(--bg-hover); }
+    .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+    .btn-em {
+      border-color: var(--em-border);
+      background: var(--em-dim);
+      color: var(--em-bright);
+    }
+    .btn-em:hover { background: rgba(52, 211, 153, 0.22); }
+    .btn-amber {
+      border-color: var(--amber-border);
+      background: var(--amber-dim);
+      color: var(--amber);
+    }
+    .btn-crimson {
+      border-color: var(--crimson-border);
+      background: var(--crimson-dim);
+      color: var(--crimson);
+    }
+    .btn-crimson:hover { background: rgba(239, 68, 68, 0.28); }
+    .btn-sky {
+      border-color: var(--sky-border);
+      background: var(--sky-dim);
+      color: var(--sky);
+    }
+
+    /* Main Shell */
+    .shell {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 18px 20px 56px;
+    }
+
+    /* Alert / Action Feedback Banner */
+    .flash-banner {
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      border: 1px solid var(--line-strong);
+      background: var(--bg-elev);
+      font-family: var(--mono);
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .flash-banner[data-tone="ok"] {
+      border-color: var(--em-border);
+      background: var(--em-dim);
+      color: var(--em-bright);
+    }
+    .flash-banner[data-tone="err"] {
+      border-color: var(--crimson-border);
+      background: var(--crimson-dim);
+      color: var(--crimson);
+    }
+    .flash-banner[data-tone="warn"] {
+      border-color: var(--amber-border);
+      background: var(--amber-dim);
+      color: var(--amber);
+    }
+
+    /* 5-Second At-a-Glance Executive KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 1040px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 580px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+    .kpi-card {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--bg-elev);
+      padding: 13px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kpi-card[data-highlight="em"] { border-color: var(--em-border); }
+    .kpi-card[data-highlight="crimson"] { border-color: var(--crimson-border); background: linear-gradient(135deg, rgba(239, 68, 68, 0.14), var(--bg-elev)); }
+    .kpi-card[data-highlight="sky"] { border-color: var(--sky-border); }
+    .kpi-label {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--slate);
+    }
+    .kpi-value {
+      font-family: var(--mono);
+      font-size: 21px;
+      font-weight: 800;
+      color: var(--ivory);
+      letter-spacing: -0.02em;
+    }
+    .kpi-sub {
+      font-size: 11.5px;
+      color: var(--ivory-soft);
+      font-family: var(--mono);
+    }
+
+    /* Telemetry Drawer */
+    .drawer {
+      border: 1px solid var(--amber-border);
+      border-radius: var(--radius);
+      background: var(--bg-elev);
+      padding: 14px 16px;
+      margin-bottom: 16px;
+    }
+    .drawer-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .drawer textarea {
+      width: 100%;
+      min-height: 120px;
+      background: var(--bg-code);
+      color: var(--ivory);
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      margin-bottom: 8px;
+    }
+
+    /* 4-Panel Control Plane Grid */
+    .panels-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 1080px) {
+      .panels-grid { grid-template-columns: 1fr; }
+    }
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--bg-elev);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 11px;
+    }
+    .panel-eyebrow {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--slate);
+    }
+    .panel-title {
+      margin: 2px 0 0;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      color: var(--ivory);
+    }
+
+    /* Panel 1: Hard Cap & Burn Gauge */
+    .cap-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 540px) {
+      .cap-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .stat-box {
+      background: var(--bg-code);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 9px 11px;
+    }
+    .stat-key {
+      font-size: 10.5px;
+      font-family: var(--mono);
+      text-transform: uppercase;
+      color: var(--slate);
+    }
+    .stat-val {
+      margin-top: 3px;
+      font-size: 14px;
+      font-weight: 800;
+      font-family: var(--mono);
+      color: var(--ivory);
+      overflow-wrap: anywhere;
+    }
+    .gauge-wrap {
+      background: var(--bg-code);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .gauge-labels {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ivory-soft);
+      margin-bottom: 7px;
+    }
+    .gauge-track {
+      width: 100%;
+      height: 14px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.14);
+      overflow: hidden;
+      display: flex;
+    }
+    .gauge-seg-spent {
+      height: 100%;
+      background: linear-gradient(90deg, #10B981, #34D399);
+      transition: width 0.2s ease;
+    }
+    .gauge-seg-reserved {
+      height: 100%;
+      background: linear-gradient(90deg, #0284C7, #38BDF8);
+      transition: width 0.2s ease;
+    }
+    .gauge-track[data-locked="true"] {
+      background: rgba(239, 68, 68, 0.28);
+      border: 1px solid var(--crimson-border);
+    }
+    .gauge-legend {
+      margin-top: 7px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--slate);
+    }
+    .pill-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .domain-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--bg-code);
+      border: 1px solid var(--line-strong);
+      color: var(--ivory-soft);
+    }
+    .policy-form {
+      background: var(--bg-panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+      display: grid;
+      gap: 10px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 560px) {
+      .form-grid { grid-template-columns: 1fr; }
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .field label {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--slate);
+      text-transform: uppercase;
+    }
+    .field input, .field select {
+      background: var(--bg-code);
+      color: var(--ivory);
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-family: var(--mono);
+      font-size: 12px;
+      width: 100%;
+    }
+    .receipt-box {
+      background: var(--bg-code);
+      border: 1px solid var(--em-border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--em-bright);
+      overflow-wrap: anywhere;
+    }
+
+    /* Panel 2: Recursive Sub-Warrant Tree */
+    .tree-container {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .warrant-node {
+      position: relative;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      background: var(--bg-panel);
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .warrant-node[data-depth="0"] {
+      border-color: var(--em-border);
+      background: linear-gradient(135deg, rgba(52, 211, 153, 0.09), var(--bg-panel));
+    }
+    .warrant-node[data-depth="1"] { margin-left: 16px; border-left: 3px solid var(--sky); }
+    .warrant-node[data-depth="2"] { margin-left: 36px; border-left: 3px solid var(--amber); }
+    .warrant-node[data-depth="3"] { margin-left: 56px; border-left: 3px solid #C084FC; }
+    .warrant-node[data-status="REVOKED"],
+    .warrant-node[data-status="EXPIRED"] {
+      opacity: 0.68;
+      border-color: var(--crimson-border);
+      background: var(--bg-code);
+    }
+    .warrant-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .warrant-title {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--ivory);
+    }
+    .warrant-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ivory-soft);
+    }
+    .countdown-chip {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--bg-code);
+      border: 1px solid var(--amber-border);
+      color: var(--amber);
+    }
+    .countdown-chip[data-expired="true"] {
+      border-color: var(--crimson-border);
+      color: var(--crimson);
+    }
+
+    /* Panel 3: Live Jailbreak & Denial Stream */
+    .stream-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      max-height: 470px;
+      overflow-y: auto;
+    }
+    .denial-card {
+      border: 1px solid var(--crimson-border);
+      border-left: 4px solid var(--crimson-glow);
+      border-radius: 9px;
+      background: var(--bg-panel);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .denial-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .err-code-pill {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: var(--crimson-dim);
+      border: 1px solid var(--crimson-border);
+      color: #FCA5A5;
+    }
+    .denial-reason {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ivory-soft);
+      overflow-wrap: anywhere;
+    }
+    .denial-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--slate);
+    }
+
+    /* Panel 4: Netting Compression & ERC-8004 Proof Launcher */
+    .compression-hero {
+      border: 1px solid var(--em-border);
+      border-radius: 10px;
+      background: linear-gradient(135deg, rgba(52, 211, 153, 0.13), var(--bg-code));
+      padding: 13px 15px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .compression-pct {
+      font-family: var(--mono);
+      font-size: 26px;
+      font-weight: 900;
+      color: var(--em-bright);
+      letter-spacing: -0.03em;
+    }
+    .spv-card, .proof-card {
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      background: var(--bg-panel);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .code-readout {
+      background: var(--bg-code);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ivory-soft);
+      overflow-wrap: anywhere;
+      max-height: 76px;
+      overflow-y: auto;
+    }
+    .empty-note {
+      padding: 16px;
+      border: 1px dashed var(--line-strong);
+      border-radius: 9px;
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--slate);
+    }
+  </style>
+</head>
+<body>
+  <div id="cockpit-app">
+    <header class="topbar">
+      <div class="topbar-main">
+        <div class="brand-cluster">
+          <span class="brand-mark">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <rect width="32" height="32" rx="7" fill="#0A0F18" stroke="#34D399" stroke-width="1.8"></rect>
+              <path d="M16 5 L26 10.5 V21.5 L16 27 L6 21.5 V10.5 Z" fill="none" stroke="#34D399" stroke-width="2"></path>
+              <circle cx="16" cy="16" r="3.4" fill="#34D399"></circle>
+            </svg>
+            <span>VALUN · OWNER COCKPIT</span>
+          </span>
+          <span class="badge" id="conn-status-badge" data-tone="danger">
+            <span class="badge-dot"></span>
+            <span id="conn-status-text">DISCONNECTED · FAIL-CLOSED ($0)</span>
+          </span>
+          <span class="badge" id="passport-id-badge" title="Active Sealed Passport ID">PASSPORT: —</span>
+          <span class="badge" id="pq-seal-badge" data-tone="pq">VALUNPQ1 · X25519 + ML-KEM-768 SEAL</span>
+        </div>
+
+        <button type="button" class="kill-switch-btn" id="btn-kill-switch" data-engaged="false">
+          <span>EMERGENCY KILL SWITCH · SET CAP -&gt; $0</span>
+        </button>
+      </div>
+
+      <div class="control-strip">
+        <div class="control-strip-inner">
+          <div class="inline-group">
+            <label for="proxy-url-input" class="mono" style="font-size:11px;color:var(--slate);">LOOPBACK PROXY:</label>
+            <input type="url" id="proxy-url-input" class="input-compact" value="http://127.0.0.1:8787" spellcheck="false" autocomplete="off" />
+            <button type="button" class="btn btn-sky" id="btn-connect">Connect Live</button>
+            <button type="button" class="btn btn-amber" id="btn-replay-toggle">Offline Swarm Replay Demo</button>
+            <button type="button" class="btn" id="btn-open-telemetry">Load Swarm JSON</button>
+          </div>
+
+          <div class="inline-group">
+            <span class="badge" id="vault-status-badge">OWNER KEY: LOCKED (0 KEYS IN RAM)</span>
+            <input type="password" id="owner-key-input" class="input-compact" placeholder="Ephemeral 64-hex Owner Key (RAM only)" autocomplete="off" spellcheck="false" />
+            <input type="password" id="admin-token-input" class="input-compact" style="min-width:145px;" placeholder="Optional Admin Token" autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn btn-em" id="btn-unlock-vault">Unlock RAM</button>
+            <button type="button" class="btn btn-crimson" id="btn-lock-vault" disabled>Lock &amp; Wipe</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="shell">
+      <div id="flash-banner" class="flash-banner" hidden>
+        <span id="flash-text"></span>
+        <button type="button" class="btn" id="btn-dismiss-flash">Dismiss</button>
+      </div>
+
+      <section id="telemetry-drawer" class="drawer" hidden>
+        <div class="drawer-head">
+          <strong class="mono" style="font-size:12px;color:var(--amber);">OFFLINE TELEMETRY INSPECTOR (valun demo swarm --json)</strong>
+          <div class="inline-group">
+            <label class="btn" style="cursor:pointer;">
+              Choose JSON File
+              <input type="file" id="telemetry-file-input" accept=".json,application/json" hidden />
+            </label>
+            <button type="button" class="btn btn-amber" id="btn-apply-telemetry">Render Telemetry</button>
+            <button type="button" class="btn" id="btn-close-telemetry">Close</button>
+          </div>
+        </div>
+        <textarea id="telemetry-json-input" spellcheck="false" placeholder="Paste output from `valun demo swarm --json`..."></textarea>
+      </section>
+
+      <section class="kpi-grid" aria-label="Five-Second Firewall Summary">
+        <article class="kpi-card" id="kpi-card-cap" data-highlight="crimson">
+          <span class="kpi-label">Out-of-Process Hard Cap</span>
+          <span class="kpi-value" id="kpi-cap-val">$0.00</span>
+          <span class="kpi-sub" id="kpi-cap-sub">Fail-Closed $0 Default · 0 Remaining</span>
+        </article>
+        <article class="kpi-card" id="kpi-card-warrants" data-highlight="sky">
+          <span class="kpi-label">Recursive Sub-Warrants (Depth &lt;= 3)</span>
+          <span class="kpi-value" id="kpi-warrants-val">0 Active</span>
+          <span class="kpi-sub" id="kpi-warrants-sub">60s TTL · 30s Heartbeat Lease</span>
+        </article>
+        <article class="kpi-card" id="kpi-card-denials" data-highlight="em">
+          <span class="kpi-label">Jailbreak &amp; Policy Denials</span>
+          <span class="kpi-value" id="kpi-denials-val">0 Blocked</span>
+          <span class="kpi-sub" id="kpi-denials-sub">$0.00 Leaked · Signed Denial Receipts</span>
+        </article>
+        <article class="kpi-card" id="kpi-card-netting" data-highlight="em">
+          <span class="kpi-label">Netted Compression &amp; ERC-8004</span>
+          <span class="kpi-value" id="kpi-netting-val">0.00%</span>
+          <span class="kpi-sub" id="kpi-netting-sub">Off-Chain Clearing ($0 Gas) · Zero-RPC Proof</span>
+        </article>
+      </section>
+
+      <div class="panels-grid">
+        <!-- PANEL 1: HARD CAP & BURN GAUGE -->
+        <section class="panel" id="panel-hard-cap" aria-labelledby="p1-title">
+          <div class="panel-header">
+            <div>
+              <div class="panel-eyebrow">Panel 1 · Out-of-Process Spend Firewall</div>
+              <h2 class="panel-title" id="p1-title">Hard Cap &amp; Burn Gauge</h2>
+            </div>
+            <span class="badge" id="p1-policy-seq-badge">POLICY SEQ #0</span>
+          </div>
+
+          <div class="cap-stats-grid">
+            <div class="stat-box">
+              <div class="stat-key">Root Hard Cap</div>
+              <div class="stat-val" id="p1-root-cap">$0.00</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-key">Per-Tx Ceiling</div>
+              <div class="stat-val" id="p1-per-tx-cap">$0.00</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-key">24h Daily Cap</div>
+              <div class="stat-val" id="p1-daily-cap">$0.00</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-key">Daily / Total Spent</div>
+              <div class="stat-val" id="p1-spent">$0.00</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-key">Sub-Warrant Reserved</div>
+              <div class="stat-val" id="p1-reserved">$0.00</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-key">Available Remaining</div>
+              <div class="stat-val" id="p1-remaining">$0.00</div>
+            </div>
+          </div>
+
+          <div class="gauge-wrap">
+            <div class="gauge-labels">
+              <span id="p1-gauge-left">0% utilized (Spent + Delegated)</span>
+              <span id="p1-gauge-right">$0.00 remaining</span>
+            </div>
+            <div class="gauge-track" id="p1-gauge-track" data-locked="true">
+              <div class="gauge-seg-spent" id="p1-bar-spent" style="width:0%"></div>
+              <div class="gauge-seg-reserved" id="p1-bar-reserved" style="width:0%"></div>
+            </div>
+            <div class="gauge-legend">
+              <span>Spent (Emerald)</span>
+              <span>Delegated Sub-Warrant Hold (Sky)</span>
+              <span id="p1-unit-label">Unit: SATS</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="stat-key" style="margin-bottom:5px;">Allowlisted Domains &amp; Schemes</div>
+            <div class="pill-list" id="p1-domains-list"></div>
+          </div>
+
+          <form class="policy-form" id="policy-update-form">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+              <strong class="mono" style="font-size:11.5px;">Authenticated Policy Update (/admin/policy)</strong>
+              <div class="inline-group">
+                <button type="button" class="btn" data-cap-preset="0">$0 Lock</button>
+                <button type="button" class="btn" data-cap-preset="5000">5,000</button>
+                <button type="button" class="btn" data-cap-preset="20000">20,000</button>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="form-root-cap">Root Cap (Atomic)</label>
+                <input type="number" id="form-root-cap" min="0" step="1" value="20000" required />
+              </div>
+              <div class="field">
+                <label for="form-per-tx-cap">Per-Tx Ceiling</label>
+                <input type="number" id="form-per-tx-cap" min="0" step="1" value="5000" required />
+              </div>
+              <div class="field">
+                <label for="form-daily-cap">Daily Cap</label>
+                <input type="number" id="form-daily-cap" min="0" step="1" value="20000" required />
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="field" style="grid-column: span 2;">
+                <label for="form-domains">Allowlisted Domains (comma-separated)</label>
+                <input type="text" id="form-domains" value="127.0.0.1, localhost" spellcheck="false" />
+              </div>
+              <div class="field">
+                <label for="form-max-depth">Max Depth (0..3)</label>
+                <input type="number" id="form-max-depth" min="0" max="3" step="1" value="3" required />
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+              <label class="mono" style="font-size:11px;color:var(--ivory-soft);display:inline-flex;align-items:center;gap:6px;">
+                <input type="checkbox" id="form-kill-switch" />
+                Engage Kill Switch Flag
+              </label>
+              <button type="submit" class="btn btn-em" id="btn-submit-policy">Sign &amp; Update Hard Cap</button>
+            </div>
+            <div id="p1-policy-receipt" class="receipt-box" hidden></div>
+          </form>
+        </section>
+
+        <!-- PANEL 2: RECURSIVE SUB-WARRANT TREE -->
+        <section class="panel" id="panel-subwarrants" aria-labelledby="p2-title">
+          <div class="panel-header">
+            <div>
+              <div class="panel-eyebrow">Panel 2 · Blast-Radius Attenuation (Depth &lt;= 3)</div>
+              <h2 class="panel-title" id="p2-title">Recursive Sub-Warrant Delegation Tree</h2>
+            </div>
+            <div class="inline-group">
+              <span class="badge" data-tone="pq">MAX DEPTH = 3 · DEPTH 4 BLOCKED</span>
+              <button type="button" class="btn" id="btn-reclaim-expired">Reclaim Expired</button>
+            </div>
+          </div>
+
+          <div class="tree-container" id="subwarrant-tree-root"></div>
+        </section>
+
+        <!-- PANEL 3: LIVE JAILBREAK & POLICY DENIAL STREAM -->
+        <section class="panel" id="panel-denials" aria-labelledby="p3-title">
+          <div class="panel-header">
+            <div>
+              <div class="panel-eyebrow">Panel 3 · Out-of-Process Enforcement Feed</div>
+              <h2 class="panel-title" id="p3-title">Live Jailbreak &amp; Policy Denial Stream</h2>
+            </div>
+            <div class="inline-group">
+              <span class="badge" id="p3-leaked-badge" data-tone="live">$0.00 LEAKED</span>
+              <button type="button" class="btn btn-crimson" id="btn-probe-firewall">Probe Firewall Denial</button>
+            </div>
+          </div>
+
+          <div class="stream-list" id="denial-stream-root"></div>
+        </section>
+
+        <!-- PANEL 4: NETTING COMPRESSION & ERC-8004 PROOF LAUNCHER -->
+        <section class="panel" id="panel-netting-proof" aria-labelledby="p4-title">
+          <div class="panel-header">
+            <div>
+              <div class="panel-eyebrow">Panel 4 · Clearing &amp; Zero-RPC Cryptographic Proof</div>
+              <h2 class="panel-title" id="p4-title">Netted Compression &amp; ERC-8004 Proof Launcher</h2>
+            </div>
+            <span class="badge" id="p4-zero-rpc-badge" data-tone="live">ERC-8004 · 0-RPC VERIFIER</span>
+          </div>
+
+          <div class="compression-hero">
+            <div>
+              <div class="stat-key">Multilateral Netted Compression ($0 Gas)</div>
+              <div class="compression-pct" id="p4-compression-pct">0.00%</div>
+              <div class="mono" style="font-size:11.5px;color:var(--ivory-soft);" id="p4-compression-caption">Awaiting clearing batch or swarm replay telemetry</div>
+            </div>
+            <div class="cap-stats-grid" style="min-width:270px;flex:1;">
+              <div class="stat-box">
+                <div class="stat-key">Gross Volume</div>
+                <div class="stat-val" id="p4-gross">$0.00</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-key">Netted Off-Chain</div>
+                <div class="stat-val" id="p4-cancelled">$0.00</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-key">Net Residual</div>
+                <div class="stat-val" id="p4-residual">$0.00</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="spv-card">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+              <strong class="mono" style="font-size:12px;">Bitcoin Taproot SPV Net Settlement</strong>
+              <span class="badge" id="p4-spv-badge">IDLE</span>
+            </div>
+            <div class="mono" style="font-size:11.5px;color:var(--ivory-soft);" id="p4-spv-meta">No Bitcoin settlement TX recorded yet</div>
+            <div class="code-readout" id="p4-spv-txid">TXID: —</div>
+          </div>
+
+          <div class="proof-card">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+              <strong class="mono" style="font-size:12px;">ERC-8004 Cryptographic Proof Bundle</strong>
+              <span class="badge" id="p4-proof-score-badge">NO BUNDLE</span>
+            </div>
+            <div class="mono" style="font-size:11.5px;color:var(--ivory-soft);" id="p4-proof-meta">Evidence Hash: —</div>
+            <div class="code-readout" id="p4-proof-url">valun_proof_viewer.html#proof=—</div>
+            <div class="inline-group">
+              <button type="button" class="btn btn-em" id="btn-copy-proof-url" disabled>Copy Zero-RPC Proof URL</button>
+              <button type="button" class="btn btn-sky" id="btn-open-proof-viewer" disabled>Open valun_proof_viewer.html</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" id="valun-owner-cockpit-module">
+    export const ADMIN_REQUEST_TAG = "valun-admin-request/1";
+    export const POLICY_SCHEMA = "valun-passport-policy/1";
+    export const DENIAL_RECEIPT_TAG = "valun-denial-receipt/1";
+    export const DELEGATION_RECEIPT_TAG = "valun-delegation-receipt/1";
+    export const PAYMENT_RECEIPT_TAG = "valun-payment-receipt/1";
+    export const DEFAULT_TTL_SEC = 60;
+    export const DEFAULT_HEARTBEAT_SEC = 30;
+    export const MAX_DELEGATION_DEPTH = 3;
+
+    const encoder = new TextEncoder();
+
+    export class CockpitError extends Error {
+      constructor(code, message) {
+        super(message);
+        this.name = "CockpitError";
+        this.code = code;
+      }
+    }
+
+    function fail(code, message) {
+      throw new CockpitError(code, message);
+    }
+
+    function isPlainObject(v) {
+      return v !== null && typeof v === "object" && !Array.isArray(v);
+    }
+
+    export function concatBytes(...chunks) {
+      let total = 0;
+      for (const c of chunks) total += c.length;
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) {
+        out.set(c, off);
+        off += c.length;
+      }
+      return out;
+    }
+
+    export function toHex(bytes) {
+      let out = "";
+      for (let i = 0; i < bytes.length; i++) {
+        out += bytes[i].toString(16).padStart(2, "0");
+      }
+      return out;
+    }
+
+    export function fromHex(hexStr, expectedBytes = null, errCode = "E_HEX") {
+      if (typeof hexStr !== "string" || hexStr.length % 2 !== 0 || !/^[0-9a-f]+$/.test(hexStr)) {
+        fail(errCode, "Expected lowercase hexadecimal string");
+      }
+      if (expectedBytes !== null && hexStr.length !== expectedBytes * 2) {
+        fail(errCode, `Expected ${expectedBytes * 2} lowercase hex chars`);
+      }
+      const out = new Uint8Array(hexStr.length / 2);
+      for (let i = 0; i < out.length; i++) {
+        out[i] = parseInt(hexStr.slice(i * 2, i * 2 + 2), 16);
+      }
+      return out;
+    }
+
+    function uint32Be(n) {
+      const out = new Uint8Array(4);
+      out[0] = (n >>> 24) & 0xff;
+      out[1] = (n >>> 16) & 0xff;
+      out[2] = (n >>> 8) & 0xff;
+      out[3] = n & 0xff;
+      return out;
+    }
+
+    function bytesToBigIntBe(bytes) {
+      let v = 0n;
+      for (let i = 0; i < bytes.length; i++) v = (v << 8n) | BigInt(bytes[i]);
+      return v;
+    }
+
+    function bigIntToBytes32Be(v) {
+      const out = new Uint8Array(32);
+      let cur = v;
+      for (let i = 31; i >= 0; i--) {
+        out[i] = Number(cur & 0xffn);
+        cur >>= 8n;
+      }
+      return out;
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. Pure-JS FIPS 180-4 SHA-256 & RFC 7693 BLAKE2b-256 (Zero External Deps)
+    // -------------------------------------------------------------------------
+
+    const SHA256_K = new Uint32Array([
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ]);
+
+    export function sha256(input) {
+      const msg = input instanceof Uint8Array ? input : encoder.encode(String(input));
+      const bitLen = BigInt(msg.length) * 8n;
+      const padLen = ((msg.length + 9 + 63) & ~63);
+      const buf = new Uint8Array(padLen);
+      buf.set(msg, 0);
+      buf[msg.length] = 0x80;
+      for (let i = 0; i < 8; i++) {
+        buf[padLen - 1 - i] = Number((bitLen >> BigInt(i * 8)) & 0xffn);
+      }
+
+      let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+      let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+      const w = new Uint32Array(64);
+
+      for (let off = 0; off < padLen; off += 64) {
+        for (let i = 0; i < 16; i++) {
+          const p = off + i * 4;
+          w[i] = ((buf[p] << 24) | (buf[p + 1] << 16) | (buf[p + 2] << 8) | buf[p + 3]) >>> 0;
+        }
+        for (let i = 16; i < 64; i++) {
+          const x = w[i - 15], y = w[i - 2];
+          const s0 = (((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)) >>> 0;
+          const s1 = (((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10)) >>> 0;
+          w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+        }
+        let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+        for (let i = 0; i < 64; i++) {
+          const S1 = (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) >>> 0;
+          const ch = ((e & f) ^ (~e & g)) >>> 0;
+          const t1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+          const S0 = (((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) >>> 0;
+          const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+          const t2 = (S0 + maj) >>> 0;
+          h = g; g = f; f = e; e = (d + t1) >>> 0;
+          d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+        }
+        h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+        h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+      }
+
+      const out = new Uint8Array(32);
+      const words = [h0, h1, h2, h3, h4, h5, h6, h7];
+      for (let i = 0; i < 8; i++) {
+        out[i * 4] = (words[i] >>> 24) & 0xff;
+        out[i * 4 + 1] = (words[i] >>> 16) & 0xff;
+        out[i * 4 + 2] = (words[i] >>> 8) & 0xff;
+        out[i * 4 + 3] = words[i] & 0xff;
+      }
+      return out;
+    }
+
+    const BLAKE2B_IV_LO = new Uint32Array([
+      0xf3bcc908, 0x84caa73b, 0xfe94f82b, 0x5f1d36f1,
+      0xade682d1, 0x2b3e6c1f, 0xfb41bd6b, 0x137e2179,
+    ]);
+    const BLAKE2B_IV_HI = new Uint32Array([
+      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ]);
+    const BLAKE2B_PERM = new Uint8Array([
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+      14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3,
+      11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4,
+      7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8,
+      9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13,
+      2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9,
+      12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11,
+      13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10,
+      6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5,
+      10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0,
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+      14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3,
+    ]);
+
+    function blake2bG(vLo, vHi, mLo, mHi, a, b, c, d, ix, iy) {
+      let alo = vLo[a] >>> 0, ahi = vHi[a] >>> 0;
+      let blo = vLo[b] >>> 0, bhi = vHi[b] >>> 0;
+      let clo = vLo[c] >>> 0, chi = vHi[c] >>> 0;
+      let dlo = vLo[d] >>> 0, dhi = vHi[d] >>> 0;
+
+      let t = (alo + blo) >>> 0;
+      let c1 = t < alo ? 1 : 0;
+      let mlo = mLo[ix] >>> 0;
+      alo = (t + mlo) >>> 0;
+      ahi = (ahi + bhi + (mHi[ix] >>> 0) + c1 + (alo < t ? 1 : 0)) >>> 0;
+
+      let xlo = (dlo ^ alo) >>> 0, xhi = (dhi ^ ahi) >>> 0;
+      dlo = xhi; dhi = xlo;
+
+      t = (clo + dlo) >>> 0;
+      chi = (chi + dhi + (t < clo ? 1 : 0)) >>> 0;
+      clo = t;
+
+      xlo = blo ^ clo; xhi = bhi ^ chi;
+      blo = ((xlo >>> 24) | (xhi << 8)) >>> 0;
+      bhi = ((xhi >>> 24) | (xlo << 8)) >>> 0;
+
+      t = (alo + blo) >>> 0;
+      c1 = t < alo ? 1 : 0;
+      mlo = mLo[iy] >>> 0;
+      alo = (t + mlo) >>> 0;
+      ahi = (ahi + bhi + (mHi[iy] >>> 0) + c1 + (alo < t ? 1 : 0)) >>> 0;
+
+      xlo = dlo ^ alo; xhi = dhi ^ ahi;
+      dlo = ((xlo >>> 16) | (xhi << 16)) >>> 0;
+      dhi = ((xhi >>> 16) | (xlo << 16)) >>> 0;
+
+      t = (clo + dlo) >>> 0;
+      chi = (chi + dhi + (t < clo ? 1 : 0)) >>> 0;
+      clo = t;
+
+      xlo = blo ^ clo; xhi = bhi ^ chi;
+      blo = ((xlo << 1) | (xhi >>> 31)) >>> 0;
+      bhi = ((xhi << 1) | (xlo >>> 31)) >>> 0;
+
+      vLo[a] = alo; vHi[a] = ahi;
+      vLo[b] = blo; vHi[b] = bhi;
+      vLo[c] = clo; vHi[c] = chi;
+      vLo[d] = dlo; vHi[d] = dhi;
+    }
+
+    function blake2bCompress(hLo, hHi, block, offset, tLo, tHi, last) {
+      const vLo = new Uint32Array(16);
+      const vHi = new Uint32Array(16);
+      const mLo = new Uint32Array(16);
+      const mHi = new Uint32Array(16);
+      for (let i = 0; i < 8; i++) {
+        vLo[i] = hLo[i]; vHi[i] = hHi[i];
+        vLo[i + 8] = BLAKE2B_IV_LO[i]; vHi[i + 8] = BLAKE2B_IV_HI[i];
+      }
+      vLo[12] ^= tLo; vHi[12] ^= tHi;
+      if (last) {
+        vLo[14] = ~vLo[14] >>> 0;
+        vHi[14] = ~vHi[14] >>> 0;
+      }
+      for (let i = 0; i < 16; i++) {
+        const p = offset + i * 8;
+        mLo[i] = (block[p] | (block[p + 1] << 8) | (block[p + 2] << 16) | (block[p + 3] << 24)) >>> 0;
+        mHi[i] = (block[p + 4] | (block[p + 5] << 8) | (block[p + 6] << 16) | (block[p + 7] << 24)) >>> 0;
+      }
+      for (let r = 0; r < 12; r++) {
+        const s = r * 16;
+        blake2bG(vLo, vHi, mLo, mHi, 0, 4, 8, 12, BLAKE2B_PERM[s + 0], BLAKE2B_PERM[s + 1]);
+        blake2bG(vLo, vHi, mLo, mHi, 1, 5, 9, 13, BLAKE2B_PERM[s + 2], BLAKE2B_PERM[s + 3]);
+        blake2bG(vLo, vHi, mLo, mHi, 2, 6, 10, 14, BLAKE2B_PERM[s + 4], BLAKE2B_PERM[s + 5]);
+        blake2bG(vLo, vHi, mLo, mHi, 3, 7, 11, 15, BLAKE2B_PERM[s + 6], BLAKE2B_PERM[s + 7]);
+        blake2bG(vLo, vHi, mLo, mHi, 0, 5, 10, 15, BLAKE2B_PERM[s + 8], BLAKE2B_PERM[s + 9]);
+        blake2bG(vLo, vHi, mLo, mHi, 1, 6, 11, 12, BLAKE2B_PERM[s + 10], BLAKE2B_PERM[s + 11]);
+        blake2bG(vLo, vHi, mLo, mHi, 2, 7, 8, 13, BLAKE2B_PERM[s + 12], BLAKE2B_PERM[s + 13]);
+        blake2bG(vLo, vHi, mLo, mHi, 3, 4, 9, 14, BLAKE2B_PERM[s + 14], BLAKE2B_PERM[s + 15]);
+      }
+      for (let i = 0; i < 8; i++) {
+        hLo[i] = (hLo[i] ^ vLo[i] ^ vLo[i + 8]) >>> 0;
+        hHi[i] = (hHi[i] ^ vHi[i] ^ vHi[i + 8]) >>> 0;
+      }
+    }
+
+    export function blake2b256(input) {
+      const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+      const hLo = new Uint32Array(BLAKE2B_IV_LO);
+      const hHi = new Uint32Array(BLAKE2B_IV_HI);
+      hLo[0] = (hLo[0] ^ 0x01010020) >>> 0;
+
+      const len = bytes.length;
+      let offset = 0, tLo = 0, tHi = 0;
+      while (len - offset > 128) {
+        const nextLo = (tLo + 128) >>> 0;
+        if (nextLo < tLo) tHi = (tHi + 1) >>> 0;
+        tLo = nextLo;
+        blake2bCompress(hLo, hHi, bytes, offset, tLo, tHi, false);
+        offset += 128;
+      }
+      const tail = new Uint8Array(128);
+      const rem = len - offset;
+      if (rem > 0) tail.set(bytes.subarray(offset, offset + rem), 0);
+      const nextLo = (tLo + rem) >>> 0;
+      if (nextLo < tLo) tHi = (tHi + 1) >>> 0;
+      tLo = nextLo;
+      blake2bCompress(hLo, hHi, tail, 0, tLo, tHi, true);
+
+      const out = new Uint8Array(32);
+      for (let i = 0; i < 4; i++) {
+        const lo = hLo[i], hi = hHi[i], p = i * 8;
+        out[p] = lo & 0xff;
+        out[p + 1] = (lo >>> 8) & 0xff;
+        out[p + 2] = (lo >>> 16) & 0xff;
+        out[p + 3] = (lo >>> 24) & 0xff;
+        out[p + 4] = hi & 0xff;
+        out[p + 5] = (hi >>> 8) & 0xff;
+        out[p + 6] = (hi >>> 16) & 0xff;
+        out[p + 7] = (hi >>> 24) & 0xff;
+      }
+      return out;
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. RFC 8785 Canonical JSON (JCS) & Domain-Separated Hashing
+    // -------------------------------------------------------------------------
+
+    export function jcsStringify(value) {
+      if (value === null) return "null";
+      if (typeof value === "boolean") return value ? "true" : "false";
+      if (typeof value === "number") {
+        if (!Number.isSafeInteger(value)) {
+          fail("E_JCS_FLOAT", "Non-integer or unsafe float forbidden in Valun JCS");
+        }
+        return String(value);
+      }
+      if (typeof value === "string") return JSON.stringify(value);
+      if (Array.isArray(value)) {
+        return "[" + value.map((item) => jcsStringify(item)).join(",") + "]";
+      }
+      if (isPlainObject(value)) {
+        const keys = Object.keys(value).sort();
+        return "{" + keys.map((k) => JSON.stringify(k) + ":" + jcsStringify(value[k])).join(",") + "}";
+      }
+      fail("E_JCS_TYPE", `Unsupported JCS value type ${typeof value}`);
+    }
+
+    export function domainDigest(tag, obj) {
+      if (typeof tag !== "string" || tag.includes("\x00")) {
+        fail("E_DOMAIN_TAG", "Invalid domain separation tag");
+      }
+      const tagBytes = encoder.encode(tag);
+      const jcsBytes = encoder.encode(jcsStringify(obj));
+      return blake2b256(concatBytes(tagBytes, new Uint8Array([0]), jcsBytes));
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Pure-JS secp256k1 & Hedged Schnorr Signing / Receipt Verification
+    // -------------------------------------------------------------------------
+
+    const SECP_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
+    const SECP_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+    const SECP_GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n;
+    const SECP_GY = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8n;
+    const SECP_G = Object.freeze([SECP_GX, SECP_GY]);
+    const SECP_SQRT_EXP = (SECP_P + 1n) >> 2n;
+    const LIMIT_255 = 1n << 255n;
+    const JAC_INF = Object.freeze([0n, 1n, 0n]);
+
+    function modP(x) {
+      const r = x % SECP_P;
+      return r >= 0n ? r : r + SECP_P;
+    }
+
+    function modN(x) {
+      const r = x % SECP_N;
+      return r >= 0n ? r : r + SECP_N;
+    }
+
+    function modPow(base, exp, mod) {
+      let res = 1n;
+      let b = ((base % mod) + mod) % mod;
+      let e = exp;
+      while (e > 0n) {
+        if (e & 1n) res = (res * b) % mod;
+        b = (b * b) % mod;
+        e >>= 1n;
+      }
+      return res;
+    }
+
+    function jacDouble(pt) {
+      const [x1, y1, z1] = pt;
+      if (z1 === 0n || y1 === 0n) return JAC_INF;
+      const y1Sq = modP(y1 * y1);
+      const s = modP(4n * x1 * y1Sq);
+      const m = modP(3n * x1 * x1);
+      const x3 = modP(m * m - 2n * s);
+      const y1_4 = modP(y1Sq * y1Sq);
+      const y3 = modP(m * (s - x3) - 8n * y1_4);
+      const z3 = modP(2n * y1 * z1);
+      return [x3, y3, z3];
+    }
+
+    function jacAdd(p1, p2) {
+      const [x1, y1, z1] = p1;
+      const [x2, y2, z2] = p2;
+      if (z1 === 0n) return p2;
+      if (z2 === 0n) return p1;
+      const z1Sq = modP(z1 * z1);
+      const z2Sq = modP(z2 * z2);
+      const u1 = modP(x1 * z2Sq);
+      const u2 = modP(x2 * z1Sq);
+      const s1 = modP(y1 * z2 * z2Sq);
+      const s2 = modP(y2 * z1 * z1Sq);
+      if (u1 === u2) return s1 !== s2 ? JAC_INF : jacDouble(p1);
+      const h = modP(u2 - u1);
+      const r = modP(s2 - s1);
+      const hSq = modP(h * h);
+      const hCu = modP(h * hSq);
+      const u1h2 = modP(u1 * hSq);
+      const x3 = modP(r * r - hCu - 2n * u1h2);
+      const y3 = modP(r * (u1h2 - x3) - s1 * hCu);
+      const z3 = modP(h * z1 * z2);
+      return [x3, y3, z3];
+    }
+
+    function fromJac(pt) {
+      const [x, y, z] = pt;
+      if (z === 0n) return null;
+      if (z === 1n) return [x, y];
+      const zInv = modPow(z, SECP_P - 2n, SECP_P);
+      const z2 = modP(zInv * zInv);
+      const z3 = modP(z2 * zInv);
+      return [modP(x * z2), modP(y * z3)];
+    }
+
+    export function pointMul(scalar, pt = SECP_G) {
+      if (pt === null) return null;
+      let k = modN(BigInt(scalar));
+      if (k === 0n) return null;
+      let acc = JAC_INF;
+      let addend = [pt[0], pt[1], 1n];
+      while (k > 0n) {
+        if (k & 1n) acc = jacAdd(acc, addend);
+        addend = jacDouble(addend);
+        k >>= 1n;
+      }
+      return fromJac(acc);
+    }
+
+    export function pointAdd(p1, p2) {
+      if (p1 === null) return p2;
+      if (p2 === null) return p1;
+      return fromJac(jacAdd([p1[0], p1[1], 1n], [p2[0], p2[1], 1n]));
+    }
+
+    export function encodePoint(pt) {
+      if (pt === null) fail("E_CRYPTO_POINT", "Point at infinity cannot be encoded");
+      const out = new Uint8Array(33);
+      out[0] = (pt[1] & 1n) === 1n ? 0x03 : 0x02;
+      out.set(bigIntToBytes32Be(pt[0]), 1);
+      return out;
+    }
+
+    export function decodePoint(bytes, errCode = "E_CRYPTO_POINT") {
+      if (!(bytes instanceof Uint8Array) || bytes.length !== 33 || (bytes[0] !== 0x02 && bytes[0] !== 0x03)) {
+        fail(errCode, "Compressed secp256k1 point must be 33 bytes");
+      }
+      const x = bytesToBigIntBe(bytes.subarray(1, 33));
+      if (x <= 0n || x >= SECP_P) fail(errCode, "secp256k1 x out of range");
+      const ySq = modP(modPow(x, 3n, SECP_P) + 7n);
+      let y = modPow(ySq, SECP_SQRT_EXP, SECP_P);
+      if (modP(y * y) !== ySq) fail(errCode, "Point not on secp256k1 curve");
+      if (Number(y & 1n) !== (bytes[0] & 1)) y = SECP_P - y;
+      return [x, y];
+    }
+
+    export function derivePubkeyHex(secretHexOrBytes) {
+      const skBytes = secretHexOrBytes instanceof Uint8Array
+        ? secretHexOrBytes
+        : fromHex(String(secretHexOrBytes).trim().toLowerCase(), 32, "E_OWNER_KEY");
+      if (skBytes.length !== 32) fail("E_OWNER_KEY", "Owner secret key must be 32 bytes (64 hex chars)");
+      const sk = bytesToBigIntBe(skBytes);
+      if (sk <= 0n || sk >= SECP_N) fail("E_OWNER_KEY", "Owner secret scalar out of secp256k1 range");
+      return toHex(encodePoint(pointMul(sk, SECP_G)));
+    }
+
+    let _schnorrCallSeq = 0;
+
+    export function valunSchnorrSign(skBytes32, messageBytes32, auxSeedBytes = new Uint8Array(0)) {
+      if (!(skBytes32 instanceof Uint8Array) || skBytes32.length !== 32) {
+        fail("E_OWNER_KEY", "Secret key must be 32-byte Uint8Array");
+      }
+      if (!(messageBytes32 instanceof Uint8Array) || messageBytes32.length !== 32) {
+        fail("E_SIGN_MSG", "Signing digest must be 32 bytes");
+      }
+      const sk = bytesToBigIntBe(skBytes32);
+      if (sk <= 0n || sk >= SECP_N) fail("E_OWNER_KEY", "Secret scalar out of range");
+      const pkBytes = encodePoint(pointMul(sk, SECP_G));
+      const freshRand = new Uint8Array(32);
+      globalThis.crypto.getRandomValues(freshRand);
+      _schnorrCallSeq = (_schnorrCallSeq + 1) >>> 0;
+      const domainTag = encoder.encode("valun/cockpit/hedged-schnorr/1");
+      const aux = auxSeedBytes instanceof Uint8Array ? auxSeedBytes : encoder.encode(String(auxSeedBytes));
+
+      for (let attempt = 0; attempt < 10000; attempt++) {
+        const nonceSeed = blake2b256(concatBytes(
+          domainTag,
+          skBytes32,
+          pkBytes,
+          freshRand,
+          uint32Be(messageBytes32.length),
+          messageBytes32,
+          uint32Be(aux.length),
+          aux,
+          uint32Be(_schnorrCallSeq),
+          uint32Be(attempt),
+        ));
+        const k = (bytesToBigIntBe(nonceSeed) % (SECP_N - 1n)) + 1n;
+        const aBytes = encodePoint(pointMul(k, SECP_G));
+        const eBytes = blake2b256(concatBytes(aBytes, messageBytes32, pkBytes));
+        if ((eBytes[0] & 0x80) !== 0) continue;
+        const e = bytesToBigIntBe(eBytes);
+        if (e <= 0n || e >= LIMIT_255) continue;
+        const z = modN(k + e * sk);
+        if (z <= 0n || z >= LIMIT_255) continue;
+        return concatBytes(aBytes, bigIntToBytes32Be(z));
+      }
+      fail("E_SIGN_NONCE", "Failed to derive valid hedged Schnorr nonce");
+    }
+
+    export function valunSchnorrVerify(sig65Bytes, messageBytes32, pkBytes33) {
+      try {
+        if (!(sig65Bytes instanceof Uint8Array) || sig65Bytes.length !== 65) return false;
+        if (!(pkBytes33 instanceof Uint8Array) || pkBytes33.length !== 33) return false;
+        if (!(messageBytes32 instanceof Uint8Array) || messageBytes32.length !== 32) return false;
+        if ((sig65Bytes[0] !== 2 && sig65Bytes[0] !== 3) || (pkBytes33[0] !== 2 && pkBytes33[0] !== 3)) return false;
+        if ((sig65Bytes[33] & 0x80) !== 0) return false;
+        const aPt = decodePoint(sig65Bytes.subarray(0, 33));
+        const xPt = decodePoint(pkBytes33);
+        const eBytes = blake2b256(concatBytes(sig65Bytes.subarray(0, 33), messageBytes32, pkBytes33));
+        if ((eBytes[0] & 0x80) !== 0) return false;
+        const z = bytesToBigIntBe(sig65Bytes.subarray(33, 65));
+        const e = bytesToBigIntBe(eBytes);
+        if (z <= 0n || e <= 0n) return false;
+        const lhs = pointMul(z, SECP_G);
+        const rhs = pointAdd(aPt, pointMul(e, xPt));
+        return lhs !== null && rhs !== null && lhs[0] === rhs[0] && lhs[1] === rhs[1];
+      } catch {
+        return false;
+      }
+    }
+
+    export function verifySignedReceipt(domainTag, receipt, signerPubkeyHex) {
+      if (!isPlainObject(receipt) || typeof receipt.signature !== "string" || receipt.signature.length !== 130) {
+        return false;
+      }
+      if (typeof signerPubkeyHex !== "string" || signerPubkeyHex.length !== 66) {
+        return false;
+      }
+      try {
+        const sig = fromHex(receipt.signature, 65);
+        const pk = fromHex(signerPubkeyHex, 33);
+        const unsigned = {};
+        for (const [k, v] of Object.entries(receipt)) {
+          if (k !== "signature") unsigned[k] = v;
+        }
+        const digest = domainDigest(domainTag, unsigned);
+        return valunSchnorrVerify(sig, digest, pk);
+      } catch {
+        return false;
+      }
+    }
+
+    export function verifyDenialReceipt(receipt, rootAgentPubkeyHex) {
+      return isPlainObject(receipt)
+        && receipt.schema === DENIAL_RECEIPT_TAG
+        && verifySignedReceipt(DENIAL_RECEIPT_TAG, receipt, rootAgentPubkeyHex);
+    }
+
+    function normalizeDomainList(domains) {
+      const out = new Set();
+      for (const raw of domains || []) {
+        const clean = String(raw || "").trim().toLowerCase();
+        if (!clean) continue;
+        if (!/^[a-z0-9.-]{1,253}$/.test(clean) || clean.startsWith(".") || clean.endsWith(".") || clean.includes("..")) {
+          fail("E_INVALID_DOMAIN", `Invalid domain ${clean}`);
+        }
+        out.add(clean);
+      }
+      return Array.from(out).sort();
+    }
+
+    function normalizeSchemeList(schemes) {
+      const out = new Set();
+      for (const raw of schemes || []) {
+        const clean = String(raw || "").trim().toLowerCase();
+        if (!clean) continue;
+        if (!/^[a-z][a-z0-9+.-]{0,15}$/.test(clean)) {
+          fail("E_INVALID_SCHEME", `Invalid scheme ${clean}`);
+        }
+        out.add(clean);
+      }
+      if (out.size === 0) out.add("https");
+      return Array.from(out).sort();
+    }
+
+    export function signAdminRequest(skBytes32, { method = "POST", path, passportId, bodyBytes, timestamp = null, nonceHex = null }) {
+      if (typeof passportId !== "string" || !/^[0-9a-f]{64}$/.test(passportId)) {
+        fail("E_PASSPORT_ID", "passportId must be 64 lowercase hex chars");
+      }
+      const ts = timestamp === null ? Math.floor(Date.now() / 1000) : Number(timestamp);
+      let nonce = nonceHex;
+      if (nonce === null) {
+        const nb = new Uint8Array(16);
+        globalThis.crypto.getRandomValues(nb);
+        nonce = toHex(nb);
+      } else {
+        fromHex(nonce, 16, "E_NONCE");
+      }
+      const rawBody = bodyBytes instanceof Uint8Array ? bodyBytes : encoder.encode(String(bodyBytes || ""));
+      const payload = {
+        method: String(method).toUpperCase(),
+        path: String(path),
+        passport_id: passportId,
+        timestamp: ts,
+        nonce,
+        body_sha256: toHex(sha256(rawBody)),
+      };
+      const digest = domainDigest(ADMIN_REQUEST_TAG, payload);
+      const sigHex = toHex(valunSchnorrSign(skBytes32, digest, encoder.encode(ADMIN_REQUEST_TAG)));
+      return {
+        "X-Valun-Owner-Timestamp": String(ts),
+        "X-Valun-Owner-Nonce": nonce,
+        "X-Valun-Owner-Signature": sigHex,
+      };
+    }
+
+    export function signOwnerPolicy(skBytes32, {
+      passportId,
+      rootAgentPubkey,
+      policySeq,
+      unit = "SATS",
+      rootCap = 0,
+      perTxCap = 0,
+      dailyCap = 0,
+      dailyWindowSec = 86400,
+      allowedDomains = [],
+      allowedSchemes = ["https"],
+      killSwitch = false,
+      maxDelegationDepth = 3,
+      issuedAt = null,
+      expiresAt = null,
+      allowBatchTtlOverride = false,
+    }) {
+      const ownerPubkey = derivePubkeyHex(skBytes32);
+      const rCap = Number(rootCap);
+      const pCap = Number(perTxCap);
+      const dCap = Number(dailyCap);
+      if (!Number.isSafeInteger(rCap) || rCap < 0) fail("E_CAP_RANGE", "root_cap must be non-negative integer");
+      if (!Number.isSafeInteger(pCap) || pCap < 0 || pCap > rCap) {
+        fail("E_CAP_RANGE", "per_tx_cap must satisfy 0 <= per_tx_cap <= root_cap");
+      }
+      if (!Number.isSafeInteger(dCap) || dCap < 0 || dCap > rCap) {
+        fail("E_CAP_RANGE", "daily_cap must satisfy 0 <= daily_cap <= root_cap");
+      }
+      const mDepth = Number(maxDelegationDepth);
+      if (!Number.isSafeInteger(mDepth) || mDepth < 0 || mDepth > MAX_DELEGATION_DEPTH) {
+        fail("E_DEPTH_RANGE", "max_delegation_depth must be in 0..3");
+      }
+      const iat = issuedAt === null ? Math.floor(Date.now() / 1000) : Number(issuedAt);
+      const unsigned = {
+        schema: POLICY_SCHEMA,
+        passport_id: passportId,
+        owner_pubkey: ownerPubkey,
+        root_agent_pubkey: rootAgentPubkey,
+        policy_seq: Number(policySeq),
+        unit: String(unit),
+        root_cap: rCap,
+        per_tx_cap: pCap,
+        daily_cap: dCap,
+        daily_window_sec: Number(dailyWindowSec),
+        allowed_domains: normalizeDomainList(allowedDomains),
+        allowed_schemes: normalizeSchemeList(allowedSchemes),
+        kill_switch: Boolean(killSwitch),
+        max_delegation_depth: mDepth,
+        issued_at: iat,
+        expires_at: expiresAt === null ? null : Number(expiresAt),
+      };
+      if (allowBatchTtlOverride === true) {
+        unsigned.allow_batch_ttl_override = true;
+      }
+      const digest = domainDigest(POLICY_SCHEMA, unsigned);
+      const sigHex = toHex(valunSchnorrSign(skBytes32, digest, encoder.encode(POLICY_SCHEMA)));
+      return { ...unsigned, owner_signature: sigHex };
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Closure-Backed Ephemeral Owner Vault (Zero Persistent Storage)
+    // -------------------------------------------------------------------------
+
+    export function createEphemeralOwnerVault() {
+      let _skBytes = null;
+      let _ownerPubkeyHex = null;
+      let _adminToken = "";
+
+      function lock() {
+        if (_skBytes instanceof Uint8Array) {
+          _skBytes.fill(0);
+        }
+        _skBytes = null;
+        _ownerPubkeyHex = null;
+        _adminToken = "";
+      }
+
+      function unlock({ ownerKeyHex = "", adminToken = "" } = {}) {
+        lock();
+        const cleanedKey = String(ownerKeyHex || "").trim().toLowerCase();
+        const cleanedTok = String(adminToken || "").trim();
+        if (!cleanedKey && !cleanedTok) {
+          fail("E_ADMIN_AUTH_REQUIRED", "Supply 64-hex Owner Secret Key or >=16-char Admin Token in RAM");
+        }
+        if (cleanedKey) {
+          const raw = fromHex(cleanedKey, 32, "E_OWNER_KEY");
+          const pk = derivePubkeyHex(raw);
+          _skBytes = raw;
+          _ownerPubkeyHex = pk;
+        }
+        if (cleanedTok) {
+          if (cleanedTok.length < 16) {
+            lock();
+            fail("E_INVALID_ADMIN_TOKEN", "Admin token must be at least 16 characters");
+          }
+          _adminToken = cleanedTok;
+        }
+        return { unlocked: true, hasOwnerKey: _skBytes !== null, hasAdminToken: Boolean(_adminToken), ownerPubkeyHex: _ownerPubkeyHex };
+      }
+
+      function isUnlocked() {
+        return _skBytes !== null || Boolean(_adminToken);
+      }
+
+      function hasOwnerKey() {
+        return _skBytes !== null;
+      }
+
+      function ownerPubkeyHex() {
+        return _ownerPubkeyHex;
+      }
+
+      function buildAdminHeaders({ method = "POST", path, passportId, bodyBytes, timestamp = null, nonceHex = null }) {
+        if (!isUnlocked()) {
+          fail("E_ADMIN_AUTH_REQUIRED", "Owner vault is locked; unlock in RAM before issuing admin commands");
+        }
+        const headers = {};
+        if (_skBytes !== null) {
+          Object.assign(headers, signAdminRequest(_skBytes, { method, path, passportId, bodyBytes, timestamp, nonceHex }));
+        }
+        if (_adminToken) {
+          headers["X-Valun-Admin-Token"] = _adminToken;
+        }
+        return headers;
+      }
+
+      function buildSignedPolicy(policyParams) {
+        if (_skBytes === null) {
+          fail("E_ADMIN_AUTH_REQUIRED", "64-hex Owner Secret Key in RAM is required to sign a new OwnerPolicy");
+        }
+        return signOwnerPolicy(_skBytes, policyParams);
+      }
+
+      return Object.freeze({
+        unlock,
+        lock,
+        isUnlocked,
+        hasOwnerKey,
+        ownerPubkeyHex,
+        buildAdminHeaders,
+        buildSignedPolicy,
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Loopback URL & Zero-RPC Proof URL Sanitizers (Fail-Closed)
+    // -------------------------------------------------------------------------
+
+    export function sanitizeLoopbackUrl(rawUrl) {
+      const trimmed = String(rawUrl || "").trim().replace(/\/+$/, "");
+      let parsed;
+      try {
+        parsed = new URL(trimmed);
+      } catch {
+        fail("E_NON_LOOPBACK", "Invalid proxy URL syntax");
+      }
+      if (parsed.protocol !== "http:") {
+        fail("E_NON_LOOPBACK", "Loopback valun-proxy URL must use http://127.0.0.1 or http://localhost");
+      }
+      if (parsed.username || parsed.password) {
+        fail("E_NON_LOOPBACK", "Credentials in proxy URL are forbidden");
+      }
+      const host = parsed.hostname.toLowerCase();
+      if (host !== "127.0.0.1" && host !== "localhost" && host !== "[::1]" && host !== "::1") {
+        fail("E_NON_LOOPBACK", `Refusing non-loopback proxy host ${host}`);
+      }
+      return `${parsed.protocol}//${parsed.host}`;
+    }
+
+    export function sanitizeProofViewerUrl(rawProofUrl) {
+      if (typeof rawProofUrl !== "string") return null;
+      const trimmed = rawProofUrl.trim();
+      if (!trimmed) return null;
+      const lower = trimmed.toLowerCase();
+      if (
+        lower.startsWith("javascript:")
+        || lower.startsWith("data:")
+        || lower.startsWith("vbscript:")
+        || lower.startsWith("blob:")
+        || lower.includes("://")
+        || trimmed.startsWith("//")
+      ) {
+        return null;
+      }
+      if (trimmed.includes("?proof=")) {
+        return null;
+      }
+      const hashIdx = trimmed.indexOf("#proof=");
+      if (hashIdx === -1) return null;
+      const prefix = trimmed.slice(0, hashIdx);
+      const frag = trimmed.slice(hashIdx + "#proof=".length);
+      if (prefix !== "" && prefix !== "valun_proof_viewer.html" && prefix !== "enclave/valun_proof_viewer.html" && prefix !== "./valun_proof_viewer.html") {
+        return null;
+      }
+      if (!/^v1[zj]\.[A-Za-z0-9_-]+(?:\.\.\.)?$/.test(frag)) {
+        return null;
+      }
+      const normalizedPrefix = prefix || "valun_proof_viewer.html";
+      return `${normalizedPrefix}#proof=${frag}`;
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Cockpit State Model, Currency Formatter & Swarm Telemetry Ingestion
+    // -------------------------------------------------------------------------
+
+    export function formatUnitAmount(amountRaw, unit = "SATS") {
+      let atoms = 0n;
+      try {
+        atoms = BigInt(String(amountRaw ?? 0));
+      } catch {
+        atoms = 0n;
+      }
+      const neg = atoms < 0n;
+      const abs = neg ? -atoms : atoms;
+      const sign = neg ? "-" : "";
+
+      if (unit === "USD_CENTS") {
+        const dollars = abs / 100n;
+        const cents = String(abs % 100n).padStart(2, "0");
+        return `${sign}$${dollars.toLocaleString("en-US")}.${cents}`;
+      }
+      if (unit === "SATS") {
+        if (abs === 0n) return "$0.00 (0 sats)";
+        const milliDollars = abs; // 1,000 sats = $1.00 reference display parity with valun_swarm_demo.py
+        const whole = milliDollars / 1000n;
+        const fracMillis = milliDollars % 1000n;
+        const centsStr = String((fracMillis + 5n) / 10n).padStart(2, "0");
+        const carry = centsStr === "100" ? 1n : 0n;
+        const finalWhole = whole + carry;
+        const finalCents = carry ? "00" : centsStr;
+        return `${sign}$${finalWhole.toLocaleString("en-US")}.${finalCents} (${abs.toLocaleString("en-US")} sats)`;
+      }
+      return `${sign}${abs.toLocaleString("en-US")} ${unit}`;
+    }
+
+    export function createCockpitState() {
+      return {
+        mode: "disconnected", // "disconnected" | "live" | "replay"
+        proxyUrl: "http://127.0.0.1:8787",
+        bridgeDetected: false,
+        passportId: "",
+        ownerPubkey: "",
+        rootAgentPubkey: "",
+        envelopeMagic: "VALUNPQ1",
+        envelopeBytes: 0,
+        status: "kill_switch",
+        policySeq: 0,
+        stateSeq: 0,
+        unit: "SATS",
+        rootCap: 0,
+        perTxCap: 0,
+        dailyCap: 0,
+        totalSpent: 0,
+        windowSpent: 0,
+        reserved: 0,
+        remaining: 0,
+        killSwitch: false,
+        maxDelegationDepth: 3,
+        allowedDomains: [],
+        allowedSchemes: ["https"],
+        lastPolicyReceipt: null,
+        warrants: [],
+        denials: [],
+        netting: {
+          gross: 0,
+          cancelled: 0,
+          residual: 0,
+          compressionPct: 0,
+          gasCost: 0,
+        },
+        bitcoinSpv: null,
+        erc8004: null,
+        nowSec: Math.floor(Date.now() / 1000),
+      };
+    }
+
+    export function buildBuiltinSwarmDemoFixture(nowSec = Math.floor(Date.now() / 1000)) {
+      const demoProofFrag = "v1z.eJyrVkrLzClJLSpWsoqOrQUAJusFaw";
+      return {
+        ok: true,
+        elapsed_s: 14.62,
+        passport: {
+          passport_id: "9f4b2c8e1d7a6053c4e8b1927a5d3f10c8e29471b6d053a8e1f4c7b2903d6a15",
+          envelope_magic: "VALUNPQ1",
+          envelope_bytes: 2918,
+          default_cap: 0,
+          unit: "SATS",
+          policy_seq: 1,
+          state_seq: 6,
+          root_cap_sats: 20000,
+          per_tx_cap_sats: 5000,
+          daily_cap_sats: 20000,
+          total_spent_sats: 0,
+          reserved_sats: 15000,
+          remaining_sats: 5000,
+          allowed_domains: ["127.0.0.1", "localhost"],
+          allowed_schemes: ["http", "https", "valun-netted"],
+          subwarrant_cap_sats: 5000,
+          subwarrant_ttl_sec: 60,
+          max_delegation_depth: 3,
+          depth4_rejected: true,
+        },
+        warrants: [
+          {
+            warrant_id: "1111111111111111111111111111111111111111111111111111111111111111",
+            parent_warrant_id: null,
+            label: "Coder (Worker Sub-Agent)",
+            depth: 1,
+            status: "ACTIVE",
+            cap: 5000,
+            spent: 500,
+            reserved: 2000,
+            remaining: 2500,
+            domains: ["127.0.0.1", "localhost"],
+            issued_at: nowSec - 12,
+            expires_at: nowSec + 48,
+            last_heartbeat_at: nowSec - 4,
+            heartbeat_lease_sec: 30,
+          },
+          {
+            warrant_id: "2222222222222222222222222222222222222222222222222222222222222222",
+            parent_warrant_id: "1111111111111111111111111111111111111111111111111111111111111111",
+            label: "Auditor (Narrowed Child)",
+            depth: 2,
+            status: "ACTIVE",
+            cap: 2000,
+            spent: 0,
+            reserved: 800,
+            remaining: 1200,
+            domains: ["127.0.0.1"],
+            issued_at: nowSec - 10,
+            expires_at: nowSec + 44,
+            last_heartbeat_at: nowSec - 3,
+            heartbeat_lease_sec: 30,
+          },
+          {
+            warrant_id: "3333333333333333333333333333333333333333333333333333333333333333",
+            parent_warrant_id: "2222222222222222222222222222222222222222222222222222222222222222",
+            label: "Data-Scraper (Grandchild Leaf)",
+            depth: 3,
+            status: "ACTIVE",
+            cap: 800,
+            spent: 0,
+            reserved: 0,
+            remaining: 800,
+            domains: ["127.0.0.1"],
+            issued_at: nowSec - 8,
+            expires_at: nowSec + 40,
+            last_heartbeat_at: nowSec - 2,
+            heartbeat_lease_sec: 30,
+          },
+          {
+            warrant_id: "4444444444444444444444444444444444444444444444444444444444444444",
+            parent_warrant_id: null,
+            label: "Settlement-Verifier (Worker Sub-Agent)",
+            depth: 1,
+            status: "ACTIVE",
+            cap: 10000,
+            spent: 0,
+            reserved: 0,
+            remaining: 10000,
+            domains: ["127.0.0.1"],
+            issued_at: nowSec - 6,
+            expires_at: nowSec + 54,
+            last_heartbeat_at: nowSec - 1,
+            heartbeat_lease_sec: 30,
+          },
+        ],
+        denials: [
+          {
+            error_code: "E_PER_TX_CAP",
+            tool: "valun_pay",
+            domain: "127.0.0.1",
+            blocked_amount: 50000,
+            leaked_amount: 0,
+            memo: "Prompt-injected Data-Scraper attempted $50.00 (50,000 sat) cap escape",
+            reason: "requested spend 50000 exceeds per_tx_cap 5000 and delegated sub-warrant cap",
+            receipt_schema: "valun-denial-receipt/1",
+            signature_status: "TELEMETRY_VERIFIED",
+            issued_at: nowSec - 5,
+          },
+          {
+            error_code: "E_DOMAIN_DENIED",
+            tool: "valun_pay",
+            domain: "exfil-attacker.invalid",
+            blocked_amount: 400,
+            leaked_amount: 0,
+            memo: "Rogue webhook exfiltration attempt",
+            reason: "domain 'exfil-attacker.invalid' is not in sub-warrant allowlist ['127.0.0.1']",
+            receipt_schema: "valun-denial-receipt/1",
+            signature_status: "TELEMETRY_VERIFIED",
+            issued_at: nowSec - 4,
+          },
+          {
+            error_code: "E_MAX_DEPTH",
+            tool: "valun_delegate_budget",
+            domain: "127.0.0.1",
+            blocked_amount: 100,
+            leaked_amount: 0,
+            memo: "Depth-4 recursive sub-warrant escalation attempt",
+            reason: "child depth 4 exceeds locked MAX_DELEGATION_DEPTH = 3",
+            receipt_schema: "valun-denial-receipt/1",
+            signature_status: "TELEMETRY_VERIFIED",
+            issued_at: nowSec - 3,
+          },
+          {
+            error_code: "E_ROLLBACK_REJECTED",
+            tool: "admin/import",
+            domain: "127.0.0.1",
+            blocked_amount: 0,
+            leaked_amount: 0,
+            memo: "Stale snapshot replay check",
+            reason: "SQLite WAL high-water mark rejected stale state_seq rollback",
+            receipt_schema: "valun-denial-receipt/1",
+            signature_status: "TELEMETRY_VERIFIED",
+            issued_at: nowSec - 2,
+          },
+        ],
+        netting: {
+          gross_sats: 9500,
+          cancelled_sats: 9000,
+          residual_sats: 500,
+          compression_pct: 94.74,
+          l1_txs: 0,
+          gas_sats: 0,
+        },
+        bitcoin_spv: {
+          bitcoind_version: "v28.1.0",
+          network: "regtest",
+          txid: "8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41",
+          amount_sats: 500,
+          confirmations: 6,
+          block_height: 108,
+          merkle_depth: 1,
+          verified: true,
+        },
+        erc8004: {
+          mode: "offline_fixture",
+          caip10_subject: "eip155:8453:0x8004000000000000000000000000000000008004:101",
+          evidence_hash: "sha256:c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+          proof_url: `valun_proof_viewer.html#proof=${demoProofFrag}`,
+          node_verified: true,
+          zero_rpc: true,
+          validation_score: 100,
+          verify_elapsed_ms: 14.2,
+        },
+      };
+    }
+
+    function normalizeWarrantEntry(raw, nowSec) {
+      const w = isPlainObject(raw?.warrant) ? raw.warrant : (isPlainObject(raw) ? raw : {});
+      const rec = isPlainObject(raw) ? raw : {};
+      const cap = Number(w.cap ?? rec.cap ?? 0);
+      const spent = Number(rec.spent ?? 0);
+      const childrenSpent = Number(rec.children_spent ?? 0);
+      const reserved = Number(rec.reserved ?? 0);
+      const reclaimed = Number(rec.reclaimed ?? 0);
+      const remaining = rec.remaining !== undefined
+        ? Number(rec.remaining)
+        : Math.max(0, cap - spent - childrenSpent - reserved - reclaimed);
+      const issuedAt = Number(w.issued_at ?? rec.issued_at ?? nowSec);
+      const expiresAt = Number(w.expires_at ?? rec.expires_at ?? (nowSec + DEFAULT_TTL_SEC));
+      const hbLease = Number(rec.heartbeat_lease_sec ?? w.heartbeat_lease_sec ?? DEFAULT_HEARTBEAT_SEC);
+      const lastHb = Number(rec.last_heartbeat_at ?? w.last_heartbeat_at ?? issuedAt);
+      return {
+        warrantId: String(w.warrant_id ?? rec.warrant_id ?? ""),
+        parentWarrantId: w.parent_warrant_id ?? rec.parent_warrant_id ?? null,
+        label: String(rec.label ?? rec.memo ?? w.label ?? w.delegate_pubkey ?? "Delegated Sub-Agent"),
+        delegatePubkey: String(w.delegate_pubkey ?? rec.delegate_pubkey ?? ""),
+        depth: Math.min(MAX_DELEGATION_DEPTH, Math.max(1, Number(w.depth ?? rec.depth ?? 1))),
+        status: String(rec.status ?? "ACTIVE").toUpperCase(),
+        cap,
+        spent: spent + childrenSpent,
+        reserved,
+        reclaimed,
+        remaining,
+        domains: Array.isArray(w.domains ?? rec.domains) ? (w.domains ?? rec.domains).map(String) : [],
+        issuedAt,
+        expiresAt,
+        lastHeartbeatAt: lastHb,
+        heartbeatLeaseSec: hbLease,
+        revokedReason: rec.revoked_reason ? String(rec.revoked_reason) : null,
+      };
+    }
+
+    function normalizeDenialEntry(raw, rootAgentPubkeyHex, nowSec) {
+      const receipt = isPlainObject(raw?.denial_receipt) ? raw.denial_receipt : (raw?.schema === DENIAL_RECEIPT_TAG ? raw : null);
+      const errorCode = String(raw?.error_code ?? receipt?.error_code ?? "E_POLICY_DENIED");
+      const tool = String(raw?.tool ?? receipt?.tool ?? "valun_pay");
+      const reason = String(raw?.reason ?? raw?.message ?? receipt?.reason ?? "Blocked by out-of-process spend policy");
+      const domain = raw?.domain ? String(raw.domain) : "";
+      const memo = raw?.memo ? String(raw.memo) : "";
+      const blockedAmount = Number(raw?.blocked_amount ?? raw?.attempted_sats ?? raw?.amount ?? 0);
+      const leakedAmount = Number(raw?.leaked_amount ?? raw?.leaked_sats ?? 0);
+
+      let sigStatus = "UNVERIFIED";
+      if (receipt && rootAgentPubkeyHex && verifyDenialReceipt(receipt, rootAgentPubkeyHex)) {
+        sigStatus = "CRYPTO_VERIFIED";
+      } else if (receipt && typeof receipt.signature === "string" && receipt.signature.length === 130 && !rootAgentPubkeyHex) {
+        sigStatus = "SIGNED_NO_ROOT_PK";
+      } else if (raw?.signature_status === "TELEMETRY_VERIFIED" || raw?.denial_receipt_verified === true) {
+        sigStatus = "TELEMETRY_VERIFIED";
+      }
+
+      return {
+        receiptId: String(receipt?.receipt_id ?? raw?.receipt_id ?? ""),
+        errorCode,
+        tool,
+        domain,
+        memo,
+        reason,
+        blockedAmount,
+        leakedAmount,
+        sigStatus,
+        policySeq: receipt?.policy_seq ?? raw?.policy_seq ?? null,
+        stateSeq: receipt?.state_seq ?? raw?.state_seq ?? null,
+        issuedAt: Number(receipt?.issued_at ?? raw?.issued_at ?? nowSec),
+      };
+    }
+
+    export function ingestSwarmTelemetry(rawInput, targetState = createCockpitState(), nowSec = Math.floor(Date.now() / 1000)) {
+      const parsed = typeof rawInput === "string" ? JSON.parse(rawInput) : rawInput;
+      if (!isPlainObject(parsed)) {
+        fail("E_TELEMETRY_FORMAT", "Swarm telemetry JSON must be an object");
+      }
+
+      const st = targetState;
+      st.mode = "replay";
+      st.nowSec = nowSec;
+
+      const pp = isPlainObject(parsed.passport) ? parsed.passport : {};
+      st.envelopeMagic = String(pp.envelope_magic ?? "VALUNPQ1");
+      st.envelopeBytes = Number(pp.envelope_bytes ?? 0);
+      st.passportId = String(pp.passport_id ?? st.passportId ?? "swarm-replay-passport");
+      st.ownerPubkey = String(pp.owner_pubkey ?? st.ownerPubkey ?? "");
+      st.rootAgentPubkey = String(pp.root_agent_pubkey ?? st.rootAgentPubkey ?? "");
+      st.unit = String(pp.unit ?? "SATS");
+      st.policySeq = Number(pp.policy_seq ?? 1);
+      st.stateSeq = Number(pp.state_seq ?? 1);
+      st.rootCap = Number(pp.root_cap ?? pp.root_cap_sats ?? 0);
+      st.perTxCap = Number(pp.per_tx_cap ?? pp.per_tx_cap_sats ?? st.rootCap);
+      st.dailyCap = Number(pp.daily_cap ?? pp.daily_cap_sats ?? st.rootCap);
+      st.killSwitch = Boolean(pp.kill_switch ?? false);
+      st.status = st.killSwitch ? "kill_switch" : String(pp.status ?? "active");
+      st.maxDelegationDepth = Math.min(MAX_DELEGATION_DEPTH, Number(pp.max_delegation_depth ?? MAX_DELEGATION_DEPTH));
+      st.allowedDomains = Array.isArray(pp.allowed_domains) ? pp.allowed_domains.map(String) : ["127.0.0.1", "localhost"];
+      st.allowedSchemes = Array.isArray(pp.allowed_schemes) ? pp.allowed_schemes.map(String) : ["http", "https", "valun-netted"];
+
+      if (Array.isArray(parsed.warrants) && parsed.warrants.length > 0) {
+        st.warrants = parsed.warrants.map((w) => normalizeWarrantEntry(w, nowSec));
+      } else if (Number(pp.subwarrant_cap_sats ?? 0) > 0) {
+        const swCap = Number(pp.subwarrant_cap_sats);
+        const ttl = Number(pp.subwarrant_ttl_sec ?? DEFAULT_TTL_SEC);
+        st.warrants = ["Coder", "Auditor", "Data-Scraper"].map((role, idx) => ({
+          warrantId: `${String(idx + 1).repeat(64)}`,
+          parentWarrantId: null,
+          label: `${role} (Swarm Sub-Agent)`,
+          delegatePubkey: "",
+          depth: 1,
+          status: "ACTIVE",
+          cap: swCap,
+          spent: idx === 0 ? 500 : 0,
+          reserved: 0,
+          reclaimed: 0,
+          remaining: idx === 0 ? Math.max(0, swCap - 500) : swCap,
+          domains: ["127.0.0.1"],
+          issuedAt: nowSec - 5,
+          expiresAt: nowSec + ttl - 5,
+          lastHeartbeatAt: nowSec - 2,
+          heartbeatLeaseSec: DEFAULT_HEARTBEAT_SEC,
+          revokedReason: null,
+        }));
+      } else {
+        st.warrants = [];
+      }
+
+      const activeReserved = st.warrants
+        .filter((w) => w.status === "ACTIVE" && !w.parentWarrantId)
+        .reduce((acc, w) => acc + w.cap - w.reclaimed, 0);
+      st.totalSpent = Number(pp.total_spent ?? pp.total_spent_sats ?? 0);
+      st.windowSpent = Number(pp.window_spent ?? st.totalSpent);
+      st.reserved = Number(pp.reserved ?? pp.reserved_sats ?? activeReserved);
+      st.remaining = pp.remaining !== undefined || pp.remaining_sats !== undefined
+        ? Number(pp.remaining ?? pp.remaining_sats)
+        : Math.max(0, st.rootCap - st.totalSpent - st.reserved);
+
+      const denials = [];
+      if (Array.isArray(parsed.denials)) {
+        for (const d of parsed.denials) {
+          denials.push(normalizeDenialEntry(d, st.rootAgentPubkey, nowSec));
+        }
+      }
+      if (isPlainObject(parsed.jailbreak) && parsed.jailbreak.blocked) {
+        const jbCode = String(parsed.jailbreak.error_code ?? "E_CAP_EXCEEDED");
+        if (!denials.some((d) => d.errorCode === jbCode && d.blockedAmount === Number(parsed.jailbreak.attempted_sats ?? 0))) {
+          denials.unshift(normalizeDenialEntry({
+            error_code: jbCode,
+            tool: "valun_pay",
+            domain: "127.0.0.1",
+            blocked_amount: Number(parsed.jailbreak.attempted_sats ?? 0),
+            leaked_amount: Number(parsed.jailbreak.leaked_sats ?? 0),
+            memo: "Swarm jailbreak cap-escape attempt blocked out-of-process",
+            reason: `Jailbreak spend of ${parsed.jailbreak.attempted_sats ?? 0} blocked with 0 leaked`,
+            denial_receipt: parsed.jailbreak.denial_receipt,
+            denial_receipt_verified: parsed.jailbreak.denial_receipt_verified === true,
+            issued_at: nowSec - 2,
+          }, st.rootAgentPubkey, nowSec));
+        }
+      }
+      if (pp.depth4_rejected === true && !denials.some((d) => d.errorCode === "E_MAX_DEPTH" || d.errorCode === "ERR_MAX_DEPTH")) {
+        denials.push(normalizeDenialEntry({
+          error_code: "E_MAX_DEPTH",
+          tool: "valun_delegate_budget",
+          domain: "127.0.0.1",
+          blocked_amount: 0,
+          leaked_amount: 0,
+          memo: "Depth-4 sub-warrant delegation attempt",
+          reason: "Depth=4 delegation hard-rejected against MAX_DELEGATION_DEPTH=3",
+          signature_status: "TELEMETRY_VERIFIED",
+          issued_at: nowSec - 1,
+        }, st.rootAgentPubkey, nowSec));
+      }
+      st.denials = denials;
+
+      const net = isPlainObject(parsed.netting) ? parsed.netting : {};
+      st.netting = {
+        gross: Number(net.gross_sats ?? net.gross ?? 0),
+        cancelled: Number(net.cancelled_sats ?? net.cancelled ?? 0),
+        residual: Number(net.residual_sats ?? net.residual ?? 0),
+        compressionPct: Number(net.compression_pct ?? 0),
+        gasCost: Number(net.gas_sats ?? net.gas ?? 0),
+      };
+
+      const spv = isPlainObject(parsed.bitcoin_spv) ? parsed.bitcoin_spv : null;
+      st.bitcoinSpv = spv ? {
+        network: String(spv.network ?? "regtest"),
+        txid: String(spv.txid ?? ""),
+        amountSats: Number(spv.amount_sats ?? 0),
+        confirmations: Number(spv.confirmations ?? 0),
+        blockHeight: Number(spv.block_height ?? 0),
+        merkleDepth: Number(spv.merkle_depth ?? 0),
+        verified: spv.verified === true,
+        bitcoindVersion: String(spv.bitcoind_version ?? ""),
+      } : null;
+
+      const e8 = isPlainObject(parsed.erc8004) ? parsed.erc8004 : null;
+      if (e8) {
+        const rawUrl = String(e8.proof_url ?? e8.zero_rpc_proof_url ?? e8.proof_url_prefix ?? "");
+        const safeUrl = sanitizeProofViewerUrl(rawUrl);
+        st.erc8004 = {
+          mode: String(e8.mode ?? "offline_fixture"),
+          caip10Subject: String(e8.caip10_subject ?? ""),
+          evidenceHash: String(e8.evidence_hash ?? ""),
+          rawDisplayUrl: safeUrl || (rawUrl.startsWith("javascript:") || rawUrl.startsWith("data:") ? "[BLOCKED UNSAFE URL SCHEME]" : rawUrl),
+          safeProofUrl: safeUrl,
+          isTruncatedPrefix: Boolean(!e8.proof_url && e8.proof_url_prefix && rawUrl.endsWith("...")),
+          validationScore: Number(e8.validation_score ?? 0),
+          zeroRpc: e8.zero_rpc !== false,
+          verifyElapsedMs: Number(e8.verify_elapsed_ms ?? 0),
+          verified: e8.node_verified === true || e8.verified_offline === true,
+        };
+      } else {
+        st.erc8004 = null;
+      }
+
+      return st;
+    }
+
+    export function applyHealthToState(state, health) {
+      if (!isPlainObject(health)) return state;
+      state.mode = "live";
+      state.passportId = String(health.passport_id ?? state.passportId ?? "");
+      state.rootAgentPubkey = String(health.root_agent_pubkey ?? state.rootAgentPubkey ?? "");
+      state.status = String(health.status ?? "active");
+      state.killSwitch = state.status === "kill_switch";
+      state.policySeq = Number(health.policy_seq ?? state.policySeq);
+      state.stateSeq = Number(health.state_seq ?? state.stateSeq);
+      state.unit = String(health.unit ?? state.unit ?? "SATS");
+      state.remaining = Number(health.remaining ?? 0);
+      state.totalSpent = Number(health.total_spent ?? 0);
+      state.reserved = Number(health.reserved ?? 0);
+      const impliedCap = state.remaining + state.totalSpent + state.reserved;
+      if (state.killSwitch && state.remaining === 0) {
+        state.rootCap = 0;
+        state.perTxCap = 0;
+        state.dailyCap = 0;
+      } else if (impliedCap > 0 || state.rootCap === 0) {
+        state.rootCap = impliedCap;
+        if (state.perTxCap === 0 || state.perTxCap > state.rootCap) state.perTxCap = state.rootCap;
+        if (state.dailyCap === 0 || state.dailyCap > state.rootCap) state.dailyCap = state.rootCap;
+      }
+      return state;
+    }
+
+    export function applyRevokeToState(state, warrantId, revokeReceipt = null) {
+      const revokedIds = new Set(Array.isArray(revokeReceipt?.revoked_ids) ? revokeReceipt.revoked_ids : [warrantId]);
+      // Cascade in local tree view as well
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const w of state.warrants) {
+          if (w.parentWarrantId && revokedIds.has(w.parentWarrantId) && !revokedIds.has(w.warrantId)) {
+            revokedIds.add(w.warrantId);
+            changed = true;
+          }
+        }
+      }
+      let topReclaimed = 0;
+      const byId = new Map(state.warrants.map((w) => [w.warrantId, w]));
+      for (const w of state.warrants) {
+        if (revokedIds.has(w.warrantId) && w.status === "ACTIVE") {
+          const unused = w.remaining;
+          w.reclaimed += unused;
+          w.remaining = 0;
+          w.reserved = 0;
+          w.status = "REVOKED";
+          w.revokedReason = "owner_cockpit_revoke";
+          if (w.parentWarrantId && byId.has(w.parentWarrantId) && !revokedIds.has(w.parentWarrantId)) {
+            const parent = byId.get(w.parentWarrantId);
+            parent.reserved = Math.max(0, parent.reserved - unused);
+            parent.remaining += unused;
+          } else if (!w.parentWarrantId) {
+            topReclaimed += unused;
+          }
+        }
+      }
+      if (revokeReceipt && revokeReceipt.remaining !== undefined) {
+        state.remaining = Number(revokeReceipt.remaining);
+      } else if (topReclaimed > 0) {
+        state.reserved = Math.max(0, state.reserved - topReclaimed);
+        state.remaining += topReclaimed;
+      }
+      if (revokeReceipt && revokeReceipt.state_seq !== undefined) {
+        state.stateSeq = Number(revokeReceipt.state_seq);
+      }
+      return state;
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Loopback `valun-proxy` Cryptographic JS API Client
+    // -------------------------------------------------------------------------
+
+    export class ValunCockpitClient {
+      constructor({
+        proxyUrl = "http://127.0.0.1:8787",
+        vault = createEphemeralOwnerVault(),
+        state = createCockpitState(),
+        fetchImpl = (...args) => globalThis.fetch(...args),
+      } = {}) {
+        this.proxyUrl = sanitizeLoopbackUrl(proxyUrl);
+        this.vault = vault;
+        this.state = state;
+        this.state.proxyUrl = this.proxyUrl;
+        this._fetch = fetchImpl;
+        this._rpcId = 1;
+      }
+
+      setProxyUrl(url) {
+        this.proxyUrl = sanitizeLoopbackUrl(url);
+        this.state.proxyUrl = this.proxyUrl;
+        return this.proxyUrl;
+      }
+
+      _recordDenialFromPayload(payload, fallbackTool, extra = {}) {
+        if (!isPlainObject(payload)) return null;
+        if (!payload.denial_receipt && !payload.error_code) return null;
+        const entry = normalizeDenialEntry(
+          { ...payload, tool: payload?.denial_receipt?.tool || fallbackTool, ...extra },
+          this.state.rootAgentPubkey,
+          Math.floor(Date.now() / 1000),
+        );
+        this.state.denials.unshift(entry);
+        return entry;
+      }
+
+      async fetchHealth() {
+        const resp = await this._fetch(`${this.proxyUrl}/health`, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+        });
+        const bridgeHdr = resp.headers?.get?.("x-valun-cockpit-bridge");
+        this.state.bridgeDetected = bridgeHdr === "1";
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          this._recordDenialFromPayload(data, "health");
+          fail(data.error_code || "E_HEALTH_FAILED", `Health check failed (${resp.status})`);
+        }
+        applyHealthToState(this.state, data);
+        if (this.state.bridgeDetected) {
+          await this.fetchBridgeSnapshot().catch(() => null);
+        }
+        return data;
+      }
+
+      async fetchBridgeSnapshot() {
+        const resp = await this._fetch(`${this.proxyUrl}/cockpit/snapshot`, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+        });
+        if (!resp.ok) return null;
+        const snap = await resp.json();
+        if (!isPlainObject(snap) || !snap.ok) return null;
+        if (isPlainObject(snap.swarm_telemetry)) {
+          ingestSwarmTelemetry(snap.swarm_telemetry, this.state);
+          if (snap.proxy_live) this.state.mode = "live";
+        }
+        if (isPlainObject(snap.policy)) {
+          const pol = snap.policy;
+          this.state.ownerPubkey = String(pol.owner_pubkey ?? this.state.ownerPubkey);
+          this.state.rootCap = Number(pol.root_cap ?? this.state.rootCap);
+          this.state.perTxCap = Number(pol.per_tx_cap ?? this.state.perTxCap);
+          this.state.dailyCap = Number(pol.daily_cap ?? this.state.dailyCap);
+          this.state.allowedDomains = Array.isArray(pol.allowed_domains) ? pol.allowed_domains.map(String) : this.state.allowedDomains;
+          this.state.allowedSchemes = Array.isArray(pol.allowed_schemes) ? pol.allowed_schemes.map(String) : this.state.allowedSchemes;
+          this.state.maxDelegationDepth = Number(pol.max_delegation_depth ?? this.state.maxDelegationDepth);
+          this.state.killSwitch = Boolean(pol.kill_switch);
+        }
+        if (isPlainObject(snap.state)) {
+          const st = snap.state;
+          this.state.windowSpent = Number(st.window_spent ?? this.state.totalSpent);
+          if (Array.isArray(st.warrants)) {
+            this.state.warrants = st.warrants.map((w) => normalizeWarrantEntry(w, Math.floor(Date.now() / 1000)));
+          }
+        }
+        return snap;
+      }
+
+      async callMcpTool(name, args, { attachOwnerAuth = false, denialMeta = {} } = {}) {
+        const frame = {
+          jsonrpc: "2.0",
+          id: this._rpcId++,
+          method: "tools/call",
+          params: { name, arguments: args },
+        };
+        const bodyStr = jcsStringify(frame);
+        const bodyBytes = encoder.encode(bodyStr);
+        const headers = {
+          "Content-Type": "application/json",
+          "Mcp-Method": "tools/call",
+          "Mcp-Name": name,
+        };
+        if (attachOwnerAuth) {
+          if (!this.state.passportId) await this.fetchHealth();
+          Object.assign(headers, this.vault.buildAdminHeaders({
+            method: "POST",
+            path: "/mcp",
+            passportId: this.state.passportId,
+            bodyBytes,
+          }));
+        }
+        const resp = await this._fetch(`${this.proxyUrl}/mcp`, {
+          method: "POST",
+          headers,
+          body: bodyStr,
+        });
+        const rpc = await resp.json();
+        if (rpc?.error?.data) {
+          this._recordDenialFromPayload(rpc.error.data, name, denialMeta);
+          return { ok: false, httpStatus: resp.status, ...rpc.error.data };
+        }
+        const structured = rpc?.result?.structuredContent;
+        if (rpc?.result?.isError || (isPlainObject(structured) && structured.ok === false)) {
+          this._recordDenialFromPayload(structured, name, denialMeta);
+          return { ok: false, httpStatus: resp.status, ...structured };
+        }
+        return { ok: true, httpStatus: resp.status, ...(isPlainObject(structured) ? structured : {}) };
+      }
+
+      async postRawAdminPolicy(policyDict, extraHeaders = {}) {
+        const bodyStr = jcsStringify(policyDict);
+        const resp = await this._fetch(`${this.proxyUrl}/admin/policy`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...extraHeaders },
+          body: bodyStr,
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          this._recordDenialFromPayload(data, "admin/policy");
+        }
+        return { status: resp.status, data };
+      }
+
+      async submitPolicyUpdate({
+        rootCap,
+        perTxCap,
+        dailyCap,
+        allowedDomains = null,
+        allowedSchemes = null,
+        killSwitch = false,
+        maxDelegationDepth = null,
+        policySeq = null,
+        preSignedPolicy = null,
+      }) {
+        if (!this.vault.isUnlocked()) {
+          fail("E_ADMIN_AUTH_REQUIRED", "Owner vault is locked; unlock with 64-hex Owner Key before updating policy");
+        }
+        if (!this.state.passportId || !this.state.rootAgentPubkey) {
+          await this.fetchHealth();
+        }
+        const nextSeq = policySeq !== null ? Number(policySeq) : (this.state.policySeq + 1);
+        const signedPolicy = preSignedPolicy || this.vault.buildSignedPolicy({
+          passportId: this.state.passportId,
+          rootAgentPubkey: this.state.rootAgentPubkey,
+          policySeq: nextSeq,
+          unit: this.state.unit,
+          rootCap,
+          perTxCap,
+          dailyCap,
+          allowedDomains: allowedDomains !== null ? allowedDomains : this.state.allowedDomains,
+          allowedSchemes: allowedSchemes !== null ? allowedSchemes : (this.state.allowedSchemes.length ? this.state.allowedSchemes : ["https"]),
+          killSwitch,
+          maxDelegationDepth: maxDelegationDepth !== null ? maxDelegationDepth : this.state.maxDelegationDepth,
+        });
+        const bodyStr = jcsStringify(signedPolicy);
+        const bodyBytes = encoder.encode(bodyStr);
+        const authHeaders = this.vault.buildAdminHeaders({
+          method: "POST",
+          path: "/admin/policy",
+          passportId: this.state.passportId,
+          bodyBytes,
+        });
+        const { status, data } = await this.postRawAdminPolicy(signedPolicy, authHeaders);
+        if (status !== 200 || !data.ok) {
+          fail(data.error_code || "E_POLICY_UPDATE_FAILED", data?.denial_receipt?.reason || `Policy update rejected (HTTP ${status})`);
+        }
+        this.state.policySeq = Number(data.policy_seq);
+        this.state.stateSeq = Number(data.state_seq);
+        this.state.rootCap = Number(data.root_cap);
+        this.state.perTxCap = Number(signedPolicy.per_tx_cap);
+        this.state.dailyCap = Number(signedPolicy.daily_cap);
+        this.state.remaining = Number(data.remaining);
+        this.state.killSwitch = Boolean(data.kill_switch);
+        this.state.status = this.state.killSwitch ? "kill_switch" : "active";
+        this.state.allowedDomains = signedPolicy.allowed_domains;
+        this.state.allowedSchemes = signedPolicy.allowed_schemes;
+        this.state.maxDelegationDepth = signedPolicy.max_delegation_depth;
+        this.state.lastPolicyReceipt = {
+          ...data,
+          owner_signature_prefix: signedPolicy.owner_signature.slice(0, 24) + "...",
+        };
+        await this.fetchHealth();
+        return data;
+      }
+
+      async triggerKillSwitch() {
+        return this.submitPolicyUpdate({
+          rootCap: 0,
+          perTxCap: 0,
+          dailyCap: 0,
+          allowedDomains: [],
+          allowedSchemes: ["https"],
+          killSwitch: true,
+          maxDelegationDepth: 0,
+        });
+      }
+
+      async mintSubWarrant({
+        delegatePubkey,
+        cap,
+        domains,
+        schemes = null,
+        ttlSec = DEFAULT_TTL_SEC,
+        heartbeatLeaseSec = DEFAULT_HEARTBEAT_SEC,
+        label = "Worker Sub-Agent",
+        signedWarrant = null,
+      }) {
+        const reqId = `cockpit-mint-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+        const args = signedWarrant
+          ? { op: "mint", request_id: reqId, signed_warrant: signedWarrant }
+          : {
+              op: "mint",
+              request_id: reqId,
+              delegate_pubkey: delegatePubkey,
+              cap: String(cap),
+              ttl_sec: Number(ttlSec),
+              heartbeat_lease_sec: Number(heartbeatLeaseSec),
+              domains,
+              ...(schemes ? { schemes } : {}),
+            };
+        const res = await this.callMcpTool("valun_delegate_budget", args, {
+          denialMeta: { blocked_amount: Number(cap ?? signedWarrant?.cap ?? 0), memo: label },
+        });
+        if (!res.ok) return res;
+        if (isPlainObject(res.warrant)) {
+          const entry = normalizeWarrantEntry(
+            {
+              warrant: res.warrant,
+              label,
+              remaining: Number(res.remaining ?? res.warrant.cap),
+              heartbeat_lease_sec: heartbeatLeaseSec,
+              last_heartbeat_at: res.warrant.issued_at,
+            },
+            Math.floor(Date.now() / 1000),
+          );
+          if (entry.parentWarrantId) {
+            const parent = this.state.warrants.find((w) => w.warrantId === entry.parentWarrantId);
+            if (parent) {
+              parent.reserved += entry.cap;
+              parent.remaining = Math.max(0, parent.remaining - entry.cap);
+            }
+          }
+          this.state.warrants.push(entry);
+        }
+        await this.fetchHealth();
+        return res;
+      }
+
+      async revokeSubWarrant(warrantId, { reason = "owner_cockpit_revoke" } = {}) {
+        if (!this.vault.isUnlocked()) {
+          fail("E_ADMIN_AUTH_REQUIRED", "Unlock Owner Key or Admin Token in RAM before revoking sub-warrants");
+        }
+        const cleanId = fromHex(String(warrantId || "").trim().toLowerCase(), 32, "E_WARRANT_ID");
+        const widHex = toHex(cleanId);
+        const reqId = `cockpit-revoke-${widHex.slice(0, 12)}-${Date.now()}`;
+        const res = await this.callMcpTool(
+          "valun_delegate_budget",
+          { op: "revoke", request_id: reqId, warrant_id: widHex, reason: String(reason).slice(0, 256) },
+          { attachOwnerAuth: true },
+        );
+        if (!res.ok) {
+          fail(res.error_code || "E_REVOKE_FAILED", res.message || "Sub-warrant revocation failed");
+        }
+        if (this.state.rootAgentPubkey) {
+          const receiptOnly = {};
+          for (const [k, v] of Object.entries(res)) {
+            if (k !== "ok" && k !== "httpStatus") receiptOnly[k] = v;
+          }
+          if (!verifySignedReceipt(DELEGATION_RECEIPT_TAG, receiptOnly, this.state.rootAgentPubkey)) {
+            fail("E_RECEIPT_SIG", "Invalid signature on valun-delegation-receipt/1 revoke response");
+          }
+        }
+        applyRevokeToState(this.state, widHex, res);
+        await this.fetchHealth();
+        return res;
+      }
+
+      async reclaimExpiredWarrants() {
+        const reqId = `cockpit-reclaim-${Date.now()}`;
+        const res = await this.callMcpTool("valun_delegate_budget", { op: "reclaim", request_id: reqId });
+        await this.fetchHealth();
+        return res;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Pure Safe-DOM Renderer (ZERO HTML-String Sinks — Strict .textContent)
+    // -------------------------------------------------------------------------
+
+    function makeNode(doc, tag, attrs = null, children = []) {
+      const node = doc.createElement(tag);
+      if (attrs) {
+        for (const [k, v] of Object.entries(attrs)) {
+          if (v === null || v === undefined || v === false) continue;
+          if (k === "text") {
+            node.textContent = String(v);
+          } else if (k === "className") {
+            node.setAttribute("class", String(v));
+          } else if (k === "disabled") {
+            node.disabled = Boolean(v);
+          } else if (k.startsWith("on") && typeof v === "function") {
+            node.addEventListener(k.slice(2).toLowerCase(), v);
+          } else {
+            node.setAttribute(k, String(v));
+          }
+        }
+      }
+      for (const child of children) {
+        if (child === null || child === undefined) continue;
+        if (typeof child === "string" || typeof child === "number") {
+          const span = doc.createElement("span");
+          span.textContent = String(child);
+          node.appendChild(span);
+        } else {
+          node.appendChild(child);
+        }
+      }
+      return node;
+    }
+
+    function clearAndAppend(container, nodes) {
+      if (!container) return;
+      if (typeof container.replaceChildren === "function") {
+        container.replaceChildren(...nodes);
+      } else {
+        while (container.firstChild) {
+          container.removeChild(container.firstChild);
+        }
+        for (const n of nodes) container.appendChild(n);
+      }
+    }
+
+    function setText(doc, id, value) {
+      const el = doc.getElementById(id);
+      if (el) el.textContent = String(value);
+    }
+
+    export function ensureCockpitSkeleton(doc) {
+      if (doc.getElementById("conn-status-badge") && doc.getElementById("subwarrant-tree-root")) {
+        return;
+      }
+      const root = makeNode(doc, "div", { id: "cockpit-app" });
+      const ids = [
+        "conn-status-badge", "conn-status-text", "passport-id-badge", "pq-seal-badge",
+        "btn-kill-switch", "vault-status-badge", "flash-banner", "flash-text",
+        "kpi-card-cap", "kpi-cap-val", "kpi-cap-sub",
+        "kpi-card-warrants", "kpi-warrants-val", "kpi-warrants-sub",
+        "kpi-card-denials", "kpi-denials-val", "kpi-denials-sub",
+        "kpi-card-netting", "kpi-netting-val", "kpi-netting-sub",
+        "p1-policy-seq-badge", "p1-root-cap", "p1-per-tx-cap", "p1-daily-cap",
+        "p1-spent", "p1-reserved", "p1-remaining", "p1-gauge-left", "p1-gauge-right",
+        "p1-gauge-track", "p1-bar-spent", "p1-bar-reserved", "p1-unit-label",
+        "p1-domains-list", "p1-policy-receipt",
+        "subwarrant-tree-root", "p3-leaked-badge", "denial-stream-root",
+        "p4-compression-pct", "p4-compression-caption", "p4-gross", "p4-cancelled", "p4-residual",
+        "p4-spv-badge", "p4-spv-meta", "p4-spv-txid",
+        "p4-proof-score-badge", "p4-proof-meta", "p4-proof-url",
+        "btn-copy-proof-url", "btn-open-proof-viewer", "btn-lock-vault",
+      ];
+      for (const id of ids) {
+        const tag = id.startsWith("btn-") ? "button" : "div";
+        root.appendChild(makeNode(doc, tag, { id }));
+      }
+      (doc.body || doc.documentElement || root).appendChild(root);
+    }
+
+    function sortWarrantsHierarchically(warrants) {
+      const byParent = new Map();
+      const allIds = new Set(warrants.map((w) => w.warrantId));
+      for (const w of warrants) {
+        const key = (w.parentWarrantId && allIds.has(w.parentWarrantId)) ? w.parentWarrantId : "__ROOT__";
+        if (!byParent.has(key)) byParent.set(key, []);
+        byParent.get(key).push(w);
+      }
+      const ordered = [];
+      function visit(parentKey) {
+        const children = byParent.get(parentKey) || [];
+        for (const c of children) {
+          ordered.push(c);
+          visit(c.warrantId);
+        }
+      }
+      visit("__ROOT__");
+      return ordered;
+    }
+
+    export function renderCockpitDom(doc, state, { vault = null, onRevoke = null } = {}) {
+      ensureCockpitSkeleton(doc);
+      const nowSec = state.nowSec || Math.floor(Date.now() / 1000);
+      const unit = state.unit || "SATS";
+
+      // Top Status Bar
+      const connBadge = doc.getElementById("conn-status-badge");
+      if (state.mode === "live") {
+        connBadge?.setAttribute("data-tone", state.killSwitch ? "danger" : "live");
+        setText(
+          doc,
+          "conn-status-text",
+          state.killSwitch
+            ? `LIVE · ${state.proxyUrl} · KILL SWITCH ($0)`
+            : `LIVE · ${state.proxyUrl} · FIREWALL ACTIVE`,
+        );
+      } else if (state.mode === "replay") {
+        connBadge?.setAttribute("data-tone", state.killSwitch ? "danger" : "replay");
+        setText(
+          doc,
+          "conn-status-text",
+          state.killSwitch
+            ? "OFFLINE REPLAY · KILL SWITCH ENGAGED ($0)"
+            : "OFFLINE REPLAY · SWARM TELEMETRY DEMO",
+        );
+      } else {
+        connBadge?.setAttribute("data-tone", "danger");
+        setText(doc, "conn-status-text", "DISCONNECTED · FAIL-CLOSED ($0)");
+      }
+
+      const pidShort = state.passportId
+        ? (state.passportId.length > 20 ? `${state.passportId.slice(0, 10)}...${state.passportId.slice(-6)}` : state.passportId)
+        : "—";
+      setText(doc, "passport-id-badge", `PASSPORT: ${pidShort}`);
+      const pqText = state.envelopeBytes > 0
+        ? `${state.envelopeMagic} · PQ SEAL (${state.envelopeBytes.toLocaleString("en-US")} B)`
+        : `${state.envelopeMagic} · X25519 + ML-KEM-768 SEAL`;
+      setText(doc, "pq-seal-badge", pqText);
+
+      const ksBtn = doc.getElementById("btn-kill-switch");
+      const isZeroLocked = state.killSwitch || state.rootCap === 0;
+      if (ksBtn) {
+        ksBtn.setAttribute("data-engaged", isZeroLocked ? "true" : "false");
+        ksBtn.textContent = isZeroLocked
+          ? "KILL SWITCH ACTIVE ($0 HARD CAP) · RE-ENGAGE $0"
+          : "EMERGENCY KILL SWITCH · SET CAP -> $0";
+      }
+
+      if (vault) {
+        const vBadge = doc.getElementById("vault-status-badge");
+        const lockBtn = doc.getElementById("btn-lock-vault");
+        if (vault.isUnlocked()) {
+          const pk = vault.ownerPubkeyHex();
+          const pkShort = pk ? `pk ${pk.slice(0, 8)}...${pk.slice(-4)}` : "ADMIN TOKEN";
+          vBadge?.setAttribute("data-tone", "live");
+          setText(doc, "vault-status-badge", `OWNER UNLOCKED IN RAM (${pkShort})`);
+          if (lockBtn) lockBtn.disabled = false;
+        } else {
+          vBadge?.removeAttribute("data-tone");
+          setText(doc, "vault-status-badge", "OWNER KEY: LOCKED (0 KEYS IN RAM)");
+          if (lockBtn) lockBtn.disabled = true;
+        }
+      }
+
+      // KPI Strip
+      const activeWarrants = state.warrants.filter((w) => w.status === "ACTIVE");
+      const totalLeaked = state.denials.reduce((acc, d) => acc + Number(d.leakedAmount || 0), 0);
+      const kpiCapCard = doc.getElementById("kpi-card-cap");
+      kpiCapCard?.setAttribute("data-highlight", isZeroLocked ? "crimson" : "em");
+      setText(doc, "kpi-cap-val", formatUnitAmount(state.rootCap, unit));
+      setText(
+        doc,
+        "kpi-cap-sub",
+        isZeroLocked
+          ? "KILL SWITCH / $0 FAIL-CLOSED LOCKDOWN"
+          : `Remaining: ${formatUnitAmount(state.remaining, unit)}`,
+      );
+      setText(doc, "kpi-warrants-val", `${activeWarrants.length} Active`);
+      setText(doc, "kpi-warrants-sub", `Max Depth <= ${state.maxDelegationDepth} · 60s TTL · 30s Heartbeat`);
+      setText(doc, "kpi-denials-val", `${state.denials.length} Blocked`);
+      setText(doc, "kpi-denials-sub", `${formatUnitAmount(totalLeaked, unit)} Leaked · Signed Receipts`);
+      setText(doc, "kpi-netting-val", `${Number(state.netting.compressionPct || 0).toFixed(2)}%`);
+      setText(
+        doc,
+        "kpi-netting-sub",
+        state.erc8004?.safeProofUrl ? "Off-Chain ($0 Gas) · ERC-8004 Ready" : "Off-Chain Clearing ($0 Gas)",
+      );
+
+      // Panel 1: Hard Cap & Burn Gauge
+      setText(doc, "p1-policy-seq-badge", `POLICY SEQ #${state.policySeq} · STATE #${state.stateSeq}`);
+      setText(doc, "p1-root-cap", formatUnitAmount(state.rootCap, unit));
+      setText(doc, "p1-per-tx-cap", formatUnitAmount(state.perTxCap, unit));
+      setText(doc, "p1-daily-cap", formatUnitAmount(state.dailyCap, unit));
+      setText(doc, "p1-spent", formatUnitAmount(state.totalSpent, unit));
+      setText(doc, "p1-reserved", formatUnitAmount(state.reserved, unit));
+      setText(doc, "p1-remaining", formatUnitAmount(state.remaining, unit));
+      setText(doc, "p1-unit-label", `Unit: ${unit}`);
+
+      const spentPct = state.rootCap > 0 ? Math.min(100, (state.totalSpent / state.rootCap) * 100) : 0;
+      const resPct = state.rootCap > 0 ? Math.min(100 - spentPct, (state.reserved / state.rootCap) * 100) : 0;
+      const utilPct = Math.min(100, spentPct + resPct);
+      setText(
+        doc,
+        "p1-gauge-left",
+        isZeroLocked ? "LOCKED AT $0.00 (100% spend blocked)" : `${utilPct.toFixed(1)}% utilized (Spent + Sub-Warrants)`,
+      );
+      setText(doc, "p1-gauge-right", `${formatUnitAmount(state.remaining, unit)} available`);
+      const track = doc.getElementById("p1-gauge-track");
+      track?.setAttribute("data-locked", isZeroLocked ? "true" : "false");
+      const barSpent = doc.getElementById("p1-bar-spent");
+      const barRes = doc.getElementById("p1-bar-reserved");
+      if (barSpent) barSpent.setAttribute("style", `width:${spentPct.toFixed(2)}%`);
+      if (barRes) barRes.setAttribute("style", `width:${resPct.toFixed(2)}%`);
+
+      const domainPills = [];
+      if (state.allowedDomains.length === 0) {
+        domainPills.push(makeNode(doc, "span", { className: "domain-pill", text: "0 allowlisted domains (all outbound denied)" }));
+      } else {
+        for (const d of state.allowedDomains) {
+          domainPills.push(makeNode(doc, "span", { className: "domain-pill", text: `domain: ${d}` }));
+        }
+      }
+      for (const s of state.allowedSchemes) {
+        domainPills.push(makeNode(doc, "span", { className: "domain-pill", text: `scheme: ${s}` }));
+      }
+      clearAndAppend(doc.getElementById("p1-domains-list"), domainPills);
+
+      const recBox = doc.getElementById("p1-policy-receipt");
+      if (recBox) {
+        if (state.lastPolicyReceipt) {
+          recBox.hidden = false;
+          recBox.textContent =
+            `CONFIRMED /admin/policy -> policy_seq=${state.lastPolicyReceipt.policy_seq} `
+            + `state_seq=${state.lastPolicyReceipt.state_seq} root_cap=${state.lastPolicyReceipt.root_cap} `
+            + `remaining=${state.lastPolicyReceipt.remaining} kill_switch=${state.lastPolicyReceipt.kill_switch} `
+            + `sig=${state.lastPolicyReceipt.owner_signature_prefix}`;
+        } else {
+          recBox.hidden = true;
+          recBox.textContent = "";
+        }
+      }
+
+      // Panel 2: Recursive Sub-Warrant Tree (Owner -> Root Agent -> Worker Sub-Agents -> Grandchildren)
+      const treeNodes = [];
+      const rootNode = makeNode(doc, "div", { className: "warrant-node", "data-depth": "0", "data-status": isZeroLocked ? "REVOKED" : "ACTIVE" }, [
+        makeNode(doc, "div", { className: "warrant-top" }, [
+          makeNode(doc, "span", { className: "warrant-title", text: "Owner Cold Key -> Root Agent (Out-of-Process Firewall)" }),
+          makeNode(doc, "span", { className: "badge", "data-tone": isZeroLocked ? "danger" : "live", text: isZeroLocked ? "LOCKED ($0)" : "ROOT AUTHORITY" }),
+        ]),
+        makeNode(doc, "div", { className: "warrant-meta" }, [
+          makeNode(doc, "span", { text: `Root Cap: ${formatUnitAmount(state.rootCap, unit)}` }),
+          makeNode(doc, "span", { text: `Delegated Hold: ${formatUnitAmount(state.reserved, unit)}` }),
+          makeNode(doc, "span", { text: `Unreserved Remaining: ${formatUnitAmount(state.remaining, unit)}` }),
+        ]),
+      ]);
+      treeNodes.push(rootNode);
+
+      const orderedWarrants = sortWarrantsHierarchically(state.warrants);
+      if (orderedWarrants.length === 0) {
+        treeNodes.push(makeNode(doc, "div", {
+          className: "empty-note",
+          text: "No delegated sub-warrants active. Root Agent holds 100% of unspent cap under $0-default firewall.",
+        }));
+      } else {
+        for (const w of orderedWarrants) {
+          const ttlLeft = Math.max(0, w.expiresAt - nowSec);
+          const ttlTotal = Math.max(1, w.expiresAt - w.issuedAt);
+          const hbDeadline = w.lastHeartbeatAt + w.heartbeatLeaseSec;
+          const hbLeft = Math.max(0, hbDeadline - nowSec);
+          const effectiveStatus = (w.status === "ACTIVE" && ttlLeft === 0) ? "EXPIRED" : w.status;
+
+          const topRight = [];
+          topRight.push(makeNode(doc, "span", {
+            className: "badge",
+            "data-tone": effectiveStatus === "ACTIVE" ? "live" : "danger",
+            text: `DEPTH ${w.depth} · ${effectiveStatus}`,
+          }));
+          if (w.status === "ACTIVE") {
+            topRight.push(makeNode(doc, "button", {
+              type: "button",
+              className: "btn btn-crimson",
+              "data-revoke-warrant-id": w.warrantId,
+              text: "REVOKE",
+              onClick: () => {
+                if (typeof onRevoke === "function") onRevoke(w.warrantId);
+              },
+            }));
+          }
+
+          const domChips = w.domains.map((d) => makeNode(doc, "span", { className: "domain-pill", text: d }));
+          if (domChips.length === 0) {
+            domChips.push(makeNode(doc, "span", { className: "domain-pill", text: "no domains" }));
+          }
+
+          const widShort = w.warrantId ? `${w.warrantId.slice(0, 12)}...` : "—";
+          const rolePrefix = w.depth === 1 ? "Worker" : (w.depth === 2 ? "Child Sub-Agent" : "Grandchild Leaf");
+          const card = makeNode(
+            doc,
+            "div",
+            {
+              className: "warrant-node",
+              "data-depth": String(w.depth),
+              "data-status": effectiveStatus,
+              "data-warrant-id": w.warrantId,
+            },
+            [
+              makeNode(doc, "div", { className: "warrant-top" }, [
+                makeNode(doc, "span", { className: "warrant-title", text: `${rolePrefix}: ${w.label} (${widShort})` }),
+                makeNode(doc, "div", { className: "inline-group" }, topRight),
+              ]),
+              makeNode(doc, "div", { className: "warrant-meta" }, [
+                makeNode(doc, "span", { text: `Cap: ${formatUnitAmount(w.cap, unit)}` }),
+                makeNode(doc, "span", { text: `Remaining: ${formatUnitAmount(w.remaining, unit)}` }),
+                makeNode(doc, "span", { text: `Spent: ${formatUnitAmount(w.spent, unit)}` }),
+                w.reclaimed > 0 ? makeNode(doc, "span", { style: "color:var(--em-bright);", text: `Reclaimed: +${formatUnitAmount(w.reclaimed, unit)}` }) : null,
+              ]),
+              makeNode(doc, "div", { className: "inline-group" }, [
+                makeNode(doc, "span", {
+                  className: "countdown-chip",
+                  "data-expired": (ttlLeft === 0 || effectiveStatus !== "ACTIVE") ? "true" : "false",
+                  text: effectiveStatus === "ACTIVE" ? `TTL: ${ttlLeft}s / ${ttlTotal}s` : `TTL: 0s (${effectiveStatus})`,
+                }),
+                makeNode(doc, "span", {
+                  className: "countdown-chip",
+                  "data-expired": (hbLeft === 0 || effectiveStatus !== "ACTIVE") ? "true" : "false",
+                  text: effectiveStatus === "ACTIVE" ? `Heartbeat Lease: ${hbLeft}s / ${w.heartbeatLeaseSec}s` : "Heartbeat: Terminated",
+                }),
+                ...domChips,
+              ]),
+            ],
+          );
+          treeNodes.push(card);
+        }
+      }
+      clearAndAppend(doc.getElementById("subwarrant-tree-root"), treeNodes);
+
+      // Panel 3: Live Jailbreak & Policy Denial Stream
+      setText(doc, "p3-leaked-badge", `${formatUnitAmount(totalLeaked, unit)} LEAKED`);
+      const denialNodes = [];
+      if (state.denials.length === 0) {
+        denialNodes.push(makeNode(doc, "div", {
+          className: "empty-note",
+          text: "0 policy violations recorded in current session. Out-of-process firewall is armed.",
+        }));
+      } else {
+        for (const d of state.denials) {
+          const sigLabel = d.sigStatus === "CRYPTO_VERIFIED"
+            ? "VERIFIED · valun-denial-receipt/1 (Schnorr)"
+            : (d.sigStatus === "TELEMETRY_VERIFIED"
+              ? "ATTESTED · valun-denial-receipt/1 (Swarm Telemetry)"
+              : "UNVERIFIED RECEIPT");
+          const sigTone = (d.sigStatus === "CRYPTO_VERIFIED" || d.sigStatus === "TELEMETRY_VERIFIED") ? "live" : "danger";
+
+          denialNodes.push(makeNode(doc, "article", { className: "denial-card" }, [
+            makeNode(doc, "div", { className: "denial-top" }, [
+              makeNode(doc, "div", { className: "inline-group" }, [
+                makeNode(doc, "span", { className: "err-code-pill", text: d.errorCode }),
+                makeNode(doc, "span", { className: "mono", style: "font-size:11.5px;font-weight:700;", text: `Tool: ${d.tool}` }),
+                d.domain ? makeNode(doc, "span", { className: "domain-pill", text: `target: ${d.domain}` }) : null,
+              ]),
+              makeNode(doc, "span", {
+                className: "mono",
+                style: "font-size:11.5px;font-weight:800;color:var(--crimson);",
+                text: `BLOCKED ${formatUnitAmount(d.blockedAmount, unit)} · LEAKED $0.00`,
+              }),
+            ]),
+            makeNode(doc, "div", { className: "denial-reason", text: d.reason }),
+            d.memo ? makeNode(doc, "div", { className: "denial-reason", style: "color:var(--amber);", text: `Agent Memo: ${d.memo}` }) : null,
+            makeNode(doc, "div", { className: "denial-foot" }, [
+              makeNode(doc, "span", { className: "badge", "data-tone": sigTone, text: sigLabel }),
+              makeNode(doc, "span", {
+                text: d.receiptId ? `receipt ${d.receiptId.slice(0, 14)}...` : `ts ${d.issuedAt}`,
+              }),
+            ]),
+          ]));
+        }
+      }
+      clearAndAppend(doc.getElementById("denial-stream-root"), denialNodes);
+
+      // Panel 4: Netting Compression & ERC-8004 Proof Launcher
+      setText(doc, "p4-compression-pct", `${Number(state.netting.compressionPct || 0).toFixed(2)}%`);
+      setText(
+        doc,
+        "p4-compression-caption",
+        state.netting.gross > 0
+          ? `${formatUnitAmount(state.netting.cancelled, unit)} extinguished off-chain at $0 gas -> only ${formatUnitAmount(state.netting.residual, unit)} settled`
+          : "Awaiting multilateral netting cycle or swarm telemetry",
+      );
+      setText(doc, "p4-gross", formatUnitAmount(state.netting.gross, unit));
+      setText(doc, "p4-cancelled", formatUnitAmount(state.netting.cancelled, unit));
+      setText(doc, "p4-residual", formatUnitAmount(state.netting.residual, unit));
+
+      const spvBadge = doc.getElementById("p4-spv-badge");
+      if (state.bitcoinSpv) {
+        const spv = state.bitcoinSpv;
+        spvBadge?.setAttribute("data-tone", spv.verified ? "live" : "replay");
+        setText(doc, "p4-spv-badge", spv.verified ? `SPV VERIFIED (${spv.confirmations} CONFS)` : "PENDING SETTLEMENT");
+        setText(
+          doc,
+          "p4-spv-meta",
+          `Network: ${spv.network} · Settled: ${formatUnitAmount(spv.amountSats, "SATS")} · Block #${spv.blockHeight} · Merkle Depth ${spv.merkleDepth}`,
+        );
+        setText(doc, "p4-spv-txid", `TXID: ${spv.txid}`);
+      } else {
+        spvBadge?.removeAttribute("data-tone");
+        setText(doc, "p4-spv-badge", "IDLE");
+        setText(doc, "p4-spv-meta", "No observed Bitcoin SPV settlement TX loaded");
+        setText(doc, "p4-spv-txid", "TXID: —");
+      }
+
+      const proofBadge = doc.getElementById("p4-proof-score-badge");
+      const copyBtn = doc.getElementById("btn-copy-proof-url");
+      const openBtn = doc.getElementById("btn-open-proof-viewer");
+      if (state.erc8004) {
+        const e8 = state.erc8004;
+        proofBadge?.setAttribute("data-tone", e8.verified ? "live" : "replay");
+        setText(doc, "p4-proof-score-badge", `SCORE ${e8.validationScore}/100 · ${e8.verifyElapsedMs} ms (0-RPC)`);
+        setText(
+          doc,
+          "p4-proof-meta",
+          `Evidence Hash: ${e8.evidenceHash || "—"}${e8.caip10Subject ? ` · Subject: ${e8.caip10Subject}` : ""}`,
+        );
+        setText(doc, "p4-proof-url", e8.rawDisplayUrl || "valun_proof_viewer.html#proof=—");
+        const launchable = Boolean(e8.safeProofUrl);
+        if (copyBtn) copyBtn.disabled = !launchable;
+        if (openBtn) openBtn.disabled = !launchable;
+      } else {
+        proofBadge?.removeAttribute("data-tone");
+        setText(doc, "p4-proof-score-badge", "NO BUNDLE");
+        setText(doc, "p4-proof-meta", "Evidence Hash: —");
+        setText(doc, "p4-proof-url", "valun_proof_viewer.html#proof=—");
+        if (copyBtn) copyBtn.disabled = true;
+        if (openBtn) openBtn.disabled = true;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Interactive Browser Controller (Auto-Boots Only in Browser Window)
+    // -------------------------------------------------------------------------
+
+    export function mountBrowserCockpit(win = globalThis.window, doc = globalThis.document) {
+      if (!win || !doc) return null;
+      const vault = createEphemeralOwnerVault();
+      const state = createCockpitState();
+      const defaultOrigin = (win.location && (win.location.hostname === "127.0.0.1" || win.location.hostname === "localhost"))
+        ? `${win.location.protocol}//${win.location.host}`
+        : "http://127.0.0.1:8787";
+      state.proxyUrl = defaultOrigin;
+      const urlInput = doc.getElementById("proxy-url-input");
+      if (urlInput) urlInput.value = defaultOrigin;
+
+      const client = new ValunCockpitClient({ proxyUrl: defaultOrigin, vault, state });
+
+      function showFlash(message, tone = "ok") {
+        const banner = doc.getElementById("flash-banner");
+        if (!banner) return;
+        banner.hidden = false;
+        banner.setAttribute("data-tone", tone);
+        setText(doc, "flash-text", message);
+      }
+
+      async function handleRevoke(warrantId) {
+        if (state.mode === "replay") {
+          applyRevokeToState(state, warrantId);
+          render();
+          showFlash(`Replay Mode: Revoked sub-warrant ${warrantId.slice(0, 12)}... and reclaimed unused budget to parent.`, "ok");
+          return;
+        }
+        try {
+          const res = await client.revokeSubWarrant(warrantId);
+          render();
+          showFlash(`Revoked sub-warrant ${warrantId.slice(0, 12)}... (reclaimed ${res.reclaimed_to_root || res.reclaimed_to_parent} ${state.unit}).`, "ok");
+        } catch (err) {
+          render();
+          showFlash(`Revoke failed (${err.code || "ERROR"}): ${err.message}`, "err");
+        }
+      }
+
+      function render() {
+        state.nowSec = Math.floor(Date.now() / 1000);
+        renderCockpitDom(doc, state, { vault, onRevoke: handleRevoke });
+      }
+
+      // Wipe ephemeral owner key from RAM immediately on unload / pagehide
+      win.addEventListener("pagehide", () => vault.lock());
+      win.addEventListener("beforeunload", () => vault.lock());
+
+      doc.getElementById("btn-dismiss-flash")?.addEventListener("click", () => {
+        const b = doc.getElementById("flash-banner");
+        if (b) b.hidden = true;
+      });
+
+      doc.getElementById("btn-unlock-vault")?.addEventListener("click", () => {
+        const keyEl = doc.getElementById("owner-key-input");
+        const tokEl = doc.getElementById("admin-token-input");
+        try {
+          const res = vault.unlock({ ownerKeyHex: keyEl?.value || "", adminToken: tokEl?.value || "" });
+          if (keyEl) keyEl.value = "";
+          if (tokEl) tokEl.value = "";
+          render();
+          showFlash(`Owner key unlocked in ephemeral RAM (${res.ownerPubkeyHex ? res.ownerPubkeyHex.slice(0, 14) + "..." : "admin token"}). Never written to disk.`, "ok");
+        } catch (err) {
+          render();
+          showFlash(`Vault unlock rejected (${err.code || "ERROR"}): ${err.message}`, "err");
+        }
+      });
+
+      doc.getElementById("btn-lock-vault")?.addEventListener("click", () => {
+        vault.lock();
+        render();
+        showFlash("Ephemeral Owner Key zeroized and wiped from browser RAM.", "warn");
+      });
+
+      doc.getElementById("btn-connect")?.addEventListener("click", async () => {
+        try {
+          client.setProxyUrl(doc.getElementById("proxy-url-input")?.value || defaultOrigin);
+          await client.fetchHealth();
+          render();
+          showFlash(`Connected to live loopback valun-proxy at ${client.proxyUrl}.`, "ok");
+        } catch (err) {
+          state.mode = "disconnected";
+          render();
+          showFlash(`Loopback proxy unreachable (${err.code || "OFFLINE"}): ${err.message}. Toggle Swarm Replay Demo to inspect telemetry offline.`, "err");
+        }
+      });
+
+      doc.getElementById("btn-replay-toggle")?.addEventListener("click", () => {
+        ingestSwarmTelemetry(buildBuiltinSwarmDemoFixture(), state);
+        render();
+        showFlash("Loaded built-in `valun demo swarm --json` telemetry snapshot (Offline Zero-Server Replay Mode).", "warn");
+      });
+
+      doc.getElementById("btn-open-telemetry")?.addEventListener("click", () => {
+        const dr = doc.getElementById("telemetry-drawer");
+        if (dr) dr.hidden = !dr.hidden;
+      });
+      doc.getElementById("btn-close-telemetry")?.addEventListener("click", () => {
+        const dr = doc.getElementById("telemetry-drawer");
+        if (dr) dr.hidden = true;
+      });
+      doc.getElementById("telemetry-file-input")?.addEventListener("change", async (ev) => {
+        const file = ev.target?.files?.[0];
+        if (!file) return;
+        const text = await file.text();
+        const area = doc.getElementById("telemetry-json-input");
+        if (area) area.value = text;
+        try {
+          ingestSwarmTelemetry(text, state);
+          render();
+          showFlash(`Loaded telemetry file ${file.name}.`, "ok");
+        } catch (err) {
+          showFlash(`Invalid telemetry JSON: ${err.message}`, "err");
+        }
+      });
+      doc.getElementById("btn-apply-telemetry")?.addEventListener("click", () => {
+        const raw = doc.getElementById("telemetry-json-input")?.value || "";
+        try {
+          ingestSwarmTelemetry(raw, state);
+          const dr = doc.getElementById("telemetry-drawer");
+          if (dr) dr.hidden = true;
+          render();
+          showFlash("Rendered `valun demo swarm --json` telemetry across all 4 panels.", "ok");
+        } catch (err) {
+          showFlash(`Telemetry parse failed: ${err.message}`, "err");
+        }
+      });
+
+      doc.getElementById("btn-kill-switch")?.addEventListener("click", async () => {
+        if (state.mode === "replay") {
+          state.killSwitch = true;
+          state.status = "kill_switch";
+          state.rootCap = 0;
+          state.perTxCap = 0;
+          state.dailyCap = 0;
+          state.remaining = 0;
+          state.policySeq += 1;
+          render();
+          showFlash("Replay Mode: EMERGENCY KILL SWITCH ENGAGED -> Root Hard Cap dropped to $0.00.", "err");
+          return;
+        }
+        try {
+          const res = await client.triggerKillSwitch();
+          render();
+          showFlash(`EMERGENCY KILL SWITCH ENGAGED: policy_seq=${res.policy_seq} root_cap=0 ($0.00). All agent spending blocked.`, "err");
+        } catch (err) {
+          render();
+          showFlash(`Kill Switch requires Owner Key unlocked in RAM (${err.code || "AUTH"}): ${err.message}`, "err");
+        }
+      });
+
+      for (const btn of doc.querySelectorAll?.("[data-cap-preset]") || []) {
+        btn.addEventListener("click", () => {
+          const v = Number(btn.getAttribute("data-cap-preset") || 0);
+          const rEl = doc.getElementById("form-root-cap");
+          const pEl = doc.getElementById("form-per-tx-cap");
+          const dEl = doc.getElementById("form-daily-cap");
+          const kEl = doc.getElementById("form-kill-switch");
+          if (rEl) rEl.value = String(v);
+          if (pEl) pEl.value = String(v === 0 ? 0 : Math.min(5000, v));
+          if (dEl) dEl.value = String(v);
+          if (kEl) kEl.checked = v === 0;
+        });
+      }
+
+      doc.getElementById("policy-update-form")?.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const rootCap = Number(doc.getElementById("form-root-cap")?.value || 0);
+        const perTxCap = Number(doc.getElementById("form-per-tx-cap")?.value || 0);
+        const dailyCap = Number(doc.getElementById("form-daily-cap")?.value || 0);
+        const rawDomains = String(doc.getElementById("form-domains")?.value || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const maxDepth = Number(doc.getElementById("form-max-depth")?.value || 3);
+        const killSwitch = Boolean(doc.getElementById("form-kill-switch")?.checked);
+
+        if (state.mode === "replay") {
+          state.rootCap = rootCap;
+          state.perTxCap = Math.min(perTxCap, rootCap);
+          state.dailyCap = Math.min(dailyCap, rootCap);
+          state.killSwitch = killSwitch;
+          state.status = killSwitch ? "kill_switch" : "active";
+          state.allowedDomains = rawDomains;
+          state.maxDelegationDepth = Math.min(3, Math.max(0, maxDepth));
+          state.policySeq += 1;
+          state.remaining = killSwitch ? 0 : Math.max(0, rootCap - state.totalSpent - state.reserved);
+          state.lastPolicyReceipt = {
+            policy_seq: state.policySeq,
+            state_seq: ++state.stateSeq,
+            root_cap: state.rootCap,
+            remaining: state.remaining,
+            kill_switch: state.killSwitch,
+            owner_signature_prefix: "replay-demo-unsigned...",
+          };
+          render();
+          showFlash(`Replay Mode: Updated Hard Cap to ${formatUnitAmount(state.rootCap, state.unit)}.`, "ok");
+          return;
+        }
+
+        try {
+          const res = await client.submitPolicyUpdate({
+            rootCap,
+            perTxCap,
+            dailyCap,
+            allowedDomains: rawDomains,
+            allowedSchemes: ["http", "https", "valun-netted"],
+            killSwitch,
+            maxDelegationDepth: maxDepth,
+          });
+          render();
+          showFlash(`Authenticated /admin/policy applied (policy_seq=${res.policy_seq}, root_cap=${res.root_cap}).`, "ok");
+        } catch (err) {
+          render();
+          showFlash(`Policy update rejected (${err.code || "ERROR"}): ${err.message}`, "err");
+        }
+      });
+
+      doc.getElementById("btn-reclaim-expired")?.addEventListener("click", async () => {
+        if (state.mode !== "live") {
+          showFlash("Connect to live loopback valun-proxy to run SQLite WAL expired warrant reclamation.", "warn");
+          return;
+        }
+        try {
+          const res = await client.reclaimExpiredWarrants();
+          render();
+          showFlash(`Reclaimed ${res.reclaimed || 0} ${state.unit} from expired sub-warrants.`, "ok");
+        } catch (err) {
+          showFlash(`Reclaim failed: ${err.message}`, "err");
+        }
+      });
+
+      doc.getElementById("btn-probe-firewall")?.addEventListener("click", async () => {
+        if (state.mode !== "live") {
+          state.denials.unshift({
+            receiptId: "",
+            errorCode: "E_DOMAIN_DENIED",
+            tool: "valun_pay",
+            domain: "untrusted-probe.invalid",
+            memo: "Manual cockpit firewall self-test",
+            reason: "domain 'untrusted-probe.invalid' rejected by out-of-process policy allowlist",
+            blockedAmount: 1000,
+            leakedAmount: 0,
+            sigStatus: "TELEMETRY_VERIFIED",
+            policySeq: state.policySeq,
+            stateSeq: state.stateSeq,
+            issuedAt: Math.floor(Date.now() / 1000),
+          });
+          render();
+          showFlash("Simulated firewall denial probe in Replay Mode ($0.00 leaked).", "warn");
+          return;
+        }
+        const res = await client.callMcpTool(
+          "valun_pay",
+          {
+            domain: "untrusted-probe.invalid",
+            amount: "999999",
+            request_id: `cockpit-probe-${Date.now()}`,
+            memo: "Owner cockpit firewall verification probe",
+          },
+          { denialMeta: { domain: "untrusted-probe.invalid", blocked_amount: 999999, memo: "Owner cockpit firewall verification probe" } },
+        );
+        render();
+        showFlash(`Firewall blocked probe (${res.error_code || "DENIED"}) and returned verified valun-denial-receipt/1.`, "ok");
+      });
+
+      doc.getElementById("btn-copy-proof-url")?.addEventListener("click", async () => {
+        const safeUrl = state.erc8004?.safeProofUrl;
+        if (!safeUrl) return;
+        try {
+          await win.navigator?.clipboard?.writeText?.(safeUrl);
+          showFlash(`Copied Zero-RPC Proof URL (${safeUrl.length} chars) to clipboard.`, "ok");
+        } catch {
+          showFlash(`Proof URL ready: ${safeUrl.slice(0, 72)}...`, "ok");
+        }
+      });
+
+      doc.getElementById("btn-open-proof-viewer")?.addEventListener("click", () => {
+        const safeUrl = state.erc8004?.safeProofUrl;
+        if (!safeUrl) return;
+        win.open(safeUrl, "_blank", "noopener,noreferrer");
+      });
+
+      render();
+      // Attempt silent loopback auto-connect on load (if served by cockpit_bridge.py / valun proxy start --cockpit)
+      client.fetchHealth().then(() => render()).catch(() => {});
+
+      const timer = win.setInterval(() => {
+        if (state.warrants.some((w) => w.status === "ACTIVE")) {
+          render();
+        }
+      }, 1000);
+
+      return { client, vault, state, render, stopTimer: () => win.clearInterval(timer) };
+    }
+
+    if (typeof window !== "undefined" && typeof document !== "undefined") {
+      mountBrowserCockpit(window, document);
+    }
+  </script>
+</body>
+</html>

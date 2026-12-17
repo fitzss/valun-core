@@ -47,6 +47,7 @@ enclave = [
     "verify_attestation_browser.js",
     "nipopow_verifier.mjs",
     "valun_proof_viewer.html",
+    "valun_owner_cockpit.html",
     "RELEASE_MEASUREMENTS.json",
     "requirements-enclave.lock",
     "Dockerfile.enclave",

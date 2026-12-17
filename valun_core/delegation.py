@@ -26,7 +26,6 @@ import secrets
 import socket
 import sqlite3
 import struct
-import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,7 +39,6 @@ from .frost_threshold import Commitment, NonceJournal, NonceReuse
 from .passport import (
     ALLOWED_UNITS,
     MAX_DELEGATION_DEPTH,
-    MAX_DELEGATION_DEPTH_LIMIT,
     MAX_I63,
     IsolatedSigner,
     OwnerPolicy,
@@ -1100,25 +1098,29 @@ def _is_record_stale_or_expired(rec: SubWarrantRecord, ts: int, *, default_lease
     return None
 
 
-def reclaim_expired_warrants(state: PassportState, *, now: int | None = None) -> int:
-    """Automatically transition expired or heartbeat-stale `ACTIVE` warrants to `EXPIRED` bottom-up."""
-    ts = int(time.time()) if now is None else validate_u63(now, "now")
+def _reclaim_inactive_warrants(
+    state: PassportState,
+    *,
+    ts: int,
+    default_lease_sec: int | None,
+    ancestor_fallback_reason: str,
+) -> int:
     recs, by_id = _load_records(state)
     to_expire: list[tuple[SubWarrantRecord, str]] = []
     for rec in recs:
         if rec.status != STATUS_ACTIVE:
             continue
-        reason = _is_record_stale_or_expired(rec, ts)
+        reason = _is_record_stale_or_expired(rec, ts, default_lease_sec=default_lease_sec)
         if reason is not None:
             to_expire.append((rec, reason))
             continue
-        # Cascade-expire if any ancestor is no longer active or already expired.
+        # Cascade-expire if any ancestor is no longer active or already expired/stale.
         cur = rec
         while cur.warrant.parent_warrant_id is not None:
             parent = by_id[cur.warrant.parent_warrant_id]
-            p_reason = _is_record_stale_or_expired(parent, ts)
+            p_reason = _is_record_stale_or_expired(parent, ts, default_lease_sec=default_lease_sec)
             if parent.status != STATUS_ACTIVE or p_reason is not None:
-                to_expire.append((rec, p_reason or "expired"))
+                to_expire.append((rec, p_reason or ancestor_fallback_reason))
                 break
             cur = parent
     if not to_expire:
@@ -1136,6 +1138,12 @@ def reclaim_expired_warrants(state: PassportState, *, now: int | None = None) ->
         )
     _store_records(state, recs)
     return reclaimed_root
+
+
+def reclaim_expired_warrants(state: PassportState, *, now: int | None = None) -> int:
+    """Automatically transition expired or heartbeat-stale `ACTIVE` warrants to `EXPIRED` bottom-up."""
+    ts = int(time.time()) if now is None else validate_u63(now, "now")
+    return _reclaim_inactive_warrants(state, ts=ts, default_lease_sec=None, ancestor_fallback_reason="expired")
 
 
 def record_worker_heartbeat(
@@ -1181,38 +1189,9 @@ def reclaim_stale_worker_holds(
     """Reclaim crashed/silent worker sub-warrant holds whose heartbeat exceeds `lease_sec` (default 30 s)."""
     ts = int(time.time()) if now is None else validate_u63(now, "now")
     eff_lease = validate_u63(lease_sec, "lease_sec", lo=1, hi=_MAX_TTL_SEC)
-    recs, by_id = _load_records(state)
-    to_expire: list[tuple[SubWarrantRecord, str]] = []
-    for rec in recs:
-        if rec.status != STATUS_ACTIVE:
-            continue
-        reason = _is_record_stale_or_expired(rec, ts, default_lease_sec=eff_lease)
-        if reason is not None:
-            to_expire.append((rec, reason))
-            continue
-        cur = rec
-        while cur.warrant.parent_warrant_id is not None:
-            parent = by_id[cur.warrant.parent_warrant_id]
-            p_reason = _is_record_stale_or_expired(parent, ts, default_lease_sec=eff_lease)
-            if parent.status != STATUS_ACTIVE or p_reason is not None:
-                to_expire.append((rec, p_reason or "heartbeat_expired"))
-                break
-            cur = parent
-    if not to_expire:
-        return 0
-    to_expire.sort(key=lambda item: item[0].warrant.depth, reverse=True)
-    reclaimed_root = 0
-    for rec, reason in to_expire:
-        reclaimed_root += _close_record(
-            rec,
-            by_id,
-            state,
-            new_status=STATUS_EXPIRED,
-            reason=reason,
-            now=ts,
-        )
-    _store_records(state, recs)
-    return reclaimed_root
+    return _reclaim_inactive_warrants(
+        state, ts=ts, default_lease_sec=eff_lease, ancestor_fallback_reason="heartbeat_expired"
+    )
 
 
 def _ancestors_for(by_id: dict[str, SubWarrantRecord], rec: SubWarrantRecord) -> list[SubWarrantRecord]:

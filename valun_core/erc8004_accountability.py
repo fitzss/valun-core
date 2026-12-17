@@ -19,8 +19,7 @@ both Python and `enclave/valun_proof_viewer.html`.
 
 from __future__ import annotations
 
-import base64
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import hashlib
 import hmac
 import json
@@ -34,10 +33,12 @@ import zlib
 from . import nipopow_builder as _nb
 from . import surety_kernel as _surety
 from . import zk_credit_bureau as _zk
-from .cbor import CborError, blake2b256, domain_hash_jcs_sha256, jcs_encode, sha256
+from .cbor import blake2b256, domain_hash_jcs_sha256, jcs_encode, sha256
 from .p2p import P2PError, PeerCard
 from .pq_hybrid_envelope import COMPOSITE_PUBKEY_BYTES, split_composite_pubkey
 from .schnorr import CryptoError, KeyPair, schnorr_sign, schnorr_verify, validate_pubkey
+from .three_vendor_dkg import b64url_decode as _dkg_b64url_decode
+from .three_vendor_dkg import b64url_encode as _dkg_b64url_encode
 
 # ---------------------------------------------------------------------------
 # 1. Normative Schemas, Trust Identifiers, Byte Ceilings & Slot 3 Predicates
@@ -84,7 +85,6 @@ SLOT3_PREDICATE_HASHES: dict[str, str] = {
 }
 
 _SHA256_PKCS1_DER = bytes.fromhex("3031300d060960864801650304020105000420")
-_B64URL_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _HEX_RE = re.compile(r"^(?:[0-9a-fA-F]{2})+$")
 _EVM_ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 _HEX32_0X_RE = re.compile(r"^0x[0-9a-fA-F]{64}$")
@@ -111,17 +111,14 @@ def _fail(code: str, message: str) -> None:
 
 
 def _b64url_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+    return _dkg_b64url_encode(data).decode("ascii")
 
 
 def _b64url_decode_strict(token: str, *, err_code: str = "E_FRAGMENT_FORMAT") -> bytes:
-    if not isinstance(token, str) or not token or len(token) % 4 == 1 or not _B64URL_RE.fullmatch(token):
-        _fail(err_code, "Malformed or padded base64url string")
-    pad = "=" * ((4 - len(token) % 4) % 4)
-    raw = base64.urlsafe_b64decode(token + pad)
-    if _b64url_encode(raw) != token:
-        _fail(err_code, "Non-canonical base64url trailing bits")
-    return raw
+    try:
+        return _dkg_b64url_decode(token)
+    except ValueError as exc:
+        _fail(err_code, str(exc))
 
 
 def _parse_json_no_dup_keys(raw_bytes: bytes, *, err_code: str = "E_JSON_FORMAT") -> dict[str, Any]:

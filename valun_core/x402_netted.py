@@ -27,7 +27,7 @@ from __future__ import annotations
 import base64
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from fractions import Fraction
 import hashlib
 import hmac
@@ -120,7 +120,6 @@ L1_CHECKPOINT_CADENCE_SEC = 120
 EARLY_FLUSH_SURETY_UTILIZATION = 0.50
 _MAX_HEADER_BYTES = 65_536
 MAX_BODY_BYTES = 65_536
-_MAX_BODY_BYTES = MAX_BODY_BYTES
 _REDIRECT_STATUSES: frozenset[int] = frozenset({301, 302, 303, 307, 308})
 _VOUCHER_REQUIRED_KEYS: frozenset[str] = frozenset(
     {
@@ -164,25 +163,16 @@ class X402Error(ValueError):
 # ---------------------------------------------------------------------------
 
 
-def _len_frame(data: bytes) -> bytes:
-    return len(data).to_bytes(4, "big") + data
+_len_frame = _sk._len_frame
+_canonical_json_bytes = _ap2._canonical_json_bytes
 
 
-def _canonical_json_bytes(obj: Any) -> bytes:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
-
-
-def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for k, v in pairs:
-        if k in out:
-            raise X402Error(f"duplicate JSON key: {k!r}", error_reason="invalid_payment_signature")
-        out[k] = v
-    return out
-
-
-def _reject_constant(token: str) -> None:
-    raise X402Error(f"invalid JSON constant: {token!r}", error_reason="invalid_payment_signature")
+def _loads_x402_object(raw: bytes) -> dict[str, Any]:
+    """Decode strict UTF-8 JSON object, rejecting duplicate keys and NaN/Infinity."""
+    try:
+        return _ap2._loads_strict_object(raw)
+    except _ap2.AP2Error as exc:
+        raise X402Error(str(exc), error_reason="invalid_payment_signature") from exc
 
 
 def encode_x402_header(payload: Mapping[str, Any]) -> str:
@@ -207,19 +197,7 @@ def decode_x402_header(header_val: str) -> dict[str, Any]:
         raise X402Error(f"invalid base64 in x402 header: {exc}") from exc
     if len(decoded) > _MAX_HEADER_BYTES:
         raise X402Error("decoded x402 header exceeds 64 KiB")
-    try:
-        obj = json.loads(
-            decoded.decode("utf-8"),
-            object_pairs_hook=_unique_pairs,
-            parse_constant=_reject_constant,
-        )
-    except X402Error:
-        raise
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
-        raise X402Error(f"invalid JSON in x402 header: {exc}") from exc
-    if not isinstance(obj, dict):
-        raise X402Error("x402 header JSON must be an object")
-    return obj
+    return _loads_x402_object(decoded)
 
 
 def _parse_amount_str(val: Any, *, field_name: str = "amount") -> int:
@@ -1871,33 +1849,49 @@ class X402NettedServer:
                 return err_out
             return self._commit_prepared_locked(prep, url)
 
+    def _error_http_reply(
+        self,
+        error_reason: str,
+        error_message: str,
+        http_status: int,
+        *,
+        extra_fields: Mapping[str, Any] | None = None,
+    ) -> tuple[int, dict[str, str], bytes]:
+        out = self._make_error_response(error_reason, error_message, http_status=http_status)
+        body_obj = {**extra_fields, **out.response_payload} if extra_fields else out.response_payload
+        raw = _canonical_json_bytes(body_obj)
+        return http_status, {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: out.response_header}, raw
+
     def _handle_facilitator_endpoint(
         self, path: str, body: bytes
     ) -> tuple[int, dict[str, str], bytes]:
         try:
-            req = json.loads(
-                body.decode("utf-8"),
-                object_pairs_hook=_unique_pairs,
-                parse_constant=_reject_constant,
-            )
-            if not isinstance(req, dict):
-                raise X402Error("request body must be a JSON object")
+            req = _loads_x402_object(body)
         except Exception as exc:
-            out = self._make_error_response("invalid_payment_signature", str(exc), http_status=400)
-            raw = _canonical_json_bytes({"isValid": False, "invalidReason": out.error_reason, **out.response_payload})
-            return 400, {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: out.response_header}, raw
+            return self._error_http_reply(
+                "invalid_payment_signature",
+                str(exc),
+                400,
+                extra_fields={"isValid": False, "invalidReason": "invalid_payment_signature"},
+            )
 
         payment_input = req.get("paymentHeader") if "paymentHeader" in req else req.get("paymentPayload")
         if payment_input is None:
-            out = self._make_error_response("invalid_payment_signature", "missing paymentPayload or paymentHeader", http_status=400)
-            raw = _canonical_json_bytes({"isValid": False, "invalidReason": out.error_reason, **out.response_payload})
-            return 400, {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: out.response_header}, raw
+            return self._error_http_reply(
+                "invalid_payment_signature",
+                "missing paymentPayload or paymentHeader",
+                400,
+                extra_fields={"isValid": False, "invalidReason": "invalid_payment_signature"},
+            )
 
         reqs = req.get("paymentRequirements")
         if reqs is not None and not isinstance(reqs, Mapping):
-            out = self._make_error_response("invalid_payment_signature", "paymentRequirements must be an object", http_status=400)
-            raw = _canonical_json_bytes({"isValid": False, "invalidReason": out.error_reason, **out.response_payload})
-            return 400, {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: out.response_header}, raw
+            return self._error_http_reply(
+                "invalid_payment_signature",
+                "paymentRequirements must be an object",
+                400,
+                extra_fields={"isValid": False, "invalidReason": "invalid_payment_signature"},
+            )
 
         url = str(req.get("url") or (reqs.get("resource") if isinstance(reqs, Mapping) and isinstance(reqs.get("resource"), str) else "") or "")
         if not url and isinstance(payment_input, Mapping):
@@ -2116,46 +2110,25 @@ class X402NettedServer:
                 self.close_connection = True
 
             def _dispatch(self, method: str) -> None:
-                te_vals = self.headers.get_all("Transfer-Encoding") or []
-                if te_vals:
-                    err = parent._make_error_response("invalid_request", "Transfer-Encoding is not supported", http_status=400)
-                    self._send_reply(
-                        400,
-                        {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: err.response_header},
-                        _canonical_json_bytes(err.response_payload),
-                    )
+                if self.headers.get_all("Transfer-Encoding"):
+                    self._send_reply(*parent._error_http_reply("invalid_request", "Transfer-Encoding is not supported", 400))
                     return
                 cl_vals = self.headers.get_all("Content-Length") or []
                 if len(cl_vals) > 1:
-                    err = parent._make_error_response("invalid_request", "duplicate Content-Length header", http_status=400)
-                    self._send_reply(
-                        400,
-                        {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: err.response_header},
-                        _canonical_json_bytes(err.response_payload),
-                    )
+                    self._send_reply(*parent._error_http_reply("invalid_request", "duplicate Content-Length header", 400))
                     return
                 cl = 0
                 if cl_vals:
                     cl_s = cl_vals[0].strip()
                     if not cl_s.isascii() or not cl_s.isdigit():
-                        err = parent._make_error_response("invalid_request", "invalid Content-Length header", http_status=400)
-                        self._send_reply(
-                            400,
-                            {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: err.response_header},
-                            _canonical_json_bytes(err.response_payload),
-                        )
+                        self._send_reply(*parent._error_http_reply("invalid_request", "invalid Content-Length header", 400))
                         return
                     cl = int(cl_s, 10)
                     if cl > parent.max_body_bytes:
-                        err = parent._make_error_response(
-                            "payload_too_large",
-                            f"request body {cl} exceeds limit {parent.max_body_bytes}",
-                            http_status=413,
-                        )
                         self._send_reply(
-                            413,
-                            {"Content-Type": "application/json", HEADER_PAYMENT_RESPONSE: err.response_header},
-                            _canonical_json_bytes(err.response_payload),
+                            *parent._error_http_reply(
+                                "payload_too_large", f"request body {cl} exceeds limit {parent.max_body_bytes}", 413
+                            )
                         )
                         return
                 body = self.rfile.read(cl) if cl > 0 else b""
@@ -2232,16 +2205,14 @@ class X402NettedServer:
                 413: "Payload Too Large",
                 500: "Internal Server Error",
             }
-            if environ.get("HTTP_TRANSFER_ENCODING"):
-                err = parent._make_error_response("invalid_request", "Transfer-Encoding is not supported", http_status=400)
-                ebody = _canonical_json_bytes(err.response_payload)
-                ehdrs = {
-                    "Content-Type": "application/json",
-                    HEADER_PAYMENT_RESPONSE: err.response_header,
-                    "Content-Length": str(len(ebody)),
-                }
-                start_response(f"400 {reason_map[400]}", list(ehdrs.items()))
+            def _wsgi_error(error_reason: str, error_message: str, http_status: int) -> Iterable[bytes]:
+                st, ehdrs, ebody = parent._error_http_reply(error_reason, error_message, http_status)
+                ehdrs["Content-Length"] = str(len(ebody))
+                start_response(f"{st} {reason_map[st]}", list(ehdrs.items()))
                 return [ebody]
+
+            if environ.get("HTTP_TRANSFER_ENCODING"):
+                return _wsgi_error("invalid_request", "Transfer-Encoding is not supported", 400)
 
             headers: dict[str, str] = {}
             for k, v in environ.items():
@@ -2255,30 +2226,10 @@ class X402NettedServer:
             if cl_raw not in (None, ""):
                 cl_s = str(cl_raw).strip()
                 if not cl_s.isascii() or not cl_s.isdigit():
-                    err = parent._make_error_response("invalid_request", "invalid Content-Length header", http_status=400)
-                    ebody = _canonical_json_bytes(err.response_payload)
-                    ehdrs = {
-                        "Content-Type": "application/json",
-                        HEADER_PAYMENT_RESPONSE: err.response_header,
-                        "Content-Length": str(len(ebody)),
-                    }
-                    start_response(f"400 {reason_map[400]}", list(ehdrs.items()))
-                    return [ebody]
+                    return _wsgi_error("invalid_request", "invalid Content-Length header", 400)
                 cl = int(cl_s, 10)
                 if cl > parent.max_body_bytes:
-                    err = parent._make_error_response(
-                        "payload_too_large",
-                        f"request body {cl} exceeds limit {parent.max_body_bytes}",
-                        http_status=413,
-                    )
-                    ebody = _canonical_json_bytes(err.response_payload)
-                    ehdrs = {
-                        "Content-Type": "application/json",
-                        HEADER_PAYMENT_RESPONSE: err.response_header,
-                        "Content-Length": str(len(ebody)),
-                    }
-                    start_response(f"413 {reason_map[413]}", list(ehdrs.items()))
-                    return [ebody]
+                    return _wsgi_error("payload_too_large", f"request body {cl} exceeds limit {parent.max_body_bytes}", 413)
             wsgi_in = environ.get("wsgi.input")
             body = wsgi_in.read(cl) if (wsgi_in is not None and cl > 0) else b""
 

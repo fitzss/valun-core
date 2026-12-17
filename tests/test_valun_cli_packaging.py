@@ -334,6 +334,7 @@ def test_pyproject_declares_all_required_package_data() -> None:
         "verify_attestation_browser.js",
         "nipopow_verifier.mjs",
         "valun_proof_viewer.html",
+        "valun_owner_cockpit.html",
         "RELEASE_MEASUREMENTS.json",
         "requirements-enclave.lock",
         "Dockerfile.enclave",
@@ -351,9 +352,14 @@ def test_pyproject_declares_all_required_package_data() -> None:
 
     staged = set(vr.list_staged_source_files(REPO_ROOT))
     assert "enclave/valun_proof_viewer.html" in staged
+    assert "enclave/valun_owner_cockpit.html" in staged
     assert "enclave/nipopow_verifier.mjs" in staged
     assert "enclave/verify_attestation_browser.js" in staged
     assert "valun_core/swarm_demo.py" in staged
+    assert "valun_core/cockpit_bridge.py" in staged
+    assert not (REPO_ROOT / "valun_core" / "package_data" / "valun_owner_cockpit.html").exists()
+    gate_src = (REPO_ROOT / "scripts" / "valun_gate.py").read_text(encoding="utf-8")
+    assert '"tests/test_owner_cockpit.mjs"' in gate_src
 
 
 def test_m05_swarm_demo_packaged_in_wheel_and_invocable(tmp_path: pathlib.Path) -> None:
@@ -399,7 +405,10 @@ def test_m05_swarm_demo_packaged_in_wheel_and_invocable(tmp_path: pathlib.Path) 
     with zipfile.ZipFile(wheels[0]) as zf:
         names = set(zf.namelist())
         assert "valun_core/swarm_demo.py" in names
+        assert "valun_core/cockpit_bridge.py" in names
         assert "enclave/valun_proof_viewer.html" in names
+        assert "enclave/valun_owner_cockpit.html" in names
+        assert "valun_core/package_data/valun_owner_cockpit.html" not in names
         assert not any(n.startswith("examples/") for n in names)
         assert not any(n.startswith("contracts/") for n in names)
         zf.extractall(extract_dir)
@@ -410,8 +419,10 @@ def test_m05_swarm_demo_packaged_in_wheel_and_invocable(tmp_path: pathlib.Path) 
         [
             "import pathlib, sys",
             f"sys.path.insert(0, {str(extract_dir)!r})",
-            "from valun_core import swarm_demo, valun_cli",
+            "from valun_core import cockpit_bridge, swarm_demo, valun_cli",
             "assert 'site' in str(pathlib.Path(swarm_demo.__file__).resolve())",
+            "cockpit_html = cockpit_bridge.resolve_cockpit_html_path()",
+            "assert cockpit_html.is_file() and 'site' in str(cockpit_html.resolve())",
             "w = pathlib.Path.cwd() / 'w'",
             "w.mkdir()",
             "drv = swarm_demo._resolve_scala_driver(w)",
@@ -585,3 +596,66 @@ def test_m08_valun_gate_rejects_restricted_pytest_runs(monkeypatch) -> None:
     monkeypatch.setattr(runner, "run_cmd", lambda *a, **kw: (0, "920 passed in 10.00s\n", "", 10.0))
     r6 = gate.check_pytest_full(runner, crypto_python=None, extra_args=[])
     assert r6.ok is True and r6.details["passed"] == 920
+
+
+def test_owner_cockpit_cli_proxy_start_and_fail_closed(tmp_path: pathlib.Path) -> None:
+    """valun proxy start --cockpit serves Owner Cockpit alongside proxy and rejects non-loopback / stdio."""
+    import secrets
+    import urllib.request
+    from valun_core import passport as P
+    from valun_core.pq_hybrid_envelope import generate_hybrid_keypair
+    from valun_core.schnorr import KeyPair
+
+    owner_kp = KeyPair.from_seed(b"cli-cockpit-owner")
+    seal_seed = secrets.token_bytes(96)
+    seal_kp = generate_hybrid_keypair(seed96=seal_seed)
+    seal_path = tmp_path / "seal.key"
+    seal_path.write_text(seal_seed.hex() + "\n", encoding="ascii")
+    pp = P.create_passport(owner_kp, unit="SATS")
+    pp_path = tmp_path / "agent.valun"
+    P.export_passport_file(pp, pp_path, seal_kp)
+    db_path = tmp_path / "state.sqlite"
+
+    base_args = [
+        sys.executable, "-m", "valun_core.valun_cli", "proxy", "start",
+        "--passport", str(pp_path), "--seal-key", str(seal_path), "--state-db", str(db_path),
+    ]
+    # 1. --cockpit with --transport stdio must fail closed
+    stdio_res = subprocess.run([*base_args, "--transport", "stdio", "--cockpit"], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=20)
+    assert stdio_res.returncode == 2 and "--cockpit requires --transport http" in stdio_res.stderr
+
+    # 2. --cockpit-host 0.0.0.0 must fail closed with E_NON_LOOPBACK_HOST
+    bad_host = subprocess.run([*base_args, "--cockpit", "--cockpit-host", "0.0.0.0", "--cockpit-port", "0"], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=20)
+    assert bad_host.returncode == 2 and "E_NON_LOOPBACK_HOST" in bad_host.stderr
+
+    # 3. Live `valun proxy start --cockpit --cockpit-port 0` serves HTML, /health, and /cockpit/snapshot
+    proc = subprocess.Popen(
+        [*base_args, "--port", "0", "--cockpit", "--cockpit-port", "0", "--duration-sec", "15"],
+        cwd=str(REPO_ROOT),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    try:
+        assert proc.stdout is not None
+        ready_line = proc.stdout.readline().strip()
+        assert ready_line, proc.stderr.read() if proc.stderr else "empty stdout"
+        ready = json.loads(ready_line)
+        assert ready["ready"] is True and ready["cockpit_url"].startswith("http://127.0.0.1:")
+        with urllib.request.urlopen(ready["cockpit_url"] + "/", timeout=5) as resp:
+            assert resp.status == 200
+            assert "default-src 'none'" in (resp.headers.get("Content-Security-Policy") or "")
+            assert b"VALUN" in resp.read()
+        with urllib.request.urlopen(ready["cockpit_url"] + "/health", timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["ok"] is True
+        with urllib.request.urlopen(ready["cockpit_url"] + "/cockpit/snapshot", timeout=5) as resp:
+            snap = json.loads(resp.read().decode("utf-8"))
+            assert snap["ok"] is True and snap["proxy_live"] is True and snap["passport_id"] == pp.passport_id
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
