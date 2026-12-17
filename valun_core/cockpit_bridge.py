@@ -31,6 +31,7 @@ import os
 from pathlib import Path
 import queue
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -57,7 +58,14 @@ COCKPIT_CSP = (
     "default-src 'none'; "
     "script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; "
-    "connect-src http://127.0.0.1:* http://localhost:*;"
+    "connect-src http://127.0.0.1:* http://localhost:* http://[::1]:*;"
+)
+VIEWER_CSP = (
+    "default-src 'none'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; "
+    "img-src data:; "
+    "connect-src 'none';"
 )
 
 _FORWARDED_REQUEST_HEADERS: tuple[str, ...] = (
@@ -84,6 +92,16 @@ class CockpitBridgeError(ValueError):
 is_loopback_host = _is_loopback_host
 validate_host_header = _validate_host_header
 validate_origin_header = _validate_origin_header
+
+
+def format_loopback_http_url(host: str, port: int) -> str:
+    """Format an `http://` loopback URL, preserving RFC 3986 brackets around IPv6 hosts."""
+    clean = str(host).strip()
+    if clean.startswith("[") and clean.endswith("]"):
+        clean = clean[1:-1]
+    if ":" in clean:
+        return f"http://[{clean}]:{int(port)}"
+    return f"http://{clean}:{int(port)}"
 
 
 def parse_loopback_proxy_url(proxy_url: str) -> tuple[str, int]:
@@ -340,7 +358,7 @@ class SpawnedValunProxy:
             self.port = int(info["port"])
             if not self.host or not (1 <= self.port <= 65535):
                 raise RuntimeError("malformed valun-proxy host/port in readiness payload")
-            self.base_url = f"http://{self.host}:{self.port}"
+            self.base_url = format_loopback_http_url(self.host, self.port)
             self.passport_id = str(info["passport_id"])
             self.root_agent_pubkey = str(info["root_agent_pubkey"])
         except BaseException:
@@ -361,15 +379,28 @@ class SpawnedValunProxy:
                     proc.wait(timeout=8.0)
                 except Exception:
                     if os.name == "nt":
-                        subprocess.run(
-                            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            check=False,
-                        )
+                        try:
+                            subprocess.run(
+                                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                check=False,
+                                timeout=5.0,
+                            )
+                        except (OSError, subprocess.SubprocessError):
+                            try:
+                                proc.kill()
+                            except Exception:
+                                pass
                     else:
-                        proc.kill()
-                    proc.wait(timeout=5.0)
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
+                    try:
+                        proc.wait(timeout=5.0)
+                    except Exception:
+                        pass
         finally:
             for stream in (proc.stdout, proc.stderr):
                 if stream is not None:
@@ -409,6 +440,10 @@ class CockpitBridgeServer(ThreadingHTTPServer):
                 f"cockpit_bridge refuses non-loopback bind host {host!r}",
                 error_code="E_NON_LOOPBACK_HOST",
             )
+        bind_host = host.strip()
+        if bind_host.startswith("[") and bind_host.endswith("]"):
+            bind_host = bind_host[1:-1]
+        self.address_family = socket.AF_INET6 if ":" in bind_host else socket.AF_INET
         self._asset_stack = ExitStack()
         try:
             resolved_html = resolve_enclave_asset_path(
@@ -416,15 +451,41 @@ class CockpitBridgeServer(ThreadingHTTPServer):
             )
             assert resolved_html is not None
             self.html_path = resolved_html
-            self.viewer_html_path = Path(viewer_html_path).resolve() if viewer_html_path else None
+            if viewer_html_path is not None:
+                self.viewer_html_path = resolve_enclave_asset_path(
+                    "valun_proof_viewer.html", viewer_html_path, required=True, stack=self._asset_stack
+                )
+            else:
+                self.viewer_html_path = resolve_enclave_asset_path(
+                    "valun_proof_viewer.html", None, required=False, stack=self._asset_stack
+                )
+            viewer_dir = self.viewer_html_path.parent if self.viewer_html_path is not None else None
+            sib_nipopow = (viewer_dir / "nipopow_verifier.mjs") if viewer_dir is not None else None
+            self.nipopow_mjs_path = (
+                sib_nipopow
+                if (sib_nipopow is not None and sib_nipopow.is_file())
+                else resolve_enclave_asset_path(
+                    "nipopow_verifier.mjs", None, required=False, stack=self._asset_stack
+                )
+            )
+            sib_attest = (viewer_dir / "verify_attestation_browser.js") if viewer_dir is not None else None
+            self.verify_attestation_js_path = (
+                sib_attest
+                if (sib_attest is not None and sib_attest.is_file())
+                else resolve_enclave_asset_path(
+                    "verify_attestation_browser.js", None, required=False, stack=self._asset_stack
+                )
+            )
             self.upstream: tuple[str, int] | None = parse_loopback_proxy_url(proxy_url) if proxy_url else None
-            self.proxy_url = f"http://{self.upstream[0]}:{self.upstream[1]}" if self.upstream else None
+            self.proxy_url = (
+                format_loopback_http_url(self.upstream[0], self.upstream[1]) if self.upstream else None
+            )
             self.state_db_path = Path(state_db_path).resolve() if state_db_path else None
             self.swarm_telemetry = dict(swarm_telemetry) if isinstance(swarm_telemetry, dict) else None
             self.allowed_origins = frozenset(str(o).strip() for o in (allowed_origins or ()) if str(o).strip())
             self._thread: threading.Thread | None = None
 
-            super().__init__((host, port), _make_bridge_handler(self))
+            super().__init__((bind_host, port), _make_bridge_handler(self))
         except BaseException:
             self._asset_stack.close()
             raise
@@ -439,7 +500,7 @@ class CockpitBridgeServer(ThreadingHTTPServer):
 
     @property
     def url(self) -> str:
-        return f"http://{self.host}:{self.port}"
+        return format_loopback_http_url(self.host, self.port)
 
     def start_background(self) -> None:
         if self._thread is not None:
@@ -449,11 +510,13 @@ class CockpitBridgeServer(ThreadingHTTPServer):
 
     def stop(self) -> None:
         try:
-            self.shutdown()
-            self.server_close()
-            if self._thread is not None:
-                self._thread.join(timeout=5.0)
+            thread = self._thread
+            if thread is not None:
+                if thread.is_alive():
+                    self.shutdown()
+                thread.join(timeout=5.0)
                 self._thread = None
+            self.server_close()
         finally:
             self._asset_stack.close()
 
@@ -657,15 +720,35 @@ def _make_bridge_handler(server_ref: CockpitBridgeServer) -> type[BaseHTTPReques
 
             if clean_path in ("/valun_proof_viewer.html", "/enclave/valun_proof_viewer.html"):
                 if server_ref.viewer_html_path and server_ref.viewer_html_path.is_file():
-                    viewer_csp = (
-                        "default-src 'none'; script-src 'self' 'unsafe-inline'; "
-                        "style-src 'unsafe-inline'; img-src data:; connect-src 'none';"
-                    )
                     self._send_bytes(
                         200,
                         server_ref.viewer_html_path.read_bytes(),
                         content_type="text/html; charset=utf-8",
-                        csp=viewer_csp,
+                        csp=VIEWER_CSP,
+                    )
+                    return
+                self._send_json(404, {"ok": False, "error_code": "E_VIEWER_NOT_MOUNTED"})
+                return
+
+            if clean_path in ("/nipopow_verifier.mjs", "/enclave/nipopow_verifier.mjs"):
+                if server_ref.nipopow_mjs_path and server_ref.nipopow_mjs_path.is_file():
+                    self._send_bytes(
+                        200,
+                        server_ref.nipopow_mjs_path.read_bytes(),
+                        content_type="text/javascript; charset=utf-8",
+                        csp=VIEWER_CSP,
+                    )
+                    return
+                self._send_json(404, {"ok": False, "error_code": "E_VIEWER_NOT_MOUNTED"})
+                return
+
+            if clean_path in ("/verify_attestation_browser.js", "/enclave/verify_attestation_browser.js"):
+                if server_ref.verify_attestation_js_path and server_ref.verify_attestation_js_path.is_file():
+                    self._send_bytes(
+                        200,
+                        server_ref.verify_attestation_js_path.read_bytes(),
+                        content_type="text/javascript; charset=utf-8",
+                        csp=VIEWER_CSP,
                     )
                     return
                 self._send_json(404, {"ok": False, "error_code": "E_VIEWER_NOT_MOUNTED"})
@@ -726,7 +809,18 @@ def _make_bridge_handler(server_ref: CockpitBridgeServer) -> type[BaseHTTPReques
             if not self._check_origin_and_host():
                 return
             clean_path = urlsplit(self.path).path
-            if clean_path in ("/", "/health", "/cockpit/snapshot"):
+            if clean_path in (
+                "/",
+                "/valun_owner_cockpit.html",
+                "/valun_proof_viewer.html",
+                "/enclave/valun_proof_viewer.html",
+                "/nipopow_verifier.mjs",
+                "/enclave/nipopow_verifier.mjs",
+                "/verify_attestation_browser.js",
+                "/enclave/verify_attestation_browser.js",
+                "/health",
+                "/cockpit/snapshot",
+            ):
                 self._send_json(405, {"ok": False, "error_code": "E_METHOD_NOT_ALLOWED"}, extra_headers={"Allow": "GET"})
                 return
             if clean_path in _POST_PROXY_PATHS:
@@ -806,53 +900,56 @@ def main(argv: list[str] | None = None) -> int:
     if args.passport and args.proxy_url:
         parser.error("specify either --proxy-url or --passport (not both)")
 
-    swarm_data = load_swarm_telemetry_json(args.swarm_json) if args.swarm_json else None
     spawned_proxy: SpawnedValunProxy | None = None
+    bridge: CockpitBridgeServer | None = None
 
     try:
-        effective_proxy_url = args.proxy_url
-        if args.passport:
-            spawned_proxy = SpawnedValunProxy(
-                passport_path=args.passport,
-                seal_key_path=args.seal_key,
-                state_db_path=args.state_db,
-                repo_root=args.repo_root,
-                admin_token_file=args.admin_token_file,
-                save_on_exit=args.save_on_exit,
-            )
-            effective_proxy_url = spawned_proxy.base_url
-
-        bridge = CockpitBridgeServer(
-            host=args.host,
-            port=args.port,
-            html_path=args.html,
-            viewer_html_path=args.viewer_html,
-            proxy_url=effective_proxy_url,
-            state_db_path=args.state_db,
-            swarm_telemetry=swarm_data,
-        )
-    except CockpitBridgeError as exc:
-        sys.stderr.write(json.dumps({"ok": False, "error_code": exc.error_code, "message": str(exc)}) + "\n")
-        sys.stderr.flush()
-        if spawned_proxy is not None:
-            spawned_proxy.stop()
-        return 2
-
-    stop_event = threading.Event()
-
-    def _handle_sig(_signum: int, _frame: Any) -> None:
-        stop_event.set()
-
-    sigs = [signal.SIGINT, signal.SIGTERM]
-    if hasattr(signal, "SIGBREAK"):
-        sigs.append(signal.SIGBREAK)
-    for sig in sigs:
         try:
-            signal.signal(sig, _handle_sig)
-        except (ValueError, OSError):
-            pass
+            swarm_data = load_swarm_telemetry_json(args.swarm_json) if args.swarm_json else None
+            effective_proxy_url = args.proxy_url
+            if args.passport:
+                spawned_proxy = SpawnedValunProxy(
+                    passport_path=args.passport,
+                    seal_key_path=args.seal_key,
+                    state_db_path=args.state_db,
+                    repo_root=args.repo_root,
+                    admin_token_file=args.admin_token_file,
+                    save_on_exit=args.save_on_exit,
+                )
+                effective_proxy_url = spawned_proxy.base_url
 
-    try:
+            bridge = CockpitBridgeServer(
+                host=args.host,
+                port=args.port,
+                html_path=args.html,
+                viewer_html_path=args.viewer_html,
+                proxy_url=effective_proxy_url,
+                state_db_path=args.state_db,
+                swarm_telemetry=swarm_data,
+            )
+        except CockpitBridgeError as exc:
+            sys.stderr.write(json.dumps({"ok": False, "error_code": exc.error_code, "message": str(exc)}) + "\n")
+            sys.stderr.flush()
+            return 2
+        except OSError as exc:
+            sys.stderr.write(json.dumps({"ok": False, "error_code": "E_BIND_FAILED", "message": str(exc)}) + "\n")
+            sys.stderr.flush()
+            return 2
+
+        stop_event = threading.Event()
+
+        def _handle_sig(_signum: int, _frame: Any) -> None:
+            stop_event.set()
+
+        sigs = [signal.SIGINT, signal.SIGTERM]
+        if hasattr(signal, "SIGBREAK"):
+            sigs.append(signal.SIGBREAK)
+        for sig in sigs:
+            try:
+                signal.signal(sig, _handle_sig)
+            except (ValueError, OSError):
+                pass
+
         bridge.start_background()
         ready = {
             "ready": True,
@@ -877,7 +974,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     finally:
         try:
-            bridge.stop()
+            if bridge is not None:
+                bridge.stop()
         finally:
             if spawned_proxy is not None:
                 spawned_proxy.stop()

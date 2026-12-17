@@ -220,20 +220,24 @@ def _resolve_enclave_assets() -> Iterator[tuple[Path, Path, Path]]:
     """Resolve packaged `enclave/` viewer & verifier assets without assuming a git checkout."""
     names = ("valun_proof_viewer.html", "nipopow_verifier.mjs", "verify_attestation_browser.js")
     with ExitStack() as stack:
+        chosen: tuple[Path, Path, Path] | None = None
         try:
             enclave_root = importlib_resources.files("enclave")
-            resolved = tuple(stack.enter_context(importlib_resources.as_file(enclave_root.joinpath(n))) for n in names)
-            if all(p.is_file() for p in resolved):
-                yield resolved[0], resolved[1], resolved[2]
-                return
+            resolved = tuple(
+                stack.enter_context(importlib_resources.as_file(enclave_root.joinpath(n))) for n in names
+            )
+            if len(resolved) == 3 and all(p.is_file() for p in resolved):
+                chosen = (resolved[0], resolved[1], resolved[2])
         except Exception:
-            pass
-        fallback_dir = PACKAGE_PARENT / "enclave"
-        fallback = tuple(fallback_dir / n for n in names)
-        missing = [str(p) for p in fallback if not p.is_file()]
-        if missing:
-            raise RuntimeError(f"packaged enclave viewer assets missing: {missing}")
-        yield fallback[0], fallback[1], fallback[2]
+            chosen = None
+        if chosen is None:
+            fallback_dir = PACKAGE_PARENT / "enclave"
+            fallback = tuple(fallback_dir / n for n in names)
+            missing = [str(p) for p in fallback if not p.is_file()]
+            if missing:
+                raise RuntimeError(f"packaged enclave viewer assets missing: {missing}")
+            chosen = (fallback[0], fallback[1], fallback[2])
+        yield chosen
 
 
 def extract_http_delivery_proof(
@@ -430,12 +434,19 @@ class _SpawnedProxy:
                     except Exception:
                         pass
                     if os.name == "nt" and getattr(proc, "pid", None) is not None and isinstance(proc, subprocess.Popen):
-                        subprocess.run(
-                            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            check=False,
-                        )
+                        try:
+                            subprocess.run(
+                                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                check=False,
+                                timeout=5.0,
+                            )
+                        except (OSError, subprocess.SubprocessError):
+                            try:
+                                proc.kill()
+                            except Exception:
+                                pass
                     else:
                         try:
                             proc.kill()
@@ -1130,13 +1141,16 @@ def run_swarm_demo(*, ergo_jar: Path | None = None, quiet: bool = False) -> dict
             },
             "erc8004": {
                 "mode": "offline_fixture",
+                "caip10_subject": node_res["caip10_subject"],
                 "evidence_hash": art.evidence_hash,
+                "proof_url": art.zero_rpc_proof_url,
                 "proof_url_prefix": art.zero_rpc_proof_url[:64] + "...",
                 "proof_url_len": len(art.zero_rpc_proof_url),
                 "node_verified": node_res["ok"],
                 "zero_rpc": node_res["zero_rpc"],
                 "validation_score": node_res["validation_score"],
                 "verify_elapsed_ms": node_res["elapsed_ms"],
+                "operator_policy": built["js_policy"],
             },
         }
 

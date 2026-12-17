@@ -377,7 +377,7 @@ test("S1. Static Security Audit: zero external URLs/CDNs, strict loopback CSP, z
 
   // 1. Exact strict loopback-only CSP
   const expectedCsp =
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http://127.0.0.1:* http://localhost:*;";
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http://127.0.0.1:* http://localhost:* http://[::1]:*;";
   assert.ok(html.includes(expectedCsp), "Exact loopback-only Content-Security-Policy meta tag missing");
 
   // 2. Zero external script/link/font/CDN references and zero non-loopback URLs
@@ -390,7 +390,7 @@ test("S1. Static Security Audit: zero external URLs/CDNs, strict loopback CSP, z
   assert.ok(urlMatches.length >= 2, "Expected loopback http://127.0.0.1 / http://localhost references");
   for (const u of urlMatches) {
     assert.ok(
-      /^http:\/\/(127\.0\.0\.1|localhost)(:\*|:8787)?$/i.test(u),
+      /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\*|:8787)?$/i.test(u),
       `Non-loopback URL detected in valun_owner_cockpit.html: ${u}`,
     );
   }
@@ -1331,4 +1331,236 @@ print(json.dumps({"policy_seq": pp.policy.policy_seq, "kill_switch": pp.policy.k
   const snapAfter = await client.fetchBridgeSnapshot();
   assert.equal(snapAfter.policy.kill_switch, true);
   assert.equal(snapAfter.state.warrants.every((w) => Number(w.heartbeat_lease_sec) > 0), true);
+});
+
+// ===========================================================================
+// 7. V120-FINAL-04 / M5 / M6 / M7 / L2: END-TO-END BRIDGE PROOF VIEWER & REPLAY ISOLATION
+// ===========================================================================
+
+test("S7. V120-FINAL-04 / M5 / M6 / M7 / L2: bridge serves Proof Viewer ES modules HTTP 200, verifies full swarm_demo #proof=v1z. URL end-to-end, rejects truncated/zlib fragments, and isolates Replay from Live state", async (t) => {
+  const C = await COCKPIT_MOD_PROMISE;
+
+  // 1. M5: Replay telemetry on /cockpit/snapshot MUST NOT overwrite authoritative live proxy balances
+  const liveClient = new C.ValunCockpitClient({
+    proxyUrl: "http://127.0.0.1:8787",
+    fetchImpl: async (reqUrl) => {
+      if (String(reqUrl).endsWith("/health")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (k) => (String(k).toLowerCase() === "x-valun-cockpit-bridge" ? "1" : null) },
+          json: async () => ({
+            ok: true,
+            passport_id: "live-passport-id-001",
+            root_agent_pubkey: "02" + "11".repeat(32),
+            status: "active",
+            policy_seq: 3,
+            state_seq: 7,
+            unit: "SATS",
+            total_spent: 200,
+            reserved: 0,
+            remaining: 800,
+          }),
+        };
+      }
+      if (String(reqUrl).endsWith("/cockpit/snapshot")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({
+            ok: true,
+            proxy_live: true,
+            swarm_telemetry: {
+              ok: true,
+              passport: {
+                passport_id: "replay-passport-override-attempt",
+                root_cap_sats: 5000,
+                total_spent_sats: 0,
+                remaining_sats: 5000,
+                state_seq: 1,
+              },
+              netting: { gross_sats: 9500, cancelled_sats: 9000, residual_sats: 500, compression_pct: 94.74 },
+            },
+          }),
+        };
+      }
+      throw new Error(`Unexpected URL: ${reqUrl}`);
+    },
+  });
+
+  await liveClient.fetchHealth();
+  assert.equal(liveClient.state.mode, "live");
+  assert.equal(liveClient.state.passportId, "live-passport-id-001");
+  assert.equal(liveClient.state.totalSpent, 200);
+  assert.equal(liveClient.state.remaining, 800);
+  assert.equal(liveClient.state.stateSeq, 7);
+  assert.ok(liveClient.state.replaySnapshot, "Expected isolated replaySnapshot on live state");
+  assert.equal(liveClient.state.replaySnapshot.mode, "replay");
+  assert.equal(liveClient.state.replaySnapshot.remaining, 5000);
+
+  // Explicit user switch into Replay Mode must set mode="replay" (never claiming "live") and snapshot prior live accounting
+  C.ingestSwarmTelemetry(C.buildBuiltinSwarmDemoFixture(1800000200), liveClient.state, 1800000200);
+  assert.equal(liveClient.state.mode, "replay");
+  assert.equal(liveClient.state.liveSnapshot.totalSpent, 200);
+  assert.equal(liveClient.state.liveSnapshot.remaining, 800);
+  assert.equal(liveClient.state.liveSnapshot.stateSeq, 7);
+
+  // 2. M7: Malformed, truncated, and zlib-wrapped #proof= fragments fail closed
+  const truncatedPrefix = "enclave/valun_proof_viewer.html#proof=v1z.7Z3rcxTHksX_FQefjd1d1VXd7W8g...";
+  assert.equal(C.sanitizeProofViewerUrl(truncatedPrefix), null);
+  assert.equal(C.sanitizeProofViewerUrl("valun_proof_viewer.html#proof=v1z.abcde"), null); // len % 4 === 1
+  const truncDoc = new MiniDocument();
+  const truncState = C.ingestSwarmTelemetry(
+    { ok: true, erc8004: { proof_url_prefix: truncatedPrefix, validation_score: 100, node_verified: true } },
+    C.createCockpitState(),
+    1800000210,
+  );
+  assert.equal(truncState.erc8004.isTruncatedPrefix, true);
+  assert.equal(truncState.erc8004.safeProofUrl, null);
+  C.renderCockpitDom(truncDoc, truncState);
+  assert.equal(truncDoc.getElementById("btn-copy-proof-url").disabled, true);
+  assert.equal(truncDoc.getElementById("btn-open-proof-viewer").disabled, true);
+
+  // Old zlib-wrapped (0x78 0x9c) fragment and corrupt raw-DEFLATE fragment are rejected by verifyCockpitProofUrl
+  await assert.rejects(
+    () => C.verifyCockpitProofUrl("valun_proof_viewer.html#proof=v1z.eJyrVkrLzClJLSpWsoqOrQUAJusFaw"),
+    (err) => err.code === "E_FRAGMENT_FORMAT",
+  );
+  await assert.rejects(
+    () => C.verifyCockpitProofUrl("valun_proof_viewer.html#proof=v1z.____"),
+    (err) => err.code === "E_FRAGMENT_FORMAT",
+  );
+
+  // Built-in demo fixture embeds a real raw-DEFLATE valun-erc8004-proof-bundle/1 URL
+  const builtinFx = C.buildBuiltinSwarmDemoFixture(1800000220);
+  const builtinChecked = await C.verifyCockpitProofUrl(builtinFx.erc8004.proof_url);
+  assert.equal(builtinChecked.bundle.proofCore.schema, "valun-erc8004-proof-bundle/1");
+
+  // 3. M6 / V120-FINAL-04 / L2: Spawn cockpit_bridge.py, fetch /valun_proof_viewer.html,
+  //    /nipopow_verifier.mjs, and /verify_attestation_browser.js with HTTP 200, and execute
+  //    full untruncated swarm_demo #proof=v1z. verification end-to-end!
+  const swarmE8Json = runReadonlyPython(`
+import json
+from valun_core import erc8004_accountability as E8
+
+built = E8.build_offline_erc8004_demo_bundle(
+    agent_id=101,
+    agent_name="valun-swarm-coder",
+    agent_description="Valun v1.2.0 swarm demo offline ERC-8004 accountability bundle.",
+)
+art = built["artifacts"]
+print(json.dumps({
+    "proof_url": art.zero_rpc_proof_url,
+    "proof_url_prefix": art.zero_rpc_proof_url[:64] + "...",
+    "evidence_hash": art.evidence_hash,
+    "operator_policy": built["js_policy"],
+    "registration": art.registration_json,
+    "validation_response": art.validation_response,
+}))
+`);
+  const swarmE8 = JSON.parse(swarmE8Json);
+  assert.ok(!swarmE8.proof_url.endsWith("..."));
+  assert.ok(swarmE8.proof_url.includes("#proof=v1z."));
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "valun-cockpit-viewer-e2e-"));
+  let bridgeProc = null;
+  t.after(async () => {
+    if (bridgeProc) await bridgeProc.stop();
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {}
+  });
+
+  bridgeProc = await spawnReadyJsonProcess(
+    PYTHON_BIN,
+    bridgeCliArgs(["--host", "127.0.0.1", "--port", "0"]),
+  );
+  const bPort = bridgeProc.readyInfo.port;
+
+  const [viewerRes, nipopowRes, attestRes, encViewerRes, encNipopowRes, encAttestRes] = await Promise.all([
+    rawHttpRequest({ port: bPort, reqPath: "/valun_proof_viewer.html" }),
+    rawHttpRequest({ port: bPort, reqPath: "/nipopow_verifier.mjs" }),
+    rawHttpRequest({ port: bPort, reqPath: "/verify_attestation_browser.js" }),
+    rawHttpRequest({ port: bPort, reqPath: "/enclave/valun_proof_viewer.html" }),
+    rawHttpRequest({ port: bPort, reqPath: "/enclave/nipopow_verifier.mjs" }),
+    rawHttpRequest({ port: bPort, reqPath: "/enclave/verify_attestation_browser.js" }),
+  ]);
+
+  assert.equal(viewerRes.status, 200);
+  assert.ok(String(viewerRes.headers["content-type"]).includes("text/html"));
+  assert.equal(nipopowRes.status, 200);
+  assert.ok(String(nipopowRes.headers["content-type"]).includes("text/javascript"));
+  assert.equal(attestRes.status, 200);
+  assert.ok(String(attestRes.headers["content-type"]).includes("text/javascript"));
+  assert.equal(encViewerRes.status, 200);
+  assert.equal(encNipopowRes.status, 200);
+  assert.equal(encAttestRes.status, 200);
+
+  // Materialize strictly the bridge-served HTTP payloads into an isolated directory and import the module unmodified
+  const viewerModMatch = /<script\s+type="module"\s+id="valun-proof-viewer-module">([\s\S]*?)<\/script>/.exec(viewerRes.text);
+  assert.ok(viewerModMatch, "Bridge-served /valun_proof_viewer.html missing #valun-proof-viewer-module");
+  fs.writeFileSync(path.join(tmpDir, "nipopow_verifier.mjs"), nipopowRes.text, "utf8");
+  fs.writeFileSync(path.join(tmpDir, "verify_attestation_browser.js"), attestRes.text, "utf8");
+  const servedViewerMjs = path.join(tmpDir, "served_proof_viewer.mjs");
+  fs.writeFileSync(servedViewerMjs, viewerModMatch[1], "utf8");
+
+  const V = await import(url.pathToFileURL(servedViewerMjs).href);
+
+  // Feed swarm_demo telemetry (having BOTH proof_url and proof_url_prefix) into cockpit and launch into bridge-served viewer
+  const fullState = C.ingestSwarmTelemetry(
+    {
+      ok: true,
+      erc8004: {
+        mode: "offline_fixture",
+        evidence_hash: swarmE8.evidence_hash,
+        proof_url: swarmE8.proof_url,
+        proof_url_prefix: swarmE8.proof_url_prefix,
+        node_verified: true,
+        zero_rpc: true,
+        validation_score: 100,
+        verify_elapsed_ms: 12.1,
+      },
+    },
+    C.createCockpitState(),
+    1800000230,
+  );
+  assert.equal(fullState.erc8004.isTruncatedPrefix, false);
+  assert.ok(fullState.erc8004.safeProofUrl);
+  const fullDoc = new MiniDocument();
+  C.renderCockpitDom(fullDoc, fullState);
+  assert.equal(fullDoc.getElementById("btn-open-proof-viewer").disabled, false);
+
+  const prevFetch = globalThis.fetch;
+  let rpcCalls = 0;
+  globalThis.fetch = async () => {
+    rpcCalls += 1;
+    throw new Error("ZERO_RPC_VIOLATION");
+  };
+  try {
+    const receipt = await V.verifyErc8004ProofBundle(fullState.erc8004.safeProofUrl, swarmE8.operator_policy, {
+      registrationJson: swarmE8.registration,
+      validationResponse: swarmE8.validation_response,
+    });
+    assert.equal(receipt.ok, true);
+    assert.equal(receipt.zeroRpc, true);
+    assert.equal(receipt.validationScore, 100);
+    assert.equal(receipt.evidenceHash, swarmE8.evidence_hash);
+    assert.equal(rpcCalls, 0);
+
+    // Built-in offline fixture URL also decodes and verifies 100/100 in the bridge-served viewer!
+    const builtinDecoded = await V.decodeProofFragment(builtinFx.erc8004.proof_url);
+    assert.equal(builtinDecoded.proofCore.schema, "valun-erc8004-proof-bundle/1");
+    const builtinPolicy = {
+      ...swarmE8.operator_policy,
+      expectedBureauPubkeyHex: "03a144dd28fbf2d7d91bade4bcdaa014a2a6483de545c46ce86b7ac1a07e1d9a78",
+      expectedFrostQuorumPubkeyHex: "02d8ccc5971760909ff3e0f144fdb2a8eff8bf27b1194d19a338b23dd4ef62dc5c",
+    };
+    const builtinReceipt = await V.verifyErc8004ProofBundle(builtinFx.erc8004.proof_url, builtinPolicy);
+    assert.equal(builtinReceipt.ok, true);
+    assert.equal(builtinReceipt.validationScore, 100);
+    assert.equal(rpcCalls, 0);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
 });

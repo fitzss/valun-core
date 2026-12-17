@@ -219,12 +219,19 @@ class GateRunner:
         if proc.poll() is not None:
             return
         if os.name == "nt":
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                    timeout=5.0,
+                )
+            except (OSError, subprocess.SubprocessError):
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
         else:
             try:
                 proc.kill()
@@ -673,18 +680,46 @@ def _parse_pytest_output(output: str) -> dict[str, Any]:
         r"^(?:=+\s*)?((?:\d+\s+(?:passed|failed|skipped|errors?|xfailed|xpassed|deselected|warnings?),?\s*)+)"
         r"in\s+[\d.]+s(?:\s*\([^)]+\))?(?:\s*=+)?$"
     )
+    verbose_re = re.compile(
+        r"^([^\s]+?\.py::[^\s]+)\s+(PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(?:\s+\[\s*\d+%\])?\s*$"
+    )
+    quiet_file_re = re.compile(r"^([^\s:]+\.py)\s+([.sFEfxX]+)(?:\s+\[\s*\d+%\])?\s*$")
     matched_line = ""
-    for line in output.splitlines():
-        m = summary_re.match(line.strip())
+    passed_nodeids: list[str] = []
+    seen_passed_nodeids: set[str] = set()
+    file_passed_counts: dict[str, int] = {}
+    for raw_line in output.splitlines():
+        s = raw_line.strip()
+        m = summary_re.match(s)
         if m:
             matched_line = m.group(1)
+            continue
+        vm = verbose_re.match(s)
+        if vm:
+            nodeid = vm.group(1).replace("\\", "/")
+            status = vm.group(2)
+            if status == "PASSED" and nodeid not in seen_passed_nodeids:
+                seen_passed_nodeids.add(nodeid)
+                passed_nodeids.append(nodeid)
+            continue
+        qm = quiet_file_re.match(s)
+        if qm:
+            frel = qm.group(1).replace("\\", "/")
+            file_passed_counts[frel] = file_passed_counts.get(frel, 0) + qm.group(2).count(".")
     if matched_line:
         for num, label in re.findall(r"(\d+)\s+(passed|failed|skipped|errors?|xfailed|xpassed|deselected|warnings?)", matched_line):
             key = "error" if label.startswith("error") else ("warning" if label.startswith("warning") else label)
             counts[key] = int(num)
     skip_lines = [ln.strip() for ln in output.splitlines() if ln.strip().startswith("SKIPPED ")]
     fail_lines = [ln.strip() for ln in output.splitlines() if ln.strip().startswith("FAILED ")]
-    return {"counts": counts, "skip_reasons": skip_lines, "failures": fail_lines, "summary_line": matched_line.strip()}
+    return {
+        "counts": counts,
+        "skip_reasons": skip_lines,
+        "failures": fail_lines,
+        "summary_line": matched_line.strip(),
+        "passed_nodeids": passed_nodeids,
+        "file_passed_counts": file_passed_counts,
+    }
 
 
 def check_mainnet_gate_only() -> CheckOutcome:
@@ -826,7 +861,7 @@ def check_pytest_full(
             },
         )
 
-    cmd = [sys.executable, "-m", "pytest", "-rs", "-q", *extra_args]
+    cmd = [sys.executable, "-m", "pytest", "-v", "-rs", *extra_args]
     runner.log(f"  -> running: {' '.join(cmd)}")
     rc, out, err, dur = runner.run_cmd(cmd, timeout_s=2400)
     combined = out + ("\n" + err if err else "")
@@ -852,27 +887,40 @@ def check_pytest_full(
     # If skips are purely due to missing `cryptography`, run those exact files in crypto_python.
     crypto_run: dict[str, Any] | None = None
     crypto_skip_files: list[str] = []
+    skip_counts_by_file: dict[str, int] = {}
     for ln in skip_reasons:
-        if "cryptography" in ln.lower():
-            fm = re.search(r"SKIPPED\s+\[\d+\]\s+([^\s:]+\.py)", ln)
-            if fm:
-                frel = fm.group(1).replace("\\", "/")
-                if frel not in crypto_skip_files:
-                    crypto_skip_files.append(frel)
+        fm = re.search(r"SKIPPED\s+\[(\d+)\]\s+([^\s:]+\.py)", ln)
+        if fm:
+            cnt = int(fm.group(1))
+            frel = fm.group(2).replace("\\", "/")
+            skip_counts_by_file[frel] = skip_counts_by_file.get(frel, 0) + cnt
+            if "cryptography" in ln.lower() and frel not in crypto_skip_files:
+                crypto_skip_files.append(frel)
 
     if crypto_skip_files and crypto_python is not None and crypto_python.resolve() != Path(sys.executable).resolve():
-        ccmd = [str(crypto_python), "-m", "pytest", "-rs", "-q", *crypto_skip_files]
+        ccmd = [str(crypto_python), "-m", "pytest", "-v", "-rs", *crypto_skip_files]
         runner.log(f"  -> running cryptography-backed subset: {' '.join(ccmd)}")
         crc, cout, cerr, cdur = runner.run_cmd(ccmd, timeout_s=300)
         cparsed = _parse_pytest_output(cout + ("\n" + cerr if cerr else ""))
         c_passed = cparsed["counts"].get("passed", 0)
         c_failed = cparsed["counts"].get("failed", 0) + cparsed["counts"].get("error", 0)
         c_skipped = cparsed["counts"].get("skipped", 0)
+        if parsed["passed_nodeids"] and cparsed["passed_nodeids"]:
+            primary_passed_set = set(parsed["passed_nodeids"])
+            newly_passed = sum(1 for nid in cparsed["passed_nodeids"] if nid not in primary_passed_set)
+        elif any(f in parsed["file_passed_counts"] for f in crypto_skip_files):
+            already_passed = sum(parsed["file_passed_counts"].get(f, 0) for f in crypto_skip_files)
+            newly_passed = max(0, c_passed - already_passed)
+        else:
+            skipped_in_subset = sum(skip_counts_by_file.get(f, 0) for f in crypto_skip_files)
+            newly_passed = min(c_passed, skipped_in_subset) if skipped_in_subset > 0 else 0
         crypto_run = {
             "python": str(crypto_python),
             "files": crypto_skip_files,
             "exit_code": crc,
             "passed": c_passed,
+            "newly_passed": newly_passed,
+            "deduplicated_overlap": max(0, c_passed - newly_passed),
             "failed": c_failed,
             "skipped": c_skipped,
             "elapsed_s": round(cdur, 3),
@@ -883,8 +931,8 @@ def check_pytest_full(
             errors.append(f"cryptography-venv pytest failed or skipped (rc={crc}, passed={c_passed}, failed={c_failed}, skipped={c_skipped})")
 
     effective_passed = passed + (
-        crypto_run["passed"]
-        if crypto_run is not None and crypto_run["exit_code"] == 0 and crypto_run["failed"] == 0
+        crypto_run["newly_passed"]
+        if crypto_run is not None and crypto_run["exit_code"] == 0 and crypto_run["failed"] == 0 and crypto_run["skipped"] == 0
         else 0
     )
     if effective_passed < min_tests:
