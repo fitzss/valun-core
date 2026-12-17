@@ -1871,3 +1871,334 @@ def test_v120_08_active_cadence_enforcement_and_exact_integer_threshold() -> Non
     )
     assert rec["netting_flush_due"] is True
     assert ledger.flush_due_reason == "surety_utilization"
+
+
+# ---------------------------------------------------------------------------
+# Test 12: Final R2 Red-Team Regressions (H1, H2, M2, M3, M4, L1)
+# ---------------------------------------------------------------------------
+
+
+def test_h1_breach_settlement_conserves_principal_and_tracks_unrecovered() -> None:
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("Debtor", seed=b"h1-debtor")
+    ledger.register_agent("Creditor", seed=b"h1-creditor")
+    provider = WorkNoteActionProvider(ledger)
+
+    # 15,000-sat note partially netted by 3,000 -> 12,000 residual, then slashed for 10,000 warranty payout
+    nid_ab = _issue_and_deliver_artifact(ledger, "Debtor", "Creditor", 15_000, b"h1-ab")
+    nid_ba = _issue_and_deliver_artifact(ledger, "Creditor", "Debtor", 3_000, b"h1-ba")
+    ledger.compute_netting_plan(note_ids=[nid_ab, nid_ba], include_v182_proofs=False, apply=True)
+    assert ledger.get_note(nid_ab).residual_sats == 12_000
+    assert ledger.get_note(nid_ab).cancelled_sats == 3_000
+
+    # Negative control: payout exceeding remaining residual (minus collateral) rejected without mutating note
+    bad_slash = provider.invoke(
+        "claim_breach_warranty",
+        {
+            "note_id": nid_ab,
+            "claimant_id": "Creditor",
+            "breach_type": "unpaid_maturity",
+            "current_height": 1_937_000,
+            "evidence": {},
+            "payout_sats": 12_000,  # exceeds 12,000 - 50 sat bill collateral
+            "execute_verification": False,
+        },
+    )
+    assert bad_slash["ok"] is False and bad_slash["error_code"] == "E_PAYOUT_EXCEEDS_RESIDUAL"
+    assert ledger.get_note(nid_ab).residual_sats == 12_000
+    assert ledger.get_note(nid_ab).breached_sats == 0
+
+    slash_resp = provider.invoke(
+        "claim_breach_warranty",
+        {
+            "note_id": nid_ab,
+            "claimant_id": "Creditor",
+            "breach_type": "unpaid_maturity",
+            "current_height": 1_937_000,
+            "evidence": {},
+            "payout_sats": 10_000,
+            "execute_verification": False,
+        },
+    )
+    assert slash_resp["ok"] is True, slash_resp
+    assert_zero_ergo_jargon(slash_resp, "h1_claim_breach_warranty")
+    assert slash_resp["eliminated_residual_sats"] == 12_000
+    assert slash_resp["warranty_payout_sats"] == 10_000
+    assert slash_resp["unrecovered_principal_sats"] == 2_000
+
+    note = ledger.get_note(nid_ab)
+    assert note.state == STATE_BREACHED_SLASHED
+    assert note.face_sats == 15_000
+    assert note.cancelled_sats == 3_000
+    assert note.settled_sats == 0
+    assert note.residual_sats == 0
+    assert note.breached_sats == 12_000
+    assert note.warranty_payout_sats == 10_000
+    assert note.breach_unrecovered_sats == 2_000
+    assert note.principal_conserved() is True
+    note.assert_principal_conserved()
+
+    acct = ledger.accounting_summary()
+    assert acct == {
+        "note_count": 2,
+        "gross_face_sats": 18_000,
+        "cancelled_sats": 6_000,
+        "settled_sats": 0,
+        "breached_sats": 12_000,
+        "warranty_payout_sats": 10_000,
+        "breach_unrecovered_sats": 2_000,
+        "active_residual_sats": 0,
+        "conserved": True,
+    }
+
+    # Negative control: corrupting breach_unrecovered_sats trips E_CONSERVATION
+    note.breach_unrecovered_sats = 1_999
+    assert note.principal_conserved() is False
+    with pytest.raises(WorkNoteError) as cons_exc:
+        ledger.accounting_summary()
+    assert cons_exc.value.error_code == "E_CONSERVATION"
+    note.breach_unrecovered_sats = 2_000
+
+
+def test_h2_failed_auto_netting_never_aborts_or_duplicates_issued_note() -> None:
+    from valun_core.work_notes import MAX_NOTE_SATS
+
+    now = [1_000.0]
+    ledger = WorkNoteLedger(network="regtest", clock_fn=lambda: now[0], auto_flush_netting=True)
+    for name in ("A", "B", "C"):
+        ledger.register_agent(name, seed=f"h2-{name}".encode())
+    provider = WorkNoteActionProvider(ledger)
+
+    # Two delivered MAX_NOTE_SATS notes from A -> B overflow direct_net_invoices' u63 ceiling (2 * 2^62 == 2^63 > 2^63 - 1)
+    _issue_and_deliver_artifact(ledger, "A", "B", MAX_NOTE_SATS, b"h2-max-1")
+    _issue_and_deliver_artifact(ledger, "A", "B", MAX_NOTE_SATS, b"h2-max-2")
+    assert len(ledger.list_notes()) == 2
+
+    # Advance clock to 30s auto-flush boundary and issue a 3rd note with request_id (and retry identically)
+    now[0] = 1_030.0
+    sch_h = compute_schema_hash("v1")
+    art_h = compute_artifact_sha256(b"h2-note-3")
+    req = {
+        "issuer_id": "B",
+        "payee_id": "C",
+        "amount_sats": 1_000,
+        "predicate_type": PREDICATE_ARTIFACT,
+        "predicate_terms": {"expected_artifact_sha256": art_h, "expected_schema_hash": sch_h},
+        "maturity_height": 100_000,
+        "maturity_ts": 1_800_000_000,
+        "request_id": "h2-idempotent-issue-1",
+    }
+    first = provider.invoke("issue_work_note", req)
+    retry = provider.invoke("issue_work_note", req)
+    assert first["ok"] is True, first
+    assert retry["ok"] is True and retry.get("idempotent_replay") is True
+    assert first["note"]["note_id"] == retry["note"]["note_id"]
+    assert len(ledger.list_notes()) == 3
+    assert any(e["kind"] == "NETTING_AUTO_FLUSH_FAILED" and e["error_code"] == "E_NETTING_OVERFLOW" for e in ledger.cadence_events)
+    assert_zero_ergo_jargon([first, retry], "h2_issue_under_auto_flush_overflow")
+
+    # Direct clearing invocation still surfaces clean E_NETTING_OVERFLOW without Ergo jargon
+    direct_clear = provider.invoke("clear_mutual_credit", {"apply": True, "include_zero_knowledge_proofs": False})
+    assert direct_clear["ok"] is False and direct_clear["error_code"] == "E_NETTING_OVERFLOW"
+    assert_zero_ergo_jargon(direct_clear, "h2_direct_clear_overflow")
+
+
+def test_m2_netting_prepare_is_all_or_nothing_on_commitment_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    import valun_core.work_notes as wn_mod
+
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("A", seed=b"m2-a")
+    ledger.register_agent("B", seed=b"m2-b")
+    n1 = _issue_and_deliver_artifact(ledger, "A", "B", 1_000, b"m2-ab")
+    n2 = _issue_and_deliver_artifact(ledger, "B", "A", 1_000, b"m2-ba")
+
+    before_ver = ledger.ledger_version
+    before_c1 = ledger.get_note(n1).pedersen_commitment_hex
+    before_c2 = ledger.get_note(n2).pedersen_commitment_hex
+    before_r1 = ledger.get_note(n1)._blinding_r
+    before_r2 = ledger.get_note(n2)._blinding_r
+
+    plan = ledger.compute_netting_plan(include_v182_proofs=False, apply=False)
+    real_rand = wn_mod._rand_scalar
+    calls = [0]
+
+    def failing_second_scalar() -> int:
+        calls[0] += 1
+        if calls[0] == 2:
+            raise RuntimeError("injected entropy source failure on 2nd commitment")
+        return real_rand()
+
+    monkeypatch.setattr(wn_mod, "_rand_scalar", failing_second_scalar)
+    with pytest.raises(RuntimeError, match="injected entropy source failure"):
+        ledger.apply_netting_plan(plan)
+
+    # Zero partial mutation: both notes remain DELIVERED at 1,000 sats with original commitments & version
+    assert ledger.ledger_version == before_ver
+    assert [ledger.get_note(n1).residual_sats, ledger.get_note(n2).residual_sats] == [1_000, 1_000]
+    assert [ledger.get_note(n1).cancelled_sats, ledger.get_note(n2).cancelled_sats] == [0, 0]
+    assert [ledger.get_note(n1).state, ledger.get_note(n2).state] == [STATE_DELIVERED, STATE_DELIVERED]
+    assert ledger.get_note(n1).pedersen_commitment_hex == before_c1 and ledger.get_note(n1)._blinding_r == before_r1
+    assert ledger.get_note(n2).pedersen_commitment_hex == before_c2 and ledger.get_note(n2)._blinding_r == before_r2
+
+    # Once entropy is restored, the exact same plan applies cleanly and conserves principal
+    monkeypatch.setattr(wn_mod, "_rand_scalar", real_rand)
+    applied = ledger.apply_netting_plan(plan)
+    assert applied.applied is True and applied.cancelled_sats == 2_000
+    assert [ledger.get_note(n1).residual_sats, ledger.get_note(n2).residual_sats] == [0, 0]
+    assert [ledger.get_note(n1).state, ledger.get_note(n2).state] == [STATE_EXTINGUISHED, STATE_EXTINGUISHED]
+    assert ledger.accounting_summary()["conserved"] is True
+
+
+def test_m3_rejected_reserve_update_never_mutates_balance_or_solvency_anchor() -> None:
+    from valun_core.work_notes import MAX_NOTE_SATS
+
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("A", reserve_sats=0, min_reserve_floor_sats=0, seed=b"m3-a")
+    v0 = ledger.ledger_version
+    anchor0 = ledger.get_solvency_anchor("A")
+
+    for bad_reserve, bad_floor, expected_code in (
+        (500, -1, "E_INVALID_PARAM"),
+        (500, True, "E_INVALID_PARAM"),
+        (500, MAX_NOTE_SATS + 1, "E_INVALID_PARAM"),
+        (-5, 0, "E_INVALID_PARAM"),
+    ):
+        with pytest.raises(WorkNoteError) as exc:
+            ledger.update_agent_reserve("A", bad_reserve, min_reserve_floor_sats=bad_floor)  # type: ignore[arg-type]
+        assert exc.value.error_code == expected_code
+
+    assert ledger.ledger_version == v0
+    assert ledger.get_agent("A").reserve_sats == 0
+    assert ledger.get_agent("A").min_reserve_floor_sats == 0
+    assert ledger.get_solvency_anchor("A")["state_root_hex"] == anchor0["state_root_hex"]
+
+
+def test_m4_broadcaster_failure_returns_pending_settlement_id_and_recovers() -> None:
+    from valun_core import passport as P, runtime_proxy as RP
+
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("Payer", seed=b"m4-payer")
+    ledger.register_agent("Payee", seed=b"m4-payee")
+    nid1 = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"m4-work-1")
+    nid2 = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 3_500, b"m4-work-2")
+
+    owner_kp = KeyPair.from_seed(b"m4-owner")
+    root_kp = KeyPair.from_seed(b"m4-root")
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=20_000, allowed_domains=["worknotes.local"])
+
+    attempts = [0]
+
+    def flaky_broadcaster(tx: Any) -> dict[str, Any]:
+        attempts[0] += 1
+        if attempts[0] == 1:
+            raise TimeoutError("simulated Bitcoin RPC broadcast timeout")
+        raise WorkNoteError("insufficient confirmations: 0 < min_confs=1", "E_INSUFFICIENT_CONFS")
+
+    with P.PassportStateStore(":memory:") as store, RP.PassportRuntime(pp, store) as rt:
+        prov = WorkNoteActionProvider(ledger, broadcaster=flaky_broadcaster, proxy=rt, proxy_domain="worknotes.local")
+        args1 = {
+            "mode": "build_and_confirm",
+            "payer_id": "Payer",
+            "payee_id": "Payee",
+            "amount_sats": 4_000,
+            "funding_txid": "ab" * 32,
+            "funding_vout": 0,
+            "funding_amount_sats": 10_000,
+            "fee_sats": 500,
+            "note_ids": [nid1],
+            "expiry_height": 900_000,
+            "request_id": "m4-settle-req-1",
+        }
+        r1 = prov.invoke("settle_net_bitcoin", args1)
+        assert r1["ok"] is False
+        assert r1["error_code"] == "E_BROADCAST_FAILED"
+        assert r1["status"] == "PENDING_CONFIRMATION"
+        sid1 = r1["settlement_id"]
+        assert len(sid1) == 64 and r1["txid"] == r1["settlement"]["txid"]
+        assert ledger.get_note(nid1).state == STATE_PENDING_BTC_SETTLEMENT
+        assert ledger.get_note(nid1).reserved_settlement_id == sid1
+        assert rt.health()["total_spent"] == 4_500  # 4,000 + 500 max_fee charged once
+        assert_zero_ergo_jargon(r1, "m4_pending_error_1")
+
+        # Identical retry with same request_id does NOT double-charge proxy or fail with E_INVALID_STATE;
+        # it re-attempts broadcast on the existing pending tx and returns the same settlement_id!
+        r2 = prov.invoke("settle_net_bitcoin", args1)
+        assert r2["ok"] is False and r2["error_code"] == "E_INSUFFICIENT_CONFS"
+        assert r2["settlement_id"] == sid1
+        assert rt.health()["total_spent"] == 4_500
+        assert_zero_ergo_jargon(r2, "m4_pending_error_2")
+
+        # Conflicting args under the pending request_id fail closed with E_IDEMPOTENCY
+        conflict = prov.invoke("settle_net_bitcoin", {**args1, "fee_sats": 600})
+        assert conflict["ok"] is False and conflict["error_code"] == "E_IDEMPOTENCY"
+
+        # Caller can also cancel after expiry using the returned settlement_id to release the note cleanly
+        cancel_info = ledger.cancel_bitcoin_settlement(sid1, current_btc_height=900_000)
+        assert cancel_info["cancelled"] is True and cancel_info["released_note_ids"] == [nid1]
+        assert ledger.get_note(nid1).state == STATE_DELIVERED
+
+        # Also verify no-request_id build_and_confirm failure returns recoverable settlement_id
+        r_noreq = prov.invoke(
+            "settle_net_bitcoin",
+            {
+                "mode": "build_and_confirm",
+                "payer_id": "Payer",
+                "payee_id": "Payee",
+                "amount_sats": 3_500,
+                "funding_txid": "cd" * 32,
+                "funding_vout": 1,
+                "funding_amount_sats": 10_000,
+                "fee_sats": 500,
+                "note_ids": [nid2],
+                "expiry_height": 900_000,
+            },
+        )
+        assert r_noreq["ok"] is False and len(r_noreq["settlement_id"]) == 64
+        assert ledger.get_note(nid2).reserved_settlement_id == r_noreq["settlement_id"]
+        assert_zero_ergo_jargon(r_noreq, "m4_noreq_pending_error")
+
+
+def test_l1_empty_ledger_aggregate_commitment_pin_matches_generated_proof() -> None:
+    ledger = WorkNoteLedger(network="regtest")
+    empty_pub = ledger.register_agent("EmptyAgent", reserve_sats=25_000, min_reserve_floor_sats=5_000, seed=b"l1-empty")
+    ledger.register_agent("PeerAgent", seed=b"l1-peer")
+    provider = WorkNoteActionProvider(ledger)
+
+    anchor = ledger.get_solvency_anchor("EmptyAgent")
+    assert anchor["note_count"] == 0
+    assert anchor["aggregate_liability_commitment_hex"] == "00" * 33
+
+    proof = ledger.prove_solvency_selective("EmptyAgent", auditor_nonce="l1-empty-check", reveal_aggregate_total=True)
+    # Pinning ALL anchor fields — including aggregate_liability_commitment_hex == "00"*33 — MUST verify True
+    assert provider.verify_solvency_proof(
+        proof,
+        expected_view_pubkey_hex=empty_pub["view_pubkey_hex"],
+        expected_auditor_nonce="l1-empty-check",
+        expected_liability_root_hex=anchor["liability_root_hex"],
+        expected_reserve_commitment_hex=anchor["reserve_commitment_hex"],
+        expected_state_root_hex=anchor["state_root_hex"],
+        expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex,
+        expected_aggregate_liability_commitment_hex=anchor["aggregate_liability_commitment_hex"],
+    ) is True
+    # Pinning the proof's own blinded 0-value commitment point also verifies True
+    assert provider.verify_solvency_proof(
+        proof,
+        expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex,
+        expected_aggregate_liability_commitment_hex=proof["aggregate_liability_commitment_hex"],
+    ) is True
+    # Negative control 1: wrong non-zero point pin on 0-note proof fails closed
+    assert provider.verify_solvency_proof(
+        proof,
+        expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex,
+        expected_aggregate_liability_commitment_hex=KeyPair.from_seed(b"l1-wrong-pt").pubkey.hex(),
+    ) is False
+
+    # Negative control 2: empty-ledger sentinel "00"*33 pin MUST reject a non-empty (1-note) proof
+    _issue_and_deliver_artifact(ledger, "EmptyAgent", "PeerAgent", 1_000, b"l1-note")
+    non_empty_proof = ledger.prove_solvency_selective("EmptyAgent", auditor_nonce="l1-nonempty")
+    assert provider.verify_solvency_proof(
+        non_empty_proof,
+        expected_anchor_pubkey_hex=ledger.anchor_pubkey_hex,
+        expected_aggregate_liability_commitment_hex="00" * 33,
+    ) is False
+

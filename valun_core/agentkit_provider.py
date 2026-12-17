@@ -96,6 +96,8 @@ _SAFE_ERROR_MESSAGES: dict[str, str] = {
     "E_VERIFIER_MISSING": "Transcript attestation verifier is not configured.",
     "E_NOT_ELIGIBLE": "One or more notes are not eligible for mutual credit clearing.",
     "E_NETTING": "Mutual credit netting calculation failed.",
+    "E_NETTING_OVERFLOW": "Mutual credit netting calculation exceeded numeric bounds.",
+    "E_CONSERVATION": "Principal conservation check failed.",
     "E_ALREADY_APPLIED": "Clearing plan has already been applied.",
     "E_STALE_PLAN": "Clearing plan is stale because ledger state changed.",
     "E_INSOLVENT": "Reserve balance is below total active liabilities plus reserve floor.",
@@ -104,6 +106,7 @@ _SAFE_ERROR_MESSAGES: dict[str, str] = {
     "E_AMOUNT_MISMATCH": "Settlement amount does not match the sum of referenced note residuals.",
     "E_UNKNOWN_SETTLEMENT": "Referenced settlement was not found.",
     "E_ALREADY_SETTLED": "Settlement has already been confirmed.",
+    "E_BROADCAST_FAILED": "Settlement transaction was built and reserved, but broadcast or confirmation did not complete.",
     "E_BAD_BTC_TX": "Invalid Bitcoin transaction encoding.",
     "E_TXID_MISMATCH": "Transaction identifier does not match verified wire bytes.",
     "E_BAD_COINBASE": "Coinbase transaction failed structural inclusion check.",
@@ -639,6 +642,7 @@ class WorkNoteActionProvider:
                 raise ActionValidationError("Proxy URL must target a loopback HTTP(S) host.", "E_PROXY_DENIED")
         self._lock = threading.RLock()
         self._idempotency: dict[str, tuple[str, str, dict[str, Any]]] = {}
+        self._pending_broadcasts: dict[str, tuple[str, BitcoinSettlementTx, int]] = {}
 
     def _call_proxy_tool(self, tool_name: str, tool_args: dict[str, Any]) -> dict[str, Any]:
         """Forward a cap-enforcement check through an attached `valun-proxy` instance or loopback URL."""
@@ -960,6 +964,29 @@ class WorkNoteActionProvider:
                         return replay
                     return {"ok": False, "error_code": "E_IDEMPOTENCY", "message": _safe_error_text("E_IDEMPOTENCY")}
 
+                if req_id is not None and req_id in self._pending_broadcasts:
+                    prev_hash, pending_tx, pending_min_confs = self._pending_broadcasts[req_id]
+                    if action_name != "settle_net_bitcoin" or prev_hash != args_hash:
+                        return {"ok": False, "error_code": "E_IDEMPOTENCY", "message": _safe_error_text("E_IDEMPOTENCY")}
+                    try:
+                        existing_rec = self._ledger.get_settlement_receipt(pending_tx.settlement_id)
+                    except WorkNoteError:
+                        existing_rec = None
+                    if existing_rec is not None:
+                        done_res = {"ok": True, **self._sanitize_settlement_receipt(existing_rec)}
+                        self._idempotency[req_id] = (action_name, args_hash, deepcopy(done_res))
+                        self._pending_broadcasts.pop(req_id, None)
+                        replay_done = deepcopy(done_res)
+                        replay_done["idempotent_replay"] = True
+                        return replay_done
+                    retry_payload = self._broadcast_and_confirm_pending_tx(pending_tx, pending_min_confs)
+                    if "__pending_error__" in retry_payload:
+                        return deepcopy(retry_payload["__pending_error__"])
+                    done_res = {"ok": True, **retry_payload}
+                    self._idempotency[req_id] = (action_name, args_hash, deepcopy(done_res))
+                    self._pending_broadcasts.pop(req_id, None)
+                    return done_res
+
                 if action_name not in ("issue_work_note", "settle_net_bitcoin") and self._cap_hook is not None:
                     denied = self._enforce_proxy_cap(action_name, arguments, req_id)
                     if denied is not None:
@@ -982,6 +1009,12 @@ class WorkNoteActionProvider:
 
                 if "__proxy_denied__" in payload:
                     return payload["__proxy_denied__"]
+
+                if "__pending_error__" in payload:
+                    if req_id is not None and "__pending_tx__" in payload:
+                        p_tx, p_confs = payload["__pending_tx__"]
+                        self._pending_broadcasts[req_id] = (args_hash, p_tx, p_confs)
+                    return deepcopy(payload["__pending_error__"])
 
                 result = {"ok": True, **payload}
                 if req_id is not None:
@@ -1279,6 +1312,9 @@ class WorkNoteActionProvider:
                 raise ActionValidationError("spv_proof must be an object.", "E_INVALID_PARAM")
             min_confs = _require_int(args.get("min_confs", self._default_min_confs), "min_confs", lo=1, hi=52_560)
             receipt = self._ledger.confirm_bitcoin_settlement(sid, spv_proof, min_confs=min_confs)
+            for p_req, (_p_hash, p_tx, _p_confs) in list(self._pending_broadcasts.items()):
+                if p_tx.settlement_id == sid:
+                    self._pending_broadcasts.pop(p_req, None)
             return self._sanitize_settlement_receipt(receipt)
 
         if mode in ("build", "build_and_confirm"):
@@ -1367,9 +1403,7 @@ class WorkNoteActionProvider:
             )
             if mode == "build_and_confirm":
                 assert self._broadcaster is not None and min_confs_val is not None
-                spv_proof = self._broadcaster(tx)
-                receipt = self._ledger.confirm_bitcoin_settlement(tx.settlement_id, spv_proof, min_confs=min_confs_val)
-                return self._sanitize_settlement_receipt(receipt)
+                return self._broadcast_and_confirm_pending_tx(tx, min_confs_val)
 
             return {
                 "mode": "build",
@@ -1378,6 +1412,42 @@ class WorkNoteActionProvider:
             }
 
         raise ActionValidationError("Field 'mode' must be 'build', 'confirm', or 'build_and_confirm'.", "E_INVALID_PARAM")
+
+    def _broadcast_and_confirm_pending_tx(self, tx: BitcoinSettlementTx, min_confs_val: int) -> dict[str, Any]:
+        assert self._broadcaster is not None
+        try:
+            spv_proof = self._broadcaster(tx)
+            receipt = self._ledger.confirm_bitcoin_settlement(tx.settlement_id, spv_proof, min_confs=min_confs_val)
+        except WorkNoteError as exc:
+            code = exc.error_code if exc.error_code in _SAFE_ERROR_MESSAGES else "E_BROADCAST_FAILED"
+            return {
+                "__pending_error__": {
+                    "ok": False,
+                    "error_code": code,
+                    "message": _safe_error_text(code),
+                    "status": "PENDING_CONFIRMATION",
+                    "settlement_id": tx.settlement_id,
+                    "txid": tx.txid,
+                    "note_ids": list(tx.note_ids),
+                    "settlement": tx.to_dict(),
+                },
+                "__pending_tx__": (tx, min_confs_val),
+            }
+        except Exception:
+            return {
+                "__pending_error__": {
+                    "ok": False,
+                    "error_code": "E_BROADCAST_FAILED",
+                    "message": _safe_error_text("E_BROADCAST_FAILED"),
+                    "status": "PENDING_CONFIRMATION",
+                    "settlement_id": tx.settlement_id,
+                    "txid": tx.txid,
+                    "note_ids": list(tx.note_ids),
+                    "settlement": tx.to_dict(),
+                },
+                "__pending_tx__": (tx, min_confs_val),
+            }
+        return self._sanitize_settlement_receipt(receipt)
 
     @staticmethod
     def _sanitize_settlement_receipt(receipt: dict[str, Any]) -> dict[str, Any]:
@@ -1468,6 +1538,9 @@ class WorkNoteActionProvider:
             "warrant_id": receipt["warrant_id"],
             "settlement_tx_id": receipt["tx_id"],
             "payout_sats": receipt["payout_sats"],
+            "eliminated_residual_sats": receipt["eliminated_residual_sats"],
+            "warranty_payout_sats": receipt["warranty_payout_sats"],
+            "unrecovered_principal_sats": receipt["unrecovered_principal_sats"],
             "block_height": receipt["height"],
             "slashed": True,
             "note_state": "BREACHED_SLASHED",

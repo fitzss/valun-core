@@ -1051,6 +1051,9 @@ class WorkNote:
     salted_spec_hash_hex: str
     issuer_signature_hex: str
     state: str = STATE_ISSUED
+    breached_sats: int = 0
+    warranty_payout_sats: int = 0
+    breach_unrecovered_sats: int = 0
     schema: str = WORKNOTE_SCHEMA
     asset: str = ASSET_BTC_SAT
     delivery_proof: dict[str, Any] | None = None
@@ -1060,6 +1063,34 @@ class WorkNote:
     last_rejection_reason: str | None = None
     reserved_settlement_id: str | None = None
     _blinding_r: int = field(default=0, repr=False)
+
+    def principal_conserved(self) -> bool:
+        vals = (
+            self.face_sats,
+            self.residual_sats,
+            self.cancelled_sats,
+            self.settled_sats,
+            self.breached_sats,
+            self.warranty_payout_sats,
+            self.breach_unrecovered_sats,
+        )
+        if any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in vals):
+            return False
+        if self.breached_sats != self.warranty_payout_sats + self.breach_unrecovered_sats:
+            return False
+        return self.face_sats == (
+            self.cancelled_sats + self.settled_sats + self.breached_sats + self.residual_sats
+        )
+
+    def assert_principal_conserved(self) -> None:
+        if not self.principal_conserved():
+            raise WorkNoteError(
+                f"principal conservation violated for note {self.note_id[:12]}: "
+                f"face={self.face_sats} cancelled={self.cancelled_sats} settled={self.settled_sats} "
+                f"breached={self.breached_sats} (payout={self.warranty_payout_sats}, "
+                f"unrecovered={self.breach_unrecovered_sats}) residual={self.residual_sats}",
+                "E_CONSERVATION",
+            )
 
     def signing_body(self) -> dict[str, Any]:
         return {
@@ -1095,6 +1126,9 @@ class WorkNote:
             "residual_sats": self.residual_sats,
             "cancelled_sats": self.cancelled_sats,
             "settled_sats": self.settled_sats,
+            "breached_sats": self.breached_sats,
+            "warranty_payout_sats": self.warranty_payout_sats,
+            "breach_unrecovered_sats": self.breach_unrecovered_sats,
             "predicate_type": self.predicate_type,
             "predicate_terms": deepcopy(self.predicate_terms),
             "predicate_hash_hex": self.predicate_hash_hex,
@@ -1254,10 +1288,15 @@ def verify_solvency_selective(
         agg_hex = _require_hex(proof["aggregate_liability_commitment_hex"], "aggregate_liability_commitment_hex", _HEX66_RE)
         surplus_hex = _require_hex(proof["surplus_commitment_hex"], "surplus_commitment_hex", _HEX66_RE)
         if expected_aggregate_liability_commitment_hex is not None:
-            if not hmac.compare_digest(
-                agg_hex,
-                _require_hex(expected_aggregate_liability_commitment_hex, "expected_aggregate_liability_commitment_hex", _HEX66_RE),
-            ):
+            exp_agg_hex = _require_hex(
+                expected_aggregate_liability_commitment_hex,
+                "expected_aggregate_liability_commitment_hex",
+                _HEX66_RE,
+            )
+            if exp_agg_hex == ("00" * 33):
+                if note_count != 0:
+                    return False
+            elif not hmac.compare_digest(agg_hex, exp_agg_hex):
                 return False
         agg_bytes = bytes.fromhex(agg_hex)
         surplus_bytes = bytes.fromhex(surplus_hex)
@@ -1671,10 +1710,49 @@ class WorkNoteLedger:
 
     def _active_notes_digest(self) -> str:
         rows = [
-            (n.note_id, n.state, n.residual_sats, n.cancelled_sats, n.settled_sats, n.reserved_settlement_id or "")
+            (
+                n.note_id,
+                n.state,
+                n.residual_sats,
+                n.cancelled_sats,
+                n.settled_sats,
+                n.breached_sats,
+                n.warranty_payout_sats,
+                n.breach_unrecovered_sats,
+                n.reserved_settlement_id or "",
+            )
             for n in sorted(self._notes.values(), key=lambda x: x.created_seq)
         ]
         return domain_hash_cbor(NETTING_DIGEST_DOMAIN, {"notes": rows}).hex()
+
+    def accounting_summary(self) -> dict[str, Any]:
+        """Return exact ledger-wide integer conservation totals across all notes."""
+        with self._lock:
+            notes = list(self._notes.values())
+            for note in notes:
+                note.assert_principal_conserved()
+            gross_face = sum(n.face_sats for n in notes)
+            cancelled = sum(n.cancelled_sats for n in notes)
+            settled = sum(n.settled_sats for n in notes)
+            breached = sum(n.breached_sats for n in notes)
+            warranty_payout = sum(n.warranty_payout_sats for n in notes)
+            breach_unrecovered = sum(n.breach_unrecovered_sats for n in notes)
+            active_residual = sum(n.residual_sats for n in notes)
+            conserved = (
+                breached == warranty_payout + breach_unrecovered
+                and gross_face == cancelled + settled + breached + active_residual
+            )
+            return {
+                "note_count": len(notes),
+                "gross_face_sats": gross_face,
+                "cancelled_sats": cancelled,
+                "settled_sats": settled,
+                "breached_sats": breached,
+                "warranty_payout_sats": warranty_payout,
+                "breach_unrecovered_sats": breach_unrecovered,
+                "active_residual_sats": active_residual,
+                "conserved": conserved,
+            }
 
     def _refresh_cadence_locked(
         self,
@@ -1719,19 +1797,32 @@ class WorkNoteLedger:
                 )
                 if has_eligible:
                     self._last_auto_flush_version = self._ledger_version
-                    plan = self.compute_netting_plan(include_v182_proofs=False, apply=True)
-                    self._last_auto_netting_plan = plan
-                    self._cadence_events.append(
-                        {
-                            "kind": "NETTING_AUTO_FLUSHED",
-                            "trigger": trigger,
-                            "reason": reason,
-                            "plan_id": plan.plan_id,
-                            "cancelled_sats": plan.cancelled_sats,
-                            "ledger_version": self._ledger_version,
-                        }
-                    )
-                    self._last_auto_flush_version = self._ledger_version
+                    try:
+                        plan = self.compute_netting_plan(include_v182_proofs=False, apply=True)
+                    except Exception as exc:
+                        self._cadence_events.append(
+                            {
+                                "kind": "NETTING_AUTO_FLUSH_FAILED",
+                                "trigger": trigger,
+                                "reason": reason,
+                                "error_code": getattr(exc, "error_code", "E_NETTING"),
+                                "error": str(exc),
+                                "ledger_version": self._ledger_version,
+                            }
+                        )
+                    else:
+                        self._last_auto_netting_plan = plan
+                        self._cadence_events.append(
+                            {
+                                "kind": "NETTING_AUTO_FLUSHED",
+                                "trigger": trigger,
+                                "reason": reason,
+                                "plan_id": plan.plan_id,
+                                "cancelled_sats": plan.cancelled_sats,
+                                "ledger_version": self._ledger_version,
+                            }
+                        )
+                        self._last_auto_flush_version = self._ledger_version
                 else:
                     self._last_netting_epoch_ts = cur
                     if not surety_hit:
@@ -1912,14 +2003,17 @@ class WorkNoteLedger:
         *,
         min_reserve_floor_sats: int | None = None,
     ) -> dict[str, Any]:
-        _require_int(reserve_sats, "reserve_sats", 0, MAX_NOTE_SATS)
+        checked_reserve = _require_int(reserve_sats, "reserve_sats", 0, MAX_NOTE_SATS)
+        checked_floor = (
+            _require_int(min_reserve_floor_sats, "min_reserve_floor_sats", 0, MAX_NOTE_SATS)
+            if min_reserve_floor_sats is not None
+            else None
+        )
         with self._lock:
             acct = self.get_agent(agent_id)
-            acct.reserve_sats = reserve_sats
-            if min_reserve_floor_sats is not None:
-                acct.min_reserve_floor_sats = _require_int(
-                    min_reserve_floor_sats, "min_reserve_floor_sats", 0, MAX_NOTE_SATS
-                )
+            acct.reserve_sats = checked_reserve
+            if checked_floor is not None:
+                acct.min_reserve_floor_sats = checked_floor
             self._ledger_version += 1
             return acct.to_public_dict()
 
@@ -2013,8 +2107,7 @@ class WorkNoteLedger:
             salt16 = os.urandom(16)
             salted_spec_hex = blake2b256(salt16 + work_spec.encode("utf-8")).hex()
 
-            self._seq += 1
-            seq = self._seq
+            seq = self._seq + 1
             body = {
                 "schema": WORKNOTE_SCHEMA,
                 "asset": ASSET_BTC_SAT,
@@ -2062,6 +2155,8 @@ class WorkNoteLedger:
                 state=STATE_ISSUED,
                 _blinding_r=blinding_r,
             )
+            note.assert_principal_conserved()
+            self._seq = seq
             self._notes[note.note_id] = note
             self._ledger_version += 1
             self._refresh_cadence_locked("issue_note")
@@ -2707,21 +2802,32 @@ class WorkNoteLedger:
             if before_gross != plan.gross_sats or total_delta != plan.cancelled_sats or (before_gross - total_delta) != plan.residual_sats:
                 raise WorkNoteError("netting plan accounting totals diverge from live ledger", "E_STALE_PLAN")
 
-            for nid, delta in plan.cancellations.items():
-                if delta == 0:
-                    continue
+            prepared_updates: list[tuple[WorkNote, int, int, int, str, str]] = []
+            after_residual = 0
+            for nid in plan.eligible_note_ids:
                 note = self._notes[nid]
-                note.residual_sats -= delta
-                note.cancelled_sats += delta
+                delta = plan.cancellations.get(nid, 0)
+                if delta == 0:
+                    after_residual += note.residual_sats
+                    continue
+                new_res = note.residual_sats - delta
+                new_canc = note.cancelled_sats + delta
                 new_r = _rand_scalar()
-                new_c, _ = pedersen_commit(note.residual_sats, new_r)
-                note._blinding_r = new_r
-                note.pedersen_commitment_hex = new_c.hex()
-                note.state = STATE_EXTINGUISHED if note.residual_sats == 0 else STATE_NETTED_PARTIAL
+                new_c, _ = pedersen_commit(new_res, new_r)
+                new_state = STATE_EXTINGUISHED if new_res == 0 else STATE_NETTED_PARTIAL
+                prepared_updates.append((note, new_res, new_canc, new_r, new_c.hex(), new_state))
+                after_residual += new_res
 
-            after_residual = sum(self._notes[nid].residual_sats for nid in plan.eligible_note_ids)
             if after_residual != plan.residual_sats:
                 raise WorkNoteError("post-apply residual conservation check failed", "E_NETTING")
+
+            for note, new_res, new_canc, new_r, new_c_hex, new_state in prepared_updates:
+                note.residual_sats = new_res
+                note.cancelled_sats = new_canc
+                note._blinding_r = new_r
+                note.pedersen_commitment_hex = new_c_hex
+                note.state = new_state
+                note.assert_principal_conserved()
 
             self._ledger_version += 1
             applied_plan = NettingPlan(
@@ -3234,19 +3340,24 @@ class WorkNoteLedger:
                 "note_ids": list(tx.note_ids),
                 "spv": spv,
             }
+            prepared_settled: list[tuple[str, WorkNote, int, int, str]] = []
             for nid in tx.note_ids:
                 assert reservation is not None
                 _prior_state, reserved_sats = reservation[nid]
                 note = self._notes[nid]
+                new_r = _rand_scalar()
+                new_c, _ = pedersen_commit(0, new_r)
+                prepared_settled.append((nid, note, reserved_sats, new_r, new_c.hex()))
+
+            for nid, note, reserved_sats, new_r, new_c_hex in prepared_settled:
                 note.settled_sats += reserved_sats
                 note.residual_sats = 0
                 note.reserved_settlement_id = None
-                new_r = _rand_scalar()
-                new_c, _ = pedersen_commit(0, new_r)
                 note._blinding_r = new_r
-                note.pedersen_commitment_hex = new_c.hex()
+                note.pedersen_commitment_hex = new_c_hex
                 note.state = STATE_SETTLED_BTC
                 note.settlement_receipt = deepcopy(receipt)
+                note.assert_principal_conserved()
                 self._note_pending_settlement.pop(nid, None)
 
             self._settlement_reservations.pop(sid, None)
@@ -3695,8 +3806,17 @@ class WorkNoteLedger:
                 if not vm_result["verified"]:
                     raise WorkNoteError("layer-1 breach predicate verification rejected transaction", "E_BREACH_REJECTED")
 
-            # Commit stateful updates only after verification succeeds
+            # Prepare replacement zero commitment and breach principal split before mutating state
             note = self._notes[bundle["note_id"]]
+            eliminated_sats = note.residual_sats
+            pay_sats = int(bundle["payout_sats"])
+            if pay_sats < 0 or pay_sats > eliminated_sats:
+                raise WorkNoteError("payout_sats exceeds note residual_sats", "E_PAYOUT_EXCEEDS_RESIDUAL")
+            unrecovered_sats = eliminated_sats - pay_sats
+            zero_r = _rand_scalar()
+            zero_c, _ = pedersen_commit(0, zero_r)
+
+            # Commit stateful updates only after verification and commitment preparation succeed
             self._slot3_avl = bundle["_next_avl"]
             self._vault_value = bundle["_next_vault_value"]
             self._slot3_last_h = current_height
@@ -3715,20 +3835,25 @@ class WorkNoteLedger:
                 "predicate_contract": bundle["predicate_contract"],
                 "warrant_id": bundle["warrant_id"],
                 "tx_id": bundle["tx_id"],
-                "payout_sats": bundle["payout_sats"],
+                "payout_sats": pay_sats,
                 "payout_nanoerg": bundle["payout_nanoerg"],
+                "eliminated_residual_sats": eliminated_sats,
+                "warranty_payout_sats": pay_sats,
+                "unrecovered_principal_sats": unrecovered_sats,
                 "height": current_height,
                 "predicate_meta": bundle["predicate_meta"],
                 "vm_execution": vm_result,
                 "slashed": True,
             }
             note.state = STATE_BREACHED_SLASHED
+            note.breached_sats += eliminated_sats
+            note.warranty_payout_sats += pay_sats
+            note.breach_unrecovered_sats += unrecovered_sats
             note.residual_sats = 0
             note.reserved_settlement_id = None
-            zero_r = _rand_scalar()
-            zero_c, _ = pedersen_commit(0, zero_r)
             note._blinding_r = zero_r
             note.pedersen_commitment_hex = zero_c.hex()
+            note.assert_principal_conserved()
             # Invalidate any unconfirmed Bitcoin settlement referencing this slashed note
             for cand_sid, cand_tx in list(self._settlement_txs.items()):
                 if cand_sid in self._settlement_receipts or cand_sid in self._cancelled_settlement_ids:

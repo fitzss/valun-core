@@ -407,6 +407,8 @@ def test_m05_swarm_demo_packaged_in_wheel_and_invocable(tmp_path: pathlib.Path) 
         assert "valun_core/swarm_demo.py" in names
         assert "valun_core/cockpit_bridge.py" in names
         assert "enclave/valun_proof_viewer.html" in names
+        assert "enclave/nipopow_verifier.mjs" in names
+        assert "enclave/verify_attestation_browser.js" in names
         assert "enclave/valun_owner_cockpit.html" in names
         assert "valun_core/package_data/valun_owner_cockpit.html" not in names
         assert not any(n.startswith("examples/") for n in names)
@@ -423,6 +425,15 @@ def test_m05_swarm_demo_packaged_in_wheel_and_invocable(tmp_path: pathlib.Path) 
             "assert 'site' in str(pathlib.Path(swarm_demo.__file__).resolve())",
             "cockpit_html = cockpit_bridge.resolve_cockpit_html_path()",
             "assert cockpit_html.is_file() and 'site' in str(cockpit_html.resolve())",
+            "import urllib.request",
+            "srv = cockpit_bridge.CockpitBridgeServer(host='127.0.0.1', port=0)",
+            "srv.start_background()",
+            "try:",
+            "    for route in ('/valun_proof_viewer.html', '/nipopow_verifier.mjs', '/verify_attestation_browser.js', '/enclave/valun_proof_viewer.html', '/enclave/nipopow_verifier.mjs', '/enclave/verify_attestation_browser.js'):",
+            "        with urllib.request.urlopen(srv.url + route, timeout=5) as r:",
+            "            assert r.status == 200 and len(r.read()) > 100, route",
+            "finally:",
+            "    srv.stop()",
             "w = pathlib.Path.cwd() / 'w'",
             "w.mkdir()",
             "drv = swarm_demo._resolve_scala_driver(w)",
@@ -659,3 +670,227 @@ def test_owner_cockpit_cli_proxy_start_and_fail_closed(tmp_path: pathlib.Path) -
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=5)
+
+
+def test_m8_occupied_cockpit_port_tears_down_managed_proxy(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """M8: Any failure constructing CockpitBridgeServer (e.g. occupied port OSError) stops SpawnedValunProxy."""
+    import os
+    from valun_core import cockpit_bridge
+
+    lifecycle = {"starts": 0, "stops": 0}
+
+    class _FakeManagedProxy:
+        def __init__(self, **_kwargs: object) -> None:
+            lifecycle["starts"] += 1
+            self.base_url = "http://127.0.0.1:18787"
+
+        def stop(self) -> None:
+            lifecycle["stops"] += 1
+
+    monkeypatch.setattr(cockpit_bridge, "SpawnedValunProxy", _FakeManagedProxy)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupied:
+        occupied.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 0)
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            occupied.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen(1)
+        busy_port = int(occupied.getsockname()[1])
+
+        # If platform allow_reuse_address allows co-bind without SO_EXCLUSIVEADDRUSE, also test injected OSError
+        rc = cockpit_bridge.main(
+            [
+                "--host", "127.0.0.1",
+                "--port", str(busy_port),
+                "--passport", str(tmp_path / "p.valun"),
+                "--seal-key", str(tmp_path / "s.key"),
+                "--state-db", str(tmp_path / "state.sqlite"),
+                "--duration-sec", "0.05",
+            ]
+        )
+        assert lifecycle["starts"] == 1
+        assert lifecycle["stops"] == 1
+        if os.name == "nt":
+            assert rc == 2
+
+    # Deterministic OSError on CockpitBridgeServer.__init__ across all POSIX/Windows platforms
+    lifecycle["starts"] = 0
+    lifecycle["stops"] = 0
+
+    def _boom_bridge(**_kwargs: object) -> object:
+        raise OSError(98, "Address already in use")
+
+    monkeypatch.setattr(cockpit_bridge, "CockpitBridgeServer", _boom_bridge)
+    rc2 = cockpit_bridge.main(
+        [
+            "--host", "127.0.0.1",
+            "--port", "0",
+            "--passport", str(tmp_path / "p.valun"),
+            "--seal-key", str(tmp_path / "s.key"),
+            "--state-db", str(tmp_path / "state.sqlite"),
+        ]
+    )
+    assert rc2 == 2
+    assert lifecycle["starts"] == 1 and lifecycle["stops"] == 1
+
+
+def test_m9_valun_gate_deduplicates_supplementary_crypto_pytest_runs(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """M9: check_pytest_full never double-counts tests that already passed in the primary pytest pass."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("valun_gate_m9", str(REPO_ROOT / "scripts" / "valun_gate.py"))
+    assert spec is not None and spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "valun_gate_m9", gate)
+    spec.loader.exec_module(gate)
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+
+    fake_crypto_py = tmp_path / "fake_crypto_python.exe"
+    fake_crypto_py.write_bytes(b"stub")
+
+    scenarios = [
+        # 1. Verbose (-v -rs) output with nodeids
+        (
+            "tests/test_mixed.py::test_a PASSED [ 33%]\n"
+            "tests/test_mixed.py::test_b PASSED [ 66%]\n"
+            "tests/test_mixed.py::test_c SKIPPED [100%]\n"
+            "SKIPPED [1] tests/test_mixed.py:42: requires cryptography\n"
+            "2 passed, 1 skipped in 0.20s\n",
+            "tests/test_mixed.py::test_a PASSED [ 33%]\n"
+            "tests/test_mixed.py::test_b PASSED [ 66%]\n"
+            "tests/test_mixed.py::test_c PASSED [100%]\n"
+            "3 passed in 0.15s\n",
+        ),
+        # 2. Quiet (-q -rs) output with per-file progress dots
+        (
+            "tests/test_mixed.py ..s [100%]\n"
+            "SKIPPED [1] tests/test_mixed.py:42: requires cryptography\n"
+            "2 passed, 1 skipped in 0.20s\n",
+            "tests/test_mixed.py ... [100%]\n"
+            "3 passed in 0.15s\n",
+        ),
+        # 3. Bare summary-only synthetic mock output
+        (
+            "SKIPPED [1] tests/test_mixed.py:42: requires cryptography\n"
+            "2 passed, 1 skipped in 0.20s\n",
+            "3 passed in 0.15s\n",
+        ),
+    ]
+    for primary_out, supp_out in scenarios:
+        runner = gate.GateRunner(REPO_ROOT, quiet=True)
+        calls = [0]
+
+        def _fake_run(cmd, **_kw):
+            calls[0] += 1
+            return (0, primary_out, "", 0.2) if calls[0] == 1 else (0, supp_out, "", 0.15)
+
+        monkeypatch.setattr(runner, "run_cmd", _fake_run)
+        ok_res = gate.check_pytest_full(runner, crypto_python=fake_crypto_py, extra_args=[], min_tests=3)
+        assert ok_res.ok is True, ok_res.details
+        assert ok_res.details["effective_passed"] == 3
+        assert ok_res.details["crypto_venv_run"]["newly_passed"] == 1
+        assert ok_res.details["crypto_venv_run"]["deduplicated_overlap"] == 2
+
+        # Negative control: requiring 4 distinct tests MUST fail (previously passed falsely with 2 + 3 = 5)
+        calls[0] = 0
+        fail_res = gate.check_pytest_full(runner, crypto_python=fake_crypto_py, extra_args=[], min_tests=4)
+        assert fail_res.ok is False
+        assert fail_res.details["effective_passed"] == 3
+
+
+def test_l2_l3_l4_cockpit_ipv6_stop_asset_exception_and_taskkill_timeout(monkeypatch) -> None:
+    """L2, L3, L4 & V120-FINAL-04: IPv6 ::1 bind/brackets, non-deadlocking unstarted stop(), L3 exception propagation, L4 taskkill timeout."""
+    import os
+    import threading
+    import urllib.request
+    from valun_core import cockpit_bridge, swarm_demo
+
+    # 1. Unstarted stop() must never deadlock
+    unstarted = cockpit_bridge.CockpitBridgeServer(host="127.0.0.1", port=0, proxy_url="http://[::1]:8787")
+    assert unstarted.proxy_url == "http://[::1]:8787"
+    done_ev = threading.Event()
+    t = threading.Thread(target=lambda: (unstarted.stop(), done_ev.set()), daemon=True)
+    t.start()
+    assert done_ev.wait(timeout=2.0), "CockpitBridgeServer.stop() deadlocked before start_background()"
+
+    # 2. L2: Real AF_INET6 loopback bind on host="::1" + bracketed URL + 200 viewer ES modules
+    has_ipv6 = False
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe6:
+            probe6.bind(("::1", 0))
+            has_ipv6 = True
+    except OSError:
+        has_ipv6 = False
+
+    if has_ipv6:
+        srv6 = cockpit_bridge.CockpitBridgeServer(host="::1", port=0)
+        assert srv6.address_family == socket.AF_INET6
+        assert srv6.url == f"http://[::1]:{srv6.port}"
+        srv6.start_background()
+        try:
+            for route in ("/valun_proof_viewer.html", "/nipopow_verifier.mjs", "/verify_attestation_browser.js"):
+                with urllib.request.urlopen(f"{srv6.url}{route}", timeout=5) as resp:
+                    assert resp.status == 200
+        finally:
+            srv6.stop()
+
+    # 3. L3: _resolve_enclave_assets must never mask caller exceptions (both normal & fallback paths)
+    with pytest.raises(subprocess.TimeoutExpired):
+        with swarm_demo._resolve_enclave_assets() as assets:
+            assert len(assets) == 3
+            raise subprocess.TimeoutExpired(cmd="node", timeout=5.0)
+
+    monkeypatch.setattr(
+        swarm_demo.importlib_resources,
+        "files",
+        lambda _pkg: (_ for _ in ()).throw(FileNotFoundError("force repo fallback")),
+    )
+    with pytest.raises(subprocess.TimeoutExpired):
+        with swarm_demo._resolve_enclave_assets() as assets2:
+            assert len(assets2) == 3
+            raise subprocess.TimeoutExpired(cmd="node", timeout=5.0)
+
+    # 4. L4: Windows taskkill fallback in both swarm_demo and cockpit_bridge passes a finite timeout
+    observed_timeouts: list[float | None] = []
+
+    def _spy_run(cmd, **kwargs):
+        if isinstance(cmd, list) and cmd and cmd[0] == "taskkill":
+            observed_timeouts.append(kwargs.get("timeout"))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    class _StubHungProc(subprocess.Popen):  # type: ignore[type-arg]
+        def __init__(self) -> None:
+            self.pid = 888_777
+            self.stdout = None
+            self.stderr = None
+            self._killed = False
+
+        def poll(self) -> int | None:
+            return 0 if self._killed else None
+
+        def send_signal(self, _sig: int) -> None:
+            raise OSError("signal failed")
+
+        def terminate(self) -> None:
+            return None
+
+        def kill(self) -> None:
+            self._killed = True
+
+        def wait(self, timeout: float | None = None) -> int:
+            self._killed = True
+            return 0
+
+    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(subprocess, "run", _spy_run)
+
+    sp1 = object.__new__(swarm_demo._SpawnedProxy)
+    sp1.proc = _StubHungProc()
+    sp1.stop()
+
+    sp2 = object.__new__(cockpit_bridge.SpawnedValunProxy)
+    sp2.proc = _StubHungProc()
+    sp2.stop()
+
+    assert len(observed_timeouts) == 2
+    assert all(isinstance(to, (int, float)) and 0 < to <= 15.0 for to in observed_timeouts), observed_timeouts
+
