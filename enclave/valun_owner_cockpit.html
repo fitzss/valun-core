@@ -1943,6 +1943,7 @@
     export function createCockpitState() {
       return {
         mode: "disconnected", // "disconnected" | "live" | "replay"
+        dirtyFromReplay: false,
         proxyUrl: "http://127.0.0.1:8787",
         bridgeDetected: false,
         passportId: "",
@@ -2257,6 +2258,7 @@
         };
       }
       st.mode = "replay";
+      st.dirtyFromReplay = true;
       st.lastPolicyReceipt = null;
       st.nowSec = nowSec;
 
@@ -2413,10 +2415,9 @@
       if (!isPlainObject(health)) return state;
       const isReplayHealth = String(health.mode ?? "") === "swarm_replay";
       const nextPassportId = health.passport_id !== undefined ? String(health.passport_id) : state.passportId;
-      const leavingReplay = !isReplayHealth && state.mode === "replay";
+      const leavingReplay = !isReplayHealth && (state.mode === "replay" || state.dirtyFromReplay === true);
       const switchingLivePassport = Boolean(
         !isReplayHealth
-        && state.mode === "live"
         && health.passport_id
         && state.passportId
         && nextPassportId !== state.passportId,
@@ -2426,6 +2427,9 @@
         state.ownerPubkey = defaults.ownerPubkey;
         state.envelopeMagic = defaults.envelopeMagic;
         state.envelopeBytes = defaults.envelopeBytes;
+        state.policySeq = 0;
+        state.stateSeq = 0;
+        state.unit = defaults.unit;
         state.rootCap = 0;
         state.perTxCap = 0;
         state.dailyCap = 0;
@@ -2442,6 +2446,7 @@
         state.liveSnapshot = null;
       }
       state.mode = isReplayHealth ? "replay" : "live";
+      if (isReplayHealth) state.dirtyFromReplay = true;
       state.passportId = String(health.passport_id ?? state.passportId ?? "");
       state.rootAgentPubkey = String(health.root_agent_pubkey ?? state.rootAgentPubkey ?? "");
       state.status = String(health.status ?? "active");
@@ -2479,6 +2484,7 @@
           ? Math.min(state.rootCap, Math.max(0, Number(health.daily_cap)))
           : (state.dailyCap === 0 || state.dailyCap > state.rootCap ? state.rootCap : state.dailyCap);
       }
+      if (!isReplayHealth) state.dirtyFromReplay = false;
       return state;
     }
 

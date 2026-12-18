@@ -28,7 +28,8 @@ Pure Python 3.12+ standard-library implementation (zero third-party imports) pro
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+import contextlib
 from copy import deepcopy
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -1620,6 +1621,7 @@ class WorkNoteLedger:
         self._settlement_reservations: dict[str, dict[str, tuple[str, int]]] = {}
         self._note_pending_settlement: dict[str, str] = {}
         self._cancelled_settlement_ids: set[str] = set()
+        self._broadcasting_settlement_ids: set[str] = set()
         self._consumed_delivery_transcripts: set[tuple[str, str]] = set()
         self._breach_receipts: dict[str, dict[str, Any]] = {}
         self._anchor_kp: KeyPair = (
@@ -1754,6 +1756,24 @@ class WorkNoteLedger:
                 "conserved": conserved,
             }
 
+    def _read_cadence_clock_locked(self, trigger: str) -> float | None:
+        try:
+            cur = float(self._clock_fn())
+            if cur != cur or cur in (float("inf"), float("-inf")):
+                raise ValueError("non-finite cadence clock reading")
+            return cur
+        except Exception as exc:
+            self._cadence_events.append(
+                {
+                    "kind": "CADENCE_CLOCK_FAILED",
+                    "trigger": trigger,
+                    "error_code": getattr(exc, "error_code", "E_CLOCK"),
+                    "error": str(exc),
+                    "ledger_version": self._ledger_version,
+                }
+            )
+            return None
+
     def _refresh_cadence_locked(
         self,
         trigger: str,
@@ -1762,20 +1782,8 @@ class WorkNoteLedger:
         allow_auto_flush: bool = True,
     ) -> dict[str, Any]:
         if now is None:
-            try:
-                cur = float(self._clock_fn())
-                if cur != cur or cur in (float("inf"), float("-inf")):
-                    raise ValueError("non-finite cadence clock reading")
-            except Exception as exc:
-                self._cadence_events.append(
-                    {
-                        "kind": "CADENCE_CLOCK_FAILED",
-                        "trigger": trigger,
-                        "error_code": getattr(exc, "error_code", "E_CLOCK"),
-                        "error": str(exc),
-                        "ledger_version": self._ledger_version,
-                    }
-                )
+            cur_opt = self._read_cadence_clock_locked(trigger)
+            if cur_opt is None:
                 return {
                     "flush_due": self._netting_flush_due,
                     "flush_reason": self._flush_due_reason,
@@ -1783,6 +1791,7 @@ class WorkNoteLedger:
                     "netting_epoch_elapsed_sec": 0.0,
                     "l1_checkpoint_elapsed_sec": 0.0,
                 }
+            cur = cur_opt
         else:
             cur = float(now)
         net_elapsed = max(0.0, cur - self._last_netting_epoch_ts)
@@ -2664,8 +2673,10 @@ class WorkNoteLedger:
                 self._netting_plans[plan.plan_id] = plan
                 if apply:
                     self._applied_plan_ids.add(plan.plan_id)
-                    self._last_netting_epoch_ts = float(self._clock_fn())
-                    self._refresh_cadence_locked("apply_netting_plan", allow_auto_flush=False)
+                    cur = self._read_cadence_clock_locked("apply_netting_plan")
+                    if cur is not None:
+                        self._last_netting_epoch_ts = cur
+                        self._refresh_cadence_locked("apply_netting_plan", now=cur, allow_auto_flush=False)
                 return plan
 
             edges: list[ClearingEdge] = []
@@ -2873,7 +2884,9 @@ class WorkNoteLedger:
             )
             self._applied_plan_ids.add(plan.plan_id)
             self._netting_plans[plan.plan_id] = applied_plan
-            self._last_netting_epoch_ts = float(self._clock_fn())
+            cur = self._read_cadence_clock_locked("apply_netting_plan")
+            if cur is not None:
+                self._last_netting_epoch_ts = cur
             self._cadence_events.append(
                 {
                     "kind": "NETTING_EPOCH_FLUSHED",
@@ -2882,7 +2895,8 @@ class WorkNoteLedger:
                     "ledger_version": self._ledger_version,
                 }
             )
-            self._refresh_cadence_locked("apply_netting_plan", allow_auto_flush=False)
+            if cur is not None:
+                self._refresh_cadence_locked("apply_netting_plan", now=cur, allow_auto_flush=False)
             return applied_plan
 
     # ------------------------------------------------------------------
@@ -3252,6 +3266,8 @@ class WorkNoteLedger:
                 raise WorkNoteError(f"settlement {sid[:12]} already confirmed", "E_ALREADY_SETTLED")
             if sid in self._cancelled_settlement_ids:
                 raise WorkNoteError(f"settlement {sid[:12]} already cancelled", "E_INVALID_STATE")
+            if sid in self._broadcasting_settlement_ids:
+                raise WorkNoteError(f"settlement {sid[:12]} broadcast is in progress", "E_INVALID_STATE")
             if current_btc_height is not None:
                 cur_h = _require_int(current_btc_height, "current_btc_height", 0, (1 << 32) - 1)
                 if cur_h < tx.expiry_height:
@@ -3276,54 +3292,73 @@ class WorkNoteLedger:
     def validate_pending_bitcoin_settlement(self, settlement_id: str) -> BitcoinSettlementTx:
         """Verify under lock that `settlement_id` is still pending and all covered notes remain reserved."""
         with self._lock:
-            sid = _require_hex(settlement_id, "settlement_id", _HEX64_RE)
-            tx = self._settlement_txs.get(sid)
-            if tx is None:
-                raise WorkNoteError(f"unknown settlement_id {sid}", "E_UNKNOWN_SETTLEMENT")
-            if sid in self._settlement_receipts:
-                raise WorkNoteError(f"settlement {sid[:12]} already confirmed", "E_ALREADY_SETTLED")
-            if sid in self._cancelled_settlement_ids:
-                raise WorkNoteError(f"settlement {sid[:12]} was cancelled or invalidated", "E_INVALID_STATE")
-            if len(set(tx.note_ids)) != len(tx.note_ids):
-                raise WorkNoteError("settlement contains duplicate note_ids", "E_INVALID_PARAM")
+            return self._validate_pending_bitcoin_settlement_locked(settlement_id)
 
-            reservation = self._settlement_reservations.get(sid)
-            if tx.note_ids:
-                if reservation is None or set(reservation.keys()) != set(tx.note_ids):
-                    raise WorkNoteError("settlement reservation missing or mismatched", "E_INVALID_STATE")
-                total_reserved = 0
-                for nid in tx.note_ids:
-                    note = self._notes.get(nid)
-                    if note is None:
-                        raise WorkNoteError(f"covered note {nid[:12]} missing", "E_UNKNOWN_NOTE")
-                    if note.state != STATE_PENDING_BTC_SETTLEMENT:
-                        raise WorkNoteError(
-                            f"covered note {nid[:12]} is in state {note.state}, expected PENDING_BTC_SETTLEMENT",
-                            "E_INVALID_STATE",
-                        )
-                    if self._note_pending_settlement.get(nid) != sid or note.reserved_settlement_id != sid:
-                        raise WorkNoteError(
-                            f"covered note {nid[:12]} reservation does not match settlement {sid[:12]}",
-                            "E_INVALID_STATE",
-                        )
-                    _prior_state, reserved_sats = reservation[nid]
-                    if reserved_sats <= 0 or note.residual_sats != reserved_sats:
-                        raise WorkNoteError(
-                            f"covered note {nid[:12]} residual diverged from reserved allocation",
-                            "E_INVALID_STATE",
-                        )
-                    if tx.locked_residuals and tx.locked_residuals.get(nid) != reserved_sats:
-                        raise WorkNoteError(
-                            f"covered note {nid[:12]} locked residual mismatch",
-                            "E_INVALID_STATE",
-                        )
-                    total_reserved += reserved_sats
-                if total_reserved != tx.amount_sats:
+    @contextlib.contextmanager
+    def broadcast_bitcoin_settlement_guard(self, settlement_id: str) -> Iterator[BitcoinSettlementTx]:
+        """Atomically validate and pin `settlement_id` as broadcast-in-progress until dispatch completes."""
+        with self._lock:
+            tx = self._validate_pending_bitcoin_settlement_locked(settlement_id)
+            if tx.settlement_id in self._broadcasting_settlement_ids:
+                raise WorkNoteError(
+                    f"settlement {tx.settlement_id[:12]} broadcast already in progress", "E_BROADCAST_IN_PROGRESS"
+                )
+            self._broadcasting_settlement_ids.add(tx.settlement_id)
+        try:
+            yield tx
+        finally:
+            with self._lock:
+                self._broadcasting_settlement_ids.discard(tx.settlement_id)
+
+    def _validate_pending_bitcoin_settlement_locked(self, settlement_id: str) -> BitcoinSettlementTx:
+        sid = _require_hex(settlement_id, "settlement_id", _HEX64_RE)
+        tx = self._settlement_txs.get(sid)
+        if tx is None:
+            raise WorkNoteError(f"unknown settlement_id {sid}", "E_UNKNOWN_SETTLEMENT")
+        if sid in self._settlement_receipts:
+            raise WorkNoteError(f"settlement {sid[:12]} already confirmed", "E_ALREADY_SETTLED")
+        if sid in self._cancelled_settlement_ids:
+            raise WorkNoteError(f"settlement {sid[:12]} was cancelled or invalidated", "E_INVALID_STATE")
+        if len(set(tx.note_ids)) != len(tx.note_ids):
+            raise WorkNoteError("settlement contains duplicate note_ids", "E_INVALID_PARAM")
+
+        reservation = self._settlement_reservations.get(sid)
+        if tx.note_ids:
+            if reservation is None or set(reservation.keys()) != set(tx.note_ids):
+                raise WorkNoteError("settlement reservation missing or mismatched", "E_INVALID_STATE")
+            total_reserved = 0
+            for nid in tx.note_ids:
+                note = self._notes.get(nid)
+                if note is None:
+                    raise WorkNoteError(f"covered note {nid[:12]} missing", "E_UNKNOWN_NOTE")
+                if note.state != STATE_PENDING_BTC_SETTLEMENT:
                     raise WorkNoteError(
-                        f"reserved residual total {total_reserved} != settlement amount {tx.amount_sats}",
-                        "E_AMOUNT_MISMATCH",
+                        f"covered note {nid[:12]} is in state {note.state}, expected PENDING_BTC_SETTLEMENT",
+                        "E_INVALID_STATE",
                     )
-            return tx
+                if self._note_pending_settlement.get(nid) != sid or note.reserved_settlement_id != sid:
+                    raise WorkNoteError(
+                        f"covered note {nid[:12]} reservation does not match settlement {sid[:12]}",
+                        "E_INVALID_STATE",
+                    )
+                _prior_state, reserved_sats = reservation[nid]
+                if reserved_sats <= 0 or note.residual_sats != reserved_sats:
+                    raise WorkNoteError(
+                        f"covered note {nid[:12]} residual diverged from reserved allocation",
+                        "E_INVALID_STATE",
+                    )
+                if tx.locked_residuals and tx.locked_residuals.get(nid) != reserved_sats:
+                    raise WorkNoteError(
+                        f"covered note {nid[:12]} locked residual mismatch",
+                        "E_INVALID_STATE",
+                    )
+                total_reserved += reserved_sats
+            if total_reserved != tx.amount_sats:
+                raise WorkNoteError(
+                    f"reserved residual total {total_reserved} != settlement amount {tx.amount_sats}",
+                    "E_AMOUNT_MISMATCH",
+                )
+        return tx
 
     def confirm_bitcoin_settlement(
         self,
@@ -3839,6 +3874,12 @@ class WorkNoteLedger:
 
             # Prepare replacement zero commitment and breach principal split before mutating state
             note = self._notes[bundle["note_id"]]
+            if any(
+                note.note_id in self._settlement_txs[s].note_ids
+                for s in self._broadcasting_settlement_ids
+                if s in self._settlement_txs
+            ):
+                raise WorkNoteError(f"note {note.note_id[:12]} has a settlement broadcast in progress", "E_INVALID_STATE")
             eliminated_sats = note.residual_sats
             pay_sats = int(bundle["payout_sats"])
             if pay_sats < 0 or pay_sats > eliminated_sats:

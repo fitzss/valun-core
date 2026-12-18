@@ -1664,3 +1664,64 @@ test("S8. R10: Reconnecting from Replay to live proxy (including $0-cap) resets 
   assert.equal(doc.getElementById("form-root-cap").value, "600");
   assert.equal(doc.getElementById("form-domains").value, "");
 });
+
+
+test("S9. R4 F09 / V120-R3-03: Replay -> disconnected -> $0-cap Live resets Replay state and form inputs via dirtyFromReplay", async () => {
+  const C = await COCKPIT_MOD_PROMISE;
+  const st = C.createCockpitState();
+  assert.equal(st.dirtyFromReplay, false);
+  C.ingestSwarmTelemetry(C.buildBuiltinSwarmDemoFixture(1800000300), st, 1800000300);
+  assert.equal(st.dirtyFromReplay, true);
+
+  const doc = new MiniDocument();
+  C.ensureCockpitSkeleton(doc);
+  const form = doc.createElement("form");
+  form.id = "policy-update-form";
+  for (const id of ["form-root-cap", "form-per-tx-cap", "form-daily-cap", "form-domains", "form-max-depth", "form-kill-switch"]) {
+    const inp = doc.createElement("input");
+    inp.id = id;
+    inp.value = "";
+    inp.checked = false;
+    form.appendChild(inp);
+  }
+  doc.getElementById("cockpit-app").appendChild(form);
+  C.renderCockpitDom(doc, st);
+  assert.equal(doc.getElementById("form-root-cap").value, "20000");
+
+  // Simulate failed btn-connect transitioning Replay -> disconnected
+  st.mode = "disconnected";
+  assert.equal(st.dirtyFromReplay, true);
+  C.applyHealthToState(st, {
+    ok: true, passport_id: "00".repeat(32), root_agent_pubkey: "02" + "11".repeat(32),
+    status: "active", policy_seq: 0, state_seq: 0, unit: "SATS", remaining: 0, total_spent: 0, reserved: 0,
+  });
+  assert.equal(st.mode, "live");
+  assert.equal(st.dirtyFromReplay, false);
+  assert.equal(st.rootCap, 0);
+  assert.equal(st.perTxCap, 0);
+  assert.equal(st.dailyCap, 0);
+  assert.deepEqual(st.allowedDomains, []);
+  assert.equal(st.warrants.length, 0);
+  assert.equal(st.denials.length, 0);
+  assert.equal(st.bitcoinSpv, null);
+  assert.equal(st.erc8004, null);
+  C.renderCockpitDom(doc, st);
+  assert.equal(doc.getElementById("form-root-cap").value, "0");
+  assert.equal(doc.getElementById("form-domains").value, "");
+
+  // Live passport A -> disconnected -> $0-cap live passport B also wipes A's fields
+  st.rootCap = 5000;
+  st.allowedDomains = ["alpha.local"];
+  st.mode = "disconnected";
+  C.applyHealthToState(st, {
+    ok: true, passport_id: "aa".repeat(32), status: "active", remaining: 0, total_spent: 0, reserved: 0,
+  });
+  assert.equal(st.rootCap, 0);
+  assert.deepEqual(st.allowedDomains, []);
+  assert.equal(st.dirtyFromReplay, false);
+
+  // swarm_replay health marks dirtyFromReplay true
+  C.applyHealthToState(st, { ok: true, mode: "swarm_replay", passport_id: "bb".repeat(32) });
+  assert.equal(st.mode, "replay");
+  assert.equal(st.dirtyFromReplay, true);
+});

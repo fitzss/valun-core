@@ -1884,3 +1884,49 @@ def test_r3_r6_direct_passport_runtime_initializes_sealed_checkpoint(tmp_path: P
     with RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path) as recovered:
         assert recovered.health()["state_seq"] == 1
         assert recovered.health()["total_spent"] == 100
+
+
+def test_r4_f01_explicit_recipient_export_to_primary_persist_serialized(tmp_path: Path, monkeypatch) -> None:
+    """F01: Explicit-recipient export_sealed targeting persist_path is serialized under _persist_locked (no stale overwrite)."""
+    owner_kp, root_kp = KeyPair.from_seed(b"r4-f01-o"), KeyPair.from_seed(b"r4-f01-r")
+    seal_kp = generate_hybrid_keypair(seed96=b"r4-f01-seal!" * 8)
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=1_000, allowed_domains=["api.local"])
+    pp_path, db_path = tmp_path / "primary.valun", tmp_path / "primary.sqlite"
+    P.export_passport_file(pp, pp_path, seal_kp)
+    worker = (
+        "import sys\nfrom pathlib import Path\nfrom valun_core import runtime_proxy as RP\n"
+        "from valun_core.pq_hybrid_envelope import generate_hybrid_keypair\n"
+        "kp = generate_hybrid_keypair(seed96=b'r4-f01-seal!' * 8)\n"
+        "with RP.PassportRuntime.open_sealed(Path(sys.argv[1]), kp, Path(sys.argv[2])) as rt:\n"
+        "    rt.call_tool('valun_pay', {'request_id': 'f01-b', 'domain': 'api.local', 'amount': '100'})\n"
+    )
+    with P.PassportStateStore(db_path) as store, RP.PassportRuntime(pp, store, seal_keypair=seal_kp, persist_path=pp_path, write_through=True) as rt:
+        orig_refresh = rt._refresh_from_store_locked
+        fired = [False]
+        def _pause_after_refresh() -> P.UnsealedPassport:
+            res = orig_refresh()
+            if not fired[0]:
+                fired[0] = True
+                cp = subprocess.run([sys.executable, "-B", "-c", worker, str(pp_path), str(db_path)], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=30)
+                assert cp.returncode == 0, cp.stderr
+            return res
+        monkeypatch.setattr(rt, "_refresh_from_store_locked", _pause_after_refresh)
+        rt.export_sealed(pp_path, recipient=seal_kp)
+        assert fired[0] is True
+        assert P.unseal_passport(pp_path.read_bytes(), seal_kp).state.state_seq == 1
+        ckpt = store.get_sealed_checkpoint(pp.passport_id)
+        assert ckpt is not None and ckpt.persisted_state_seq == 1
+    with RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path) as reopened:
+        assert reopened.health()["state_seq"] == 1
+
+
+def test_r4_f07_single_receipt_cap_overflow_detected() -> None:
+    """F07: Even a single receipt exceeding spend_cap_nanoerg raises WarrantBreachDetectedError(breach_kind='cap_overflow')."""
+    sub_sk, sub_pk = S.keypair_from_seed(b"r4-f07-sub")
+    vault_nft, mid, merch = bytes.fromhex("77" * 32), bytes.fromhex("88" * 16), bytes.fromhex("99" * 16)
+    r1 = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vault_nft, mandate_id16=mid, seq=1, amount_nanoerg=900_000, merchant_id16=merch)
+    with D.WarrantNonceJournal(":memory:") as j:
+        with pytest.raises(D.WarrantBreachDetectedError) as exc:
+            j.record_spend_receipt(2, r1, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=800_000)
+        assert exc.value.breach_kind == "cap_overflow"
+        assert len(exc.value.receipts) == 1 and exc.value.onchain_witness_ready is False

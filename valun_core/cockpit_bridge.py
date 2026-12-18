@@ -253,6 +253,26 @@ def read_readonly_sqlite_snapshot(state_db_path: Path | str) -> dict[str, Any] |
         conn.close()
 
 
+def _close_streams_bounded(*streams: Any, timeout: float = 0.25) -> None:
+    threads: list[threading.Thread] = []
+    for stream in streams:
+        if stream is None:
+            continue
+
+        def _close(s: Any = stream) -> None:
+            try:
+                s.close()
+            except Exception:
+                pass
+
+        t = threading.Thread(target=_close, daemon=True)
+        t.start()
+        threads.append(t)
+    deadline = time.monotonic() + timeout
+    for t in threads:
+        t.join(timeout=max(0.0, deadline - time.monotonic()))
+
+
 class SpawnedValunProxy:
     """Managed child `valun-proxy` process with deterministic cross-platform teardown."""
 
@@ -411,12 +431,7 @@ class SpawnedValunProxy:
                             except Exception:
                                 pass
         finally:
-            for stream in (proc.stdout, proc.stderr):
-                if stream is not None:
-                    try:
-                        stream.close()
-                    except Exception:
-                        pass
+            _close_streams_bounded(proc.stdout, proc.stderr)
 
     def __enter__(self) -> SpawnedValunProxy:
         return self

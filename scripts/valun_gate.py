@@ -43,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import xml.etree.ElementTree as ET
 import time
 from typing import Any
@@ -162,6 +163,26 @@ class CheckOutcome:
     skipped: bool = False
 
 
+def _close_streams_bounded(*streams: Any, timeout: float = 0.25) -> None:
+    threads: list[threading.Thread] = []
+    for stream in streams:
+        if stream is None:
+            continue
+
+        def _close(s: Any = stream) -> None:
+            try:
+                s.close()
+            except Exception:
+                pass
+
+        t = threading.Thread(target=_close, daemon=True)
+        t.start()
+        threads.append(t)
+    deadline = time.monotonic() + timeout
+    for t in threads:
+        t.join(timeout=max(0.0, deadline - time.monotonic()))
+
+
 class GateRunner:
     """Executes gate checks with strict process-tree and temp-dir cleanup."""
 
@@ -211,12 +232,7 @@ class GateRunner:
             try:
                 stdout, stderr = proc.communicate(timeout=5.0)
             except subprocess.TimeoutExpired:
-                for stream in (proc.stdout, proc.stderr):
-                    if stream is not None:
-                        try:
-                            stream.close()
-                        except Exception:
-                            pass
+                _close_streams_bounded(proc.stdout, proc.stderr)
                 raw_out, raw_err = exc.stdout, exc.stderr
                 stdout = raw_out.decode("utf-8", errors="replace") if isinstance(raw_out, (bytes, bytearray)) else (raw_out or "")
                 stderr = raw_err.decode("utf-8", errors="replace") if isinstance(raw_err, (bytes, bytearray)) else (raw_err or "")
@@ -695,7 +711,7 @@ def _verify_mainnet_fail_closed() -> tuple[bool, list[str]]:
     return len(errs) == 0, errs
 
 
-def _parse_junit_xml_passed_ids(xml_path: Path) -> set[str] | None:
+def _parse_junit_xml_passed_ids(xml_path: Path, *, junit_prefix: str | None = None) -> set[str] | None:
     """Return exact set of passing `classname::name` identifiers from a pytest JUnit XML file."""
     if not xml_path.is_file():
         return None
@@ -703,11 +719,15 @@ def _parse_junit_xml_passed_ids(xml_path: Path) -> set[str] | None:
         root = ET.parse(xml_path).getroot()
     except (OSError, ET.ParseError):
         return None
+    pfx = f"{junit_prefix}." if junit_prefix else ""
     passed_ids: set[str] = set()
     for tc in root.iter("testcase"):
         if tc.find("failure") is not None or tc.find("error") is not None or tc.find("skipped") is not None:
             continue
-        passed_ids.add(f"{tc.attrib.get('classname', '').strip()}::{tc.attrib.get('name', '')}")
+        cls = tc.attrib.get("classname", "").strip()
+        if pfx and cls.startswith(pfx):
+            cls = cls[len(pfx):]
+        passed_ids.add(f"{cls}::{tc.attrib.get('name', '')}")
     return passed_ids
 
 
@@ -797,6 +817,9 @@ _PYTEST_SAFE_VALUE_FLAGS: frozenset[str] = frozenset(
         "--rootdir",
         "--basetemp",
         "--junitxml",
+        "--junit-xml",
+        "--junitprefix",
+        "--junit-prefix",
         "--timeout",
         "--tb",
         "--color",
@@ -893,12 +916,22 @@ def check_pytest_full(
 
     with tempfile.TemporaryDirectory(prefix="valun-gate-junit-") as junit_dir_str:
         junit_dir = Path(junit_dir_str)
+        env_addopts = os.environ.get("PYTEST_ADDOPTS", "")
+        opt_tokens = (shlex.split(env_addopts) if env_addopts.strip() else []) + list(extra_args)
         user_junit: Path | None = None
-        for idx, tok in enumerate(extra_args):
-            if tok.startswith("--junitxml="):
-                user_junit = Path(tok.split("=", 1)[1])
-            elif tok == "--junitxml" and idx + 1 < len(extra_args):
-                user_junit = Path(extra_args[idx + 1])
+        user_junit_prefix: str | None = None
+        for idx, tok in enumerate(opt_tokens):
+            if tok.startswith(("--junitxml=", "--junit-xml=")):
+                val = tok.split("=", 1)[1]
+                user_junit = Path(val) if val else None
+            elif tok in ("--junitxml", "--junit-xml") and idx + 1 < len(opt_tokens):
+                user_junit = Path(opt_tokens[idx + 1]) if opt_tokens[idx + 1] else None
+            elif tok.startswith(("--junitprefix=", "--junit-prefix=")):
+                user_junit_prefix = tok.split("=", 1)[1] or None
+            elif tok in ("--junitprefix", "--junit-prefix") and idx + 1 < len(opt_tokens):
+                user_junit_prefix = opt_tokens[idx + 1] or None
+        if user_junit is not None and not user_junit.is_absolute():
+            user_junit = runner.repo_root / user_junit
         primary_xml = user_junit if user_junit is not None else (junit_dir / "primary.xml")
         cmd = [
             sys.executable,
@@ -913,7 +946,7 @@ def check_pytest_full(
         rc, out, err, dur = runner.run_cmd(cmd, timeout_s=2400)
         combined = out + ("\n" + err if err else "")
         parsed = _parse_pytest_output(combined)
-        primary_xml_ids = _parse_junit_xml_passed_ids(primary_xml)
+        primary_xml_ids = _parse_junit_xml_passed_ids(primary_xml, junit_prefix=user_junit_prefix)
         counts = parsed["counts"]
         passed = counts.get("passed", 0)
         failed = counts.get("failed", 0) + counts.get("error", 0)
@@ -947,11 +980,20 @@ def check_pytest_full(
 
         if crypto_skip_files and crypto_python is not None and crypto_python.resolve() != Path(sys.executable).resolve():
             crypto_xml = junit_dir / "crypto.xml"
-            ccmd = [str(crypto_python), "-m", "pytest", "-v", "-rs", f"--junitxml={crypto_xml}", *crypto_skip_files]
+            ccmd = [
+                str(crypto_python),
+                "-m",
+                "pytest",
+                "-v",
+                "-rs",
+                f"--junitxml={crypto_xml}",
+                *([] if not user_junit_prefix else [f"--junitprefix={user_junit_prefix}"]),
+                *crypto_skip_files,
+            ]
             runner.log(f"  -> running cryptography-backed subset: {' '.join(ccmd)}")
             crc, cout, cerr, cdur = runner.run_cmd(ccmd, timeout_s=300)
             cparsed = _parse_pytest_output(cout + ("\n" + cerr if cerr else ""))
-            crypto_xml_ids = _parse_junit_xml_passed_ids(crypto_xml)
+            crypto_xml_ids = _parse_junit_xml_passed_ids(crypto_xml, junit_prefix=user_junit_prefix)
             c_passed = cparsed["counts"].get("passed", 0)
             c_failed = cparsed["counts"].get("failed", 0) + cparsed["counts"].get("error", 0)
             c_skipped = cparsed["counts"].get("skipped", 0)

@@ -139,6 +139,7 @@ class WarrantBreachDetectedError(DelegationError):
         super().__init__(message, error_code="E_WARRANT_BREACH")
         self.breach_kind = breach_kind
         self.receipts = receipts
+        self.onchain_witness_ready = 2 <= len(receipts) <= 4
 
 
 # ---------------------------------------------------------------------------
@@ -840,7 +841,7 @@ class WarrantNonceJournal:
     def _cap_overflow_breach(
         all_rows: list[tuple[Any, ...]], spend_cap_nanoerg: int | None
     ) -> WarrantBreachDetectedError | None:
-        if spend_cap_nanoerg is None or len(all_rows) < 2:
+        if spend_cap_nanoerg is None or not all_rows:
             return None
         recs = tuple(
             DelegatedSpendReceipt(
@@ -1559,10 +1560,11 @@ def apply_root_spend(
     domain: str,
     scheme: str = "https",
     now: int | None = None,
+    allow_zero: bool = False,
 ) -> dict[str, Any]:
     """Validate and apply a direct root spend against `policy` and `state`."""
     ts = int(time.time()) if now is None else validate_u63(now, "now")
-    amt = validate_u63(amount, "amount", lo=1)
+    amt = validate_u63(amount, "amount", lo=0 if allow_zero else 1)
     _check_policy_active(policy, state, ts)
     reclaim_expired_warrants(state, now=ts)
     _roll_daily_window(policy, state, ts)
@@ -1582,10 +1584,11 @@ def apply_root_spend(
     if amt > rem:
         raise DelegationBudgetError(f"amount {amt} exceeds remaining root cap {rem}", error_code="E_CAP_EXCEEDED")
 
-    state.total_spent += amt
-    state.window_spent += amt
-    state.state_seq += 1
-    state.updated_at = max(ts, state.updated_at)
+    if amt > 0:
+        state.total_spent += amt
+        state.window_spent += amt
+        state.state_seq += 1
+        state.updated_at = max(ts, state.updated_at)
     return {
         "domain": nd,
         "scheme": ns,
@@ -1606,10 +1609,11 @@ def apply_subwarrant_spend(
     domain: str,
     scheme: str = "https",
     now: int | None = None,
+    allow_zero: bool = False,
 ) -> dict[str, Any]:
     """Validate and apply a spend against an active delegated `SubWarrant`."""
     ts = int(time.time()) if now is None else validate_u63(now, "now")
-    amt = validate_u63(amount, "amount", lo=1)
+    amt = validate_u63(amount, "amount", lo=0 if allow_zero else 1)
     wid = _validate_non_sentinel_id(warrant_id, "warrant_id")
     _check_policy_active(policy, state, ts)
     reclaim_expired_warrants(state, now=ts)
@@ -1655,22 +1659,23 @@ def apply_subwarrant_spend(
     if state.reserved < amt:
         raise DelegationError("root reserved underflow during sub-warrant spend")
 
-    rec.spent += amt
-    rec.updated_at = ts
-    rec.assert_conserved()
-    for ancestor in anc_recs[:-1]:
-        if ancestor.reserved < amt:
-            raise DelegationError(f"ancestor {ancestor.warrant.warrant_id} reserved underflow")
-        ancestor.reserved -= amt
-        ancestor.children_spent += amt
-        ancestor.updated_at = ts
-        ancestor.assert_conserved()
-    state.reserved -= amt
-    state.total_spent += amt
-    state.window_spent += amt
-    _store_records(state, recs)
-    state.state_seq += 1
-    state.updated_at = max(ts, state.updated_at)
+    if amt > 0:
+        rec.spent += amt
+        rec.updated_at = ts
+        rec.assert_conserved()
+        for ancestor in anc_recs[:-1]:
+            if ancestor.reserved < amt:
+                raise DelegationError(f"ancestor {ancestor.warrant.warrant_id} reserved underflow")
+            ancestor.reserved -= amt
+            ancestor.children_spent += amt
+            ancestor.updated_at = ts
+            ancestor.assert_conserved()
+        state.reserved -= amt
+        state.total_spent += amt
+        state.window_spent += amt
+        _store_records(state, recs)
+        state.state_seq += 1
+        state.updated_at = max(ts, state.updated_at)
     return {
         "domain": nd,
         "scheme": ns,

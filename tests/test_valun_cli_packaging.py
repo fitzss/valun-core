@@ -1138,3 +1138,84 @@ def test_r3_r13_primary_proxy_bind_failure_returns_e_bind_failed(tmp_path: pathl
     assert payload["ok"] is False and payload["error_code"] == "E_BIND_FAILED"
 
 
+
+
+def test_r4_f10_f12_valun_gate_junit_prefix_and_hyphen_spelling(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """F10 & F12: check_pytest_full normalizes --junitprefix/--junit-prefix and recognizes --junit-xml for module-level skips."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("valun_gate_r4", str(REPO_ROOT / "scripts" / "valun_gate.py"))
+    assert spec is not None and spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "valun_gate_r4", gate)
+    spec.loader.exec_module(gate)
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+
+    fake_crypto_py = tmp_path / "fake_crypto.exe"
+    fake_crypto_py.write_bytes(b"stub")
+    runner = gate.GateRunner(tmp_path, quiet=True)
+    seen_cmds: list[list[str]] = []
+
+    def _run_f10(cmd, **_kw):
+        seen_cmds.append(list(cmd))
+        xml_arg = next(t.split("=", 1)[1] for t in cmd if t.startswith("--junitxml="))
+        if len(seen_cmds) == 1:
+            pathlib.Path(xml_arg).write_text('<testsuite><testcase classname="CI.tests.test_x" name="test_shared"/><testcase classname="CI.tests.test_x" name="test_dep"><skipped message="cryptography"/></testcase></testsuite>', encoding="utf-8")
+            return 0, "SKIPPED [1] tests/test_x.py:5: requires cryptography\n1 passed, 1 skipped in 0.1s\n", "", 0.1
+        pathlib.Path(xml_arg).write_text('<testsuite><testcase classname="tests.test_x" name="test_shared"/><testcase classname="tests.test_x" name="test_dep"/></testsuite>', encoding="utf-8")
+        return 0, "2 passed in 0.1s\n", "", 0.1
+
+    monkeypatch.setattr(runner, "run_cmd", _run_f10)
+    r10 = gate.check_pytest_full(runner, crypto_python=fake_crypto_py, extra_args=["--junitprefix=CI"], min_tests=3)
+    assert r10.ok is False and r10.details["effective_passed"] == 2
+    assert "--junitprefix=CI" in seen_cmds[1]
+
+    # F12: -q --junit-xml=custom.xml with module-level skip hiding 2 tests yields exact 3 unique passes
+    seen_cmds.clear()
+    def _run_f12(cmd, **_kw):
+        seen_cmds.append(list(cmd))
+        if len(seen_cmds) == 1:
+            (tmp_path / "custom.xml").write_text('<testsuite><testcase classname="tests.test_ok" name="test_one"/><testcase classname="tests.test_mod" name=""><skipped message="cryptography"/></testcase></testsuite>', encoding="utf-8")
+            return 0, ".s\nSKIPPED [1] tests/test_mod.py:1: could not import cryptography\n1 passed, 1 skipped in 0.1s\n", "", 0.1
+        xml_arg = next(t.split("=", 1)[1] for t in cmd if t.startswith("--junitxml="))
+        pathlib.Path(xml_arg).write_text('<testsuite><testcase classname="tests.test_mod" name="test_a"/><testcase classname="tests.test_mod" name="test_b"/></testsuite>', encoding="utf-8")
+        return 0, "..\n2 passed in 0.1s\n", "", 0.1
+
+    monkeypatch.setattr(runner, "run_cmd", _run_f12)
+    r12 = gate.check_pytest_full(runner, crypto_python=fake_crypto_py, extra_args=["-q", "--junit-xml=custom.xml"], min_tests=3)
+    assert r12.ok is True and r12.details["effective_passed"] == 3
+    assert r12.details["crypto_venv_run"]["dedup_method"] == "junitxml"
+
+
+def test_r4_f11_bounded_pipe_close_on_hung_descendant(monkeypatch) -> None:
+    """F11: GateRunner.run_cmd, SpawnedValunProxy.stop, and _SpawnedProxy.stop never block indefinitely closing hung pipes."""
+    import importlib.util
+    import time
+    from valun_core import cockpit_bridge, swarm_demo
+
+    spec = importlib.util.spec_from_file_location("valun_gate_r4_f11", str(REPO_ROOT / "scripts" / "valun_gate.py"))
+    assert spec is not None and spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "valun_gate_r4_f11", gate)
+    spec.loader.exec_module(gate)
+
+    class _HungStream:
+        def close(self) -> None:
+            time.sleep(5.0)
+
+    class _HungProc(subprocess.Popen):  # type: ignore[type-arg]
+        def __init__(self) -> None:
+            self.pid, self.returncode = 999_111, 0
+            self.stdout, self.stderr = _HungStream(), _HungStream()
+        def poll(self) -> int:
+            return 0
+        def communicate(self, input: object = None, timeout: float | None = None) -> tuple[str, str]:
+            raise subprocess.TimeoutExpired(cmd="hung", timeout=timeout or 0, output=b"", stderr=b"")
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *_a, **_kw: _HungProc())
+    t0 = time.monotonic()
+    rc, _, _, _ = gate.GateRunner(REPO_ROOT, quiet=True).run_cmd(["hung"], timeout_s=1)
+    assert rc == 124
+    cb = object.__new__(cockpit_bridge.SpawnedValunProxy); cb.proc = _HungProc(); cb.stop()
+    sd = object.__new__(swarm_demo._SpawnedProxy); sd.proc = _HungProc(); sd.stop()
+    assert time.monotonic() - t0 < 2.5

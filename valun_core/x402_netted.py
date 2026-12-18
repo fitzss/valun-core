@@ -2438,9 +2438,25 @@ class X402NettedClient:
             if min_next_seq > cur:
                 self._seq_counters[mandate_id16] = min_next_seq
 
-    def resolve_mandate_id16(self, pay_to: str, mandate_id16: bytes | None = None) -> bytes:
+    @staticmethod
+    def _resolve_merchant_cfg(
+        mapping: Mapping[str, Any], default: Any, pay_to: str | None, *, label: str, reason: str
+    ) -> Any:
+        fallback = mapping.get("*") or default
+        if not pay_to:
+            if len({fallback, *(v or fallback for v in mapping.values())}) > 1:
+                raise X402Error(
+                    f"pay_to is required when multiple distinct {label} values are configured",
+                    error_reason=reason,
+                )
+            return fallback
+        return mapping.get(pay_to) or fallback
+
+    def resolve_mandate_id16(self, pay_to: str | None = None, mandate_id16: bytes | None = None) -> bytes:
         """Resolve the 16-byte mandate ID configured for `pay_to`."""
-        eff_mid16 = mandate_id16 or self.mandate_ids.get(pay_to) or self.mandate_ids.get("*") or self.default_mandate_id16
+        eff_mid16 = mandate_id16 or self._resolve_merchant_cfg(
+            self.mandate_ids, self.default_mandate_id16, pay_to, label="mandate_id16", reason="invalid_payment_signature"
+        )
         if eff_mid16 is None:
             raise X402Error(f"no mandate_id16 configured for payTo={pay_to!r}", error_reason="invalid_payment_signature")
         return eff_mid16
@@ -2449,8 +2465,9 @@ class X402NettedClient:
         """Resolve the exact AP2 mandate SD-JWT configured for `pay_to`."""
         if ap2_mandate is not None:
             return ap2_mandate
-        per_merchant = self.ap2_mandates.get(pay_to) if pay_to is not None else None
-        return per_merchant or self.ap2_mandates.get("*") or self.default_ap2_mandate
+        return self._resolve_merchant_cfg(
+            self.ap2_mandates, self.default_ap2_mandate, pay_to, label="AP2 mandate", reason="invalid_ap2_mandate"
+        )
 
     def set_warrant(self, pay_to: str, warrant: _sk.ValunBearerWarrant, *, mandate_id16: bytes | None = None, ap2_mandate: str | None = None) -> None:
         with self._lock:

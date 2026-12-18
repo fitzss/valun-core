@@ -2374,3 +2374,105 @@ def test_r3_r9_issue_note_isolates_post_commit_clock_failure() -> None:
     assert r2["note"]["note_id"] == r1["note"]["note_id"]
     assert ledger.accounting_summary()["note_count"] == 1
 
+
+
+def test_r4_f02_atomic_btc_broadcast_lock_blocks_concurrent_cancel_and_slash(monkeypatch) -> None:
+    """F02: Atomic broadcast guard blocks cancel-before-dispatch races and concurrent cancel/slash while broadcaster runs."""
+    import threading
+
+    # (a) Cancel inserted right after validate_pending_bitcoin_settlement completes before broadcast -> 0 retry calls
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("Payer", seed=b"r4-f02-a"); ledger.register_agent("Payee", seed=b"r4-f02-b")
+    fail_first, calls = [True], [0]
+    def _bcast(_tx: Any) -> dict[str, Any]:
+        calls[0] += 1
+        if fail_first[0]:
+            raise TimeoutError("tmp")
+        return {"dummy": True}
+    prov = WorkNoteActionProvider(ledger, broadcaster=_bcast)
+    nid = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"r4-f02-w1")
+    args = {"mode": "build_and_confirm", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000, "funding_txid": "ab" * 32, "funding_vout": 0, "funding_amount_sats": 10_000, "fee_sats": 500, "note_ids": [nid], "request_id": "f02-1"}
+    r1 = prov.invoke("settle_net_bitcoin", args)
+    assert r1["status"] == "PENDING_CONFIRMATION" and calls[0] == 1
+    orig_val = ledger.validate_pending_bitcoin_settlement
+    def _race_cancel(sid: str) -> Any:
+        tx = orig_val(sid)
+        t = threading.Thread(target=lambda: ledger.cancel_bitcoin_settlement(sid))
+        t.start(); t.join(timeout=5.0)
+        return tx
+    monkeypatch.setattr(ledger, "validate_pending_bitcoin_settlement", _race_cancel)
+    fail_first[0] = False
+    r2 = prov.invoke("settle_net_bitcoin", args)
+    assert r2["ok"] is False and r2["error_code"] == "E_INVALID_STATE" and calls[0] == 1 and "f02-1" not in prov._pending_broadcasts
+
+    # (b) Concurrent cancel & slash while broadcaster is actively executing inside guard fail closed with E_INVALID_STATE
+    ledger2 = WorkNoteLedger(network="regtest")
+    ledger2.register_agent("Payer", seed=b"r4-f02-c"); ledger2.register_agent("Payee", seed=b"r4-f02-d")
+    nid2 = _issue_and_deliver_artifact(ledger2, "Payer", "Payee", 4_000, b"r4-f02-w2")
+    probe_errs: list[str] = []
+    def _blocking_bcast(tx: Any) -> dict[str, Any]:
+        for fn in (
+            lambda: ledger2.cancel_bitcoin_settlement(tx.settlement_id),
+            lambda: ledger2.claim_breach_warranty(note_id=nid2, claimant_id="Payee", predicate_kind="unpaid_maturity", current_height=1_937_000, evidence={}, payout_sats=3_500, execute_vm=False),
+        ):
+            def _run(f: Any = fn) -> None:
+                try:
+                    f()
+                except WorkNoteError as exc:
+                    probe_errs.append(exc.error_code)
+            t = threading.Thread(target=_run); t.start(); t.join(timeout=5.0)
+        raise TimeoutError("done")
+    prov2 = WorkNoteActionProvider(ledger2, broadcaster=_blocking_bcast)
+    prov2.invoke("settle_net_bitcoin", {**args, "note_ids": [nid2], "request_id": "f02-2"})
+    assert probe_errs == ["E_INVALID_STATE", "E_INVALID_STATE"]
+
+
+def test_r4_f03_manual_confirm_enforces_pending_min_confs(monkeypatch) -> None:
+    """F03: Manual confirm and existing-receipt replay only promote pending requests when confirmed depth >= original min_confs."""
+    from valun_core import work_notes as wn
+
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("Payer", seed=b"r4-f03-a"); ledger.register_agent("Payee", seed=b"r4-f03-b")
+    bcast_calls = [0]
+    def _fail(_tx: Any) -> dict[str, Any]:
+        bcast_calls[0] += 1
+        raise TimeoutError("tmp")
+    prov = WorkNoteActionProvider(ledger, broadcaster=_fail)
+    nid = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"r4-f03-w1")
+    args = {"mode": "build_and_confirm", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000, "funding_txid": "cd" * 32, "funding_vout": 0, "funding_amount_sats": 10_000, "fee_sats": 500, "note_ids": [nid], "min_confs": 6, "request_id": "f03-6"}
+    r1 = prov.invoke("settle_net_bitcoin", args)
+    assert r1["status"] == "PENDING_CONFIRMATION" and bcast_calls[0] == 1
+    monkeypatch.setattr(wn, "verify_taproot_spv_inclusion", lambda **_kw: {"verified": True, "network": "regtest", "block_hash": "11" * 32, "block_height": 105, "tip_height": 105, "confirmations": 1, "tx_index": 0, "merkle_depth": 1, "merkle_root_hex": "22" * 32, "coinbase_txid": "33" * 32, "target_vout": 0, "paid_sats": 4_000, "scriptpubkey_hex": "5120" + "44" * 32, "op_return_tag_hex": "55" * 32})
+    rc = prov.invoke("settle_net_bitcoin", {"mode": "confirm", "settlement_id": r1["settlement_id"], "spv_proof": {"tx_index": 0, "tx_merkle_branch": [], "coinbase_raw_tx_hex": "00", "coinbase_merkle_branch": [], "block_header_hex": "00" * 80, "btc_height": 105}, "request_id": "f03-c1"})
+    assert rc["ok"] is True and rc["status"] == "CONFIRMED_SPV"
+    assert "f03-6" not in prov._idempotency and "f03-6" in prov._pending_broadcasts
+    replay = prov.invoke("settle_net_bitcoin", args)
+    assert replay["ok"] is False and replay["error_code"] == "E_INSUFFICIENT_CONFS" and bcast_calls[0] == 1
+
+
+def test_r4_f08_v120_r3_02_netting_isolates_post_commit_clock_failure_and_nan() -> None:
+    """F08 / V120-R3-02: Post-commit clock errors/NaN during clear_mutual_credit/apply_netting_plan record CADENCE_CLOCK_FAILED and preserve idempotency."""
+    mode = ["ok"]
+    def _clock() -> float:
+        if mode[0] == "raise":
+            raise RuntimeError("clock boom")
+        if mode[0] == "nan":
+            return float("nan")
+        return 1234.0
+    ledger = WorkNoteLedger(network="regtest", clock_fn=_clock)
+    ledger.register_agent("Alice", seed=b"r4-f08-a"); ledger.register_agent("Bob", seed=b"r4-f08-b")
+    prov = WorkNoteActionProvider(ledger)
+    # Empty-selection branch with NaN
+    mode[0] = "nan"
+    re = prov.invoke("clear_mutual_credit", {"apply": True, "include_zero_knowledge_proofs": False, "request_id": "f08-empty"})
+    assert re["ok"] is True and ledger._last_netting_epoch_ts == 1234.0
+    mode[0] = "ok"
+    _issue_and_deliver_artifact(ledger, "Alice", "Bob", 2_000, b"r4-f08-w1")
+    _issue_and_deliver_artifact(ledger, "Bob", "Alice", 2_000, b"r4-f08-w2")
+    mode[0] = "raise"
+    r1 = prov.invoke("clear_mutual_credit", {"apply": True, "include_zero_knowledge_proofs": False, "request_id": "f08-net"})
+    assert r1["ok"] is True and r1["cancelled_sats"] == 4_000
+    assert any(ev["kind"] == "CADENCE_CLOCK_FAILED" and ev["trigger"] == "apply_netting_plan" for ev in ledger._cadence_events)
+    assert ledger._last_netting_epoch_ts == 1234.0
+    r2 = prov.invoke("clear_mutual_credit", {"apply": True, "include_zero_knowledge_proofs": False, "request_id": "f08-net"})
+    assert r2["ok"] is True and r2["idempotent_replay"] is True and r2["cancelled_sats"] == 4_000

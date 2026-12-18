@@ -974,37 +974,31 @@ class WorkNoteActionProvider:
                     prev_hash, pending_tx, pending_min_confs = self._pending_broadcasts[req_id]
                     if action_name != "settle_net_bitcoin" or prev_hash != args_hash:
                         return {"ok": False, "error_code": "E_IDEMPOTENCY", "message": _safe_error_text("E_IDEMPOTENCY")}
-                    try:
-                        existing_rec = self._ledger.get_settlement_receipt(pending_tx.settlement_id)
-                    except WorkNoteError:
-                        existing_rec = None
-                    if existing_rec is not None:
-                        done_res = {"ok": True, **self._sanitize_settlement_receipt(existing_rec)}
-                        self._idempotency[req_id] = (action_name, args_hash, deepcopy(done_res))
-                        self._pending_broadcasts.pop(req_id, None)
-                        replay_done = deepcopy(done_res)
-                        replay_done["idempotent_replay"] = True
-                        return replay_done
+                    settled_replay = self._reconcile_settled_pending(
+                        req_id, args_hash, pending_tx.settlement_id, pending_min_confs
+                    )
+                    if settled_replay is not None:
+                        return settled_replay
                     try:
                         self._ledger.validate_pending_bitcoin_settlement(pending_tx.settlement_id)
+                        retry_payload = self._broadcast_and_confirm_pending_tx(pending_tx, pending_min_confs)
                     except WorkNoteError as exc:
+                        if exc.error_code == "E_BROADCAST_IN_PROGRESS":
+                            return {
+                                "ok": False,
+                                "error_code": "E_BROADCAST_FAILED",
+                                "message": _safe_error_text("E_BROADCAST_FAILED"),
+                            }
+                        settled_replay = self._reconcile_settled_pending(
+                            req_id, args_hash, pending_tx.settlement_id, pending_min_confs
+                        )
+                        if settled_replay is not None:
+                            return settled_replay
                         self._pending_broadcasts.pop(req_id, None)
                         code = exc.error_code if exc.error_code in _SAFE_ERROR_MESSAGES else "E_INVALID_STATE"
-                        if code == "E_ALREADY_SETTLED":
-                            try:
-                                settled_rec = self._ledger.get_settlement_receipt(pending_tx.settlement_id)
-                            except WorkNoteError:
-                                settled_rec = None
-                            if settled_rec is not None:
-                                done_res = {"ok": True, **self._sanitize_settlement_receipt(settled_rec)}
-                                self._idempotency[req_id] = (action_name, args_hash, deepcopy(done_res))
-                                replay_done = deepcopy(done_res)
-                                replay_done["idempotent_replay"] = True
-                                return replay_done
                         fail_res = {"ok": False, "error_code": code, "message": _safe_error_text(code)}
                         self._idempotency[req_id] = (action_name, args_hash, deepcopy(fail_res))
                         return fail_res
-                    retry_payload = self._broadcast_and_confirm_pending_tx(pending_tx, pending_min_confs)
                     if "__pending_error__" in retry_payload:
                         return deepcopy(retry_payload["__pending_error__"])
                     done_res = {"ok": True, **retry_payload}
@@ -1339,8 +1333,9 @@ class WorkNoteActionProvider:
             receipt = self._ledger.confirm_bitcoin_settlement(sid, spv_proof, min_confs=min_confs)
             sanitized = self._sanitize_settlement_receipt(receipt)
             done_res = {"ok": True, **sanitized}
-            for p_req, (p_hash, p_tx, _p_confs) in list(self._pending_broadcasts.items()):
-                if p_tx.settlement_id == sid:
+            confirmed_confs = int(receipt.get("spv", {}).get("confirmations", 0))
+            for p_req, (p_hash, p_tx, p_confs) in list(self._pending_broadcasts.items()):
+                if p_tx.settlement_id == sid and confirmed_confs >= p_confs:
                     self._idempotency[p_req] = ("settle_net_bitcoin", p_hash, deepcopy(done_res))
                     self._pending_broadcasts.pop(p_req, None)
             return sanitized
@@ -1441,41 +1436,59 @@ class WorkNoteActionProvider:
 
         raise ActionValidationError("Field 'mode' must be 'build', 'confirm', or 'build_and_confirm'.", "E_INVALID_PARAM")
 
+    def _reconcile_settled_pending(
+        self, req_id: str, args_hash: str, settlement_id: str, required_min_confs: int
+    ) -> dict[str, Any] | None:
+        try:
+            rec = self._ledger.get_settlement_receipt(settlement_id)
+        except WorkNoteError:
+            return None
+        if rec is None:
+            return None
+        if int(rec.get("spv", {}).get("confirmations", 0)) < required_min_confs:
+            return {"ok": False, "error_code": "E_INSUFFICIENT_CONFS", "message": _safe_error_text("E_INSUFFICIENT_CONFS")}
+        done_res = {"ok": True, **self._sanitize_settlement_receipt(rec)}
+        self._idempotency[req_id] = ("settle_net_bitcoin", args_hash, deepcopy(done_res))
+        self._pending_broadcasts.pop(req_id, None)
+        replay = deepcopy(done_res)
+        replay["idempotent_replay"] = True
+        return replay
+
     def _broadcast_and_confirm_pending_tx(self, tx: BitcoinSettlementTx, min_confs_val: int) -> dict[str, Any]:
         assert self._broadcaster is not None
-        self._ledger.validate_pending_bitcoin_settlement(tx.settlement_id)
-        try:
-            spv_proof = self._broadcaster(tx)
-            receipt = self._ledger.confirm_bitcoin_settlement(tx.settlement_id, spv_proof, min_confs=min_confs_val)
-        except WorkNoteError as exc:
-            code = exc.error_code if exc.error_code in _SAFE_ERROR_MESSAGES else "E_BROADCAST_FAILED"
-            return {
-                "__pending_error__": {
-                    "ok": False,
-                    "error_code": code,
-                    "message": _safe_error_text(code),
-                    "status": "PENDING_CONFIRMATION",
-                    "settlement_id": tx.settlement_id,
-                    "txid": tx.txid,
-                    "note_ids": list(tx.note_ids),
-                    "settlement": tx.to_dict(),
-                },
-                "__pending_tx__": (tx, min_confs_val),
-            }
-        except Exception:
-            return {
-                "__pending_error__": {
-                    "ok": False,
-                    "error_code": "E_BROADCAST_FAILED",
-                    "message": _safe_error_text("E_BROADCAST_FAILED"),
-                    "status": "PENDING_CONFIRMATION",
-                    "settlement_id": tx.settlement_id,
-                    "txid": tx.txid,
-                    "note_ids": list(tx.note_ids),
-                    "settlement": tx.to_dict(),
-                },
-                "__pending_tx__": (tx, min_confs_val),
-            }
+        with self._ledger.broadcast_bitcoin_settlement_guard(tx.settlement_id):
+            try:
+                spv_proof = self._broadcaster(tx)
+                receipt = self._ledger.confirm_bitcoin_settlement(tx.settlement_id, spv_proof, min_confs=min_confs_val)
+            except WorkNoteError as exc:
+                code = exc.error_code if exc.error_code in _SAFE_ERROR_MESSAGES else "E_BROADCAST_FAILED"
+                return {
+                    "__pending_error__": {
+                        "ok": False,
+                        "error_code": code,
+                        "message": _safe_error_text(code),
+                        "status": "PENDING_CONFIRMATION",
+                        "settlement_id": tx.settlement_id,
+                        "txid": tx.txid,
+                        "note_ids": list(tx.note_ids),
+                        "settlement": tx.to_dict(),
+                    },
+                    "__pending_tx__": (tx, min_confs_val),
+                }
+            except Exception:
+                return {
+                    "__pending_error__": {
+                        "ok": False,
+                        "error_code": "E_BROADCAST_FAILED",
+                        "message": _safe_error_text("E_BROADCAST_FAILED"),
+                        "status": "PENDING_CONFIRMATION",
+                        "settlement_id": tx.settlement_id,
+                        "txid": tx.txid,
+                        "note_ids": list(tx.note_ids),
+                        "settlement": tx.to_dict(),
+                    },
+                    "__pending_tx__": (tx, min_confs_val),
+                }
         return self._sanitize_settlement_receipt(receipt)
 
     @staticmethod

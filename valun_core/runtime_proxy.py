@@ -1081,22 +1081,24 @@ class PassportRuntime:
         recipient: HybridKeyPair | tuple[bytes, bytes] | None = None,
     ) -> bytes:
         target = Path(dst_path).resolve(strict=False)
+        norm_dst = os.path.normcase(str(target))
         with self._lock:
+            is_primary_persist = (
+                self._persist_path is not None
+                and norm_dst == os.path.normcase(str(self._persist_path.resolve(strict=False)))
+            )
             with self._store.writer_lock:
-                p = self._refresh_from_store_locked()
                 with get_fair_writer_lock(target):
+                    if is_primary_persist:
+                        if recipient is None and self._host_key is None:
+                            raise PassportError("no seal key configured for export")
+                        raw = self._persist_locked(target, force=True, recipient=recipient)
+                        return raw if raw is not None else target.read_bytes()
+                    p = self._refresh_from_store_locked()
                     if recipient is not None:
                         return export_passport_file(p, target, recipient)
                     if self._host_key is None:
                         raise PassportError("no seal key configured for export")
-                    norm_dst = os.path.normcase(str(target))
-                    is_primary_persist = (
-                        self._persist_path is not None
-                        and norm_dst == os.path.normcase(str(self._persist_path.resolve(strict=False)))
-                    )
-                    if is_primary_persist:
-                        self._persist_locked(target, force=True)
-                        return target.read_bytes()
                     raw = self._host_key.export(p, target)
                     with _PERSISTED_HASH_LOCK:
                         _PERSISTED_HASH_BY_PATH[norm_dst] = (p.state_hash, self._host_key.composite_pubkey_hex)
@@ -1187,12 +1189,18 @@ class PassportRuntime:
             self._cached_policy_json = pol_json
             return fresh
 
-    def _persist_locked(self, dst_path: Path, *, force: bool = False) -> None:
-        if self._host_key is None:
-            return
+    def _persist_locked(
+        self,
+        dst_path: Path,
+        *,
+        force: bool = False,
+        recipient: HybridKeyPair | tuple[bytes, bytes] | None = None,
+    ) -> bytes | None:
+        if recipient is None and self._host_key is None:
+            return None
         resolved_dst = dst_path.resolve(strict=False)
         norm_dst = os.path.normcase(str(resolved_dst))
-        pub_hex = self._host_key.composite_pubkey_hex
+        pub_hex = self._host_key.composite_pubkey_hex if (recipient is None and self._host_key is not None) else None
         with self._store.writer_lock:
             with get_fair_writer_lock(resolved_dst):
                 for _ in range(64):
@@ -1255,12 +1263,19 @@ class PassportRuntime:
                             return
                         if not hmac.compare_digest(latest.state_hash, p.state_hash):
                             continue
-                        self._host_key.export(latest, resolved_dst)
+                        raw = (
+                            export_passport_file(latest, resolved_dst, recipient)
+                            if recipient is not None
+                            else self._host_key.export(latest, resolved_dst)  # type: ignore[union-attr]
+                        )
                         self._store.confirm_sealed_checkpoint_in_tx(db, latest, norm_dst, now=ts_now)
                     with _PERSISTED_HASH_LOCK:
-                        _PERSISTED_HASH_BY_PATH[norm_dst] = (latest.state_hash, pub_hex)
-                    self._last_persisted_state_hash = latest.state_hash
-                    return
+                        if pub_hex is not None:
+                            _PERSISTED_HASH_BY_PATH[norm_dst] = (latest.state_hash, pub_hex)
+                        else:
+                            _PERSISTED_HASH_BY_PATH.pop(norm_dst, None)
+                    self._last_persisted_state_hash = latest.state_hash if pub_hex is not None else None
+                    return raw
                 raise PassportError("sealed passport write-through contended beyond retry limit", error_code="E_BUSY")
 
     def _commit_candidate(self, cand: UnsealedPassport, pol_json: str, *, persist: bool = True) -> None:
@@ -1308,10 +1323,15 @@ class PassportRuntime:
         expected_pay_to: str | None = None,
         allowed_merchants: Iterable[str] | None = None,
         include_ap2_mandate: bool = True,
+        expected_mandate_id16: bytes | None = None,
     ) -> tuple[str, str | None, bytes, bytes, int]:
         assert self._x402_client is not None
         pay_to = str(req.get("payTo", ""))
         eff_mid16 = self._x402_client.resolve_mandate_id16(pay_to)
+        if expected_mandate_id16 is not None and not hmac.compare_digest(eff_mid16, expected_mandate_id16):
+            raise PassportAuthError(
+                "AP2 mandate_id16 does not match x402 warrant mandate_id16", error_code="E_AP2_ERROR"
+            )
         min_next = self._x402_client.peek_next_seq(eff_mid16)
         eff_seq = self._store.allocate_x402_seq_in_tx(
             db,
@@ -1327,6 +1347,7 @@ class PassportRuntime:
             url=url,
             method=method,
             ap2_mandate=ap2_mandate,
+            mandate_id16=eff_mid16,
             credit_proof149=cp_bytes,
             seq=eff_seq,
             lattice_scale=expected_scale,
@@ -1687,23 +1708,47 @@ class PassportRuntime:
                 )
             return cached_v
 
+        raw_pay_to = obj.get("pay_to")
+        if raw_pay_to is not None and (not isinstance(raw_pay_to, str) or not raw_pay_to.strip()):
+            raise PassportValidationError("invalid pay_to", error_code="E_INVALID_PARAMS")
+        req_pay_to: str | None = raw_pay_to
+
         def _resolve_verified_ap2(
             pay_to_val: str | None,
             ts: int,
             *,
             check_amount: int,
-        ) -> tuple[str | None, Any | None]:
-            raw_jwt = ap2_mandate
-            if raw_jwt is None and is_x402 and self._x402_client is not None:
-                has_per_merchant = any(k != "*" for k in getattr(self._x402_client, "ap2_mandates", ()))
-                if pay_to_val is not None or not has_per_merchant:
-                    raw_jwt = self._x402_client.resolve_ap2_mandate(pay_to_val, None)
-            if raw_jwt is None:
-                return None, None
-            return raw_jwt, _verify_ap2_raw(raw_jwt, ts, check_amount=check_amount)
+        ) -> tuple[str | None, Any | None, bytes | None]:
+            caller_v = _verify_ap2_raw(ap2_mandate, ts, check_amount=check_amount) if ap2_mandate is not None else None
+            raw_jwt, eff_v, eff_mid16 = ap2_mandate, caller_v, None
+            if is_x402 and self._x402_client is not None:
+                from . import x402_netted as _x402
 
-        if ap2_mandate is not None:
-            _verify_ap2_raw(ap2_mandate, self._now(), check_amount=amount)
+                try:
+                    client_jwt = self._x402_client.resolve_ap2_mandate(pay_to_val, None)
+                except _x402.X402Error as exc:
+                    raise PassportAuthError(str(exc), error_code="E_AP2_ERROR") from exc
+                if client_jwt is not None:
+                    client_v = _verify_ap2_raw(client_jwt, ts, check_amount=check_amount)
+                    if caller_v is not None and (
+                        not hmac.compare_digest(caller_v.mandate_id16, client_v.mandate_id16)
+                        or caller_v.agent_pk != client_v.agent_pk
+                    ):
+                        raise PassportAuthError(
+                            "AP2 mandate does not match configured x402 mandate", error_code="E_AP2_ERROR"
+                        )
+                    raw_jwt, eff_v = (ap2_mandate, caller_v) if caller_v is not None else (client_jwt, client_v)
+                try:
+                    eff_mid16 = self._x402_client.resolve_mandate_id16(pay_to_val)
+                except _x402.X402Error as exc:
+                    if not pay_to_val and "multiple distinct" in str(exc) and eff_v is not None:
+                        raise PassportAuthError(str(exc), error_code="E_AP2_ERROR") from exc
+                    eff_mid16 = None
+                if eff_v is not None and eff_mid16 is not None and not hmac.compare_digest(eff_v.mandate_id16, eff_mid16):
+                    raise PassportAuthError(
+                        "AP2 mandate_id16 does not match configured x402 mandate_id16", error_code="E_AP2_ERROR"
+                    )
+            return raw_jwt, eff_v, eff_mid16
 
         def _validate_and_apply(
             cand: UnsealedPassport,
@@ -1786,6 +1831,12 @@ class PassportRuntime:
                             error_code="E_CAP_EXCEEDED",
                         )
 
+            # Enforce $0/domain policy before AP2 checks on root spends, while preserving AP2-before-cap ordering.
+            if eff_verified_ap2 is not None and warrant_id is None:
+                _check_policy_active(cand.policy, cand.state, ts)
+                _check_domain_and_scheme(
+                    domain, scheme, cand.policy.allowed_domains, cand.policy.allowed_schemes, context="passport policy"
+                )
             ap2_mid_hex: str | None = None
             ap2_new_spent: int | None = None
             if eff_verified_ap2 is not None:
@@ -1808,12 +1859,7 @@ class PassportRuntime:
                         error_code="E_PER_TX_CAP",
                     )
                 if not defer_ap2_merchant:
-                    if req_obj is not None:
-                        merchant_id = str(req_obj.get("payTo", ""))
-                    elif obj.get("pay_to") is not None:
-                        merchant_id = str(obj["pay_to"])
-                    else:
-                        merchant_id = domain
+                    merchant_id = str(req_obj.get("payTo", "")) if req_obj is not None else (req_pay_to or domain)
                     if not eff_verified_ap2.check_merchant_allowed(merchant_id):
                         raise DelegationError(
                             f"merchant {merchant_id!r} is not authorized by AP2 mandate",
@@ -1850,42 +1896,21 @@ class PassportRuntime:
                 ap2_new_spent = prev_ap2_spent + eff_amount
 
             # Enforce $0 default cap / delegated sub-warrant cap atomically BEFORE any x402 signing or HTTP call.
-            if charge_zero:
-                _check_policy_active(cand.policy, cand.state, ts)
-                root_rem = max(0, cand.policy.root_cap - cand.state.total_spent - cand.state.reserved)
-                rem = root_rem
-                if warrant_id is None:
-                    nd, ns = _check_domain_and_scheme(
-                        domain, scheme, cand.policy.allowed_domains, cand.policy.allowed_schemes, context="passport policy"
-                    )
-                else:
-                    wrec_z = get_warrant_record(cand.state, warrant_id)
-                    if wrec_z is None:
-                        raise DelegationError(f"unknown warrant_id {warrant_id}", error_code="E_UNKNOWN_WARRANT")
-                    if wrec_z.status != "ACTIVE":
-                        raise DelegationError(f"sub-warrant {warrant_id} is {wrec_z.status}", error_code="E_WARRANT_INACTIVE")
-                    nd, ns = _check_domain_and_scheme(
-                        domain,
-                        scheme,
-                        wrec_z.warrant.domains,
-                        wrec_z.warrant.schemes,
-                        context=f"sub-warrant {warrant_id[:12]}",
-                    )
-                    rem = wrec_z.remaining
-                res = {
-                    "domain": nd,
-                    "scheme": ns,
-                    "amount": 0,
-                    "warrant_id": warrant_id,
-                    "remaining": rem,
-                    "root_remaining": root_rem,
-                    "state_seq": cand.state.state_seq,
-                }
-            elif warrant_id is None:
-                res = apply_root_spend(cand.policy, cand.state, amount=eff_amount, domain=domain, scheme=scheme, now=ts)
+            st_target = copy.deepcopy(cand.state) if charge_zero else cand.state
+            if warrant_id is None:
+                res = apply_root_spend(
+                    cand.policy, st_target, amount=eff_amount, domain=domain, scheme=scheme, now=ts, allow_zero=charge_zero
+                )
             else:
                 res = apply_subwarrant_spend(
-                    cand.policy, cand.state, warrant_id, amount=eff_amount, domain=domain, scheme=scheme, now=ts
+                    cand.policy,
+                    st_target,
+                    warrant_id,
+                    amount=eff_amount,
+                    domain=domain,
+                    scheme=scheme,
+                    now=ts,
+                    allow_zero=charge_zero,
                 )
             if eff_amount > 0 and ap2_mid_hex is not None and ap2_new_spent is not None:
                 cand.state.ap2_mandate_spent[ap2_mid_hex] = ap2_new_spent
@@ -1934,36 +1959,27 @@ class PassportRuntime:
                         )
                     cand_pre, _ = self._load_candidate_in_tx(db)
                     pre_ts = self._now()
-                    pre_pay_to = str(obj["pay_to"]) if obj.get("pay_to") is not None else None
-                    _, pre_verified_ap2 = _resolve_verified_ap2(pre_pay_to, pre_ts, check_amount=amount)
+                    _, pre_verified_ap2, pre_mid16 = _resolve_verified_ap2(req_pay_to, pre_ts, check_amount=amount)
                     _validate_and_apply(
                         cand_pre,
                         pre_ts,
                         req_obj=None,
-                        defer_ap2_merchant=pre_pay_to is None,
+                        defer_ap2_merchant=req_pay_to is None,
                         allow_lower_quote=True,
                         eff_verified_ap2=pre_verified_ap2,
                     )
-                    if seq_opt is not None and (
-                        pre_pay_to is not None
-                        or not any(k != "*" for k in getattr(self._x402_client, "mandate_ids", ()))
-                    ):
-                        try:
-                            pre_mid16 = self._x402_client.resolve_mandate_id16(pre_pay_to or "")
-                        except _x402.X402Error:
-                            pre_mid16 = None
-                        if pre_mid16 is not None:
-                            pre_floor = max(
-                                self._store.peek_x402_seq_in_tx(
-                                    db, cand_pre.passport_id, self._x402_client.agent_pk.hex(), pre_mid16.hex()
-                                ),
-                                self._x402_client.peek_next_seq(pre_mid16),
+                    if seq_opt is not None and pre_mid16 is not None:
+                        pre_floor = max(
+                            self._store.peek_x402_seq_in_tx(
+                                db, cand_pre.passport_id, self._x402_client.agent_pk.hex(), pre_mid16.hex()
+                            ),
+                            self._x402_client.peek_next_seq(pre_mid16),
+                        )
+                        if seq_opt < pre_floor:
+                            raise PassportValidationError(
+                                f"x402 seq regression: {seq_opt} < next_seq {pre_floor}",
+                                error_code="E_X402_SEQ_REPLAY",
                             )
-                            if seq_opt < pre_floor:
-                                raise PassportValidationError(
-                                    f"x402 seq regression: {seq_opt} < next_seq {pre_floor}",
-                                    error_code="E_X402_SEQ_REPLAY",
-                                )
 
             # Phase 1: Unauthenticated HTTP 402 quote probe outside SQLite transaction & lock.
             try:
@@ -2002,13 +2018,12 @@ class PassportRuntime:
                                 cached, tool="valun_pay", args_hash=args_hash, request_id=req_id
                             )
                         cand, _ = self._load_candidate_in_tx(db)
-                        no402_pay_to = str(obj["pay_to"]) if obj.get("pay_to") is not None else None
-                        _, no402_ap2 = _resolve_verified_ap2(no402_pay_to, ts, check_amount=0)
+                        _, no402_ap2, _ = _resolve_verified_ap2(req_pay_to, ts, check_amount=0)
                         res, _, _ = _validate_and_apply(
                             cand,
                             ts,
                             req_obj=None,
-                            defer_ap2_merchant=no402_pay_to is None,
+                            defer_ap2_merchant=req_pay_to is None,
                             allow_lower_quote=True,
                             eff_verified_ap2=no402_ap2,
                             charge_zero=True,
@@ -2079,7 +2094,7 @@ class PassportRuntime:
                                 f"quoted amount {quoted_amt_p2} exceeds authorized amount {amount}",
                                 error_code="E_X402_ERROR",
                             )
-                        eff_ap2_raw, eff_verified_ap2 = _resolve_verified_ap2(
+                        eff_ap2_raw, eff_verified_ap2, _ = _resolve_verified_ap2(
                             probed_pay_to, ts, check_amount=quoted_amt_p2
                         )
                         allowed_merchants = eff_verified_ap2.merchant_allowlist if eff_verified_ap2 is not None else None
@@ -2109,6 +2124,7 @@ class PassportRuntime:
                             expected_pay_to=eff_pay_to,
                             allowed_merchants=allowed_merchants,
                             include_ap2_mandate=(eff_ap2_raw is not None),
+                            expected_mandate_id16=(eff_verified_ap2.mandate_id16 if eff_verified_ap2 is not None else None),
                         )
                     except (PassportError, MainnetActivationBlockedError):
                         raise
@@ -2296,14 +2312,8 @@ class PassportRuntime:
         seq_to_advance: list[tuple[bytes, int]] = []
 
         def _mutate(cand: UnsealedPassport, ts: int) -> tuple[dict[str, Any], str, dict[str, Any]]:
-            if chosen_req is not None and pr_resource is not None:
-                eff_ap2_raw, eff_verified_ap2 = _resolve_verified_ap2(
-                    str(chosen_req.get("payTo", "")), ts, check_amount=amount
-                )
-            elif ap2_mandate is not None:
-                eff_ap2_raw, eff_verified_ap2 = ap2_mandate, _verify_ap2_raw(ap2_mandate, ts, check_amount=amount)
-            else:
-                eff_ap2_raw, eff_verified_ap2 = None, None
+            mut_pay_to = str(chosen_req.get("payTo", "")) if (chosen_req is not None and pr_resource is not None) else req_pay_to
+            eff_ap2_raw, eff_verified_ap2, _ = _resolve_verified_ap2(mut_pay_to, ts, check_amount=amount)
             res, expected_asset, expected_scale = _validate_and_apply(
                 cand,
                 ts,
@@ -2340,6 +2350,9 @@ class PassportRuntime:
                                     eff_verified_ap2.merchant_allowlist if eff_verified_ap2 is not None else None
                                 ),
                                 include_ap2_mandate=(eff_ap2_raw is not None),
+                                expected_mandate_id16=(
+                                    eff_verified_ap2.mandate_id16 if eff_verified_ap2 is not None else None
+                                ),
                             )
                             seq_to_advance.append((signed_mid16, signed_seq + 1))
                             audit_extra["x402_seq"] = signed_seq
