@@ -1972,3 +1972,46 @@ def test_r5_v120_r4_03_and_r4_07_witness_ready_floor_and_zero_spend_readonly() -
     st_before_sub = copy.deepcopy(pp.state)
     res_sub = D.apply_subwarrant_spend(pp.policy, pp.state, w_live.warrant_id, amount=0, domain="127.0.0.1", now=1_800_000_020, allow_zero=True)
     assert res_sub["root_remaining"] == 700 and pp.state == st_before_sub and pp.state.reserved == 600 and pp.state.state_seq == 2
+
+
+def test_r6_f05_f06_v120_r5_01_equivocation_cap_bound_atomic_spend_and_health_caps() -> None:
+    """F05, F06 & V120-R5-01: Equivocation enforces 9.9e16 cap bound; rejected allow_zero=True positive spends never mutate state; health emits explicit caps."""
+    import copy
+    from valun_core.schnorr import KeyPair
+
+    # F05: equivocation enforces on-chain spend cap bound 0 <= cap <= 99_000_000_000_000_000 (lim * 10)
+    sub_sk, sub_pk = S.keypair_from_seed(b"r6-f05-sub")
+    vnft, mid, m1, m2 = bytes.fromhex("72" * 32), bytes.fromhex("82" * 16), bytes.fromhex("93" * 16), bytes.fromhex("94" * 16)
+    ra = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vnft, mandate_id16=mid, seq=1, amount_nanoerg=200_000, merchant_id16=m1)
+    rb = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vnft, mandate_id16=mid, seq=1, amount_nanoerg=200_000, merchant_id16=m2)
+    max_cap = 99_000_000_000_000_000
+    for cap, expected in ((max_cap, True), (max_cap + 1, False), (None, False)):
+        with D.WarrantNonceJournal(":memory:") as j:
+            j.record_spend_receipt(2, ra, vault_nft_id=vnft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=cap)
+            with pytest.raises(D.WarrantBreachDetectedError) as exc:
+                j.record_spend_receipt(2, rb, vault_nft_id=vnft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=cap)
+            assert exc.value.breach_kind == "equivocation" and exc.value.onchain_witness_ready is expected
+    assert D.WarrantBreachDetectedError("neg", breach_kind="equivocation", receipts=(ra, rb), spend_cap_nanoerg=-1).onchain_witness_ready is False
+
+    # F06: rejected positive spends with allow_zero=True leave caller state untouched without advancing state_seq
+    owner_kp, root_kp, del_kp = KeyPair.from_seed(b"r6-f06-o"), KeyPair.from_seed(b"r6-f06-r"), KeyPair.from_seed(b"r6-f06-d")
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=1_000, per_tx_cap=1_000, daily_cap=1_000, allowed_domains=["127.0.0.1"], now=1_800_000_000)
+    st0 = copy.deepcopy(pp.state)
+    with pytest.raises(D.DelegationPolicyError) as e_dom:
+        D.apply_root_spend(pp.policy, pp.state, amount=50, domain="evil.example", now=1_800_086_401, allow_zero=True)
+    assert e_dom.value.error_code == "E_DOMAIN_DENIED" and pp.state == st0 and pp.state.window_started_at == 1_800_000_000 and pp.state.state_seq == 0
+    w_exp = D.mint_subwarrant(issuer_signer=pp.signer, policy=pp.policy, delegate_pubkey=del_kp.pubkey.hex(), cap=300, ttl_sec=10, domains=["127.0.0.1"], now=1_800_000_000)
+    D.register_subwarrant_mint(pp.policy, pp.state, w_exp, now=1_800_000_000)
+    st1 = copy.deepcopy(pp.state)
+    with pytest.raises(D.DelegationPolicyError) as e_exp:
+        D.apply_subwarrant_spend(pp.policy, pp.state, w_exp.warrant_id, amount=50, domain="127.0.0.1", now=1_800_000_020, allow_zero=True)
+    assert e_exp.value.error_code == "E_WARRANT_EXPIRED" and pp.state == st1 and pp.state.reserved == 300 and pp.state.state_seq == 1
+    # Valid positive spend with allow_zero=True commits state and advances state_seq
+    res_ok = D.apply_root_spend(pp.policy, pp.state, amount=50, domain="127.0.0.1", now=1_800_000_020, allow_zero=True)
+    assert res_ok["state_seq"] == 2 and pp.state.total_spent == 50 and pp.state.reserved == 0 and pp.state.state_seq == 2
+
+    # V120-R5-01: PassportRuntime.health() emits explicit root_cap, per_tx_cap, and daily_cap
+    pp2 = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=500, per_tx_cap=250, daily_cap=500, allowed_domains=["api.example"], allowed_schemes=["https"])
+    with P.PassportStateStore(":memory:") as store, RP.PassportRuntime(pp2, store) as rt:
+        h = rt.health()
+        assert (h["root_cap"], h["per_tx_cap"], h["daily_cap"]) == (500, 250, 500)

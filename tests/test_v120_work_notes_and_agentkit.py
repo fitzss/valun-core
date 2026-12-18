@@ -2569,3 +2569,97 @@ def test_r5_r4_02_broadcaster_releases_provider_lock_without_deadlock() -> None:
     prov.invoke("settle_net_bitcoin", args)
     prov.invoke("settle_net_bitcoin", args)
     assert observed == [("E_INVALID_STATE", "E_BROADCAST_FAILED"), ("E_INVALID_STATE", "E_BROADCAST_FAILED")]
+
+
+def test_r6_f01_f02_pending_min_confs_without_request_id_and_case_normalization() -> None:
+    """F01 & F02: Pending min_confs survives omitted request_id and matches mixed-case/uppercase settlement_id."""
+    from valun_core import work_notes as wn
+
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("Payer", seed=b"r6-f01-a"); ledger.register_agent("Payee", seed=b"r6-f01-b")
+    prov = WorkNoteActionProvider(ledger, broadcaster=lambda _tx: (_ for _ in ()).throw(TimeoutError("wait")))
+    # F01: omitted request_id still retains min_confs=6 keyed by normalized settlement_id
+    nid1 = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"r6-f01-w1")
+    r1 = prov.invoke("settle_net_bitcoin", {"mode": "build_and_confirm", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000, "funding_txid": "11" * 32, "funding_vout": 0, "funding_amount_sats": 10_000, "fee_sats": 500, "note_ids": [nid1], "min_confs": 6})
+    assert r1["status"] == "PENDING_CONFIRMATION"
+    p1, p6 = _make_real_regtest_spv_pair(r1["settlement"]["raw_tx_hex"])
+    rm1 = prov.invoke("settle_net_bitcoin", {"mode": "confirm", "settlement_id": r1["settlement_id"], "spv_proof": p1})
+    assert rm1["ok"] is False and rm1["error_code"] == "E_INSUFFICIENT_CONFS" and ledger.get_note(nid1).state == wn.STATE_PENDING_BTC_SETTLEMENT
+    rm6 = prov.invoke("settle_net_bitcoin", {"mode": "confirm", "settlement_id": r1["settlement_id"], "spv_proof": p6})
+    assert rm6["ok"] is True and rm6["status"] == "CONFIRMED_SPV" and r1["settlement_id"] not in prov._pending_min_confs
+    # F02: uppercase settlement_id enforces min_confs=6 and promotes pending request on 6-conf confirm
+    nid2 = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"r6-f02-w2")
+    r2 = prov.invoke("settle_net_bitcoin", {"mode": "build_and_confirm", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000, "funding_txid": "22" * 32, "funding_vout": 0, "funding_amount_sats": 10_000, "fee_sats": 500, "note_ids": [nid2], "min_confs": 6, "request_id": "r6-f02"})
+    q1, q6 = _make_real_regtest_spv_pair(r2["settlement"]["raw_tx_hex"])
+    sid_up = r2["settlement_id"].upper()
+    ru1 = prov.invoke("settle_net_bitcoin", {"mode": "confirm", "settlement_id": sid_up, "spv_proof": q1})
+    assert ru1["ok"] is False and ru1["error_code"] == "E_INSUFFICIENT_CONFS"
+    ru6 = prov.invoke("settle_net_bitcoin", {"mode": "confirm", "settlement_id": sid_up, "spv_proof": q6})
+    assert ru6["ok"] is True and ru6["spv_inclusion"]["confirmations"] == 6
+    assert "r6-f02" not in prov._pending_broadcasts and "r6-f02" in prov._idempotency and r2["settlement_id"] not in prov._pending_min_confs
+
+
+def test_r6_f03_v120_r5_03_f04_confirm_race_depth_upgrade_and_detached_receipt(monkeypatch) -> None:
+    """F03, V120-R5-03 & F04: Confirmation race never caches E_ALREADY_SETTLED; 1-conf upgrades via retry; receipts are detached."""
+    # F03: concurrent confirmation between _reconcile_settled_pending and validate_pending_bitcoin_settlement
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("Payer", seed=b"r6-f03-a"); ledger.register_agent("Payee", seed=b"r6-f03-b")
+    nid = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"r6-f03-w1")
+    prov = WorkNoteActionProvider(ledger, broadcaster=lambda _tx: (_ for _ in ()).throw(TimeoutError("wait")))
+    args = {"mode": "build_and_confirm", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000, "funding_txid": "33" * 32, "funding_vout": 0, "funding_amount_sats": 10_000, "fee_sats": 500, "note_ids": [nid], "min_confs": 6, "request_id": "r6-f03"}
+    r1 = prov.invoke("settle_net_bitcoin", args)
+    _, p6 = _make_real_regtest_spv_pair(r1["settlement"]["raw_tx_hex"])
+    orig_val, fired = ledger.validate_pending_bitcoin_settlement, [False]
+    def _race_confirm(sid: str) -> Any:
+        if not fired[0]:
+            fired[0] = True
+            monkeypatch.setattr(ledger, "validate_pending_bitcoin_settlement", orig_val)
+            ledger.confirm_bitcoin_settlement(sid, p6, min_confs=6)
+        return orig_val(sid)
+    monkeypatch.setattr(ledger, "validate_pending_bitcoin_settlement", _race_confirm)
+    r_retry = prov.invoke("settle_net_bitcoin", args)
+    assert r_retry["ok"] is True and r_retry["status"] == "CONFIRMED_SPV" and r_retry["idempotent_replay"] is True
+    r_replay = prov.invoke("settle_net_bitcoin", args)
+    assert r_replay["ok"] is True and r_replay["idempotent_replay"] is True
+
+    # V120-R5-03: peer-provider 1-conf confirm allows payer build_and_confirm retry to call _broadcaster and upgrade to 6 confs
+    ledger2 = WorkNoteLedger(network="regtest")
+    ledger2.register_agent("Payer", seed=b"r6-r503-a"); ledger2.register_agent("Payee", seed=b"r6-r503-b")
+    nid2 = _issue_and_deliver_artifact(ledger2, "Payer", "Payee", 4_000, b"r6-r503-w1")
+    bcast_calls, next_spv = [0], [None]
+    def _bcast(_tx: Any) -> dict[str, Any]:
+        bcast_calls[0] += 1
+        if next_spv[0] is None:
+            raise TimeoutError("wait")
+        return next_spv[0]
+    prov_payer = WorkNoteActionProvider(ledger2, broadcaster=_bcast)
+    prov_payee = WorkNoteActionProvider(ledger2)
+    bargs = {**args, "note_ids": [nid2], "request_id": "r6-r503"}
+    rp1 = prov_payer.invoke("settle_net_bitcoin", bargs)
+    q1, q6 = _make_real_regtest_spv_pair(rp1["settlement"]["raw_tx_hex"])
+    assert prov_payee.invoke("settle_net_bitcoin", {"mode": "confirm", "settlement_id": rp1["settlement_id"], "spv_proof": q1, "min_confs": 1})["ok"] is True
+    next_spv[0] = q1
+    r_still_low = prov_payer.invoke("settle_net_bitcoin", bargs)
+    assert r_still_low["ok"] is False and r_still_low["error_code"] == "E_INSUFFICIENT_CONFS" and bcast_calls[0] == 2
+    assert "r6-r503" in prov_payer._pending_broadcasts and "r6-r503" not in prov_payer._idempotency
+    next_spv[0] = q6
+    r_up = prov_payer.invoke("settle_net_bitcoin", bargs)
+    assert r_up["ok"] is True and r_up["spv_inclusion"]["confirmations"] == 6 and bcast_calls[0] == 3
+    assert "r6-r503" not in prov_payer._pending_broadcasts and ledger2.get_note(nid2).settled_sats == 4_000
+
+    # F04: confirm_bitcoin_settlement returns detached deepcopies on both initial confirm and SPV depth upgrade
+    ledger3 = WorkNoteLedger(network="regtest")
+    ledger3.register_agent("Payer", seed=b"r6-f04-a"); ledger3.register_agent("Payee", seed=b"r6-f04-b")
+    nid3 = _issue_and_deliver_artifact(ledger3, "Payer", "Payee", 4_000, b"r6-f04-w1")
+    tx3 = ledger3.build_residual_bitcoin_settlement(payer_id="Payer", payee_id="Payee", amount_sats=4_000, funding_txid="44" * 32, funding_vout=0, funding_amount_sats=10_000, fee_sats=500, note_ids=[nid3])
+    s1, s6 = _make_real_regtest_spv_pair(tx3.raw_tx_hex)
+    rec1 = ledger3.confirm_bitcoin_settlement(tx3.settlement_id, s1, min_confs=1)
+    rec1["spv"]["confirmations"] = 99
+    assert ledger3.get_settlement_receipt(tx3.settlement_id)["spv"]["confirmations"] == 1
+    rec6 = ledger3.confirm_bitcoin_settlement(tx3.settlement_id, s6, min_confs=6)
+    assert rec6 is not rec1
+    rec6["spv"]["confirmations"] = 0
+    assert ledger3.get_settlement_receipt(tx3.settlement_id)["spv"]["confirmations"] == 6
+    with pytest.raises(WorkNoteError) as err_dup:
+        ledger3.confirm_bitcoin_settlement(tx3.settlement_id, s1, min_confs=1)
+    assert err_dup.value.error_code == "E_ALREADY_SETTLED"

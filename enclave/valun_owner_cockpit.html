@@ -2451,6 +2451,7 @@
       state.rootAgentPubkey = String(health.root_agent_pubkey ?? state.rootAgentPubkey ?? "");
       state.status = String(health.status ?? "active");
       state.killSwitch = state.status === "kill_switch";
+      const prevPolicySeq = state.policySeq;
       state.policySeq = Number.isFinite(Number(health.policy_seq)) ? Number(health.policy_seq) : state.policySeq;
       state.stateSeq = Number.isFinite(Number(health.state_seq)) ? Number(health.state_seq) : state.stateSeq;
       state.unit = String(health.unit ?? state.unit ?? "SATS");
@@ -2463,26 +2464,28 @@
       if (health.max_delegation_depth !== undefined && Number.isFinite(Number(health.max_delegation_depth))) {
         state.maxDelegationDepth = Math.min(MAX_DELEGATION_DEPTH, Math.max(0, Number(health.max_delegation_depth)));
       }
-      const hasExplicitRoot = health.root_cap !== undefined && health.root_cap !== null && Number.isFinite(Number(health.root_cap));
-      const hasExplicitPerTx = health.per_tx_cap !== undefined && health.per_tx_cap !== null && Number.isFinite(Number(health.per_tx_cap));
-      const hasExplicitDaily = health.daily_cap !== undefined && health.daily_cap !== null && Number.isFinite(Number(health.daily_cap));
+      const hasCap = (v) => v !== undefined && v !== null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v));
+      const hasExplicitRoot = hasCap(health.root_cap);
+      const hasExplicitPerTx = hasCap(health.per_tx_cap);
+      const hasExplicitDaily = hasCap(health.daily_cap);
       const impliedCap = state.remaining > 0 ? Math.max(0, state.remaining + state.totalSpent + state.reserved) : 0;
-      if ((state.killSwitch || !hasExplicitRoot) && state.remaining <= 0) {
+      if (hasExplicitRoot) {
+        state.rootCap = Math.max(0, Number(health.root_cap));
+        state.perTxCap = hasExplicitPerTx ? Math.max(0, Number(health.per_tx_cap)) : state.rootCap;
+        state.dailyCap = hasExplicitDaily ? Math.max(0, Number(health.daily_cap)) : state.rootCap;
+      } else if ((state.killSwitch || state.reserved <= 0) && state.remaining <= 0) {
         state.rootCap = 0;
         state.perTxCap = 0;
         state.dailyCap = 0;
-      } else if (hasExplicitRoot) {
-        state.rootCap = Math.max(0, Number(health.root_cap));
-        state.perTxCap = hasExplicitPerTx ? Math.min(state.rootCap, Math.max(0, Number(health.per_tx_cap))) : state.rootCap;
-        state.dailyCap = hasExplicitDaily ? Math.min(state.rootCap, Math.max(0, Number(health.daily_cap))) : state.rootCap;
       } else if (impliedCap > 0 || state.rootCap === 0 || leavingReplay || switchingLivePassport) {
-        state.rootCap = impliedCap;
+        const keepZero = !leavingReplay && !switchingLivePassport && state.policySeq === prevPolicySeq && state.lastPolicyReceipt !== null;
+        state.rootCap = impliedCap > 0 ? impliedCap : state.reserved;
         state.perTxCap = hasExplicitPerTx
-          ? Math.min(state.rootCap, Math.max(0, Number(health.per_tx_cap)))
-          : (state.perTxCap === 0 || state.perTxCap > state.rootCap ? state.rootCap : state.perTxCap);
+          ? Math.max(0, Number(health.per_tx_cap))
+          : ((!keepZero && state.perTxCap === 0) || state.perTxCap > state.rootCap ? state.rootCap : state.perTxCap);
         state.dailyCap = hasExplicitDaily
-          ? Math.min(state.rootCap, Math.max(0, Number(health.daily_cap)))
-          : (state.dailyCap === 0 || state.dailyCap > state.rootCap ? state.rootCap : state.dailyCap);
+          ? Math.max(0, Number(health.daily_cap))
+          : ((!keepZero && state.dailyCap === 0) || state.dailyCap > state.rootCap ? state.rootCap : state.dailyCap);
       }
       if (!isReplayHealth) state.dirtyFromReplay = false;
       return state;
@@ -2573,20 +2576,22 @@
 
       async fetchHealth() {
         const gen = ++this._connGen;
+        const targetUrl = this.proxyUrl;
         let resp;
+        let data;
         try {
-          resp = await this._fetch(`${this.proxyUrl}/health`, {
+          resp = await this._fetch(`${targetUrl}/health`, {
             method: "GET",
             headers: { Accept: "application/json" },
           });
+          if (gen !== this._connGen) return null;
+          data = await resp.json();
         } catch (err) {
           if (gen !== this._connGen) return null;
           throw err;
         }
         if (gen !== this._connGen) return null;
         const bridgeHdr = resp.headers?.get?.("x-valun-cockpit-bridge");
-        const data = await resp.json();
-        if (gen !== this._connGen) return null;
         if (!resp.ok || !data.ok) {
           this._recordDenialFromPayload(data, "health");
           fail(data.error_code || "E_HEALTH_FAILED", `Health check failed (${resp.status})`);
@@ -2595,18 +2600,26 @@
         applyHealthToState(this.state, data);
         if (this.state.bridgeDetected) {
           await this.fetchBridgeSnapshot(gen).catch(() => null);
+          if (gen !== this._connGen) return null;
         }
         return data;
       }
 
       async fetchBridgeSnapshot(expectedGen = null) {
         const gen = expectedGen ?? ++this._connGen;
-        const resp = await this._fetch(`${this.proxyUrl}/cockpit/snapshot`, {
-          method: "GET",
-          headers: { Accept: "application/json" },
-        });
-        if (gen !== this._connGen || !resp.ok) return null;
-        const snap = await resp.json();
+        let resp;
+        let snap;
+        try {
+          resp = await this._fetch(`${this.proxyUrl}/cockpit/snapshot`, {
+            method: "GET",
+            headers: { Accept: "application/json" },
+          });
+          if (gen !== this._connGen || !resp.ok) return null;
+          snap = await resp.json();
+        } catch (err) {
+          if (gen !== this._connGen) return null;
+          throw err;
+        }
         if (gen !== this._connGen || !isPlainObject(snap) || !snap.ok) return null;
         if (isPlainObject(snap.swarm_telemetry)) {
           if (snap.proxy_live) {
@@ -3446,6 +3459,7 @@
         if (area) area.value = text;
         try {
           ingestSwarmTelemetry(text, state);
+          client._connGen += 1;
           render();
           showFlash(`Loaded telemetry file ${file.name}.`, "ok");
         } catch (err) {
@@ -3456,6 +3470,7 @@
         const raw = doc.getElementById("telemetry-json-input")?.value || "";
         try {
           ingestSwarmTelemetry(raw, state);
+          client._connGen += 1;
           const dr = doc.getElementById("telemetry-drawer");
           if (dr) dr.hidden = true;
           render();
@@ -3634,7 +3649,8 @@
 
       render();
       // Attempt silent loopback auto-connect on load (if served by cockpit_bridge.py / valun proxy start --cockpit)
-      client.fetchHealth().then(() => {
+      client.fetchHealth().then((d) => {
+        if (!d) return;
         syncPolicyFormFromState(doc, state);
         render();
       }).catch(() => {});

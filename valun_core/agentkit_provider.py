@@ -643,6 +643,7 @@ class WorkNoteActionProvider:
         self._lock = threading.RLock()
         self._idempotency: dict[str, tuple[str, str, dict[str, Any]]] = {}
         self._pending_broadcasts: dict[str, tuple[str, BitcoinSettlementTx, int]] = {}
+        self._pending_min_confs: dict[str, int] = {}
 
     def _call_proxy_tool(self, tool_name: str, tool_args: dict[str, Any]) -> dict[str, Any]:
         """Forward a cap-enforcement check through an attached `valun-proxy` instance or loopback URL."""
@@ -983,11 +984,19 @@ class WorkNoteActionProvider:
                     try:
                         self._ledger.validate_pending_bitcoin_settlement(pending_tx.settlement_id)
                     except WorkNoteError as exc:
-                        self._pending_broadcasts.pop(req_id, None)
-                        code = exc.error_code if exc.error_code in _SAFE_ERROR_MESSAGES else "E_INVALID_STATE"
-                        fail_res = {"ok": False, "error_code": code, "message": _safe_error_text(code)}
-                        self._idempotency[req_id] = (action_name, args_hash, deepcopy(fail_res))
-                        return fail_res
+                        if exc.error_code == "E_ALREADY_SETTLED":
+                            settled_replay = self._reconcile_settled_pending(
+                                req_id, args_hash, pending_tx.settlement_id, pending_min_confs
+                            )
+                            if settled_replay is not None:
+                                return settled_replay
+                        else:
+                            self._pending_broadcasts.pop(req_id, None)
+                            self._pending_min_confs.pop(pending_tx.settlement_id.strip().lower(), None)
+                            code = exc.error_code if exc.error_code in _SAFE_ERROR_MESSAGES else "E_INVALID_STATE"
+                            fail_res = {"ok": False, "error_code": code, "message": _safe_error_text(code)}
+                            self._idempotency[req_id] = (action_name, args_hash, deepcopy(fail_res))
+                            return fail_res
                     broadcast_req = (pending_tx, pending_min_confs)
                 else:
                     if action_name not in ("issue_work_note", "settle_net_bitcoin") and self._cap_hook is not None:
@@ -1015,6 +1024,8 @@ class WorkNoteActionProvider:
 
                     if "__broadcast_tx__" in payload:
                         b_tx, b_confs = payload["__broadcast_tx__"]
+                        b_sid = b_tx.settlement_id.strip().lower()
+                        self._pending_min_confs[b_sid] = max(self._pending_min_confs.get(b_sid, 0), b_confs)
                         if req_id is not None:
                             self._pending_broadcasts[req_id] = (args_hash, b_tx, b_confs)
                         broadcast_req = (b_tx, b_confs)
@@ -1035,12 +1046,13 @@ class WorkNoteActionProvider:
                     return {"ok": False, "error_code": "E_BROADCAST_FAILED", "message": _safe_error_text("E_BROADCAST_FAILED")}
                 b_exc = exc
 
+            b_sid = b_tx.settlement_id.strip().lower()
             with self._lock:
                 if req_id is not None and req_id in self._idempotency:
                     return deepcopy(self._idempotency[req_id][2])
                 if b_exc is not None or "__pending_error__" in b_payload:
                     if req_id is not None:
-                        settled_replay = self._reconcile_settled_pending(req_id, args_hash, b_tx.settlement_id, b_confs)
+                        settled_replay = self._reconcile_settled_pending(req_id, args_hash, b_sid, b_confs)
                         if settled_replay is not None:
                             return settled_replay
                     if b_exc is None:
@@ -1049,8 +1061,13 @@ class WorkNoteActionProvider:
                         return deepcopy(b_payload["__pending_error__"])
                     code = b_exc.error_code if b_exc.error_code in _SAFE_ERROR_MESSAGES else "E_INVALID_STATE"
                     done_res = {"ok": False, "error_code": code, "message": _safe_error_text(code)}
+                    if code == "E_ALREADY_SETTLED":
+                        return done_res
+                    self._pending_min_confs.pop(b_sid, None)
                 else:
                     done_res = {"ok": True, **b_payload}
+                    if int(b_payload.get("spv_inclusion", {}).get("confirmations", 0)) >= self._pending_min_confs.get(b_sid, 0):
+                        self._pending_min_confs.pop(b_sid, None)
                 if req_id is not None:
                     self._idempotency[req_id] = (action_name, args_hash, deepcopy(done_res))
                     self._pending_broadcasts.pop(req_id, None)
@@ -1341,22 +1358,24 @@ class WorkNoteActionProvider:
                 required={"mode", "settlement_id", "spv_proof"},
                 context="settle_net_bitcoin(confirm)",
             )
-            sid = _require_str(args["settlement_id"], "settlement_id", min_len=64, max_len=64)
+            sid = _require_str(args["settlement_id"], "settlement_id", min_len=64, max_len=64).strip().lower()
             spv_proof = args["spv_proof"]
             if not isinstance(spv_proof, dict):
                 raise ActionValidationError("spv_proof must be an object.", "E_INVALID_PARAM")
             min_confs = _require_int(args.get("min_confs", self._default_min_confs), "min_confs", lo=1, hi=52_560)
             min_confs = max(
-                [min_confs, *(p_confs for _, p_tx, p_confs in self._pending_broadcasts.values() if p_tx.settlement_id == sid)]
+                [min_confs, self._pending_min_confs.get(sid, 0), *(p_confs for _, p_tx, p_confs in self._pending_broadcasts.values() if p_tx.settlement_id.strip().lower() == sid)]
             )
             receipt = self._ledger.confirm_bitcoin_settlement(sid, spv_proof, min_confs=min_confs)
             sanitized = self._sanitize_settlement_receipt(receipt)
             done_res = {"ok": True, **sanitized}
             confirmed_confs = int(receipt.get("spv", {}).get("confirmations", 0))
             for p_req, (p_hash, p_tx, p_confs) in list(self._pending_broadcasts.items()):
-                if p_tx.settlement_id == sid and confirmed_confs >= p_confs:
+                if p_tx.settlement_id.strip().lower() == sid and confirmed_confs >= p_confs:
                     self._idempotency[p_req] = ("settle_net_bitcoin", p_hash, deepcopy(done_res))
                     self._pending_broadcasts.pop(p_req, None)
+            if confirmed_confs >= self._pending_min_confs.get(sid, 0):
+                self._pending_min_confs.pop(sid, None)
             return sanitized
 
         if mode in ("build", "build_and_confirm"):
@@ -1458,24 +1477,26 @@ class WorkNoteActionProvider:
     def _reconcile_settled_pending(
         self, req_id: str, args_hash: str, settlement_id: str, required_min_confs: int
     ) -> dict[str, Any] | None:
+        sid = settlement_id.strip().lower()
         try:
-            rec = self._ledger.get_settlement_receipt(settlement_id)
+            rec = self._ledger.get_settlement_receipt(sid)
         except WorkNoteError:
             return None
-        if rec is None:
+        confirmed_confs = int(rec.get("spv", {}).get("confirmations", 0)) if rec is not None else 0
+        if rec is None or confirmed_confs < required_min_confs:
             return None
-        if int(rec.get("spv", {}).get("confirmations", 0)) < required_min_confs:
-            return {"ok": False, "error_code": "E_INSUFFICIENT_CONFS", "message": _safe_error_text("E_INSUFFICIENT_CONFS")}
         done_res = {"ok": True, **self._sanitize_settlement_receipt(rec)}
         self._idempotency[req_id] = ("settle_net_bitcoin", args_hash, deepcopy(done_res))
         self._pending_broadcasts.pop(req_id, None)
+        if confirmed_confs >= self._pending_min_confs.get(sid, 0):
+            self._pending_min_confs.pop(sid, None)
         replay = deepcopy(done_res)
         replay["idempotent_replay"] = True
         return replay
 
     def _broadcast_and_confirm_pending_tx(self, tx: BitcoinSettlementTx, min_confs_val: int) -> dict[str, Any]:
         assert self._broadcaster is not None
-        with self._ledger.broadcast_bitcoin_settlement_guard(tx.settlement_id):
+        with self._ledger.broadcast_bitcoin_settlement_guard(tx.settlement_id, min_confs=min_confs_val):
             try:
                 spv_proof = self._broadcaster(tx)
                 receipt = self._ledger.confirm_bitcoin_settlement(tx.settlement_id, spv_proof, min_confs=min_confs_val)

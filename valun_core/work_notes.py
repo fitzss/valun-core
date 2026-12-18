@@ -3295,10 +3295,10 @@ class WorkNoteLedger:
             return self._validate_pending_bitcoin_settlement_locked(settlement_id)
 
     @contextlib.contextmanager
-    def broadcast_bitcoin_settlement_guard(self, settlement_id: str) -> Iterator[BitcoinSettlementTx]:
+    def broadcast_bitcoin_settlement_guard(self, settlement_id: str, *, min_confs: int = 1) -> Iterator[BitcoinSettlementTx]:
         """Atomically validate and pin `settlement_id` as broadcast-in-progress until dispatch completes."""
         with self._lock:
-            tx = self._validate_pending_bitcoin_settlement_locked(settlement_id)
+            tx = self._validate_pending_bitcoin_settlement_locked(settlement_id, min_confs=min_confs)
             if tx.settlement_id in self._broadcasting_settlement_ids:
                 raise WorkNoteError(
                     f"settlement {tx.settlement_id[:12]} broadcast already in progress", "E_BROADCAST_IN_PROGRESS"
@@ -3310,12 +3310,14 @@ class WorkNoteLedger:
             with self._lock:
                 self._broadcasting_settlement_ids.discard(tx.settlement_id)
 
-    def _validate_pending_bitcoin_settlement_locked(self, settlement_id: str) -> BitcoinSettlementTx:
+    def _validate_pending_bitcoin_settlement_locked(self, settlement_id: str, *, min_confs: int = 1) -> BitcoinSettlementTx:
         sid = _require_hex(settlement_id, "settlement_id", _HEX64_RE)
         tx = self._settlement_txs.get(sid)
         if tx is None:
             raise WorkNoteError(f"unknown settlement_id {sid}", "E_UNKNOWN_SETTLEMENT")
         if sid in self._settlement_receipts:
+            if int(self._settlement_receipts[sid].get("spv", {}).get("confirmations", 0)) < min_confs:
+                return tx
             raise WorkNoteError(f"settlement {sid[:12]} already confirmed", "E_ALREADY_SETTLED")
         if sid in self._cancelled_settlement_ids:
             raise WorkNoteError(f"settlement {sid[:12]} was cancelled or invalidated", "E_INVALID_STATE")
@@ -3407,7 +3409,7 @@ class WorkNoteLedger:
                     if note is not None and note.settlement_receipt is not None:
                         note.settlement_receipt["spv"] = deepcopy(spv)
                 self._ledger_version += 1
-                return existing
+                return deepcopy(existing)
 
             receipt = {
                 "settlement_id": sid,
@@ -3445,7 +3447,7 @@ class WorkNoteLedger:
             cadence = self._refresh_cadence_locked("confirm_bitcoin_settlement")
             receipt["checkpoint_due"] = cadence["checkpoint_due"]
             receipt["netting_flush_due"] = cadence["flush_due"]
-            return receipt
+            return deepcopy(receipt)
 
     # ------------------------------------------------------------------
     # 6. Zero-Arbiter Breach Slashing (Sidecar Slot 3 on Ergo L1)
