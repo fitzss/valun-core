@@ -984,3 +984,157 @@ def test_r2_cross_lane_ipv6_proxy_cockpit_and_host_validation(tmp_path: pathlib.
     assert rc == 2
 
 
+def test_r3_r11_valun_gate_exact_pytest_dedup_spaces_wrapped_and_junitxml(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """R11: valun_gate deduplicates supplementary crypto pytest via JUnit XML and space-safe nodeids without dot inflation."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("valun_gate_r11", str(REPO_ROOT / "scripts" / "valun_gate.py"))
+    assert spec is not None and spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "valun_gate_r11", gate)
+    spec.loader.exec_module(gate)
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+
+    fake_crypto_py = tmp_path / "fake_crypto_python.exe"
+    fake_crypto_py.write_bytes(b"stub")
+
+    # 1. Verbose with whitespace inside parameter ID: 101 + 1 -> exact 102 (not 101)
+    p_lines = [f"tests/test_big.py::test_reg[{i}] PASSED [ 50%]" for i in range(101)]
+    p_out = "\n".join(p_lines) + "\ntests/test_big.py::test_dep[case with spaces] SKIPPED [100%]\nSKIPPED [1] tests/test_big.py:10: requires cryptography\n101 passed, 1 skipped in 0.2s\n"
+    s_out = "\n".join(p_lines) + "\ntests/test_big.py::test_dep[case with spaces] PASSED [100%]\n102 passed in 0.2s\n"
+    runner = gate.GateRunner(REPO_ROOT, quiet=True)
+    idx = [0]
+    monkeypatch.setattr(runner, "run_cmd", lambda _cmd, **_kw: (0, p_out if (idx.__setitem__(0, idx[0] + 1) or idx[0] == 1) else s_out, "", 0.1))
+    r_sp = gate.check_pytest_full(runner, crypto_python=fake_crypto_py, extra_args=[], min_tests=102)
+    assert r_sp.ok is True and r_sp.details["effective_passed"] == 102
+    assert r_sp.details["crypto_venv_run"]["dedup_method"] == "verbose_nodeid"
+
+    # 2. Wrapped per-file progress dots: must NOT inflate to 170; exact 102, min_tests=103 fails
+    w_primary = f"tests/test_big.py {'.' * 33}\n{'.' * 68}s [100%]\nSKIPPED [1] tests/test_big.py:10: requires cryptography\n101 passed, 1 skipped in 0.2s\n"
+    w_supp = f"tests/test_big.py {'.' * 102} [100%]\n102 passed in 0.2s\n"
+    idx[0] = 0
+    monkeypatch.setattr(runner, "run_cmd", lambda _cmd, **_kw: (0, w_primary if (idx.__setitem__(0, idx[0] + 1) or idx[0] == 1) else w_supp, "", 0.1))
+    r_wrap = gate.check_pytest_full(runner, crypto_python=fake_crypto_py, extra_args=[], min_tests=103)
+    assert r_wrap.ok is False and r_wrap.details["effective_passed"] == 102
+
+    # 3. JUnit XML written via --junitxml=<path>: exact set difference including spaces
+    def _write_junit_run(cmd, **_kw):
+        xml_arg = next(tok.split("=", 1)[1] for tok in cmd if tok.startswith("--junitxml="))
+        if xml_arg.endswith("primary.xml"):
+            cases = "".join(f'<testcase classname="tests.test_big" name="test_reg[{i}]"/>' for i in range(101))
+            cases += '<testcase classname="tests.test_big" name="test_dep[case with spaces]"><skipped message="cryptography"/></testcase>'
+            pathlib.Path(xml_arg).write_text(f"<testsuites><testsuite>{cases}</testsuite></testsuites>", encoding="utf-8")
+            return 0, "SKIPPED [1] tests/test_big.py:10: requires cryptography\n101 passed, 1 skipped in 0.2s\n", "", 0.1
+        cases = "".join(f'<testcase classname="tests.test_big" name="test_reg[{i}]"/>' for i in range(101))
+        cases += '<testcase classname="tests.test_big" name="test_dep[case with spaces]"/>'
+        pathlib.Path(xml_arg).write_text(f"<testsuites><testsuite>{cases}</testsuite></testsuites>", encoding="utf-8")
+        return 0, "102 passed in 0.2s\n", "", 0.1
+
+    monkeypatch.setattr(runner, "run_cmd", _write_junit_run)
+    r_xml = gate.check_pytest_full(runner, crypto_python=fake_crypto_py, extra_args=[], min_tests=102)
+    assert r_xml.ok is True and r_xml.details["effective_passed"] == 102
+    assert r_xml.details["crypto_venv_run"]["dedup_method"] == "junitxml"
+
+
+def test_r3_r12_windows_taskkill_failure_timeout_and_bounded_communicate(monkeypatch) -> None:
+    """R12: Nonzero/timed-out taskkill immediately calls proc.kill() with bounded wait; run_cmd drain communicate is bounded."""
+    import importlib.util
+    import os
+    from valun_core import cockpit_bridge, swarm_demo
+
+    spec = importlib.util.spec_from_file_location("valun_gate_r12", str(REPO_ROOT / "scripts" / "valun_gate.py"))
+    assert spec is not None and spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "valun_gate_r12", gate)
+    spec.loader.exec_module(gate)
+
+    class _StubProc(subprocess.Popen):  # type: ignore[type-arg]
+        def __init__(self) -> None:
+            self.pid = 777_666
+            self.stdout = None
+            self.stderr = None
+            self.killed = False
+            self.wait_timeouts: list[float | None] = []
+            self.comm_timeouts: list[float | None] = []
+            self.returncode = None
+
+        def poll(self) -> int | None:
+            return 0 if self.killed else None
+
+        def send_signal(self, _sig: int) -> None:
+            raise OSError("signal failed")
+
+        def terminate(self) -> None:
+            return None
+
+        def kill(self) -> None:
+            self.killed = True
+            self.returncode = -9
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.wait_timeouts.append(timeout)
+            return 0
+
+        def communicate(self, input: object = None, timeout: float | None = None) -> tuple[str, str]:
+            self.comm_timeouts.append(timeout)
+            raise subprocess.TimeoutExpired(cmd="stub", timeout=timeout or 0, output=b"out", stderr=b"err")
+
+    monkeypatch.setattr(os, "name", "nt")
+    for mode in ("rc1", "timeout"):
+        def _fake_tk(cmd, **kw):
+            assert kw.get("timeout") is not None and kw["timeout"] > 0
+            if mode == "timeout":
+                raise subprocess.TimeoutExpired(cmd=cmd, timeout=kw["timeout"])
+            return subprocess.CompletedProcess(cmd, 1)
+
+        monkeypatch.setattr(subprocess, "run", _fake_tk)
+        p1, p2, p3 = _StubProc(), _StubProc(), _StubProc()
+        cb = object.__new__(cockpit_bridge.SpawnedValunProxy)
+        cb.proc = p1
+        cb.stop()
+        sd = object.__new__(swarm_demo._SpawnedProxy)
+        sd.proc = p2
+        sd.stop()
+        gate.GateRunner._kill_tree(p3)
+        for p in (p1, p2, p3):
+            assert p.killed is True, f"proc not killed on taskkill {mode}"
+            assert p.wait_timeouts and all(isinstance(t, (int, float)) and t > 0 for t in p.wait_timeouts)
+
+    # GateRunner.run_cmd must never invoke unbounded communicate() after TimeoutExpired
+    hung = _StubProc()
+    monkeypatch.setattr(subprocess, "Popen", lambda *_a, **_kw: hung)
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 1))
+    rc, out, err, _ = gate.GateRunner(REPO_ROOT, quiet=True).run_cmd(["stub"], timeout_s=1)
+    assert rc == 124 and "TIMEOUT" in err and out == "out"
+    assert hung.killed is True
+    assert len(hung.comm_timeouts) == 2 and all(isinstance(t, (int, float)) and t > 0 for t in hung.comm_timeouts)
+
+
+def test_r3_r13_primary_proxy_bind_failure_returns_e_bind_failed(tmp_path: pathlib.Path, monkeypatch, capsys) -> None:
+    """R13: Occupied primary proxy port returns exit 2 with structured E_BIND_FAILED JSON."""
+    from valun_core import passport as P, runtime_proxy as RP
+    from valun_core.pq_hybrid_envelope import generate_hybrid_keypair
+    from valun_core.schnorr import KeyPair
+
+    owner_kp, root_kp = KeyPair.from_seed(b"r3-r13-o"), KeyPair.from_seed(b"r3-r13-r")
+    seal_seed = b"r3-r13-seal!" * 8
+    seal_kp = generate_hybrid_keypair(seed96=seal_seed)
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS")
+    pp_path = tmp_path / "r13.valun"
+    seal_path = tmp_path / "r13.seal.key"
+    P.export_passport_file(pp, pp_path, seal_kp)
+    seal_path.write_text(seal_seed.hex() + "\n", encoding="ascii")
+
+    def _boom_bind(*_a: object, **_kw: object) -> object:
+        raise PermissionError(13, "Permission denied / port in use")
+
+    monkeypatch.setattr(RP, "ValunProxyHttpServer", _boom_bind)
+    rc = RP.main([
+        "--passport", str(pp_path), "--seal-key", str(seal_path),
+        "--state-db", str(tmp_path / "r13.sqlite"), "--host", "127.0.0.1", "--port", "0",
+    ])
+    assert rc == 2
+    payload = json.loads(capsys.readouterr().err.strip())
+    assert payload["ok"] is False and payload["error_code"] == "E_BIND_FAILED"
+
+

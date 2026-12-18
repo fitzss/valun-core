@@ -1750,3 +1750,137 @@ def test_v120_final_02_attached_journal_spend_receipt_and_cap_overflow(tmp_path:
                 2, r2, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=500_000
             )
         assert mem_exc.value.breach_kind == "cap_overflow"
+
+
+def test_r3_r2_concurrent_process_persist_never_overwrites_newer_snapshot(tmp_path: Path, monkeypatch) -> None:
+    """R2: Concurrent process write-through serialized under BEGIN IMMEDIATE never overwrites a newer .valun snapshot."""
+    owner_kp, root_kp = KeyPair.from_seed(b"r3-r2-o"), KeyPair.from_seed(b"r3-r2-r")
+    seal_kp = generate_hybrid_keypair(seed96=b"r3-r2-seal!!" * 8)
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=1_000, allowed_domains=["api.local"])
+    pp_path = tmp_path / "passport.valun"
+    db_path = tmp_path / "state.sqlite"
+    P.export_passport_file(pp, pp_path, seal_kp)
+
+    worker_code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from valun_core import runtime_proxy as RP\n"
+        "from valun_core.pq_hybrid_envelope import generate_hybrid_keypair\n"
+        "kp = generate_hybrid_keypair(seed96=b'r3-r2-seal!!' * 8)\n"
+        "req_id = sys.argv[3]\n"
+        "with RP.PassportRuntime.open_sealed(Path(sys.argv[1]), kp, Path(sys.argv[2])) as rt:\n"
+        "    rt.call_tool('valun_pay', {'request_id': req_id, 'domain': 'api.local', 'amount': '100'})\n"
+    )
+
+    with P.PassportStateStore(db_path) as store, RP.PassportRuntime(
+        pp, store, seal_keypair=seal_kp, persist_path=pp_path, write_through=True
+    ) as rt:
+        # 1. Pause A right between begin_sealed_checkpoint (Tx1) and transaction (Tx2) while process B commits & confirms seq=2.
+        orig_begin = rt._store.begin_sealed_checkpoint
+        fired = [False]
+        def _pause_between_txs(*args: Any, **kwargs: Any) -> Any:
+            res = orig_begin(*args, **kwargs)
+            if not fired[0]:
+                fired[0] = True
+                cp = subprocess.run(
+                    [sys.executable, "-B", "-c", worker_code, str(pp_path), str(db_path), "r2-proc-b-1"],
+                    cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=30,
+                )
+                assert cp.returncode == 0, cp.stderr
+                assert P.unseal_passport(pp_path.read_bytes(), seal_kp).state.state_seq == 2
+            return res
+
+        monkeypatch.setattr(rt._store, "begin_sealed_checkpoint", _pause_between_txs)
+        rt.call_tool("valun_pay", {"request_id": "r2-proc-a-1", "domain": "api.local", "amount": "100"})
+        assert fired[0] is True
+        assert P.unseal_passport(pp_path.read_bytes(), seal_kp).state.state_seq == 2
+        ckpt = rt._store.get_sealed_checkpoint(pp.passport_id)
+        assert ckpt is not None and ckpt.persisted_state_seq == 2 and ckpt.pending_state_hash is None
+
+        # 2. Pause A briefly inside export (under BEGIN IMMEDIATE) while parallel process B writes seq=4.
+        monkeypatch.setattr(rt._store, "begin_sealed_checkpoint", orig_begin)
+        orig_export = rt._host_key._export_fn  # type: ignore[union-attr]
+        proc_b: list[subprocess.Popen[str]] = []
+        def _slow_export(passport_obj: P.UnsealedPassport, dst: Path | str) -> bytes:
+            if not proc_b:
+                proc_b.append(subprocess.Popen(
+                    [sys.executable, "-B", "-c", worker_code, str(pp_path), str(db_path), "r2-proc-b-2"],
+                    cwd=str(REPO_ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                ))
+                time.sleep(0.25)
+            return orig_export(passport_obj, dst)
+        monkeypatch.setattr(rt._host_key, "_export_fn", _slow_export)
+        rt.call_tool("valun_pay", {"request_id": "r2-proc-a-2", "domain": "api.local", "amount": "100"})
+        _, err_b = proc_b[0].communicate(timeout=30)
+        assert proc_b[0].returncode == 0, err_b
+        assert P.unseal_passport(pp_path.read_bytes(), seal_kp).state.state_seq == 4
+
+    with RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path) as reopened:
+        assert reopened.health()["state_seq"] == 4
+
+
+def test_r3_r5_delegation_cap_overflow_detected_past_four_receipts() -> None:
+    """R5: Cumulative cap_overflow is deterministically detected even when requiring > 4 receipts."""
+    sub_sk, sub_pk = S.keypair_from_seed(b"r3-r5-sub")
+    vault_nft, mid, merch = bytes.fromhex("55" * 32), bytes.fromhex("66" * 16), bytes.fromhex("77" * 16)
+
+    def _mk(seq: int, amt: int) -> D.DelegatedSpendReceipt:
+        return D.DelegatedSpendReceipt.sign(
+            sub_sk, vault_nft_id=vault_nft, mandate_id16=mid, seq=seq, amount_nanoerg=amt, merchant_id16=merch
+        )
+
+    # 5 receipts x 200k = 1_000k > 800k (top-4 = 800k <= 800k)
+    with D.WarrantNonceJournal(":memory:") as j5:
+        for i in range(1, 5):
+            j5.record_spend_receipt(2, _mk(i, 200_000), vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=800_000)
+        with pytest.raises(D.WarrantBreachDetectedError) as exc5:
+            j5.record_spend_receipt(2, _mk(5, 200_000), vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=800_000)
+        assert exc5.value.breach_kind == "cap_overflow"
+        assert len(exc5.value.receipts) == 5
+        assert sum(r.amount_nanoerg for r in exc5.value.receipts) == 1_000_000
+
+    # 10 receipts x 100k > 800k triggers on 9th
+    with D.WarrantNonceJournal(":memory:") as j10:
+        for i in range(1, 9):
+            j10.record_spend_receipt(2, _mk(i, 100_000), vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=800_000)
+        with pytest.raises(D.WarrantBreachDetectedError) as exc9:
+            j10.record_spend_receipt(2, _mk(9, 100_000), vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=800_000)
+        assert exc9.value.breach_kind == "cap_overflow"
+        assert len(exc9.value.receipts) == 9
+
+    # When top-4 alone exceeds cap across 5 receipts, still picks 4-receipt L1-compatible witness
+    with D.WarrantNonceJournal(":memory:") as j_top4:
+        for i, amt in enumerate((100_000, 300_000, 300_000, 300_000), start=1):
+            j_top4.record_spend_receipt(2, _mk(i, amt), vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=1_100_000)
+        with pytest.raises(D.WarrantBreachDetectedError) as exc4:
+            j_top4.record_spend_receipt(2, _mk(5, 300_000), vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=1_100_000)
+        assert exc4.value.breach_kind == "cap_overflow"
+        assert [r.seq for r in exc4.value.receipts] == [2, 3, 4, 5]
+
+
+def test_r3_r6_direct_passport_runtime_initializes_sealed_checkpoint(tmp_path: Path, monkeypatch) -> None:
+    """R6: Direct PassportRuntime construction initializes baseline sealed checkpoint for first-write crash recovery."""
+    owner_kp, root_kp = KeyPair.from_seed(b"r3-r6-o"), KeyPair.from_seed(b"r3-r6-r")
+    seal_kp = generate_hybrid_keypair(seed96=b"r3-r6-seal!!" * 8)
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=1_000, allowed_domains=["api.local"])
+    pp_path = tmp_path / "direct.valun"
+    db_path = tmp_path / "direct.sqlite"
+    P.export_passport_file(pp, pp_path, seal_kp)
+
+    store = P.PassportStateStore(db_path)
+    rt = RP.PassportRuntime(pp, store, seal_keypair=seal_kp, persist_path=pp_path, write_through=True, save_on_exit=False)
+    ckpt = store.get_sealed_checkpoint(pp.passport_id)
+    assert ckpt is not None and ckpt.persisted_state_hash == pp.state_hash and ckpt.persisted_state_seq == 0
+
+    def _boom(_p: P.UnsealedPassport, _dst: Path | str) -> bytes:
+        raise OSError("simulated disk failure during first atomic replace")
+
+    monkeypatch.setattr(rt._host_key, "_export_fn", _boom)
+    with pytest.raises(OSError, match="simulated disk failure"):
+        rt.call_tool("valun_pay", {"request_id": "r6-1", "domain": "api.local", "amount": "100"})
+    store.close()
+    assert P.unseal_passport(pp_path.read_bytes(), seal_kp).state.state_seq == 0
+
+    with RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path) as recovered:
+        assert recovered.health()["state_seq"] == 1
+        assert recovered.health()["total_spent"] == 100

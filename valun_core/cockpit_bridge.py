@@ -379,15 +379,19 @@ class SpawnedValunProxy:
                     proc.wait(timeout=8.0)
                 except Exception:
                     if os.name == "nt":
+                        tk_ok = False
                         try:
-                            subprocess.run(
+                            tk_res = subprocess.run(
                                 ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                                 stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL,
                                 check=False,
                                 timeout=5.0,
                             )
+                            tk_ok = tk_res.returncode == 0
                         except (OSError, subprocess.SubprocessError):
+                            tk_ok = False
+                        if not tk_ok:
                             try:
                                 proc.kill()
                             except Exception:
@@ -400,7 +404,12 @@ class SpawnedValunProxy:
                     try:
                         proc.wait(timeout=5.0)
                     except Exception:
-                        pass
+                        if proc.poll() is None:
+                            try:
+                                proc.kill()
+                                proc.wait(timeout=5.0)
+                            except Exception:
+                                pass
         finally:
             for stream in (proc.stdout, proc.stderr):
                 if stream is not None:

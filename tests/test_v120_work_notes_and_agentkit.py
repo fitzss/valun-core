@@ -2202,3 +2202,175 @@ def test_l1_empty_ledger_aggregate_commitment_pin_matches_generated_proof() -> N
         expected_aggregate_liability_commitment_hex="00" * 33,
     ) is False
 
+
+def test_r3_v120_r2_03_r3_pending_retry_purged_after_cancel_slash_or_net() -> None:
+    """V120-R2-03 / R3: Cancelled/slashed/extinguished pending settlement is purged on retry with 0 broadcaster calls."""
+    for scenario in ("cancel_only", "breach_slash", "cancel_and_net"):
+        ledger = WorkNoteLedger(network="regtest")
+        ledger.register_agent("Payer", seed=b"r3-03-payer")
+        ledger.register_agent("Payee", seed=b"r3-03-payee")
+        calls: list[str] = []
+        should_fail = [True]
+
+        def _broadcaster(tx: Any) -> dict[str, Any]:
+            if should_fail[0]:
+                raise TimeoutError("RPC timeout before mempool")
+            calls.append(tx.txid)
+            return {"dummy": True}
+
+        prov = WorkNoteActionProvider(ledger, broadcaster=_broadcaster)
+        nid = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"r3-03-w1")
+        args = {
+            "mode": "build_and_confirm", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000,
+            "funding_txid": "ab" * 32, "funding_vout": 0, "funding_amount_sats": 10_000, "fee_sats": 500,
+            "note_ids": [nid], "expiry_height": 900_000, "request_id": f"r3-req-{scenario}",
+        }
+        r1 = prov.invoke("settle_net_bitcoin", args)
+        assert r1["ok"] is False and r1["status"] == "PENDING_CONFIRMATION"
+        ledger.cancel_bitcoin_settlement(r1["settlement_id"], current_btc_height=900_000)
+        if scenario == "breach_slash":
+            prov.invoke("claim_breach_warranty", {"note_id": nid, "claimant_id": "Payee", "breach_type": "unpaid_maturity", "current_height": 1_937_000, "evidence": {}, "payout_sats": 3_500, "execute_verification": False})
+        elif scenario == "cancel_and_net":
+            _issue_and_deliver_artifact(ledger, "Payee", "Payer", 4_000, b"r3-03-w2")
+            prov.invoke("clear_mutual_credit", {"apply": True, "include_zero_knowledge_proofs": False})
+
+        should_fail[0] = False
+        r2 = prov.invoke("settle_net_bitcoin", args)
+        assert r2["ok"] is False and r2["error_code"] == "E_INVALID_STATE"
+        assert "status" not in r2
+        assert f"r3-req-{scenario}" not in prov._pending_broadcasts
+        assert calls == []
+        # Subsequent replay also fails closed with 0 broadcasts
+        r3 = prov.invoke("settle_net_bitcoin", args)
+        assert r3["ok"] is False and r3["error_code"] == "E_INVALID_STATE"
+        assert calls == []
+
+
+def test_r3_r7_sub_dust_btc_change_included_in_proxy_debit() -> None:
+    """R7: Sub-dust BTC change absorbed into miner fee is included in valun-proxy spend debit."""
+    from valun_core import passport as P, runtime_proxy as RP
+
+    owner_kp, root_kp = KeyPair.from_seed(b"r3-r7-o"), KeyPair.from_seed(b"r3-r7-r")
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=10_000, per_tx_cap=10_000, allowed_domains=["agentkit.local"], allowed_schemes=["https"])
+    with P.PassportStateStore(":memory:") as st, RP.PassportRuntime(pp, st) as rt:
+        ledger = WorkNoteLedger(network="regtest")
+        ledger.register_agent("Payer", seed=b"r3-r7-payer")
+        ledger.register_agent("Payee", seed=b"r3-r7-payee")
+        prov = WorkNoteActionProvider(ledger, proxy=rt, proxy_domain="agentkit.local", proxy_scheme="https")
+        nid1 = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"r3-r7-w1")
+        # 4600 - 4000 - 500 = 100 (< 330 dust) -> absorbed into fee (actual_fee = 600, total outflow = 4600)
+        res = prov.invoke("settle_net_bitcoin", {
+            "mode": "build", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000,
+            "funding_txid": "11" * 32, "funding_vout": 0, "funding_amount_sats": 4_600, "fee_sats": 500,
+            "note_ids": [nid1], "request_id": "r7-dust",
+        })
+        assert res["ok"] is True
+        assert res["settlement"]["fee_sats"] == 600
+        assert rt.public_summary()["total_spent"] == 4_600
+
+        # 4830 - 4000 - 500 = 330 (== P2TR_DUST_SATS, creates change output) -> fee stays 500, debit = 4500
+        nid2 = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"r3-r7-w2")
+        res2 = prov.invoke("settle_net_bitcoin", {
+            "mode": "build", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000,
+            "funding_txid": "22" * 32, "funding_vout": 0, "funding_amount_sats": 4_830, "fee_sats": 500,
+            "note_ids": [nid2], "request_id": "r7-change",
+        })
+        assert res2["ok"] is True
+        assert res2["settlement"]["fee_sats"] == 500
+        assert rt.public_summary()["total_spent"] == 9_100
+
+    # Tight cap 4550 must deny 4000 + 500 + 100 absorbed dust BEFORE building
+    pp_tight = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=4_550, per_tx_cap=4_550, allowed_domains=["agentkit.local"], allowed_schemes=["https"])
+    with P.PassportStateStore(":memory:") as st2, RP.PassportRuntime(pp_tight, st2) as rt2:
+        ledger2 = WorkNoteLedger(network="regtest")
+        ledger2.register_agent("Payer", seed=b"r3-r7-payer")
+        ledger2.register_agent("Payee", seed=b"r3-r7-payee")
+        prov2 = WorkNoteActionProvider(ledger2, proxy=rt2, proxy_domain="agentkit.local", proxy_scheme="https")
+        nid3 = _issue_and_deliver_artifact(ledger2, "Payer", "Payee", 4_000, b"r3-r7-w3")
+        denied = prov2.invoke("settle_net_bitcoin", {
+            "mode": "build", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000,
+            "funding_txid": "33" * 32, "funding_vout": 0, "funding_amount_sats": 4_600, "fee_sats": 500,
+            "note_ids": [nid3], "request_id": "r7-tight",
+        })
+        assert denied["ok"] is False and denied["error_code"] == "E_PER_TX_CAP"
+        assert rt2.public_summary()["total_spent"] == 0
+        assert ledger2.get_note(nid3).state == STATE_DELIVERED
+
+
+def test_r3_r8_manual_confirm_completes_pending_idempotency_record(monkeypatch) -> None:
+    """R8: Manual settle_net_bitcoin(mode='confirm') completes matching pending build_and_confirm idempotency record."""
+    from valun_core import work_notes as wn
+
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("Payer", seed=b"r3-r8-payer")
+    ledger.register_agent("Payee", seed=b"r3-r8-payee")
+    bcast_count = [0]
+
+    def _fail_bcast(_tx: Any) -> dict[str, Any]:
+        bcast_count[0] += 1
+        raise TimeoutError("temporary RPC timeout")
+
+    prov = WorkNoteActionProvider(ledger, broadcaster=_fail_bcast)
+    nid = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"r3-r8-w1")
+    args = {
+        "mode": "build_and_confirm", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000,
+        "funding_txid": "cd" * 32, "funding_vout": 0, "funding_amount_sats": 10_000, "fee_sats": 500,
+        "note_ids": [nid], "request_id": "r8-orig",
+    }
+    r1 = prov.invoke("settle_net_bitcoin", args)
+    assert r1["ok"] is False and r1["status"] == "PENDING_CONFIRMATION"
+    assert bcast_count[0] == 1
+
+    monkeypatch.setattr(wn, "verify_taproot_spv_inclusion", lambda **_kw: {
+        "verified": True, "network": "regtest", "block_hash": "11" * 32, "block_height": 105,
+        "tip_height": 105, "confirmations": 1, "tx_index": 0, "merkle_depth": 1,
+        "merkle_root_hex": "22" * 32, "coinbase_txid": "33" * 32, "target_vout": 0,
+        "paid_sats": 4_000, "scriptpubkey_hex": "5120" + "44" * 32, "op_return_tag_hex": "55" * 32,
+    })
+    rc = prov.invoke("settle_net_bitcoin", {
+        "mode": "confirm", "settlement_id": r1["settlement_id"],
+        "spv_proof": {
+            "tx_index": 0, "tx_merkle_branch": [], "coinbase_raw_tx_hex": "00",
+            "coinbase_merkle_branch": [], "block_header_hex": "00" * 80, "btc_height": 105,
+        },
+        "request_id": "r8-confirm",
+    })
+    assert rc["ok"] is True and rc["status"] == "CONFIRMED_SPV"
+    assert "r8-orig" not in prov._pending_broadcasts
+
+    replay = prov.invoke("settle_net_bitcoin", args)
+    assert replay["ok"] is True and replay["status"] == "CONFIRMED_SPV"
+    assert replay["idempotent_replay"] is True
+    assert replay["settlement_id"] == r1["settlement_id"]
+    assert bcast_count[0] == 1
+
+
+def test_r3_r9_issue_note_isolates_post_commit_clock_failure() -> None:
+    """R9: Post-commit cadence clock_fn failure does not fail issue_note or cause duplicate retry issuance."""
+    calls = [0]
+    def _flaky_clock() -> float:
+        calls[0] += 1
+        if calls[0] == 2:
+            raise RuntimeError("transient monotonic clock glitch")
+        return 1000.0 + calls[0]
+
+    ledger = WorkNoteLedger(network="regtest", clock_fn=_flaky_clock)
+    ledger.register_agent("Alice", seed=b"r3-r9-a")
+    ledger.register_agent("Bob", seed=b"r3-r9-b")
+    prov = WorkNoteActionProvider(ledger)
+    req = {
+        "issuer_id": "Alice", "payee_id": "Bob", "amount_sats": 1_000,
+        "predicate_type": PREDICATE_ARTIFACT,
+        "predicate_terms": {"expected_artifact_sha256": compute_artifact_sha256(b"r9"), "expected_schema_hash": compute_schema_hash("v1")},
+        "maturity_height": 1_940_000, "maturity_ts": 1_800_000_000, "work_spec": "r9 spec", "request_id": "r9-req-1",
+    }
+    r1 = prov.invoke("issue_work_note", req)
+    assert r1["ok"] is True
+    assert ledger.accounting_summary()["note_count"] == 1
+    assert any(ev["kind"] == "CADENCE_CLOCK_FAILED" and ev["trigger"] == "issue_note" for ev in ledger._cadence_events)
+
+    r2 = prov.invoke("issue_work_note", req)
+    assert r2["ok"] is True and r2["idempotent_replay"] is True
+    assert r2["note"]["note_id"] == r1["note"]["note_id"]
+    assert ledger.accounting_summary()["note_count"] == 1
+

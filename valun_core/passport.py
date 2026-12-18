@@ -2227,6 +2227,23 @@ class PassportStateStore:
         )
 
     @staticmethod
+    def peek_x402_seq_in_tx(
+        db: sqlite3.Connection,
+        passport_id: str,
+        agent_pubkey: str,
+        mandate_id_hex: str,
+    ) -> int:
+        """Return the durable next unused x402 mandate sequence number (0 if none recorded)."""
+        row = db.execute(
+            """
+            SELECT next_seq FROM x402_mandate_seqs
+            WHERE passport_id = ? AND agent_pubkey = ? AND mandate_id_hex = ?
+            """,
+            (passport_id, agent_pubkey, mandate_id_hex),
+        ).fetchone()
+        return int(row[0]) if row is not None else 0
+
+    @staticmethod
     def allocate_x402_seq_in_tx(
         db: sqlite3.Connection,
         passport_id: str,
@@ -2237,21 +2254,28 @@ class PassportStateStore:
         explicit_seq: int | None = None,
     ) -> int:
         """Durably allocate a monotonic x402 mandate sequence number inside an active transaction."""
-        row = db.execute(
-            """
-            SELECT next_seq FROM x402_mandate_seqs
-            WHERE passport_id = ? AND agent_pubkey = ? AND mandate_id_hex = ?
-            """,
-            (passport_id, agent_pubkey, mandate_id_hex),
-        ).fetchone()
-        cur = int(row[0]) if row is not None else 0
+        cur = PassportStateStore.peek_x402_seq_in_tx(db, passport_id, agent_pubkey, mandate_id_hex)
         floor = max(cur, int(min_next_seq))
         if explicit_seq is not None:
             chosen = validate_u63(explicit_seq, "seq")
-            new_next = max(floor, chosen + 1)
+            if chosen < floor:
+                raise PassportValidationError(
+                    f"x402 seq regression: {chosen} < next_seq {floor}",
+                    error_code="E_X402_SEQ_REPLAY",
+                )
         else:
+            if floor >= MAX_I63:
+                raise PassportValidationError(
+                    f"x402 seq exhausted: next_seq {floor} >= {MAX_I63}",
+                    error_code="E_INVALID_PARAMS",
+                )
             chosen = validate_u63(floor, "seq")
-            new_next = chosen + 1
+        if chosen >= MAX_I63:
+            raise PassportValidationError(
+                f"x402 seq exhausted: {chosen} >= {MAX_I63}",
+                error_code="E_INVALID_PARAMS",
+            )
+        new_next = chosen + 1
         db.execute(
             """
             INSERT INTO x402_mandate_seqs (passport_id, agent_pubkey, mandate_id_hex, next_seq)

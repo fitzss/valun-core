@@ -43,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import time
 from typing import Any
 
@@ -205,9 +206,20 @@ class GateRunner:
         try:
             stdout, stderr = proc.communicate(timeout=timeout_s)
             return proc.returncode, stdout, stderr, time.perf_counter() - t0
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as exc:
             self._kill_tree(proc)
-            stdout, stderr = proc.communicate()
+            try:
+                stdout, stderr = proc.communicate(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                for stream in (proc.stdout, proc.stderr):
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except Exception:
+                            pass
+                raw_out, raw_err = exc.stdout, exc.stderr
+                stdout = raw_out.decode("utf-8", errors="replace") if isinstance(raw_out, (bytes, bytearray)) else (raw_out or "")
+                stderr = raw_err.decode("utf-8", errors="replace") if isinstance(raw_err, (bytes, bytearray)) else (raw_err or "")
             return 124, stdout, stderr + f"\n[TIMEOUT after {timeout_s}s]", time.perf_counter() - t0
         finally:
             if proc.poll() is None:
@@ -219,15 +231,19 @@ class GateRunner:
         if proc.poll() is not None:
             return
         if os.name == "nt":
+            tk_ok = False
             try:
-                subprocess.run(
+                tk_res = subprocess.run(
                     ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     check=False,
                     timeout=5.0,
                 )
+                tk_ok = tk_res.returncode == 0
             except (OSError, subprocess.SubprocessError):
+                tk_ok = False
+            if not tk_ok:
                 try:
                     proc.kill()
                 except OSError:
@@ -240,7 +256,12 @@ class GateRunner:
         try:
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            pass
+            if proc.poll() is None:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
 
     def cleanup(self) -> None:
         for proc in list(self._active_procs):
@@ -674,6 +695,22 @@ def _verify_mainnet_fail_closed() -> tuple[bool, list[str]]:
     return len(errs) == 0, errs
 
 
+def _parse_junit_xml_passed_ids(xml_path: Path) -> set[str] | None:
+    """Return exact set of passing `classname::name` identifiers from a pytest JUnit XML file."""
+    if not xml_path.is_file():
+        return None
+    try:
+        root = ET.parse(xml_path).getroot()
+    except (OSError, ET.ParseError):
+        return None
+    passed_ids: set[str] = set()
+    for tc in root.iter("testcase"):
+        if tc.find("failure") is not None or tc.find("error") is not None or tc.find("skipped") is not None:
+            continue
+        passed_ids.add(f"{tc.attrib.get('classname', '').strip()}::{tc.attrib.get('name', '')}")
+    return passed_ids
+
+
 def _parse_pytest_output(output: str) -> dict[str, Any]:
     counts: dict[str, int] = {}
     summary_re = re.compile(
@@ -681,13 +718,12 @@ def _parse_pytest_output(output: str) -> dict[str, Any]:
         r"in\s+[\d.]+s(?:\s*\([^)]+\))?(?:\s*=+)?$"
     )
     verbose_re = re.compile(
-        r"^([^\s]+?\.py::[^\s]+)\s+(PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(?:\s+\[\s*\d+%\])?\s*$"
+        r"^(?!(?:PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)\s+)"
+        r"(.+?\.py::.+?)\s+(PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(?:\s+\([^)]*\))?(?:\s+\[\s*\d+%\])?\s*$"
     )
-    quiet_file_re = re.compile(r"^([^\s:]+\.py)\s+([.sFEfxX]+)(?:\s+\[\s*\d+%\])?\s*$")
     matched_line = ""
     passed_nodeids: list[str] = []
     seen_passed_nodeids: set[str] = set()
-    file_passed_counts: dict[str, int] = {}
     for raw_line in output.splitlines():
         s = raw_line.strip()
         m = summary_re.match(s)
@@ -701,11 +737,6 @@ def _parse_pytest_output(output: str) -> dict[str, Any]:
             if status == "PASSED" and nodeid not in seen_passed_nodeids:
                 seen_passed_nodeids.add(nodeid)
                 passed_nodeids.append(nodeid)
-            continue
-        qm = quiet_file_re.match(s)
-        if qm:
-            frel = qm.group(1).replace("\\", "/")
-            file_passed_counts[frel] = file_passed_counts.get(frel, 0) + qm.group(2).count(".")
     if matched_line:
         for num, label in re.findall(r"(\d+)\s+(passed|failed|skipped|errors?|xfailed|xpassed|deselected|warnings?)", matched_line):
             key = "error" if label.startswith("error") else ("warning" if label.startswith("warning") else label)
@@ -718,7 +749,6 @@ def _parse_pytest_output(output: str) -> dict[str, Any]:
         "failures": fail_lines,
         "summary_line": matched_line.strip(),
         "passed_nodeids": passed_nodeids,
-        "file_passed_counts": file_passed_counts,
     }
 
 
@@ -861,74 +891,102 @@ def check_pytest_full(
             },
         )
 
-    cmd = [sys.executable, "-m", "pytest", "-v", "-rs", *extra_args]
-    runner.log(f"  -> running: {' '.join(cmd)}")
-    rc, out, err, dur = runner.run_cmd(cmd, timeout_s=2400)
-    combined = out + ("\n" + err if err else "")
-    parsed = _parse_pytest_output(combined)
-    counts = parsed["counts"]
-    passed = counts.get("passed", 0)
-    failed = counts.get("failed", 0) + counts.get("error", 0)
-    skipped = counts.get("skipped", 0)
-    deselected = counts.get("deselected", 0)
-    skip_reasons = parsed["skip_reasons"]
+    with tempfile.TemporaryDirectory(prefix="valun-gate-junit-") as junit_dir_str:
+        junit_dir = Path(junit_dir_str)
+        user_junit: Path | None = None
+        for idx, tok in enumerate(extra_args):
+            if tok.startswith("--junitxml="):
+                user_junit = Path(tok.split("=", 1)[1])
+            elif tok == "--junitxml" and idx + 1 < len(extra_args):
+                user_junit = Path(extra_args[idx + 1])
+        primary_xml = user_junit if user_junit is not None else (junit_dir / "primary.xml")
+        cmd = [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-v",
+            "-rs",
+            *([] if user_junit is not None else [f"--junitxml={primary_xml}"]),
+            *extra_args,
+        ]
+        runner.log(f"  -> running: {' '.join(cmd)}")
+        rc, out, err, dur = runner.run_cmd(cmd, timeout_s=2400)
+        combined = out + ("\n" + err if err else "")
+        parsed = _parse_pytest_output(combined)
+        primary_xml_ids = _parse_junit_xml_passed_ids(primary_xml)
+        counts = parsed["counts"]
+        passed = counts.get("passed", 0)
+        failed = counts.get("failed", 0) + counts.get("error", 0)
+        skipped = counts.get("skipped", 0)
+        deselected = counts.get("deselected", 0)
+        skip_reasons = parsed["skip_reasons"]
 
-    if rc != 0 or failed > 0 or passed == 0:
-        errors.append(f"pytest exited {rc} (passed={passed}, failed={failed})")
-    if deselected > 0:
-        errors.append(f"pytest_full deselected {deselected} test(s); full suite must not be filtered")
+        if rc != 0 or failed > 0 or passed == 0:
+            errors.append(f"pytest exited {rc} (passed={passed}, failed={failed})")
+        if deselected > 0:
+            errors.append(f"pytest_full deselected {deselected} test(s); full suite must not be filtered")
 
-    for ln in skip_reasons:
-        low = ln.lower()
-        for pat, label in FORBIDDEN_SKIP_PATTERNS:
-            if pat.lower() in low:
-                errors.append(f"forbidden skip in {label}: {ln}")
+        for ln in skip_reasons:
+            low = ln.lower()
+            for pat, label in FORBIDDEN_SKIP_PATTERNS:
+                if pat.lower() in low:
+                    errors.append(f"forbidden skip in {label}: {ln}")
 
-    # If skips are purely due to missing `cryptography`, run those exact files in crypto_python.
-    crypto_run: dict[str, Any] | None = None
-    crypto_skip_files: list[str] = []
-    skip_counts_by_file: dict[str, int] = {}
-    for ln in skip_reasons:
-        fm = re.search(r"SKIPPED\s+\[(\d+)\]\s+([^\s:]+\.py)", ln)
-        if fm:
-            cnt = int(fm.group(1))
-            frel = fm.group(2).replace("\\", "/")
-            skip_counts_by_file[frel] = skip_counts_by_file.get(frel, 0) + cnt
-            if "cryptography" in ln.lower() and frel not in crypto_skip_files:
-                crypto_skip_files.append(frel)
+        # If skips are purely due to missing `cryptography`, run those exact files in crypto_python.
+        crypto_run: dict[str, Any] | None = None
+        crypto_skip_files: list[str] = []
+        skip_counts_by_file: dict[str, int] = {}
+        for ln in skip_reasons:
+            fm = re.search(r"SKIPPED\s+\[(\d+)\]\s+([^\s:]+\.py)", ln)
+            if fm:
+                cnt = int(fm.group(1))
+                frel = fm.group(2).replace("\\", "/")
+                skip_counts_by_file[frel] = skip_counts_by_file.get(frel, 0) + cnt
+                if "cryptography" in ln.lower() and frel not in crypto_skip_files:
+                    crypto_skip_files.append(frel)
 
-    if crypto_skip_files and crypto_python is not None and crypto_python.resolve() != Path(sys.executable).resolve():
-        ccmd = [str(crypto_python), "-m", "pytest", "-v", "-rs", *crypto_skip_files]
-        runner.log(f"  -> running cryptography-backed subset: {' '.join(ccmd)}")
-        crc, cout, cerr, cdur = runner.run_cmd(ccmd, timeout_s=300)
-        cparsed = _parse_pytest_output(cout + ("\n" + cerr if cerr else ""))
-        c_passed = cparsed["counts"].get("passed", 0)
-        c_failed = cparsed["counts"].get("failed", 0) + cparsed["counts"].get("error", 0)
-        c_skipped = cparsed["counts"].get("skipped", 0)
-        if parsed["passed_nodeids"] and cparsed["passed_nodeids"]:
-            primary_passed_set = set(parsed["passed_nodeids"])
-            newly_passed = sum(1 for nid in cparsed["passed_nodeids"] if nid not in primary_passed_set)
-        elif any(f in parsed["file_passed_counts"] for f in crypto_skip_files):
-            already_passed = sum(parsed["file_passed_counts"].get(f, 0) for f in crypto_skip_files)
-            newly_passed = max(0, c_passed - already_passed)
-        else:
-            skipped_in_subset = sum(skip_counts_by_file.get(f, 0) for f in crypto_skip_files)
-            newly_passed = min(c_passed, skipped_in_subset) if skipped_in_subset > 0 else 0
-        crypto_run = {
-            "python": str(crypto_python),
-            "files": crypto_skip_files,
-            "exit_code": crc,
-            "passed": c_passed,
-            "newly_passed": newly_passed,
-            "deduplicated_overlap": max(0, c_passed - newly_passed),
-            "failed": c_failed,
-            "skipped": c_skipped,
-            "elapsed_s": round(cdur, 3),
-            "skip_reasons": cparsed["skip_reasons"],
-            "failures": cparsed["failures"],
-        }
-        if crc != 0 or c_failed > 0 or c_skipped > 0 or c_passed == 0:
-            errors.append(f"cryptography-venv pytest failed or skipped (rc={crc}, passed={c_passed}, failed={c_failed}, skipped={c_skipped})")
+        if crypto_skip_files and crypto_python is not None and crypto_python.resolve() != Path(sys.executable).resolve():
+            crypto_xml = junit_dir / "crypto.xml"
+            ccmd = [str(crypto_python), "-m", "pytest", "-v", "-rs", f"--junitxml={crypto_xml}", *crypto_skip_files]
+            runner.log(f"  -> running cryptography-backed subset: {' '.join(ccmd)}")
+            crc, cout, cerr, cdur = runner.run_cmd(ccmd, timeout_s=300)
+            cparsed = _parse_pytest_output(cout + ("\n" + cerr if cerr else ""))
+            crypto_xml_ids = _parse_junit_xml_passed_ids(crypto_xml)
+            c_passed = cparsed["counts"].get("passed", 0)
+            c_failed = cparsed["counts"].get("failed", 0) + cparsed["counts"].get("error", 0)
+            c_skipped = cparsed["counts"].get("skipped", 0)
+            if primary_xml_ids is not None and crypto_xml_ids is not None:
+                newly_passed = len(crypto_xml_ids - primary_xml_ids)
+                dedup_method = "junitxml"
+            elif (
+                parsed["passed_nodeids"]
+                and cparsed["passed_nodeids"]
+                and len(parsed["passed_nodeids"]) == passed
+                and len(cparsed["passed_nodeids"]) == c_passed
+            ):
+                primary_passed_set = set(parsed["passed_nodeids"])
+                newly_passed = sum(1 for nid in cparsed["passed_nodeids"] if nid not in primary_passed_set)
+                dedup_method = "verbose_nodeid"
+            else:
+                skipped_in_subset = sum(skip_counts_by_file.get(f, 0) for f in crypto_skip_files)
+                newly_passed = min(c_passed, skipped_in_subset) if skipped_in_subset > 0 else 0
+                dedup_method = "skip_count_fallback"
+            crypto_run = {
+                "python": str(crypto_python),
+                "files": crypto_skip_files,
+                "exit_code": crc,
+                "passed": c_passed,
+                "newly_passed": newly_passed,
+                "deduplicated_overlap": max(0, c_passed - newly_passed),
+                "dedup_method": dedup_method,
+                "failed": c_failed,
+                "skipped": c_skipped,
+                "elapsed_s": round(cdur, 3),
+                "skip_reasons": cparsed["skip_reasons"],
+                "failures": cparsed["failures"],
+            }
+            if crc != 0 or c_failed > 0 or c_skipped > 0 or c_passed == 0:
+                errors.append(f"cryptography-venv pytest failed or skipped (rc={crc}, passed={c_passed}, failed={c_failed}, skipped={c_skipped})")
 
     effective_passed = passed + (
         crypto_run["newly_passed"]

@@ -1564,3 +1564,103 @@ print(json.dumps({
     globalThis.fetch = prevFetch;
   }
 });
+
+test("S8. R10: Reconnecting from Replay to live proxy (including $0-cap) resets Replay policy fields and UI inputs", async () => {
+  const C = await COCKPIT_MOD_PROMISE;
+  const st = C.createCockpitState();
+  C.ingestSwarmTelemetry(C.buildBuiltinSwarmDemoFixture(1800000300), st, 1800000300);
+  assert.equal(st.mode, "replay");
+  assert.equal(st.rootCap, 20000);
+  assert.equal(st.perTxCap, 5000);
+  assert.equal(st.dailyCap, 20000);
+  assert.deepEqual(st.allowedDomains, ["127.0.0.1", "localhost"]);
+  assert.ok(st.warrants.length > 0);
+  assert.ok(st.denials.length > 0);
+
+  // Build minimal DOM with all 6 policy form inputs populated with Replay values
+  const doc = new MiniDocument();
+  C.ensureCockpitSkeleton(doc);
+  const root = doc.getElementById("cockpit-app");
+  const form = doc.createElement("form");
+  form.id = "policy-update-form";
+  for (const [id, val] of [
+    ["form-root-cap", "20000"],
+    ["form-per-tx-cap", "5000"],
+    ["form-daily-cap", "20000"],
+    ["form-domains", "127.0.0.1, localhost"],
+    ["form-max-depth", "3"],
+    ["form-kill-switch", ""],
+  ]) {
+    const inp = doc.createElement("input");
+    inp.id = id;
+    inp.value = val;
+    inp.checked = false;
+    form.appendChild(inp);
+  }
+  root.appendChild(form);
+
+  C.renderCockpitDom(doc, st);
+  assert.equal(doc.getElementById("form-root-cap").value, "20000");
+
+  // Reconnect to an active $0-cap live passport (no bridge snapshot)
+  C.applyHealthToState(st, {
+    ok: true,
+    passport_id: "00".repeat(32),
+    root_agent_pubkey: "02" + "11".repeat(32),
+    status: "active",
+    policy_seq: 0,
+    state_seq: 0,
+    unit: "SATS",
+    remaining: 0,
+    total_spent: 0,
+    reserved: 0,
+  });
+  assert.equal(st.mode, "live");
+  assert.equal(st.rootCap, 0);
+  assert.equal(st.perTxCap, 0);
+  assert.equal(st.dailyCap, 0);
+  assert.deepEqual(st.allowedDomains, []);
+  assert.deepEqual(st.allowedSchemes, ["https"]);
+  assert.equal(st.ownerPubkey, "");
+  assert.equal(st.windowSpent, 0);
+  assert.equal(st.lastPolicyReceipt, null);
+  assert.equal(st.warrants.length, 0);
+  assert.equal(st.denials.length, 0);
+  assert.equal(st.bitcoinSpv, null);
+  assert.equal(st.erc8004, null);
+  assert.equal(st.liveSnapshot, null);
+
+  C.renderCockpitDom(doc, st);
+  assert.equal(doc.getElementById("form-root-cap").value, "0");
+  assert.equal(doc.getElementById("form-per-tx-cap").value, "0");
+  assert.equal(doc.getElementById("form-daily-cap").value, "0");
+  assert.equal(doc.getElementById("form-domains").value, "");
+  assert.equal(doc.getElementById("form-max-depth").value, "3");
+  assert.equal(doc.getElementById("form-kill-switch").checked, false);
+
+  // Mid-edit typing is preserved when live health repeats with identical policy state
+  doc.getElementById("form-root-cap").value = "1234";
+  C.renderCockpitDom(doc, st);
+  assert.equal(doc.getElementById("form-root-cap").value, "1234");
+
+  // Switching to a second live passport resets policy fields & syncs inputs again
+  st.allowedDomains = ["stale.example"];
+  C.applyHealthToState(st, {
+    ok: true,
+    passport_id: "ff".repeat(32),
+    status: "active",
+    policy_seq: 1,
+    state_seq: 2,
+    unit: "SATS",
+    remaining: 500,
+    total_spent: 100,
+    reserved: 0,
+  });
+  assert.equal(st.rootCap, 600);
+  assert.equal(st.perTxCap, 600);
+  assert.equal(st.dailyCap, 600);
+  assert.deepEqual(st.allowedDomains, []);
+  C.renderCockpitDom(doc, st);
+  assert.equal(doc.getElementById("form-root-cap").value, "600");
+  assert.equal(doc.getElementById("form-domains").value, "");
+});

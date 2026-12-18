@@ -2412,33 +2412,72 @@
     export function applyHealthToState(state, health) {
       if (!isPlainObject(health)) return state;
       const isReplayHealth = String(health.mode ?? "") === "swarm_replay";
-      if (!isReplayHealth && state.mode === "replay") {
+      const nextPassportId = health.passport_id !== undefined ? String(health.passport_id) : state.passportId;
+      const leavingReplay = !isReplayHealth && state.mode === "replay";
+      const switchingLivePassport = Boolean(
+        !isReplayHealth
+        && state.mode === "live"
+        && health.passport_id
+        && state.passportId
+        && nextPassportId !== state.passportId,
+      );
+      if (leavingReplay || switchingLivePassport) {
+        const defaults = createCockpitState();
+        state.ownerPubkey = defaults.ownerPubkey;
+        state.envelopeMagic = defaults.envelopeMagic;
+        state.envelopeBytes = defaults.envelopeBytes;
+        state.rootCap = 0;
+        state.perTxCap = 0;
+        state.dailyCap = 0;
+        state.windowSpent = 0;
+        state.maxDelegationDepth = defaults.maxDelegationDepth;
+        state.allowedDomains = [];
+        state.allowedSchemes = [...defaults.allowedSchemes];
+        state.lastPolicyReceipt = null;
         state.warrants = [];
         state.denials = [];
-        state.netting = { gross: 0, cancelled: 0, residual: 0, compressionPct: 0, gasCost: 0 };
+        state.netting = defaults.netting;
         state.bitcoinSpv = null;
         state.erc8004 = null;
+        state.liveSnapshot = null;
       }
       state.mode = isReplayHealth ? "replay" : "live";
       state.passportId = String(health.passport_id ?? state.passportId ?? "");
       state.rootAgentPubkey = String(health.root_agent_pubkey ?? state.rootAgentPubkey ?? "");
       state.status = String(health.status ?? "active");
       state.killSwitch = state.status === "kill_switch";
-      state.policySeq = Number(health.policy_seq ?? state.policySeq);
-      state.stateSeq = Number(health.state_seq ?? state.stateSeq);
+      state.policySeq = Number.isFinite(Number(health.policy_seq)) ? Number(health.policy_seq) : state.policySeq;
+      state.stateSeq = Number.isFinite(Number(health.state_seq)) ? Number(health.state_seq) : state.stateSeq;
       state.unit = String(health.unit ?? state.unit ?? "SATS");
-      state.remaining = Number(health.remaining ?? 0);
-      state.totalSpent = Number(health.total_spent ?? 0);
-      state.reserved = Number(health.reserved ?? 0);
-      const impliedCap = state.remaining + state.totalSpent + state.reserved;
+      state.remaining = Number.isFinite(Number(health.remaining)) ? Number(health.remaining) : 0;
+      state.totalSpent = Number.isFinite(Number(health.total_spent)) ? Number(health.total_spent) : 0;
+      state.reserved = Number.isFinite(Number(health.reserved)) ? Number(health.reserved) : 0;
+      if (health.owner_pubkey !== undefined) state.ownerPubkey = String(health.owner_pubkey);
+      if (Array.isArray(health.allowed_domains)) state.allowedDomains = health.allowed_domains.map(String);
+      if (Array.isArray(health.allowed_schemes)) state.allowedSchemes = health.allowed_schemes.map(String);
+      if (health.max_delegation_depth !== undefined && Number.isFinite(Number(health.max_delegation_depth))) {
+        state.maxDelegationDepth = Math.min(MAX_DELEGATION_DEPTH, Math.max(0, Number(health.max_delegation_depth)));
+      }
+      const hasExplicitRoot = health.root_cap !== undefined && Number.isFinite(Number(health.root_cap));
+      const hasExplicitPerTx = health.per_tx_cap !== undefined && Number.isFinite(Number(health.per_tx_cap));
+      const hasExplicitDaily = health.daily_cap !== undefined && Number.isFinite(Number(health.daily_cap));
+      const impliedCap = Math.max(0, state.remaining + state.totalSpent + state.reserved);
       if (state.killSwitch && state.remaining === 0) {
         state.rootCap = 0;
         state.perTxCap = 0;
         state.dailyCap = 0;
-      } else if (impliedCap > 0 || state.rootCap === 0) {
+      } else if (hasExplicitRoot) {
+        state.rootCap = Math.max(0, Number(health.root_cap));
+        state.perTxCap = hasExplicitPerTx ? Math.min(state.rootCap, Math.max(0, Number(health.per_tx_cap))) : state.rootCap;
+        state.dailyCap = hasExplicitDaily ? Math.min(state.rootCap, Math.max(0, Number(health.daily_cap))) : state.rootCap;
+      } else if (impliedCap > 0 || state.rootCap === 0 || leavingReplay || switchingLivePassport) {
         state.rootCap = impliedCap;
-        if (state.perTxCap === 0 || state.perTxCap > state.rootCap) state.perTxCap = state.rootCap;
-        if (state.dailyCap === 0 || state.dailyCap > state.rootCap) state.dailyCap = state.rootCap;
+        state.perTxCap = hasExplicitPerTx
+          ? Math.min(state.rootCap, Math.max(0, Number(health.per_tx_cap)))
+          : (state.perTxCap === 0 || state.perTxCap > state.rootCap ? state.rootCap : state.perTxCap);
+        state.dailyCap = hasExplicitDaily
+          ? Math.min(state.rootCap, Math.max(0, Number(health.daily_cap)))
+          : (state.dailyCap === 0 || state.dailyCap > state.rootCap ? state.rootCap : state.dailyCap);
       }
       return state;
     }
@@ -2897,6 +2936,21 @@
       return ordered;
     }
 
+    export function syncPolicyFormFromState(doc, state) {
+      const rEl = doc.getElementById("form-root-cap");
+      const pEl = doc.getElementById("form-per-tx-cap");
+      const dEl = doc.getElementById("form-daily-cap");
+      const domEl = doc.getElementById("form-domains");
+      const depthEl = doc.getElementById("form-max-depth");
+      const kEl = doc.getElementById("form-kill-switch");
+      if (rEl) rEl.value = String(state.rootCap);
+      if (pEl) pEl.value = String(state.perTxCap);
+      if (dEl) dEl.value = String(state.dailyCap);
+      if (domEl) domEl.value = Array.isArray(state.allowedDomains) ? state.allowedDomains.join(", ") : "";
+      if (depthEl) depthEl.value = String(state.maxDelegationDepth);
+      if (kEl) kEl.checked = Boolean(state.killSwitch);
+    }
+
     export function renderCockpitDom(doc, state, { vault = null, onRevoke = null } = {}) {
       ensureCockpitSkeleton(doc);
       const nowSec = state.nowSec || Math.floor(Date.now() / 1000);
@@ -3023,6 +3077,25 @@
         domainPills.push(makeNode(doc, "span", { className: "domain-pill", text: `scheme: ${s}` }));
       }
       clearAndAppend(doc.getElementById("p1-domains-list"), domainPills);
+
+      const syncAnchor = doc.getElementById("policy-update-form") || doc.getElementById("form-root-cap");
+      if (syncAnchor) {
+        const syncKey = JSON.stringify([
+          state.mode,
+          state.passportId,
+          state.policySeq,
+          state.rootCap,
+          state.perTxCap,
+          state.dailyCap,
+          state.allowedDomains,
+          state.maxDelegationDepth,
+          state.killSwitch,
+        ]);
+        if (syncAnchor.getAttribute("data-policy-sync-key") !== syncKey) {
+          syncPolicyFormFromState(doc, state);
+          syncAnchor.setAttribute("data-policy-sync-key", syncKey);
+        }
+      }
 
       const recBox = doc.getElementById("p1-policy-receipt");
       if (recBox) {
@@ -3322,6 +3395,7 @@
         try {
           client.setProxyUrl(doc.getElementById("proxy-url-input")?.value || defaultOrigin);
           await client.fetchHealth();
+          syncPolicyFormFromState(doc, state);
           render();
           showFlash(`Connected to live loopback valun-proxy at ${client.proxyUrl}.`, "ok");
         } catch (err) {
@@ -3541,7 +3615,10 @@
 
       render();
       // Attempt silent loopback auto-connect on load (if served by cockpit_bridge.py / valun proxy start --cockpit)
-      client.fetchHealth().then(() => render()).catch(() => {});
+      client.fetchHealth().then(() => {
+        syncPolicyFormFromState(doc, state);
+        render();
+      }).catch(() => {});
 
       const timer = win.setInterval(() => {
         if (state.warrants.some((w) => w.status === "ACTIVE")) {

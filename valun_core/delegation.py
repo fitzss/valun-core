@@ -851,21 +851,24 @@ class WarrantNonceJournal:
             )
             for r in all_rows
         )
-        if sum(r.amount_nanoerg for r in recs) <= spend_cap_nanoerg:
+        total = sum(r.amount_nanoerg for r in recs)
+        if total <= spend_cap_nanoerg:
             return None
-        # pred_agent_mandate_breach.es accepts k in 2..4; pick largest-sum subset of size <= 4 preserving ascending seq.
+        # pred_agent_mandate_breach.es accepts k in 2..4; prefer the largest-sum subset of size <= 4
+        # when it alone exceeds the cap, otherwise retain all sorted receipts so overflow past 4 is never dropped.
         chosen = (
             recs
             if len(recs) <= 4
             else tuple(sorted(sorted(recs, key=lambda r: r.amount_nanoerg, reverse=True)[:4], key=lambda r: r.seq))
         )
-        if sum(r.amount_nanoerg for r in chosen) > spend_cap_nanoerg:
-            return WarrantBreachDetectedError(
-                f"cumulative delegated spend {sum(r.amount_nanoerg for r in chosen)} exceeds cap {spend_cap_nanoerg}",
-                breach_kind="cap_overflow",
-                receipts=chosen,
-            )
-        return None
+        chosen_total = sum(r.amount_nanoerg for r in chosen)
+        evidence = chosen if chosen_total > spend_cap_nanoerg else recs
+        evidence_total = chosen_total if chosen_total > spend_cap_nanoerg else total
+        return WarrantBreachDetectedError(
+            f"cumulative delegated spend {evidence_total} exceeds cap {spend_cap_nanoerg}",
+            breach_kind="cap_overflow",
+            receipts=evidence,
+        )
 
     def record_spend_receipt_in_tx(
         self,

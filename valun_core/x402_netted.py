@@ -2445,6 +2445,13 @@ class X402NettedClient:
             raise X402Error(f"no mandate_id16 configured for payTo={pay_to!r}", error_reason="invalid_payment_signature")
         return eff_mid16
 
+    def resolve_ap2_mandate(self, pay_to: str | None = None, ap2_mandate: str | None = None) -> str | None:
+        """Resolve the exact AP2 mandate SD-JWT configured for `pay_to`."""
+        if ap2_mandate is not None:
+            return ap2_mandate
+        per_merchant = self.ap2_mandates.get(pay_to) if pay_to is not None else None
+        return per_merchant or self.ap2_mandates.get("*") or self.default_ap2_mandate
+
     def set_warrant(self, pay_to: str, warrant: _sk.ValunBearerWarrant, *, mandate_id16: bytes | None = None, ap2_mandate: str | None = None) -> None:
         with self._lock:
             self.warrants[pay_to] = warrant
@@ -2551,11 +2558,7 @@ class X402NettedClient:
                 )
 
         eff_warrant = warrant or self.warrants.get(pay_to) or self.warrants.get("*") or self.default_warrant
-        eff_ap2 = (
-            (ap2_mandate if ap2_mandate is not None else self.ap2_mandates.get(pay_to) or self.ap2_mandates.get("*") or self.default_ap2_mandate)
-            if include_ap2_mandate
-            else None
-        )
+        eff_ap2 = self.resolve_ap2_mandate(pay_to, ap2_mandate) if include_ap2_mandate else None
         eff_mid16 = self.resolve_mandate_id16(pay_to, mandate_id16)
 
         eff_seq = self._next_seq(eff_mid16) if seq is None else int(seq)

@@ -1761,7 +1761,30 @@ class WorkNoteLedger:
         now: float | None = None,
         allow_auto_flush: bool = True,
     ) -> dict[str, Any]:
-        cur = float(self._clock_fn()) if now is None else float(now)
+        if now is None:
+            try:
+                cur = float(self._clock_fn())
+                if cur != cur or cur in (float("inf"), float("-inf")):
+                    raise ValueError("non-finite cadence clock reading")
+            except Exception as exc:
+                self._cadence_events.append(
+                    {
+                        "kind": "CADENCE_CLOCK_FAILED",
+                        "trigger": trigger,
+                        "error_code": getattr(exc, "error_code", "E_CLOCK"),
+                        "error": str(exc),
+                        "ledger_version": self._ledger_version,
+                    }
+                )
+                return {
+                    "flush_due": self._netting_flush_due,
+                    "flush_reason": self._flush_due_reason,
+                    "checkpoint_due": self._l1_checkpoint_due,
+                    "netting_epoch_elapsed_sec": 0.0,
+                    "l1_checkpoint_elapsed_sec": 0.0,
+                }
+        else:
+            cur = float(now)
         net_elapsed = max(0.0, cur - self._last_netting_epoch_ts)
         ckpt_elapsed = max(0.0, cur - self._last_l1_checkpoint_ts)
         surety_hit = self._slot3_max_cap > 0 and (
@@ -3250,14 +3273,8 @@ class WorkNoteLedger:
             self._ledger_version += 1
             return {"settlement_id": sid, "cancelled": True, "released_note_ids": released}
 
-    def confirm_bitcoin_settlement(
-        self,
-        settlement_id: str,
-        spv_proof: dict[str, Any],
-        *,
-        min_confs: int = 1,
-    ) -> dict[str, Any]:
-        """Verify Bitcoin Taproot SPV inclusion for a built settlement and mark covered notes `SETTLED_BTC`."""
+    def validate_pending_bitcoin_settlement(self, settlement_id: str) -> BitcoinSettlementTx:
+        """Verify under lock that `settlement_id` is still pending and all covered notes remain reserved."""
         with self._lock:
             sid = _require_hex(settlement_id, "settlement_id", _HEX64_RE)
             tx = self._settlement_txs.get(sid)
@@ -3267,8 +3284,6 @@ class WorkNoteLedger:
                 raise WorkNoteError(f"settlement {sid[:12]} already confirmed", "E_ALREADY_SETTLED")
             if sid in self._cancelled_settlement_ids:
                 raise WorkNoteError(f"settlement {sid[:12]} was cancelled or invalidated", "E_INVALID_STATE")
-            if not isinstance(spv_proof, dict):
-                raise WorkNoteError("spv_proof must be an object", "E_INVALID_PARAM")
             if len(set(tx.note_ids)) != len(tx.note_ids):
                 raise WorkNoteError("settlement contains duplicate note_ids", "E_INVALID_PARAM")
 
@@ -3308,6 +3323,22 @@ class WorkNoteLedger:
                         f"reserved residual total {total_reserved} != settlement amount {tx.amount_sats}",
                         "E_AMOUNT_MISMATCH",
                     )
+            return tx
+
+    def confirm_bitcoin_settlement(
+        self,
+        settlement_id: str,
+        spv_proof: dict[str, Any],
+        *,
+        min_confs: int = 1,
+    ) -> dict[str, Any]:
+        """Verify Bitcoin Taproot SPV inclusion for a built settlement and mark covered notes `SETTLED_BTC`."""
+        with self._lock:
+            tx = self.validate_pending_bitcoin_settlement(settlement_id)
+            sid = tx.settlement_id
+            reservation = self._settlement_reservations.get(sid)
+            if not isinstance(spv_proof, dict):
+                raise WorkNoteError("spv_proof must be an object", "E_INVALID_PARAM")
 
             try:
                 spv = verify_taproot_spv_inclusion(

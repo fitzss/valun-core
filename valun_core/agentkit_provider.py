@@ -37,7 +37,7 @@ from . import __version__
 from .cbor import domain_hash_jcs_sha256, jcs_encode
 from .passport import PassportValidationError, strict_json_loads_bytes
 from .runtime_proxy import _is_loopback_host
-from .taproot_adaptor import MainnetActivationBlockedError
+from .taproot_adaptor import MainnetActivationBlockedError, P2TR_DUST_SATS
 from .work_notes import (
     BitcoinSettlementTx,
     PREDICATE_ARTIFACT,
@@ -744,6 +744,12 @@ class WorkNoteActionProvider:
                 return None
             if isinstance(fee, bool) or not isinstance(fee, int) or fee < 0:
                 return None
+            funding_amt = arguments.get("funding_amount_sats")
+            eff_fee = fee
+            if isinstance(funding_amt, int) and not isinstance(funding_amt, bool):
+                raw_change = funding_amt - amt - fee
+                if 0 < raw_change < P2TR_DUST_SATS:
+                    eff_fee = fee + raw_change
             payer_id = str(arguments.get("payer_id", ""))
             payee_id = str(arguments.get("payee_id", ""))
             raw_net = str(arguments.get("network") or self._ledger.network).strip().lower()
@@ -762,7 +768,7 @@ class WorkNoteActionProvider:
                 "rail": "ONCHAIN",
                 "destination": dest,
                 "amount_sats": str(amt),
-                "max_fee_sats": str(fee),
+                "max_fee_sats": str(eff_fee),
                 "domain": self._proxy_domain,
                 "scheme": self._proxy_scheme,
                 "request_id": proxy_req_id[:128],
@@ -979,6 +985,25 @@ class WorkNoteActionProvider:
                         replay_done = deepcopy(done_res)
                         replay_done["idempotent_replay"] = True
                         return replay_done
+                    try:
+                        self._ledger.validate_pending_bitcoin_settlement(pending_tx.settlement_id)
+                    except WorkNoteError as exc:
+                        self._pending_broadcasts.pop(req_id, None)
+                        code = exc.error_code if exc.error_code in _SAFE_ERROR_MESSAGES else "E_INVALID_STATE"
+                        if code == "E_ALREADY_SETTLED":
+                            try:
+                                settled_rec = self._ledger.get_settlement_receipt(pending_tx.settlement_id)
+                            except WorkNoteError:
+                                settled_rec = None
+                            if settled_rec is not None:
+                                done_res = {"ok": True, **self._sanitize_settlement_receipt(settled_rec)}
+                                self._idempotency[req_id] = (action_name, args_hash, deepcopy(done_res))
+                                replay_done = deepcopy(done_res)
+                                replay_done["idempotent_replay"] = True
+                                return replay_done
+                        fail_res = {"ok": False, "error_code": code, "message": _safe_error_text(code)}
+                        self._idempotency[req_id] = (action_name, args_hash, deepcopy(fail_res))
+                        return fail_res
                     retry_payload = self._broadcast_and_confirm_pending_tx(pending_tx, pending_min_confs)
                     if "__pending_error__" in retry_payload:
                         return deepcopy(retry_payload["__pending_error__"])
@@ -1312,10 +1337,13 @@ class WorkNoteActionProvider:
                 raise ActionValidationError("spv_proof must be an object.", "E_INVALID_PARAM")
             min_confs = _require_int(args.get("min_confs", self._default_min_confs), "min_confs", lo=1, hi=52_560)
             receipt = self._ledger.confirm_bitcoin_settlement(sid, spv_proof, min_confs=min_confs)
-            for p_req, (_p_hash, p_tx, _p_confs) in list(self._pending_broadcasts.items()):
+            sanitized = self._sanitize_settlement_receipt(receipt)
+            done_res = {"ok": True, **sanitized}
+            for p_req, (p_hash, p_tx, _p_confs) in list(self._pending_broadcasts.items()):
                 if p_tx.settlement_id == sid:
+                    self._idempotency[p_req] = ("settle_net_bitcoin", p_hash, deepcopy(done_res))
                     self._pending_broadcasts.pop(p_req, None)
-            return self._sanitize_settlement_receipt(receipt)
+            return sanitized
 
         if mode in ("build", "build_and_confirm"):
             _require_closed_keys(
@@ -1415,6 +1443,7 @@ class WorkNoteActionProvider:
 
     def _broadcast_and_confirm_pending_tx(self, tx: BitcoinSettlementTx, min_confs_val: int) -> dict[str, Any]:
         assert self._broadcaster is not None
+        self._ledger.validate_pending_bitcoin_settlement(tx.settlement_id)
         try:
             spv_proof = self._broadcaster(tx)
             receipt = self._ledger.confirm_bitcoin_settlement(tx.settlement_id, spv_proof, min_confs=min_confs_val)
