@@ -3369,7 +3369,9 @@ class WorkNoteLedger:
     ) -> dict[str, Any]:
         """Verify Bitcoin Taproot SPV inclusion for a built settlement and mark covered notes `SETTLED_BTC`."""
         with self._lock:
-            tx = self.validate_pending_bitcoin_settlement(settlement_id)
+            sid_hex = _require_hex(settlement_id, "settlement_id", _HEX64_RE)
+            existing = self._settlement_receipts.get(sid_hex)
+            tx = self._settlement_txs[sid_hex] if existing is not None else self.validate_pending_bitcoin_settlement(sid_hex)
             sid = tx.settlement_id
             reservation = self._settlement_reservations.get(sid)
             if not isinstance(spv_proof, dict):
@@ -3395,6 +3397,17 @@ class WorkNoteLedger:
                 )
             except KeyError as exc:
                 raise WorkNoteError(f"missing SPV proof field: {exc}", "E_INVALID_PARAM") from exc
+
+            if existing is not None:
+                if int(spv["confirmations"]) <= int(existing["spv"]["confirmations"]):
+                    raise WorkNoteError(f"settlement {sid[:12]} already confirmed", "E_ALREADY_SETTLED")
+                existing["spv"] = spv
+                for nid in tx.note_ids:
+                    note = self._notes.get(nid)
+                    if note is not None and note.settlement_receipt is not None:
+                        note.settlement_receipt["spv"] = deepcopy(spv)
+                self._ledger_version += 1
+                return existing
 
             receipt = {
                 "settlement_id": sid,

@@ -2463,11 +2463,11 @@
       if (health.max_delegation_depth !== undefined && Number.isFinite(Number(health.max_delegation_depth))) {
         state.maxDelegationDepth = Math.min(MAX_DELEGATION_DEPTH, Math.max(0, Number(health.max_delegation_depth)));
       }
-      const hasExplicitRoot = health.root_cap !== undefined && Number.isFinite(Number(health.root_cap));
-      const hasExplicitPerTx = health.per_tx_cap !== undefined && Number.isFinite(Number(health.per_tx_cap));
-      const hasExplicitDaily = health.daily_cap !== undefined && Number.isFinite(Number(health.daily_cap));
-      const impliedCap = Math.max(0, state.remaining + state.totalSpent + state.reserved);
-      if (state.killSwitch && state.remaining === 0) {
+      const hasExplicitRoot = health.root_cap !== undefined && health.root_cap !== null && Number.isFinite(Number(health.root_cap));
+      const hasExplicitPerTx = health.per_tx_cap !== undefined && health.per_tx_cap !== null && Number.isFinite(Number(health.per_tx_cap));
+      const hasExplicitDaily = health.daily_cap !== undefined && health.daily_cap !== null && Number.isFinite(Number(health.daily_cap));
+      const impliedCap = state.remaining > 0 ? Math.max(0, state.remaining + state.totalSpent + state.reserved) : 0;
+      if ((state.killSwitch || !hasExplicitRoot) && state.remaining <= 0) {
         state.rootCap = 0;
         state.perTxCap = 0;
         state.dailyCap = 0;
@@ -2549,11 +2549,13 @@
         this.state.proxyUrl = this.proxyUrl;
         this._fetch = fetchImpl;
         this._rpcId = 1;
+        this._connGen = 0;
       }
 
       setProxyUrl(url) {
         this.proxyUrl = sanitizeLoopbackUrl(url);
         this.state.proxyUrl = this.proxyUrl;
+        this._connGen += 1;
         return this.proxyUrl;
       }
 
@@ -2570,32 +2572,42 @@
       }
 
       async fetchHealth() {
-        const resp = await this._fetch(`${this.proxyUrl}/health`, {
-          method: "GET",
-          headers: { Accept: "application/json" },
-        });
+        const gen = ++this._connGen;
+        let resp;
+        try {
+          resp = await this._fetch(`${this.proxyUrl}/health`, {
+            method: "GET",
+            headers: { Accept: "application/json" },
+          });
+        } catch (err) {
+          if (gen !== this._connGen) return null;
+          throw err;
+        }
+        if (gen !== this._connGen) return null;
         const bridgeHdr = resp.headers?.get?.("x-valun-cockpit-bridge");
-        this.state.bridgeDetected = bridgeHdr === "1";
         const data = await resp.json();
+        if (gen !== this._connGen) return null;
         if (!resp.ok || !data.ok) {
           this._recordDenialFromPayload(data, "health");
           fail(data.error_code || "E_HEALTH_FAILED", `Health check failed (${resp.status})`);
         }
+        this.state.bridgeDetected = bridgeHdr === "1";
         applyHealthToState(this.state, data);
         if (this.state.bridgeDetected) {
-          await this.fetchBridgeSnapshot().catch(() => null);
+          await this.fetchBridgeSnapshot(gen).catch(() => null);
         }
         return data;
       }
 
-      async fetchBridgeSnapshot() {
+      async fetchBridgeSnapshot(expectedGen = null) {
+        const gen = expectedGen ?? ++this._connGen;
         const resp = await this._fetch(`${this.proxyUrl}/cockpit/snapshot`, {
           method: "GET",
           headers: { Accept: "application/json" },
         });
-        if (!resp.ok) return null;
+        if (gen !== this._connGen || !resp.ok) return null;
         const snap = await resp.json();
-        if (!isPlainObject(snap) || !snap.ok) return null;
+        if (gen !== this._connGen || !isPlainObject(snap) || !snap.ok) return null;
         if (isPlainObject(snap.swarm_telemetry)) {
           if (snap.proxy_live) {
             this.state.replaySnapshot = ingestSwarmTelemetry(snap.swarm_telemetry, createCockpitState());
@@ -3400,7 +3412,7 @@
       doc.getElementById("btn-connect")?.addEventListener("click", async () => {
         try {
           client.setProxyUrl(doc.getElementById("proxy-url-input")?.value || defaultOrigin);
-          await client.fetchHealth();
+          if (!(await client.fetchHealth())) return;
           syncPolicyFormFromState(doc, state);
           render();
           showFlash(`Connected to live loopback valun-proxy at ${client.proxyUrl}.`, "ok");
@@ -3412,6 +3424,7 @@
       });
 
       doc.getElementById("btn-replay-toggle")?.addEventListener("click", () => {
+        client._connGen += 1;
         ingestSwarmTelemetry(buildBuiltinSwarmDemoFixture(), state);
         render();
         showFlash("Loaded built-in `valun demo swarm --json` telemetry snapshot (Offline Zero-Server Replay Mode).", "warn");

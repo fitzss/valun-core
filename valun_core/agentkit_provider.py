@@ -961,6 +961,7 @@ class WorkNoteActionProvider:
                 else ""
             )
 
+            broadcast_req: tuple[BitcoinSettlementTx, int] | None = None
             with self._lock:
                 if req_id is not None and req_id in self._idempotency:
                     prev_action, prev_hash, prev_resp = self._idempotency[req_id]
@@ -981,64 +982,79 @@ class WorkNoteActionProvider:
                         return settled_replay
                     try:
                         self._ledger.validate_pending_bitcoin_settlement(pending_tx.settlement_id)
-                        retry_payload = self._broadcast_and_confirm_pending_tx(pending_tx, pending_min_confs)
                     except WorkNoteError as exc:
-                        if exc.error_code == "E_BROADCAST_IN_PROGRESS":
-                            return {
-                                "ok": False,
-                                "error_code": "E_BROADCAST_FAILED",
-                                "message": _safe_error_text("E_BROADCAST_FAILED"),
-                            }
-                        settled_replay = self._reconcile_settled_pending(
-                            req_id, args_hash, pending_tx.settlement_id, pending_min_confs
-                        )
-                        if settled_replay is not None:
-                            return settled_replay
                         self._pending_broadcasts.pop(req_id, None)
                         code = exc.error_code if exc.error_code in _SAFE_ERROR_MESSAGES else "E_INVALID_STATE"
                         fail_res = {"ok": False, "error_code": code, "message": _safe_error_text(code)}
                         self._idempotency[req_id] = (action_name, args_hash, deepcopy(fail_res))
                         return fail_res
-                    if "__pending_error__" in retry_payload:
-                        return deepcopy(retry_payload["__pending_error__"])
-                    done_res = {"ok": True, **retry_payload}
+                    broadcast_req = (pending_tx, pending_min_confs)
+                else:
+                    if action_name not in ("issue_work_note", "settle_net_bitcoin") and self._cap_hook is not None:
+                        denied = self._enforce_proxy_cap(action_name, arguments, req_id)
+                        if denied is not None:
+                            return denied
+
+                    if action_name == "issue_work_note":
+                        payload = self._handle_issue_work_note(arguments)
+                    elif action_name == "submit_deliverable_proof":
+                        payload = self._handle_submit_deliverable_proof(arguments)
+                    elif action_name == "clear_mutual_credit":
+                        payload = self._handle_clear_mutual_credit(arguments)
+                    elif action_name == "prove_solvency_selective":
+                        payload = self._handle_prove_solvency_selective(arguments)
+                    elif action_name == "settle_net_bitcoin":
+                        payload = self._handle_settle_net_bitcoin(arguments)
+                    elif action_name == "claim_breach_warranty":
+                        payload = self._handle_claim_breach_warranty(arguments)
+                    else:
+                        return {"ok": False, "error_code": "E_UNKNOWN_ACTION", "message": _safe_error_text("E_UNKNOWN_ACTION")}
+
+                    if "__proxy_denied__" in payload:
+                        return payload["__proxy_denied__"]
+
+                    if "__broadcast_tx__" in payload:
+                        b_tx, b_confs = payload["__broadcast_tx__"]
+                        if req_id is not None:
+                            self._pending_broadcasts[req_id] = (args_hash, b_tx, b_confs)
+                        broadcast_req = (b_tx, b_confs)
+                    else:
+                        result = {"ok": True, **payload}
+                        if req_id is not None:
+                            self._idempotency[req_id] = (action_name, args_hash, deepcopy(result))
+                        return result
+
+            # Invoke external broadcaster outside self._lock; ledger guard blocks concurrent cancel/slash.
+            b_tx, b_confs = broadcast_req
+            b_payload: dict[str, Any] = {}
+            b_exc: WorkNoteError | None = None
+            try:
+                b_payload = self._broadcast_and_confirm_pending_tx(b_tx, b_confs)
+            except WorkNoteError as exc:
+                if exc.error_code == "E_BROADCAST_IN_PROGRESS":
+                    return {"ok": False, "error_code": "E_BROADCAST_FAILED", "message": _safe_error_text("E_BROADCAST_FAILED")}
+                b_exc = exc
+
+            with self._lock:
+                if req_id is not None and req_id in self._idempotency:
+                    return deepcopy(self._idempotency[req_id][2])
+                if b_exc is not None or "__pending_error__" in b_payload:
+                    if req_id is not None:
+                        settled_replay = self._reconcile_settled_pending(req_id, args_hash, b_tx.settlement_id, b_confs)
+                        if settled_replay is not None:
+                            return settled_replay
+                    if b_exc is None:
+                        if req_id is not None:
+                            self._pending_broadcasts[req_id] = (args_hash, b_tx, b_confs)
+                        return deepcopy(b_payload["__pending_error__"])
+                    code = b_exc.error_code if b_exc.error_code in _SAFE_ERROR_MESSAGES else "E_INVALID_STATE"
+                    done_res = {"ok": False, "error_code": code, "message": _safe_error_text(code)}
+                else:
+                    done_res = {"ok": True, **b_payload}
+                if req_id is not None:
                     self._idempotency[req_id] = (action_name, args_hash, deepcopy(done_res))
                     self._pending_broadcasts.pop(req_id, None)
-                    return done_res
-
-                if action_name not in ("issue_work_note", "settle_net_bitcoin") and self._cap_hook is not None:
-                    denied = self._enforce_proxy_cap(action_name, arguments, req_id)
-                    if denied is not None:
-                        return denied
-
-                if action_name == "issue_work_note":
-                    payload = self._handle_issue_work_note(arguments)
-                elif action_name == "submit_deliverable_proof":
-                    payload = self._handle_submit_deliverable_proof(arguments)
-                elif action_name == "clear_mutual_credit":
-                    payload = self._handle_clear_mutual_credit(arguments)
-                elif action_name == "prove_solvency_selective":
-                    payload = self._handle_prove_solvency_selective(arguments)
-                elif action_name == "settle_net_bitcoin":
-                    payload = self._handle_settle_net_bitcoin(arguments)
-                elif action_name == "claim_breach_warranty":
-                    payload = self._handle_claim_breach_warranty(arguments)
-                else:
-                    return {"ok": False, "error_code": "E_UNKNOWN_ACTION", "message": _safe_error_text("E_UNKNOWN_ACTION")}
-
-                if "__proxy_denied__" in payload:
-                    return payload["__proxy_denied__"]
-
-                if "__pending_error__" in payload:
-                    if req_id is not None and "__pending_tx__" in payload:
-                        p_tx, p_confs = payload["__pending_tx__"]
-                        self._pending_broadcasts[req_id] = (args_hash, p_tx, p_confs)
-                    return deepcopy(payload["__pending_error__"])
-
-                result = {"ok": True, **payload}
-                if req_id is not None:
-                    self._idempotency[req_id] = (action_name, args_hash, deepcopy(result))
-                return result
+                return done_res
 
         except ActionValidationError as exc:
             return {"ok": False, "error_code": exc.error_code, "message": _safe_error_text(exc.error_code)}
@@ -1330,6 +1346,9 @@ class WorkNoteActionProvider:
             if not isinstance(spv_proof, dict):
                 raise ActionValidationError("spv_proof must be an object.", "E_INVALID_PARAM")
             min_confs = _require_int(args.get("min_confs", self._default_min_confs), "min_confs", lo=1, hi=52_560)
+            min_confs = max(
+                [min_confs, *(p_confs for _, p_tx, p_confs in self._pending_broadcasts.values() if p_tx.settlement_id == sid)]
+            )
             receipt = self._ledger.confirm_bitcoin_settlement(sid, spv_proof, min_confs=min_confs)
             sanitized = self._sanitize_settlement_receipt(receipt)
             done_res = {"ok": True, **sanitized}
@@ -1426,7 +1445,7 @@ class WorkNoteActionProvider:
             )
             if mode == "build_and_confirm":
                 assert self._broadcaster is not None and min_confs_val is not None
-                return self._broadcast_and_confirm_pending_tx(tx, min_confs_val)
+                return {"__broadcast_tx__": (tx, min_confs_val)}
 
             return {
                 "mode": "build",

@@ -1219,3 +1219,81 @@ def test_r4_f11_bounded_pipe_close_on_hung_descendant(monkeypatch) -> None:
     cb = object.__new__(cockpit_bridge.SpawnedValunProxy); cb.proc = _HungProc(); cb.stop()
     sd = object.__new__(swarm_demo._SpawnedProxy); sd.proc = _HungProc(); sd.stop()
     assert time.monotonic() - t0 < 2.5
+
+
+def test_r5_r4_03_valun_gate_zero_overlap_nodeids_and_prefix_rootdir(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """R4-03: check_pytest_full invokes supplementary pytest strictly on skipped nodeids with 0 overlap under empty-prefix override and --rootdir."""
+    import importlib.util, os
+
+    spec = importlib.util.spec_from_file_location("valun_gate_r5", str(REPO_ROOT / "scripts" / "valun_gate.py"))
+    assert spec is not None and spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "valun_gate_r5", gate)
+    spec.loader.exec_module(gate)
+
+    tdir = tmp_path / "tests"
+    tdir.mkdir()
+    (tdir / "test_r5_sample.py").write_text(
+        "import os, pytest\n"
+        "def test_shared(): assert True\n"
+        "class TestGrp:\n"
+        "    def test_dep(self):\n"
+        "        if os.environ.get('SIM_NO_CRYPTO') == '1': pytest.skip('requires cryptography')\n"
+        "        assert True\n",
+        encoding="utf-8",
+    )
+    fake_crypto_py = tmp_path / "crypto_py.exe"
+    fake_crypto_py.write_bytes(b"stub")
+    runner = gate.GateRunner(tmp_path, quiet=True)
+
+    for env_add, extra in (("--junitprefix=CI", ["--junitprefix="]), ("", ["--rootdir=tests", "--junitprefix=CI", "--junit-xml=custom.xml"])):
+        monkeypatch.setenv("PYTEST_ADDOPTS", env_add)
+        seen: list[list[str]] = []
+        def _real_run(cmd, **_kw):
+            seen.append(list(cmd))
+            env = dict(os.environ)
+            env["SIM_NO_CRYPTO"] = "1" if len(seen) == 1 else "0"
+            real_cmd = [sys.executable, *cmd[1:]]
+            proc = subprocess.run(real_cmd, cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=30)
+            return proc.returncode, proc.stdout, proc.stderr, 0.1
+        monkeypatch.setattr(runner, "run_cmd", _real_run)
+        res = gate.check_pytest_full(runner, crypto_python=fake_crypto_py, extra_args=extra, min_tests=3)
+        assert res.ok is False and res.details["effective_passed"] == 2, res.details
+        cr = res.details["crypto_venv_run"]
+        assert cr["passed"] == 1 and cr["newly_passed"] == 1 and cr["deduplicated_overlap"] == 0
+        assert cr["targets"] == ["tests/test_r5_sample.py::TestGrp::test_dep"]
+
+
+def test_r5_r4_05_spawned_proxy_early_exit_bounded_stderr_read(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """R4-05: SpawnedValunProxy and _SpawnedProxy never stall on descendant-held stderr when child exits early."""
+    import io, threading, time
+    from valun_core import cockpit_bridge, swarm_demo
+
+    gate_ev = threading.Event()
+    class _BlockedStderr:
+        def read(self, *_a: object) -> str:
+            gate_ev.wait(timeout=5.0)
+            return ""
+        def close(self) -> None:
+            gate_ev.set()
+
+    class _ExitedProc:
+        def __init__(self) -> None:
+            self.pid, self.returncode = 999_222, 1
+            self.stdout, self.stderr = io.StringIO(""), _BlockedStderr()
+        def poll(self) -> int:
+            return 1
+
+    dummy = tmp_path / "d"
+    dummy.write_bytes(b"")
+    monkeypatch.setattr(subprocess, "Popen", lambda *_a, **_kw: _ExitedProc())
+    try:
+        t0 = time.monotonic()
+        with pytest.raises(RuntimeError, match="exited early"):
+            cockpit_bridge.SpawnedValunProxy(passport_path=dummy, seal_key_path=dummy, state_db_path=dummy, repo_root=REPO_ROOT, ready_timeout_sec=0.1)
+        gate_ev.clear()
+        with pytest.raises(RuntimeError, match="exited early"):
+            swarm_demo._SpawnedProxy(dummy, dummy, dummy, ready_timeout_sec=0.1)
+        assert time.monotonic() - t0 < 1.5
+    finally:
+        gate_ev.set()

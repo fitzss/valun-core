@@ -126,6 +126,9 @@ class WarrantNonceReplayError(DelegationError):
         super().__init__(message, error_code="E_NONCE_REPLAY")
 
 
+_MAX_BREACH_RECEIPT_AMOUNT_NANOERG = 9_900_000_000_000_000
+
+
 class WarrantBreachDetectedError(DelegationError):
     """Raised when signed delegated spend receipts prove equivocation or cap overflow."""
 
@@ -135,11 +138,24 @@ class WarrantBreachDetectedError(DelegationError):
         *,
         breach_kind: str,
         receipts: tuple[DelegatedSpendReceipt, ...],
+        spend_cap_nanoerg: int | None = None,
     ) -> None:
         super().__init__(message, error_code="E_WARRANT_BREACH")
         self.breach_kind = breach_kind
         self.receipts = receipts
-        self.onchain_witness_ready = 2 <= len(receipts) <= 4
+        amts_ok = all(1 <= r.amount_nanoerg <= _MAX_BREACH_RECEIPT_AMOUNT_NANOERG and r.seq >= 0 for r in receipts)
+        if breach_kind == "equivocation" and len(receipts) == 2 and receipts[0].seq == receipts[1].seq and (
+            receipts[0].amount_nanoerg != receipts[1].amount_nanoerg or receipts[0].merchant_id16 != receipts[1].merchant_id16
+        ):
+            raw_payout = max(receipts[0].amount_nanoerg, receipts[1].amount_nanoerg)
+        elif breach_kind == "cap_overflow" and 2 <= len(receipts) <= 4 and spend_cap_nanoerg is not None and (
+            0 <= spend_cap_nanoerg <= _MAX_BREACH_RECEIPT_AMOUNT_NANOERG * 10
+            and all(receipts[i - 1].seq < receipts[i].seq for i in range(1, len(receipts)))
+        ):
+            raw_payout = sum(r.amount_nanoerg for r in receipts) - spend_cap_nanoerg
+        else:
+            raw_payout = 0
+        self.onchain_witness_ready = 2 <= len(receipts) <= 4 and amts_ok and raw_payout >= S.UNIT_NANOERG
 
 
 # ---------------------------------------------------------------------------
@@ -869,6 +885,7 @@ class WarrantNonceJournal:
             f"cumulative delegated spend {evidence_total} exceeds cap {spend_cap_nanoerg}",
             breach_kind="cap_overflow",
             receipts=evidence,
+            spend_cap_nanoerg=spend_cap_nanoerg,
         )
 
     def record_spend_receipt_in_tx(
@@ -1565,6 +1582,8 @@ def apply_root_spend(
     """Validate and apply a direct root spend against `policy` and `state`."""
     ts = int(time.time()) if now is None else validate_u63(now, "now")
     amt = validate_u63(amount, "amount", lo=0 if allow_zero else 1)
+    if amt == 0:
+        state = copy.deepcopy(state)
     _check_policy_active(policy, state, ts)
     reclaim_expired_warrants(state, now=ts)
     _roll_daily_window(policy, state, ts)
@@ -1614,6 +1633,8 @@ def apply_subwarrant_spend(
     """Validate and apply a spend against an active delegated `SubWarrant`."""
     ts = int(time.time()) if now is None else validate_u63(now, "now")
     amt = validate_u63(amount, "amount", lo=0 if allow_zero else 1)
+    if amt == 0:
+        state = copy.deepcopy(state)
     wid = _validate_non_sentinel_id(warrant_id, "warrant_id")
     _check_policy_active(policy, state, ts)
     reclaim_expired_warrants(state, now=ts)

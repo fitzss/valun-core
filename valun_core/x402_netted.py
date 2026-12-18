@@ -2465,9 +2465,12 @@ class X402NettedClient:
         """Resolve the exact AP2 mandate SD-JWT configured for `pay_to`."""
         if ap2_mandate is not None:
             return ap2_mandate
-        return self._resolve_merchant_cfg(
+        resolved = self._resolve_merchant_cfg(
             self.ap2_mandates, self.default_ap2_mandate, pay_to, label="AP2 mandate", reason="invalid_ap2_mandate"
         )
+        if resolved is None and (self.default_ap2_mandate is not None or self.ap2_mandates):
+            raise X402Error(f"no AP2 mandate configured for payTo={pay_to!r}", error_reason="invalid_ap2_mandate")
+        return resolved
 
     def set_warrant(self, pay_to: str, warrant: _sk.ValunBearerWarrant, *, mandate_id16: bytes | None = None, ap2_mandate: str | None = None) -> None:
         with self._lock:

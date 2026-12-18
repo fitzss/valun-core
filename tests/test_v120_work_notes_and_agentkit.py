@@ -2442,12 +2442,11 @@ def test_r4_f03_manual_confirm_enforces_pending_min_confs(monkeypatch) -> None:
     args = {"mode": "build_and_confirm", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000, "funding_txid": "cd" * 32, "funding_vout": 0, "funding_amount_sats": 10_000, "fee_sats": 500, "note_ids": [nid], "min_confs": 6, "request_id": "f03-6"}
     r1 = prov.invoke("settle_net_bitcoin", args)
     assert r1["status"] == "PENDING_CONFIRMATION" and bcast_calls[0] == 1
-    monkeypatch.setattr(wn, "verify_taproot_spv_inclusion", lambda **_kw: {"verified": True, "network": "regtest", "block_hash": "11" * 32, "block_height": 105, "tip_height": 105, "confirmations": 1, "tx_index": 0, "merkle_depth": 1, "merkle_root_hex": "22" * 32, "coinbase_txid": "33" * 32, "target_vout": 0, "paid_sats": 4_000, "scriptpubkey_hex": "5120" + "44" * 32, "op_return_tag_hex": "55" * 32})
+    monkeypatch.setattr(wn, "verify_taproot_spv_inclusion", lambda **kw: (_ for _ in ()).throw(WorkNoteError("insufficient confs", "E_INSUFFICIENT_CONFS")) if kw["min_confs"] > 1 else {"verified": True, "network": "regtest", "block_hash": "11" * 32, "block_height": 105, "tip_height": 105, "confirmations": 1, "tx_index": 0, "merkle_depth": 1, "merkle_root_hex": "22" * 32, "coinbase_txid": "33" * 32, "target_vout": 0, "paid_sats": 4_000, "scriptpubkey_hex": "5120" + "44" * 32, "op_return_tag_hex": "55" * 32})
     rc = prov.invoke("settle_net_bitcoin", {"mode": "confirm", "settlement_id": r1["settlement_id"], "spv_proof": {"tx_index": 0, "tx_merkle_branch": [], "coinbase_raw_tx_hex": "00", "coinbase_merkle_branch": [], "block_header_hex": "00" * 80, "btc_height": 105}, "request_id": "f03-c1"})
-    assert rc["ok"] is True and rc["status"] == "CONFIRMED_SPV"
+    assert rc["ok"] is False and rc["error_code"] == "E_INSUFFICIENT_CONFS"
+    assert ledger.get_note(nid).state == wn.STATE_PENDING_BTC_SETTLEMENT
     assert "f03-6" not in prov._idempotency and "f03-6" in prov._pending_broadcasts
-    replay = prov.invoke("settle_net_bitcoin", args)
-    assert replay["ok"] is False and replay["error_code"] == "E_INSUFFICIENT_CONFS" and bcast_calls[0] == 1
 
 
 def test_r4_f08_v120_r3_02_netting_isolates_post_commit_clock_failure_and_nan() -> None:
@@ -2476,3 +2475,97 @@ def test_r4_f08_v120_r3_02_netting_isolates_post_commit_clock_failure_and_nan() 
     assert ledger._last_netting_epoch_ts == 1234.0
     r2 = prov.invoke("clear_mutual_credit", {"apply": True, "include_zero_knowledge_proofs": False, "request_id": "f08-net"})
     assert r2["ok"] is True and r2["idempotent_replay"] is True and r2["cancelled_sats"] == 4_000
+
+
+def _make_real_regtest_spv_pair(raw_tx_hex: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    import hashlib, struct
+    from valun_core import work_notes as wn
+
+    def _mine(prev_h: bytes, mroot: bytes, n_time: int) -> tuple[bytes, bytes]:
+        nb = 0x207FFFFF
+        target = (nb & 0x007FFFFF) << (8 * ((nb >> 24) - 3))
+        nonce = 0
+        while True:
+            hdr = struct.pack("<I32s32sIII", 0x20000000, prev_h, mroot, n_time, nb, nonce)
+            h = wn.dbl_sha256(hdr)
+            if int.from_bytes(h, "little") <= target:
+                return hdr, h
+            nonce += 1
+
+    stripped = wn.strip_segwit_tx(bytes.fromhex(raw_tx_hex))
+    cb_sc = b"\x03\x69\x00\x00" + b"valun-r5-regtest-coinbase-padding-cve-2017-12842-ok"
+    cb_tx = struct.pack("<I", 1) + b"\x01" + (b"\x00" * 32) + b"\xff\xff\xff\xff" + bytes([len(cb_sc)]) + cb_sc + b"\xff\xff\xff\xff\x01" + struct.pack("<Q", 5_000_000_000) + b"\x16\x00\x14" + (b"\x11" * 20) + struct.pack("<I", 0)
+    txids = [wn.dbl_sha256(cb_tx)[::-1].hex(), wn.dbl_sha256(stripped)[::-1].hex()]
+    tx_br, cb_br = wn.compute_merkle_branch(txids, 1), wn.compute_merkle_branch(txids, 0)
+    hdr0, prev_h = _mine(b"\x00" * 32, wn.compute_merkle_root(wn.dbl_sha256(stripped), 1, tx_br), 1_700_000_000)
+    succ = []
+    for i in range(1, 6):
+        chdr, prev_h = _mine(prev_h, hashlib.sha256(b"empty").digest(), 1_700_000_000 + i * 600)
+        succ.append(chdr.hex())
+    base = {"raw_tx_hex": raw_tx_hex, "tx_index": 1, "tx_merkle_branch": tx_br, "coinbase_raw_tx_hex": cb_tx.hex(), "coinbase_merkle_branch": cb_br, "block_header_hex": hdr0.hex(), "btc_height": 105}
+    return {**base, "confirming_headers_hex": []}, {**base, "confirming_headers_hex": succ}
+
+
+def test_r5_r4_01_v120_r4_02_real_6conf_spv_confirm_and_upgrade() -> None:
+    """R4-01 / V120-R4-02: Real 6-conf PoW SPV rejects premature 1-conf manual confirm, recovers cleanly on retry/confirm, and upgrades direct ledger 1-conf."""
+    from valun_core import work_notes as wn
+
+    # (a) Provider blocks 1-conf manual confirm, then retry succeeds at 6 confs
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("Payer", seed=b"r5-01-a"); ledger.register_agent("Payee", seed=b"r5-01-b")
+    nid = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"r5-01-w1")
+    latest: list[dict[str, Any] | None] = [None]
+    prov = WorkNoteActionProvider(ledger, broadcaster=lambda _tx: (_ for _ in ()).throw(TimeoutError("wait")) if latest[0] is None else latest[0])
+    args = {"mode": "build_and_confirm", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000, "funding_txid": "cd" * 32, "funding_vout": 0, "funding_amount_sats": 10_000, "fee_sats": 500, "note_ids": [nid], "min_confs": 6, "request_id": "r5-6c"}
+    r1 = prov.invoke("settle_net_bitcoin", args)
+    p1, p6 = _make_real_regtest_spv_pair(r1["settlement"]["raw_tx_hex"])
+    rm1 = prov.invoke("settle_net_bitcoin", {"mode": "confirm", "settlement_id": r1["settlement_id"], "spv_proof": p1, "request_id": "m1"})
+    assert rm1["ok"] is False and rm1["error_code"] == "E_INSUFFICIENT_CONFS" and ledger.get_note(nid).state == wn.STATE_PENDING_BTC_SETTLEMENT
+    latest[0] = p6
+    rr6 = prov.invoke("settle_net_bitcoin", args)
+    assert rr6["ok"] is True and rr6["status"] == "CONFIRMED_SPV" and rr6["spv_inclusion"]["confirmations"] == 6 and "r5-6c" not in prov._pending_broadcasts
+    # (b) Direct ledger 1-conf confirm can be upgraded strictly monotonically to 6 confs without double-settling; equal depth stays E_ALREADY_SETTLED
+    ledger2 = WorkNoteLedger(network="regtest")
+    ledger2.register_agent("Payer", seed=b"r5-01-c"); ledger2.register_agent("Payee", seed=b"r5-01-d")
+    nid2 = _issue_and_deliver_artifact(ledger2, "Payer", "Payee", 4_000, b"r5-01-w2")
+    prov2 = WorkNoteActionProvider(ledger2, broadcaster=lambda _tx: (_ for _ in ()).throw(TimeoutError("wait")))
+    args2 = {**args, "note_ids": [nid2], "request_id": "r5-6c-2"}
+    r2 = prov2.invoke("settle_net_bitcoin", args2)
+    q1, q6 = _make_real_regtest_spv_pair(r2["settlement"]["raw_tx_hex"])
+    ledger2.confirm_bitcoin_settlement(r2["settlement_id"], q1, min_confs=1)
+    with pytest.raises(WorkNoteError) as dup_e:
+        ledger2.confirm_bitcoin_settlement(r2["settlement_id"], q1, min_confs=1)
+    assert dup_e.value.error_code == "E_ALREADY_SETTLED"
+    up = prov2.invoke("settle_net_bitcoin", {"mode": "confirm", "settlement_id": r2["settlement_id"], "spv_proof": q6, "request_id": "m6"})
+    assert up["ok"] is True and up["spv_inclusion"]["confirmations"] == 6 and "r5-6c-2" not in prov2._pending_broadcasts
+    assert ledger2.get_note(nid2).settled_sats == 4_000 and ledger2.get_note(nid2).residual_sats == 0
+    assert prov2.invoke("settle_net_bitcoin", args2)["idempotent_replay"] is True
+
+
+def test_r5_r4_02_broadcaster_releases_provider_lock_without_deadlock() -> None:
+    """R4-02: External broadcaster runs outside provider self._lock on initial and retry calls while ledger guard blocks concurrent slash and duplicate broadcast."""
+    import threading
+
+    ledger = WorkNoteLedger(network="regtest")
+    ledger.register_agent("Payer", seed=b"r5-02-a"); ledger.register_agent("Payee", seed=b"r5-02-b")
+    nid = _issue_and_deliver_artifact(ledger, "Payer", "Payee", 4_000, b"r5-02-w1")
+    args = {"mode": "build_and_confirm", "payer_id": "Payer", "payee_id": "Payee", "amount_sats": 4_000, "funding_txid": "ef" * 32, "funding_vout": 0, "funding_amount_sats": 10_000, "fee_sats": 500, "note_ids": [nid], "request_id": "r5-lock"}
+    observed: list[tuple[str | None, str | None]] = []
+    prov_box: list[WorkNoteActionProvider] = []
+
+    def _bcast(_tx: Any) -> dict[str, Any]:
+        p = prov_box[0]
+        slash_res: list[dict[str, Any]] = []
+        dup_res: list[dict[str, Any]] = []
+        t1 = threading.Thread(target=lambda: slash_res.append(p.invoke("claim_breach_warranty", {"note_id": nid, "claimant_id": "Payee", "breach_type": "unpaid_maturity", "current_height": 1_937_000, "evidence": {}, "payout_sats": 3_500, "execute_verification": False})))
+        t2 = threading.Thread(target=lambda: dup_res.append(p.invoke("settle_net_bitcoin", args)))
+        t1.start(); t2.start(); t1.join(timeout=3.0); t2.join(timeout=3.0)
+        assert not t1.is_alive() and not t2.is_alive(), "cross-thread deadlock inside broadcaster"
+        observed.append((slash_res[0].get("error_code"), dup_res[0].get("error_code")))
+        raise TimeoutError("done")
+
+    prov = WorkNoteActionProvider(ledger, broadcaster=_bcast)
+    prov_box.append(prov)
+    prov.invoke("settle_net_bitcoin", args)
+    prov.invoke("settle_net_bitcoin", args)
+    assert observed == [("E_INVALID_STATE", "E_BROADCAST_FAILED"), ("E_INVALID_STATE", "E_BROADCAST_FAILED")]

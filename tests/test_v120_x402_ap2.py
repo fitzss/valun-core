@@ -2477,3 +2477,73 @@ def test_r4_f13_v120_r3_04_charge_zero_validates_warrant_expiry_and_zero_cap() -
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_r5_v120_r4_01_unmapped_pay_to_and_mandate_id16_fail_closed() -> None:
+    """V120-R4-01: Unmapped pay_to never bypasses per-merchant AP2 or signs under default_mandate_id16; X402Error is never swallowed."""
+    import threading
+    import time as _time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from valun_core import passport as P, runtime_proxy as RP
+    from valun_core.schnorr import KeyPair
+
+    owner_kp, root_kp, sub_kp = KeyPair.from_seed(b"r5-ap2-o"), KeyPair.from_seed(b"r5-ap2-r"), KeyPair.from_seed(b"r5-ap2-s")
+    sub_sk = int.from_bytes(sub_kp.secret_bytes, "big")
+    _, merch_pk = sk.keypair_from_seed(b"r5-ap2-m")
+    vault_nft, issuer_uri, issuer_sk = bytes.fromhex("e5" * 32), "https://wallet.valun.local", _p256_sk(b"r5-ap2-i")
+    now, scale = int(_time.time()), 100_000
+    probes, signed_rogue = [0], [0]
+
+    class _Free200(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            probes[0] += 1; self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
+        def log_message(self, *_a: object) -> None: pass
+
+    free_srv = ThreadingHTTPServer(("127.0.0.1", 0), _Free200)
+    threading.Thread(target=free_srv.serve_forever, daemon=True).start()
+    free_url = f"http://127.0.0.1:{free_srv.server_address[1]}/free"
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=1_000, per_tx_cap=1_000, allowed_domains=["127.0.0.1"], allowed_schemes=["http", "https", "valun-netted"])
+    try:
+        with sk.FrostQuorum.run_dkg(b"r5-ap2-q", vault_nft) as quorum:
+            sd_a, issuer_pub = ap2.issue_ap2_sd_jwt(issuer_sk, issuer=issuer_uri, mandate_id="mnd-r5-a", max_amount=500, per_tx_max_amount=300, currency="BTC-SAT", merchant_allowlist=["merchant:alpha"], agent_pk=sub_kp.pubkey, expires_at=now + 600, issued_at=now - 5)
+            br_a = ap2.bridge_ap2_to_warrant(sd_a, issuer_pub, vault_nft_id=vault_nft, claimant_pk=merch_pk, payout_cap=500 * scale, expiry_height=1_942_720, quorum=quorum, lattice_scale=scale, now=now)
+            # 1A/1B: canonical set_warrant with unmapped pay_to blocks both execute_http=False and Phase-0 probe
+            xc1 = x402.X402NettedClient(agent_sk=sub_sk, agent_pk=sub_kp.pubkey, expected_lattice_scale=scale, expected_asset="BTC-SAT")
+            xc1.set_warrant("merchant:alpha", br_a.warrant, mandate_id16=br_a.mandate_id16, ap2_mandate=sd_a)
+            with pytest.raises(x402.X402Error):
+                xc1.resolve_ap2_mandate("merchant:rogue", None)
+            with P.PassportStateStore(":memory:") as st1, RP.PassportRuntime(pp, st1, x402_client=xc1, ap2_issuer_keys={issuer_uri: issuer_pub}) as rt1:
+                wid1 = rt1.call_tool("valun_delegate_budget", {"op": "mint", "delegate_pubkey": sub_kp.pubkey.hex(), "cap": "1000", "ttl_sec": 300, "domains": ["127.0.0.1"], "request_id": "m1"})["warrant"]["warrant_id"]
+                for req in (
+                    {"request_id": "a1", "warrant_id": wid1, "domain": "127.0.0.1", "scheme": "valun-netted", "pay_to": "merchant:rogue", "amount": "400", "execute_http": False},
+                    {"request_id": "a2", "warrant_id": wid1, "domain": "127.0.0.1", "scheme": "valun-netted", "pay_to": "merchant:rogue", "amount": "200", "url": free_url, "execute_http": True},
+                ):
+                    with pytest.raises(P.PassportAuthError) as exc:
+                        rt1.call_tool("valun_pay", req)
+                    assert exc.value.error_code == "E_AP2_ERROR"
+                assert rt1.public_summary()["total_spent"] == 0 and probes[0] == 0
+            # 1C: default_warrant + default_mandate_id16 + per-merchant ap2_mandates rejects rogue merchant before signing
+            srv_r = x402.X402NettedServer(pay_to="merchant:rogue", vault_id=vault_nft, quorum_pk=quorum.group_pk, claimant_pk=merch_pk, asset="BTC-SAT", lattice_scale=scale, require_ap2_mandate=False)
+            orig_r = srv_r.handle_request
+            def _spy_r(*, method, url, headers, body=b""):
+                if "payment-signature" in {k.lower() for k in headers}:
+                    signed_rogue[0] += 1
+                return orig_r(method=method, url=url, headers=headers, body=body)
+            srv_r.handle_request = _spy_r
+            srv_r.add_route("/v1/pay", lambda _m, _u, _h, _b: (200, {}, b"{}"), price=400)
+            xc2 = x402.X402NettedClient(agent_sk=sub_sk, agent_pk=sub_kp.pubkey, default_warrant=br_a.warrant, default_mandate_id16=br_a.mandate_id16, ap2_mandates={"merchant:alpha": sd_a}, expected_lattice_scale=scale, expected_asset="BTC-SAT")
+            with srv_r.serve_http() as (_, r_url), P.PassportStateStore(":memory:") as st2, RP.PassportRuntime(pp, st2, x402_client=xc2, ap2_issuer_keys={issuer_uri: issuer_pub}) as rt2:
+                wid2 = rt2.call_tool("valun_delegate_budget", {"op": "mint", "delegate_pubkey": sub_kp.pubkey.hex(), "cap": "1000", "ttl_sec": 300, "domains": ["127.0.0.1"], "request_id": "m2"})["warrant"]["warrant_id"]
+                with pytest.raises(P.PassportAuthError) as exc2:
+                    rt2.call_tool("valun_pay", {"request_id": "c1", "warrant_id": wid2, "domain": "127.0.0.1", "scheme": "valun-netted", "pay_to": "merchant:rogue", "amount": "400", "url": f"{r_url}/v1/pay", "execute_http": True})
+                assert exc2.value.error_code == "E_AP2_ERROR" and signed_rogue[0] == 0 and rt2.public_summary()["total_spent"] == 0
+            # Missing mandate_id16 when default_ap2_mandate is set is never swallowed
+            xc3 = x402.X402NettedClient(agent_sk=sub_sk, agent_pk=sub_kp.pubkey, default_ap2_mandate=sd_a, mandate_ids={"merchant:alpha": br_a.mandate_id16}, expected_lattice_scale=scale, expected_asset="BTC-SAT")
+            with P.PassportStateStore(":memory:") as st3, RP.PassportRuntime(pp, st3, x402_client=xc3, ap2_issuer_keys={issuer_uri: issuer_pub}) as rt3:
+                wid3 = rt3.call_tool("valun_delegate_budget", {"op": "mint", "delegate_pubkey": sub_kp.pubkey.hex(), "cap": "1000", "ttl_sec": 300, "domains": ["127.0.0.1"], "request_id": "m3"})["warrant"]["warrant_id"]
+                with pytest.raises(P.PassportAuthError) as exc3:
+                    rt3.call_tool("valun_pay", {"request_id": "d1", "warrant_id": wid3, "domain": "127.0.0.1", "scheme": "valun-netted", "pay_to": "merchant:other", "amount": "100", "execute_http": False})
+                assert exc3.value.error_code == "E_AP2_ERROR"
+    finally:
+        free_srv.shutdown()
+        free_srv.server_close()

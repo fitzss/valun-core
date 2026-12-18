@@ -711,24 +711,47 @@ def _verify_mainnet_fail_closed() -> tuple[bool, list[str]]:
     return len(errs) == 0, errs
 
 
-def _parse_junit_xml_passed_ids(xml_path: Path, *, junit_prefix: str | None = None) -> set[str] | None:
-    """Return exact set of passing `classname::name` identifiers from a pytest JUnit XML file."""
+def _parse_junit_xml(
+    xml_path: Path, *, junit_prefix: str | None = None, skip_files: tuple[str, ...] | list[str] = ()
+) -> tuple[set[str] | None, list[str]]:
+    """Return passing `classname::name` IDs and exact cryptography-skipped `file::[Class::]test` nodeids."""
     if not xml_path.is_file():
-        return None
+        return None, list(skip_files)
     try:
         root = ET.parse(xml_path).getroot()
     except (OSError, ET.ParseError):
-        return None
+        return None, list(skip_files)
     pfx = f"{junit_prefix}." if junit_prefix else ""
     passed_ids: set[str] = set()
+    targets: list[str] = []
+    covered: set[str] = set()
     for tc in root.iter("testcase"):
-        if tc.find("failure") is not None or tc.find("error") is not None or tc.find("skipped") is not None:
-            continue
         cls = tc.attrib.get("classname", "").strip()
-        if pfx and cls.startswith(pfx):
-            cls = cls[len(pfx):]
-        passed_ids.add(f"{cls}::{tc.attrib.get('name', '')}")
-    return passed_ids
+        cls = cls[len(pfx):] if pfx and cls.startswith(pfx) else cls
+        name = tc.attrib.get("name", "")
+        sk = tc.find("skipped")
+        if tc.find("failure") is None and tc.find("error") is None and sk is None:
+            passed_ids.add(f"{cls}::{name}")
+            continue
+        sk_body = f"{sk.attrib.get('message', '')} {sk.text or ''}" if sk is not None else ""
+        if not skip_files or "cryptography" not in sk_body.lower():
+            continue
+        sk_norm = sk_body.replace("\\", "/")
+        hits = [
+            (f in sk_norm, len(cand), f, cls[len(cand) + 1:].replace(".", "::"))
+            for f in skip_files
+            for parts in (f[:-3].replace("/", ".").split("."),)
+            for i in range(len(parts))
+            for cand in (".".join(parts[i:]),)
+            if cls == cand or cls.startswith(cand + ".")
+        ]
+        if hits:
+            _, _, frel, qual = max(hits, key=lambda h: h[:2])
+            covered.add(frel)
+            nid = frel if not name else (f"{frel}::{qual}::{name}" if qual else f"{frel}::{name}")
+            if nid not in targets:
+                targets.append(nid)
+    return passed_ids, targets + [f for f in skip_files if f not in covered]
 
 
 def _parse_pytest_output(output: str) -> dict[str, Any]:
@@ -920,6 +943,7 @@ def check_pytest_full(
         opt_tokens = (shlex.split(env_addopts) if env_addopts.strip() else []) + list(extra_args)
         user_junit: Path | None = None
         user_junit_prefix: str | None = None
+        user_rootdir: str | None = None
         for idx, tok in enumerate(opt_tokens):
             if tok.startswith(("--junitxml=", "--junit-xml=")):
                 val = tok.split("=", 1)[1]
@@ -927,9 +951,13 @@ def check_pytest_full(
             elif tok in ("--junitxml", "--junit-xml") and idx + 1 < len(opt_tokens):
                 user_junit = Path(opt_tokens[idx + 1]) if opt_tokens[idx + 1] else None
             elif tok.startswith(("--junitprefix=", "--junit-prefix=")):
-                user_junit_prefix = tok.split("=", 1)[1] or None
+                user_junit_prefix = tok.split("=", 1)[1]
             elif tok in ("--junitprefix", "--junit-prefix") and idx + 1 < len(opt_tokens):
-                user_junit_prefix = opt_tokens[idx + 1] or None
+                user_junit_prefix = opt_tokens[idx + 1]
+            elif tok.startswith("--rootdir="):
+                user_rootdir = tok.split("=", 1)[1] or None
+            elif tok == "--rootdir" and idx + 1 < len(opt_tokens):
+                user_rootdir = opt_tokens[idx + 1] or None
         if user_junit is not None and not user_junit.is_absolute():
             user_junit = runner.repo_root / user_junit
         primary_xml = user_junit if user_junit is not None else (junit_dir / "primary.xml")
@@ -946,7 +974,6 @@ def check_pytest_full(
         rc, out, err, dur = runner.run_cmd(cmd, timeout_s=2400)
         combined = out + ("\n" + err if err else "")
         parsed = _parse_pytest_output(combined)
-        primary_xml_ids = _parse_junit_xml_passed_ids(primary_xml, junit_prefix=user_junit_prefix)
         counts = parsed["counts"]
         passed = counts.get("passed", 0)
         failed = counts.get("failed", 0) + counts.get("error", 0)
@@ -980,6 +1007,9 @@ def check_pytest_full(
 
         if crypto_skip_files and crypto_python is not None and crypto_python.resolve() != Path(sys.executable).resolve():
             crypto_xml = junit_dir / "crypto.xml"
+            primary_xml_ids, crypto_targets = _parse_junit_xml(
+                primary_xml, junit_prefix=user_junit_prefix, skip_files=crypto_skip_files
+            )
             ccmd = [
                 str(crypto_python),
                 "-m",
@@ -987,13 +1017,14 @@ def check_pytest_full(
                 "-v",
                 "-rs",
                 f"--junitxml={crypto_xml}",
-                *([] if not user_junit_prefix else [f"--junitprefix={user_junit_prefix}"]),
-                *crypto_skip_files,
+                *([] if user_junit_prefix is None else [f"--junitprefix={user_junit_prefix}"]),
+                *([] if user_rootdir is None else [f"--rootdir={user_rootdir}"]),
+                *crypto_targets,
             ]
             runner.log(f"  -> running cryptography-backed subset: {' '.join(ccmd)}")
             crc, cout, cerr, cdur = runner.run_cmd(ccmd, timeout_s=300)
             cparsed = _parse_pytest_output(cout + ("\n" + cerr if cerr else ""))
-            crypto_xml_ids = _parse_junit_xml_passed_ids(crypto_xml, junit_prefix=user_junit_prefix)
+            crypto_xml_ids, _ = _parse_junit_xml(crypto_xml, junit_prefix=user_junit_prefix)
             c_passed = cparsed["counts"].get("passed", 0)
             c_failed = cparsed["counts"].get("failed", 0) + cparsed["counts"].get("error", 0)
             c_skipped = cparsed["counts"].get("skipped", 0)
@@ -1016,6 +1047,7 @@ def check_pytest_full(
             crypto_run = {
                 "python": str(crypto_python),
                 "files": crypto_skip_files,
+                "targets": crypto_targets,
                 "exit_code": crc,
                 "passed": c_passed,
                 "newly_passed": newly_passed,

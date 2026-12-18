@@ -1725,3 +1725,58 @@ test("S9. R4 F09 / V120-R3-03: Replay -> disconnected -> $0-cap Live resets Repl
   assert.equal(st.mode, "replay");
   assert.equal(st.dirtyFromReplay, true);
 });
+
+
+test("S10. R5 R4-04 & R4-06: Stale in-flight health/snapshot discarded by generation & $0 cap never reconstructed from historical spend", async () => {
+  const C = await COCKPIT_MOD_PROMISE;
+  const st = C.createCockpitState();
+  let resolveSnapA;
+  let rejectHealthOld;
+  let healthCalls = 0;
+  const mkResp = (body, headers = {}) => ({
+    ok: true,
+    status: 200,
+    headers: { get: (k) => headers[String(k).toLowerCase()] ?? null },
+    async json() { return body; },
+  });
+  const client = new C.ValunCockpitClient({
+    proxyUrl: "http://127.0.0.1:18081",
+    state: st,
+    fetchImpl: async (url) => {
+      if (url.endsWith("/cockpit/snapshot")) {
+        return new Promise((res) => { resolveSnapA = () => res(mkResp({ ok: true, policy: { root_cap: 600, per_tx_cap: 100, daily_cap: 500, allowed_domains: ["alpha.local"] } })); });
+      }
+      healthCalls += 1;
+      if (healthCalls === 1) return mkResp({ ok: true, passport_id: "aa".repeat(32), status: "active", remaining: 600, total_spent: 0, reserved: 0 }, { "x-valun-cockpit-bridge": "1" });
+      if (healthCalls === 2) return mkResp({ ok: true, passport_id: "bb".repeat(32), status: "active", remaining: 0, total_spent: 100, reserved: 0 });
+      return new Promise((_, rej) => { rejectHealthOld = rej; });
+    },
+  });
+
+  // Start A (health resolves, snapshot hangs), then switch to $0-cap B (with historical spend = 100, no root_cap field)
+  const pA = client.fetchHealth();
+  await new Promise((r) => setTimeout(r, 10));
+  client.setProxyUrl("http://127.0.0.1:18082");
+  await client.fetchHealth();
+  // R4-06: remaining=0 with total_spent=100 must NEVER reconstruct cap=100
+  assert.equal(st.passportId, "bb".repeat(32));
+  assert.equal(st.rootCap, 0);
+  assert.equal(st.perTxCap, 0);
+  assert.equal(st.dailyCap, 0);
+  // R4-04: delayed snapshot from A is discarded
+  resolveSnapA();
+  await pA;
+  assert.equal(st.passportId, "bb".repeat(32));
+  assert.equal(st.rootCap, 0);
+  assert.deepEqual(st.allowedDomains, []);
+  // R4-04: stale in-flight health rejection after reconnect returns null without throwing
+  const pStale = client.fetchHealth();
+  client.setProxyUrl("http://127.0.0.1:18083");
+  rejectHealthOld(new Error("offline"));
+  assert.equal(await pStale, null);
+  // Explicit root_cap=0 with historical spend stays 0
+  C.applyHealthToState(st, { ok: true, passport_id: "cc".repeat(32), status: "active", root_cap: 0, per_tx_cap: 0, daily_cap: 0, remaining: 0, total_spent: 250, reserved: 0 });
+  assert.equal(st.rootCap, 0);
+  assert.equal(st.perTxCap, 0);
+  assert.equal(st.dailyCap, 0);
+});

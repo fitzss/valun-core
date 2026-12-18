@@ -1930,3 +1930,45 @@ def test_r4_f07_single_receipt_cap_overflow_detected() -> None:
             j.record_spend_receipt(2, r1, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=800_000)
         assert exc.value.breach_kind == "cap_overflow"
         assert len(exc.value.receipts) == 1 and exc.value.onchain_witness_ready is False
+
+
+def test_r5_v120_r4_03_and_r4_07_witness_ready_floor_and_zero_spend_readonly() -> None:
+    """V120-R4-03 & R4-07: onchain_witness_ready enforces UNIT_NANOERG floor/bounds; allow_zero=True direct helpers never mutate caller state."""
+    import copy
+    from valun_core.schnorr import KeyPair
+
+    sub_sk, sub_pk = S.keypair_from_seed(b"r5-del-sub")
+    vault_nft, mid, m1, m2 = bytes.fromhex("71" * 32), bytes.fromhex("81" * 16), bytes.fromhex("91" * 16), bytes.fromhex("92" * 16)
+    r1 = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vault_nft, mandate_id16=mid, seq=1, amount_nanoerg=400_000, merchant_id16=m1)
+    r2_low = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vault_nft, mandate_id16=mid, seq=2, amount_nanoerg=450_000, merchant_id16=m1)
+    with D.WarrantNonceJournal(":memory:") as j:
+        j.record_spend_receipt(2, r1, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=800_000)
+        with pytest.raises(D.WarrantBreachDetectedError) as e_low:
+            j.record_spend_receipt(2, r2_low, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=800_000)
+        assert e_low.value.onchain_witness_ready is False  # 50_000 < 100_000
+    r2_ok = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vault_nft, mandate_id16=mid, seq=2, amount_nanoerg=500_000, merchant_id16=m1)
+    with D.WarrantNonceJournal(":memory:") as j2:
+        j2.record_spend_receipt(2, r1, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=800_000)
+        with pytest.raises(D.WarrantBreachDetectedError) as e_ok:
+            j2.record_spend_receipt(2, r2_ok, vault_nft_id=vault_nft, agent_pk33=sub_pk, mandate_id16=mid, spend_cap_nanoerg=800_000)
+        assert e_ok.value.onchain_witness_ready is True  # 100_000 >= UNIT_NANOERG
+    eq_lo1 = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vault_nft, mandate_id16=mid, seq=1, amount_nanoerg=50_000, merchant_id16=m1)
+    eq_lo2 = D.DelegatedSpendReceipt.sign(sub_sk, vault_nft_id=vault_nft, mandate_id16=mid, seq=1, amount_nanoerg=60_000, merchant_id16=m2)
+    assert D.WarrantBreachDetectedError("eq", breach_kind="equivocation", receipts=(eq_lo1, eq_lo2)).onchain_witness_ready is False
+    huge = D.DelegatedSpendReceipt(seq=1, amount_nanoerg=9_900_000_000_000_001, merchant_id16=m1, signature65=b"\x02" + b"\x00" * 64)
+    huge2 = D.DelegatedSpendReceipt(seq=1, amount_nanoerg=100_000, merchant_id16=m2, signature65=b"\x02" + b"\x00" * 64)
+    assert D.WarrantBreachDetectedError("huge", breach_kind="equivocation", receipts=(huge, huge2)).onchain_witness_ready is False
+
+    # R4-07: direct apply_root_spend / apply_subwarrant_spend with allow_zero=True never mutates caller state
+    owner_kp, root_kp, del_kp = KeyPair.from_seed(b"r5-07-o"), KeyPair.from_seed(b"r5-07-r"), KeyPair.from_seed(b"r5-07-d")
+    pp = P.create_passport(owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=1_000, per_tx_cap=1_000, daily_cap=1_000, allowed_domains=["127.0.0.1"], now=1_800_000_000)
+    st_before_root = copy.deepcopy(pp.state)
+    D.apply_root_spend(pp.policy, pp.state, amount=0, domain="127.0.0.1", now=1_800_086_401, allow_zero=True)
+    assert pp.state == st_before_root and pp.state.state_seq == 0 and pp.state.window_started_at == 1_800_000_000
+    w_short = D.mint_subwarrant(issuer_signer=pp.signer, policy=pp.policy, delegate_pubkey=del_kp.pubkey.hex(), cap=300, ttl_sec=10, domains=["127.0.0.1"], now=1_800_000_000)
+    w_live = D.mint_subwarrant(issuer_signer=pp.signer, policy=pp.policy, delegate_pubkey=del_kp.pubkey.hex(), cap=300, ttl_sec=200, domains=["127.0.0.1"], now=1_800_000_000)
+    D.register_subwarrant_mint(pp.policy, pp.state, w_short, now=1_800_000_000)
+    D.register_subwarrant_mint(pp.policy, pp.state, w_live, now=1_800_000_000)
+    st_before_sub = copy.deepcopy(pp.state)
+    res_sub = D.apply_subwarrant_spend(pp.policy, pp.state, w_live.warrant_id, amount=0, domain="127.0.0.1", now=1_800_000_020, allow_zero=True)
+    assert res_sub["root_remaining"] == 700 and pp.state == st_before_sub and pp.state.reserved == 600 and pp.state.state_seq == 2

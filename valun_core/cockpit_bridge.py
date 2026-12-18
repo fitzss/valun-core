@@ -273,6 +273,21 @@ def _close_streams_bounded(*streams: Any, timeout: float = 0.25) -> None:
         t.join(timeout=max(0.0, deadline - time.monotonic()))
 
 
+def _read_stream_bounded(stream: Any, *, timeout: float = 0.25, max_chars: int = 8192) -> str:
+    if stream is None:
+        return ""
+    out: list[str] = []
+    def _read() -> None:
+        try:
+            out.append(str(stream.read(max_chars) or ""))
+        except Exception:
+            pass
+    t = threading.Thread(target=_read, daemon=True)
+    t.start()
+    t.join(timeout=timeout)
+    return out[0] if out else ""
+
+
 class SpawnedValunProxy:
     """Managed child `valun-proxy` process with deterministic cross-platform teardown."""
 
@@ -368,7 +383,7 @@ class SpawnedValunProxy:
                     break
             if not ready_line:
                 if self.proc.poll() is not None or eof_seen:
-                    err = self.proc.stderr.read() if (self.proc.stderr and self.proc.poll() is not None) else ""
+                    err = _read_stream_bounded(self.proc.stderr, timeout=min(0.2, max(0.02, float(ready_timeout_sec)))) if self.proc.poll() is not None else ""
                     raise RuntimeError(f"valun-proxy exited early ({self.proc.returncode}): {err}")
                 raise RuntimeError("timed out waiting for valun-proxy ready line")
             info = json.loads(ready_line)

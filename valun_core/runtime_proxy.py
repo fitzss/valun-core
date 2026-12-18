@@ -1738,12 +1738,11 @@ class PassportRuntime:
                             "AP2 mandate does not match configured x402 mandate", error_code="E_AP2_ERROR"
                         )
                     raw_jwt, eff_v = (ap2_mandate, caller_v) if caller_v is not None else (client_jwt, client_v)
-                try:
-                    eff_mid16 = self._x402_client.resolve_mandate_id16(pay_to_val)
-                except _x402.X402Error as exc:
-                    if not pay_to_val and "multiple distinct" in str(exc) and eff_v is not None:
+                if eff_v is not None or self._x402_client.default_mandate_id16 is not None or self._x402_client.mandate_ids:
+                    try:
+                        eff_mid16 = self._x402_client.resolve_mandate_id16(pay_to_val)
+                    except _x402.X402Error as exc:
                         raise PassportAuthError(str(exc), error_code="E_AP2_ERROR") from exc
-                    eff_mid16 = None
                 if eff_v is not None and eff_mid16 is not None and not hmac.compare_digest(eff_v.mandate_id16, eff_mid16):
                     raise PassportAuthError(
                         "AP2 mandate_id16 does not match configured x402 mandate_id16", error_code="E_AP2_ERROR"

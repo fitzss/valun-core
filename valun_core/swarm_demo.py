@@ -390,12 +390,8 @@ class _SpawnedProxy:
 
             if not ready_line:
                 if self.proc.poll() is not None or eof_seen:
-                    err = ""
-                    if self.proc.stderr is not None and self.proc.poll() is not None:
-                        try:
-                            err = self.proc.stderr.read()
-                        except Exception:
-                            err = ""
+                    from .cockpit_bridge import _read_stream_bounded
+                    err = _read_stream_bounded(self.proc.stderr, timeout=min(0.2, max(0.02, float(ready_timeout_sec)))) if self.proc.poll() is not None else ""
                     raise RuntimeError(f"valun-proxy exited early ({self.proc.returncode}): {err}")
                 raise RuntimeError(f"timed out after {ready_timeout_sec:.2f}s waiting for valun-proxy ready line")
 
