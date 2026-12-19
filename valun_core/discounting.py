@@ -3,11 +3,12 @@
 Zero floating-point arithmetic throughout (exact integers & `fractions.Fraction`).
 
 Implements per Valun V08, V11 & ADR-001:
-1. Exact integer `V08-RISK-1` pricing formula (rounding discount UP):
+1. Exact integer `V08-RISK-1` / `V08-RISK-2` pricing formula (rounding discount UP):
    - Issuer historical on-time clearing rate `p` from completed epochs (counting ONLY on-time
-     issuer redemption + contractual netting; zero credit for reserve seizure, guarantor rescue,
-     or late payment), with strict cold-start caps (<5 epochs -> p=0; 5..19 -> <=8000 bps;
-     denominator < 10x unsecured -> <=8000 bps).
+     direct external issuer redemption; zero credit for circular netting, reserve seizure,
+     guarantor rescue, self-settlement, or late payment), with strict cold-start & counterparty
+     diversity caps (<5 epochs -> p=0; <3 independent external counterparties -> p=0;
+     5..19 epochs -> <=8000 bps; denominator < 10x unsecured -> <=8000 bps).
    - `bid_bps = 10000 - ceil(10000 * unsecured * min(den, (due - paid) * (360 + blocks)) / (face * den))`
      where `den = 720 * due_history` (and `0` / NO_BID when `due_history == 0` and `unsecured > 0`).
    - Matches all 7 mandatory V08 vectors (F=100_000_000): 10000, 9950, 9900, 9200, 7800, 6700, 0.
@@ -39,6 +40,7 @@ NANOERG_PER_ERG = 1_000_000_000
 MAX_V08_TENOR_BLOCKS = 5_040
 EPOCH_LENGTH_BLOCKS = 720
 MAX_HISTORY_EPOCHS = 100
+V08_MIN_INDEPENDENT_COUNTERPARTIES = 3
 
 # Exact V11 §7.2 stress factor: k = (1 - 0.40)/(1 + 0.10) * (1 - 0.08) * (1 - 0.02) * (1 - 0.05)
 V11_STRESS_K = Fraction(60, 110) * Fraction(92, 100) * Fraction(98, 100) * Fraction(95, 100)
@@ -90,13 +92,16 @@ class ClearingObservation:
     note_id: bytes
     face_value: int
     issuer_paid_amount: int
-    netting_amount: int = 0
+    netting_amount: int = 0  # Circular netting: contributes 0 to punctuality (V08-RISK-2)
     reserve_recovered_amount: int = 0  # Seizure: contributes 0 to punctuality
     guarantor_paid_amount: int = 0  # Guarantor rescue: contributes 0 to punctuality
     late_paid_amount: int = 0  # Late payment: contributes 0 to punctuality
+    counterparty_pubkey: bytes | None = None  # External settling counterparty (33B compressed secp256k1)
 
     def __post_init__(self) -> None:
         validate_pubkey(self.issuer_pubkey)
+        if self.counterparty_pubkey is not None:
+            validate_pubkey(self.counterparty_pubkey)
         if len(self.asset_id) != 32 or len(self.note_id) != 32:
             raise DiscountError("asset_id and note_id must be 32 bytes")
         if self.epoch_height < 0:
@@ -113,13 +118,19 @@ class ClearingObservation:
 
     @property
     def on_time_punctual_amount(self) -> int:
-        """ONLY on-time issuer redemption + contractual netting count; seizure/guarantor/late = 0."""
-        return min(self.face_value, self.issuer_paid_amount + self.netting_amount)
+        """ONLY on-time direct external issuer redemption counts (V08-RISK-2).
+
+        Circular netting (`netting_amount`), self-settlement, reserve seizure,
+        guarantor rescue, and late payment all contribute strictly 0.
+        """
+        if self.counterparty_pubkey is not None and self.counterparty_pubkey == self.issuer_pubkey:
+            return 0
+        return min(self.face_value, self.issuer_paid_amount)
 
 
 @dataclass(frozen=True, slots=True)
 class EffectiveClearingHistory:
-    """Exact rational clearing punctuality after V08 §6.2 cold-start and denominator caps."""
+    """Exact rational clearing punctuality after V08-RISK-2 cold-start, diversity, and denominator caps."""
 
     paid_history: int
     due_history: int
@@ -128,6 +139,8 @@ class EffectiveClearingHistory:
     distinct_epochs: int
     cold_start_capped: bool
     denominator_capped: bool
+    distinct_counterparties: int = 0
+    counterparty_diversity_capped: bool = False
 
     @property
     def effective_rate_bps(self) -> int:
@@ -142,14 +155,17 @@ def compute_effective_clearing_history(
     issuer_pubkey: bytes,
     asset_id: bytes,
     proposed_unsecured: int,
+    min_independent_counterparties: int = V08_MIN_INDEPENDENT_COUNTERPARTIES,
 ) -> EffectiveClearingHistory:
-    """Replay completed clearing epochs for (issuer, asset) applying V08 §6.2 cold-start rules.
+    """Replay completed clearing epochs for (issuer, asset) applying V08-RISK-2 rules.
 
     - Uses at most the most recent 100 distinct completed epochs.
-    - Counts ONLY on-time issuer redemption + contractual netting (zero credit for collateral
-      seizure, guarantor rescue, or late settlement).
-    - Cold-start caps:
+    - Counts ONLY on-time direct external issuer redemption (zero credit for circular netting,
+      self-settlement, collateral seizure, guarantor rescue, or late settlement).
+    - Cold-start & counterparty diversity caps:
       - `< 5` distinct epochs -> `p = 0` (`0/1`)
+      - `< min_independent_counterparties` (default `3`) distinct non-issuer counterparties
+        with `on_time_punctual_amount > 0` -> `p = 0` (`0/1`)
       - `5 <= n_epochs < 20` -> `p = min(p_raw, 8000 bps)`
       - `due_raw < 10 * proposed_unsecured` -> `p = min(p, 8000 bps)`
     """
@@ -157,6 +173,14 @@ def compute_effective_clearing_history(
     if len(asset_id) != 32:
         raise DiscountError("asset_id must be 32 bytes")
     check_atomic_u64(proposed_unsecured, allow_zero=True, name="proposed_unsecured")
+    if (
+        isinstance(min_independent_counterparties, bool)
+        or not isinstance(min_independent_counterparties, int)
+        or min_independent_counterparties < V08_MIN_INDEPENDENT_COUNTERPARTIES
+    ):
+        raise DiscountError(
+            f"min_independent_counterparties must be an integer >= {V08_MIN_INDEPENDENT_COUNTERPARTIES}"
+        )
 
     matching = [
         obs
@@ -171,9 +195,24 @@ def compute_effective_clearing_history(
 
     n_epochs = len(distinct_epoch_heights)
     raw_due = sum(obs.face_value for obs in matching)
-    raw_paid = sum(obs.on_time_punctual_amount for obs in matching)
+    # Fail closed: unattributed (counterparty_pubkey=None) and self-settled observations
+    # contribute 0 to both raw_paid and independent external counterparty counts.
+    raw_paid = sum(
+        obs.on_time_punctual_amount
+        for obs in matching
+        if obs.counterparty_pubkey is not None and obs.counterparty_pubkey != issuer_pubkey
+    )
+    external_counterparties = {
+        obs.counterparty_pubkey
+        for obs in matching
+        if obs.on_time_punctual_amount > 0
+        and obs.counterparty_pubkey is not None
+        and obs.counterparty_pubkey != issuer_pubkey
+    }
+    n_counterparties = len(external_counterparties)
+    diversity_cap = n_counterparties < min_independent_counterparties
 
-    if raw_due == 0 or n_epochs < 5:
+    if raw_due == 0 or n_epochs < 5 or diversity_cap:
         return EffectiveClearingHistory(
             paid_history=0,
             due_history=1,
@@ -182,6 +221,8 @@ def compute_effective_clearing_history(
             distinct_epochs=n_epochs,
             cold_start_capped=True,
             denominator_capped=(raw_due < 10 * proposed_unsecured),
+            distinct_counterparties=n_counterparties,
+            counterparty_diversity_capped=diversity_cap,
         )
 
     cold_cap = n_epochs < 20
@@ -200,6 +241,8 @@ def compute_effective_clearing_history(
         distinct_epochs=n_epochs,
         cold_start_capped=cold_cap,
         denominator_capped=den_cap,
+        distinct_counterparties=n_counterparties,
+        counterparty_diversity_capped=False,
     )
 
 

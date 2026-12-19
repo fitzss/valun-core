@@ -125,7 +125,8 @@ CREATE TABLE IF NOT EXISTS node_clearing_history (
     netting_amount INTEGER NOT NULL,
     reserve_recovered_amount INTEGER NOT NULL,
     guarantor_paid_amount INTEGER NOT NULL,
-    late_paid_amount INTEGER NOT NULL
+    late_paid_amount INTEGER NOT NULL,
+    counterparty_pubkey TEXT
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS node_bill_meta (
@@ -498,6 +499,12 @@ class ValunNode:
     def _init_node_schema(self) -> None:
         with self.ledger._lock:
             self.ledger._conn.executescript(NODE_SCHEMA_SQL)
+            cols = {
+                str(r[1])
+                for r in self.ledger._conn.execute("PRAGMA table_info(node_clearing_history)").fetchall()
+            }
+            if "counterparty_pubkey" not in cols:
+                self.ledger._conn.execute("ALTER TABLE node_clearing_history ADD COLUMN counterparty_pubkey TEXT")
             self.ledger._conn.execute("PRAGMA foreign_keys=ON;")
 
     def _get_kv(self, key: str, default: str | None = None) -> str | None:
@@ -1284,8 +1291,9 @@ class ValunNode:
                     INSERT OR REPLACE INTO node_clearing_history (
                         obs_id, issuer_pubkey, asset_id, epoch_height, note_id,
                         face_value, issuer_paid_amount, netting_amount,
-                        reserve_recovered_amount, guarantor_paid_amount, late_paid_amount
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        reserve_recovered_amount, guarantor_paid_amount, late_paid_amount,
+                        counterparty_pubkey
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         obs_id,
@@ -1299,6 +1307,7 @@ class ValunNode:
                         obs.reserve_recovered_amount,
                         obs.guarantor_paid_amount,
                         obs.late_paid_amount,
+                        obs.counterparty_pubkey.hex() if obs.counterparty_pubkey is not None else None,
                     ),
                 )
                 self.ledger._commit()
@@ -1328,6 +1337,9 @@ class ValunNode:
                 reserve_recovered_amount=int(r["reserve_recovered_amount"]),
                 guarantor_paid_amount=int(r["guarantor_paid_amount"]),
                 late_paid_amount=int(r["late_paid_amount"]),
+                counterparty_pubkey=(
+                    bytes.fromhex(r["counterparty_pubkey"]) if r["counterparty_pubkey"] is not None else None
+                ),
             )
             for r in rows
         ]

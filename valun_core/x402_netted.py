@@ -1029,6 +1029,8 @@ class X402NettedServer:
         self._routes: dict[str, tuple[X402RouteConfig, RouteHandler]] = {}
         # Registered mandate spend caps (lattice units) keyed by (agent_pk_hex, mandate_id16_hex).
         self._mandate_caps: dict[tuple[str, str], int] = {}
+        # Optional registered mandate max_seq bounds keyed by (agent_pk_hex, mandate_id16_hex).
+        self._mandate_max_seqs: dict[tuple[str, str], int] = {}
         # Seen nonces/receipts keyed by (agent_pk_hex, mandate_id16_hex, seq) -> MandateReceipt.
         self._seen_seqs: dict[tuple[str, str, int], _ap2.MandateReceipt] = {}
         # All verified receipts per mandate keyed by (agent_pk_hex, mandate_id16_hex).
@@ -1037,14 +1039,31 @@ class X402NettedServer:
         self.l1_tx_count: int = 0
         self.settled_count: int = 0
 
-    def register_mandate(self, agent_pk: bytes | str, mandate_id16: bytes | str, spend_cap_lattice: int) -> None:
+    def register_mandate(
+        self,
+        agent_pk: bytes | str,
+        mandate_id16: bytes | str,
+        spend_cap_lattice: int,
+        *,
+        max_seq: int | None = None,
+    ) -> None:
         """Pre-register an expected AP2 mandate cap so subsequent retries need only `X-Valun-Warranty`."""
         apk = _as_bytes(agent_pk, 33, "agent_pk").hex()
         mid = _as_bytes(mandate_id16, 16, "mandate_id16").hex()
         if type(spend_cap_lattice) is not int or spend_cap_lattice < 0:
             raise ValueError("spend_cap_lattice must be a non-negative integer")
+        if max_seq is not None:
+            upper = (
+                _ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ
+                if self.predicate_hash == _ap2.default_mandate_predicate_hash()
+                else (1 << 63) - 1
+            )
+            if type(max_seq) is not int or not (1 <= max_seq <= upper):
+                raise ValueError(f"max_seq must be an integer in [1, {upper}]")
         with self._lock:
             self._mandate_caps[(apk, mid)] = spend_cap_lattice
+            if max_seq is not None:
+                self._mandate_max_seqs[(apk, mid)] = max_seq
 
     def add_route(
         self,
@@ -1431,6 +1450,20 @@ class X402NettedServer:
                     f"amount {v_amount} exceeds AP2 per_tx_max_amount {mandate.per_tx_max_amount}",
                     payer_hex,
                 )
+            if self.predicate_hash == _ap2.default_mandate_predicate_hash() and (
+                mandate.max_seq is None or not (1 <= mandate.max_seq <= _ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ)
+            ):
+                return fail(
+                    "invalid_ap2_mandate",
+                    f"breach-enforceable AP2 mandate requires max_seq in [1, {_ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ}]",
+                    payer_hex,
+                )
+            if mandate.max_seq is not None and not (1 <= v_seq <= mandate.max_seq):
+                return fail(
+                    "ap2_seq_exceeds_max",
+                    f"voucher seq {v_seq} outside AP2 mandate max_seq [1, {mandate.max_seq}]",
+                    payer_hex,
+                )
 
         # Resolve expected spend cap (in lattice units) and verify warrant signature + subject57.
         spend_cap_lattice: int | None = None
@@ -1441,6 +1474,13 @@ class X402NettedServer:
                 return fail("invalid_ap2_mandate", "AP2 mandate spend cap conflicts with registered mandate", payer_hex)
         elif mandate_key in self._mandate_caps:
             spend_cap_lattice = self._mandate_caps[mandate_key]
+        reg_max_seq = self._mandate_max_seqs.get(mandate_key)
+        if reg_max_seq is not None and not (1 <= v_seq <= reg_max_seq):
+            return fail(
+                "ap2_seq_exceeds_max",
+                f"voucher seq {v_seq} outside registered mandate max_seq [1, {reg_max_seq}]",
+                payer_hex,
+            )
 
         cur_height = int(self._height_fn())
         if warrant is not None:

@@ -50,8 +50,8 @@ def test_canonical_swarm_b_defaults_and_protocol_alignment():
     assert eq.DEFAULT_MIN_BILL_FACE_NANOERG * 4 >= 3 * eq.V20_MAX_FACE_NANOERG
     assert (eq.DEFAULT_MIN_BILL_FACE_NANOERG - eq.V20_UNIT_NANOERG) * 4 < 3 * eq.V20_MAX_FACE_NANOERG
 
-    assert eq.DEFAULT_OPTION_CLAUSE_BPS == 100
-    assert eq.DEFAULT_ISSUANCE_FEE_BASE_BPS == 85
+    assert eq.DEFAULT_OPTION_CLAUSE_BPS == 200
+    assert eq.DEFAULT_ISSUANCE_FEE_BASE_BPS == 185
     assert eq.DEFAULT_ISSUANCE_FEE_CONVEX_BPS == 65
     assert eq.DEFAULT_OPTION_FUNDING_COST_BPS == 18
     assert eq.DEFAULT_RESERVE_RATIO == 0.45
@@ -229,17 +229,17 @@ def test_underwriting_collateral_reserve_quota_brake_and_dark_cover_guards():
 
 
 def test_convex_issuance_fee_beats_option_clause_across_all_utilizations():
-    assert eq.convex_issuance_fee_bps(0.0) == pytest.approx(85.0)
-    assert eq.convex_issuance_fee_bps(0.5) == pytest.approx(101.25)
-    assert eq.convex_issuance_fee_bps(1.0) == pytest.approx(150.0)
+    assert eq.convex_issuance_fee_bps(0.0) == pytest.approx(185.0)
+    assert eq.convex_issuance_fee_bps(0.5) == pytest.approx(201.25)
+    assert eq.convex_issuance_fee_bps(1.0) == pytest.approx(250.0)
 
     prev = -1.0
     for step in range(1001):
         u = step / 1000.0
         fee = eq.convex_issuance_fee_bps(u)
-        assert fee == pytest.approx(85.0 + 65.0 * u * u)
+        assert fee == pytest.approx(185.0 + 65.0 * u * u)
         assert fee >= prev
-        # Fee + 18 bps delta-hedge funding cost strictly beats 100 bps Option Clause for all u in [0, 1].
+        # Fee + 18 bps delta-hedge funding cost strictly beats 200 bps Option Clause for all u in [0, 1].
         assert fee + eq.DEFAULT_OPTION_FUNDING_COST_BPS > eq.DEFAULT_OPTION_CLAUSE_BPS
         prev = fee
 
@@ -426,8 +426,8 @@ def test_policy_rejects_unsafe_overrides_unless_explicitly_enabled():
     # Stricter-than-default policies succeed cleanly.
     stricter = eq.MonetaryEquilibriumPolicy(
         min_bill_face_ratio=0.80,
-        option_clause_bps=75,
-        issuance_fee_base_bps=95,
+        option_clause_bps=175,
+        issuance_fee_base_bps=195,
         issuance_fee_convex_bps=75,
         reserve_ratio=0.55,
         gross_quota_ratio=0.10,
@@ -445,8 +445,10 @@ def test_policy_rejects_unsafe_overrides_unless_explicitly_enabled():
     # Weakening any single Swarm B parameter without allow_unsafe_overrides=True fails closed.
     unsafe_cases = [
         {"min_bill_face_ratio": 0.74},
-        {"option_clause_bps": 101},
-        {"issuance_fee_base_bps": 84},
+        {"option_clause_bps": 201},
+        {"issuance_fee_base_bps": 184},
+        {"issuance_fee_base_bps": 182},
+        {"issuance_fee_base_bps": 85},
         {"issuance_fee_convex_bps": 64},
         {"reserve_ratio": 0.44},
         {"gross_quota_ratio": 0.16},
@@ -603,7 +605,7 @@ def test_production_module_reexports():
     from valun_core import interbank_clearing, taproot_adaptor, v20_microkernel
 
     assert v20_microkernel.DEFAULT_MIN_BILL_FACE_RATIO == 0.75
-    assert v20_microkernel.DEFAULT_OPTION_CLAUSE_BPS == 100
+    assert v20_microkernel.DEFAULT_OPTION_CLAUSE_BPS == 200
     assert v20_microkernel.DEFAULT_RESERVE_RATIO == 0.45
     assert v20_microkernel.DEFAULT_GROSS_QUOTA_RATIO == 0.15
     assert v20_microkernel.DEFAULT_BORROWER_COLLATERAL_RATIO == 2.25
@@ -617,6 +619,20 @@ def test_production_module_reexports():
     assert interbank_clearing.MAX_SINGLE_PEER_INTERBANK_RATIO == 0.20
     assert interbank_clearing.V20_STAGGER_MIN_BLOCKS == 9_360
     assert interbank_clearing.validate_interbank_peer_exposure is eq.validate_interbank_peer_exposure
+
+
+def test_b1_option_clause_matches_frozen_pool_and_flips_raider_ev_negative():
+    """B1 regression: frozen v20_prorata_liquidation_pool.es pays l / 50L (200 bps); Raider EV < 0."""
+    pool_src = (REPO_ROOT / "contracts" / "v20_prorata_liquidation_pool.es").read_text(encoding="utf-8")
+    assert "(l / 50L)" in pool_src
+    frozen_coupon_bps = 10_000 // 50
+    assert eq.DEFAULT_OPTION_CLAUSE_BPS == frozen_coupon_bps == 200
+    raider_ev_bps = frozen_coupon_bps - (eq.convex_issuance_fee_bps(0.0) + eq.DEFAULT_OPTION_FUNDING_COST_BPS)
+    assert raider_ev_bps == pytest.approx(-3.0)
+    # Legacy 85 bps (+97 bps EV) and break-even 182 bps (0 bps EV) fail closed without override.
+    for weak_base in (85, 182, 184):
+        with pytest.raises(ValueError, match="unsafe issuance_fee_base_bps"):
+            eq.MonetaryEquilibriumPolicy(issuance_fee_base_bps=weak_base)
 
 
 def test_v110_wa_med03_live_entrypoints_fail_closed_by_default():

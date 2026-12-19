@@ -7,349 +7,541 @@
     http-equiv="Content-Security-Policy"
     content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';"
   />
-  <meta name="theme-color" content="#05070B" />
+  <meta name="theme-color" content="#06090E" />
   <title>Valun Core v1.2.0 · Zero-RPC ERC-8004 &amp; Slot-4 Proof Viewer</title>
   <link
     rel="icon"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2305070B'/%3E%3Cpath d='M16 4 27 10v12L16 28 5 22V10Z' fill='none' stroke='%2334D399' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%2334D399'/%3E%3C/svg%3E"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%2306090E'/%3E%3Cpath d='M16 2 28 8v12L16 30 4 20V8ZM10 11l6 10 6-10' fill='none' stroke='%2338E0FF' stroke-width='2.5'/%3E%3C/svg%3E"
   />
   <style>
     :root {
-      --bg: #05070B;
+      color-scheme: dark;
+      --bg: #06090E;
       --bg-elev: #0A0F17;
-      --bg-panel: #0D131F;
+      --bg-panel: #0E1520;
       --bg-code: #070B12;
-      --line: rgba(248, 250, 252, 0.12);
-      --line-strong: rgba(248, 250, 252, 0.24);
-      --ivory: #F8FAFC;
+      --bg-hover: #141E2E;
+      --line: rgba(148, 163, 184, 0.14);
+      --line-strong: rgba(148, 163, 184, 0.28);
+      --bracket: rgba(56, 224, 255, 0.44);
+      --ivory: #F1F5F9;
       --ivory-soft: #CBD5E1;
       --slate: #94A3B8;
-      --em: #34D399;
-      --em-bright: #6EE7B7;
-      --em-dim: rgba(52, 211, 153, 0.12);
-      --em-border: rgba(52, 211, 153, 0.45);
+      --cyan: #38E0FF;
+      --cyan-soft: #7CEEFF;
+      --cyan-dim: rgba(56, 224, 255, 0.10);
+      --cyan-border: rgba(56, 224, 255, 0.36);
+      --em: #10B981;
+      --em-bright: #34D399;
+      --em-dim: rgba(16, 185, 129, 0.11);
+      --em-border: rgba(52, 211, 153, 0.46);
+      --amber: #F59E0B;
+      --amber-bright: #FBBF24;
+      --amber-dim: rgba(245, 158, 11, 0.11);
+      --amber-border: rgba(245, 158, 11, 0.44);
       --crimson: #F87171;
-      --crimson-strong: #EF4444;
+      --crimson-strong: #DC2626;
       --crimson-dim: rgba(239, 68, 68, 0.13);
-      --crimson-border: rgba(239, 68, 68, 0.48);
-      --amber: #FBBF24;
-      --amber-dim: rgba(251, 191, 36, 0.13);
-      --amber-border: rgba(251, 191, 36, 0.42);
+      --crimson-border: rgba(248, 113, 113, 0.54);
       --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-      --radius: 12px;
+      --gap: 16px;
+      --radius: 3px;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
-    html, body {
+    html { background: var(--bg); scroll-padding-top: 100px; }
+    body {
       margin: 0;
-      padding: 0;
-      background: var(--bg);
+      min-height: 100vh;
+      overflow-x: clip;
+      background:
+        radial-gradient(ellipse at 50% 12%, transparent 24%, rgba(6, 9, 14, 0.8) 90%),
+        linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px) center top / 32px 32px,
+        linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px) center top / 32px 32px,
+        var(--bg);
       color: var(--ivory);
-      font-family: var(--sans);
-      line-height: 1.5;
+      font: 14px/1.5 var(--sans);
+      font-variant-numeric: tabular-nums;
       -webkit-font-smoothing: antialiased;
     }
-    code, pre, textarea { font-family: var(--mono); }
+    body * { min-width: 0; }
+    code, .kv-val, .verdict-detail, .verdict-title, .gate-chip, .warning-banner { overflow-wrap: anywhere; }
+    h1, h2, p { margin: 0; }
+    code, textarea, button { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    svg { display: block; flex-shrink: 0; }
+    .icon { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; fill: none; }
     [hidden] { display: none !important; }
-
+    :focus-visible, .file-label:focus-within {
+      outline: 2px solid var(--cyan);
+      outline-offset: 3px;
+    }
+    .topbar-inner, .container {
+      width: min(1320px, 92%);
+      margin-inline: auto;
+    }
+    .eyebrow, .gate-index, .zone, .brand-tag {
+      font: 700 11px/1.4 var(--mono);
+      letter-spacing: 0.14em;
+      color: var(--cyan);
+    }
     .topbar {
-      border-bottom: 1px solid var(--line);
-      background: rgba(10, 15, 23, 0.92);
       position: sticky;
       top: 0;
       z-index: 20;
+      border-bottom: 1px solid var(--line-strong);
+      background: rgba(10, 15, 23, 0.98);
     }
-    .topbar-inner {
-      max-width: 1180px;
-      margin: 0 auto;
-      padding: 14px 24px;
+    .topbar-inner, .brand, .pill-row, .pill, .gate-header, .gate-index,
+    .panel-header, .panel-header h2, .dropzone, .btn-row, .boundary {
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-family: var(--mono);
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-    }
-    .pill-row {
-      display: flex;
-      flex-wrap: wrap;
       align-items: center;
       gap: 8px;
     }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-family: var(--mono);
-      font-size: 11px;
+    .topbar-inner {
+      justify-content: space-between;
+      gap: 12px;
+      padding-block: 13px;
+      flex-wrap: wrap;
+    }
+    .brand { font-weight: 650; letter-spacing: -0.01em; }
+    .brand-tag {
+      padding-left: 14px;
+      margin-left: 6px;
+      border-left: 1px solid var(--line-strong);
+      font-size: 10px;
+      color: var(--slate);
+    }
+    .pill-row { flex-wrap: wrap; }
+    .pill, .gate-chip {
+      padding: 5px 10px;
       border: 1px solid var(--line-strong);
+      border-radius: 2px;
+      font: 11px/1.4 var(--mono);
       background: var(--bg-code);
       color: var(--ivory-soft);
     }
     .pill-zero-rpc {
-      border-color: var(--em-border);
-      background: var(--em-dim);
-      color: var(--em-bright);
+      color: var(--cyan);
+      background: var(--cyan-dim);
+      border-color: var(--cyan-border);
+    }
+    .pill-zero-rpc::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      background: currentColor;
+      border-radius: 50%;
+      box-shadow: 0 0 0 3px var(--cyan-dim);
     }
 
-    .container {
-      max-width: 1180px;
-      margin: 0 auto;
-      padding: 28px 24px 64px;
-    }
+    /* Dossier identification */
+    .container { padding-block: 21px 24px; }
     .hero-head {
-      margin-bottom: 22px;
-    }
-    .hero-head h1 {
-      margin: 0 0 6px;
-      font-size: 26px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-    .hero-head p {
-      margin: 0;
-      color: var(--slate);
-      font-size: 14px;
-      max-width: 820px;
-    }
-
-    .receipt-banner {
-      display: block;
-      width: 100%;
-      border-radius: var(--radius);
-      padding: 20px 22px;
-      margin-bottom: 22px;
-      border: 1px solid var(--line-strong);
-      background: var(--bg-elev);
-      transition: border-color 0.15s ease, background 0.15s ease;
-    }
-    .receipt-banner[data-state="verified"] {
-      border-color: var(--em-border);
-      background: linear-gradient(135deg, rgba(52, 211, 153, 0.14), rgba(10, 15, 23, 0.96));
-    }
-    .receipt-banner[data-state="warning"] {
-      border-color: var(--amber-border);
-      background: linear-gradient(135deg, rgba(251, 191, 36, 0.15), rgba(10, 15, 23, 0.96));
-    }
-    .receipt-banner[data-state="failed"] {
-      border-color: var(--crimson-border);
-      background: linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(10, 15, 23, 0.96));
-    }
-    .receipt-top {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .verdict-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--mono);
-      font-size: 14px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-    }
-    .receipt-banner[data-state="verified"] .verdict-badge { color: var(--em-bright); }
-    .receipt-banner[data-state="warning"] .verdict-badge { color: var(--amber); }
-    .receipt-banner[data-state="failed"] .verdict-badge { color: var(--crimson); }
-    .latency-readout {
-      font-family: var(--mono);
-      font-size: 13px;
-      color: var(--ivory-soft);
-      padding: 4px 10px;
-      border-radius: 6px;
-      background: rgba(5, 7, 11, 0.72);
-      border: 1px solid var(--line);
-    }
-    .verdict-detail {
-      margin-top: 8px;
-      font-family: var(--mono);
-      font-size: 12.5px;
-      color: var(--ivory-soft);
-      overflow-wrap: anywhere;
-    }
-
-    .gates-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(265px, 1fr));
-      gap: 16px;
-      margin-bottom: 24px;
-    }
-    .gate-card {
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--bg-panel);
-      padding: 16px 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .gate-card[data-gate-state="pass"] { border-color: var(--em-border); }
-    .gate-card[data-gate-state="fail"] { border-color: var(--crimson-border); }
-    .gate-card[data-gate-state="not_run"] { border-color: var(--line-strong); opacity: 0.85; }
-    .gate-header {
-      display: flex;
+      grid-template-columns: 1fr auto;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      gap: 30px;
+      margin-bottom: 18px;
     }
-    .gate-title {
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--ivory);
+    .hero-head .eyebrow::before, .panel-header::after {
+      content: "";
+      display: inline-block;
+      width: 22px;
+      height: 10px;
+      margin-right: 9px;
+      transform: skew(-28deg);
+      background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 8px);
     }
-    .gate-chip {
-      font-family: var(--mono);
-      font-size: 11px;
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 999px;
-      border: 1px solid var(--line);
-      color: var(--slate);
+    h1 {
+      margin: 6px 0 8px;
+      font-size: clamp(26px, 2.55vw, 36px);
+      line-height: 1.15;
+      letter-spacing: -0.035em;
+      text-wrap: balance;
     }
-    .gate-card[data-gate-state="pass"] .gate-chip {
-      border-color: var(--em-border);
-      background: var(--em-dim);
-      color: var(--em-bright);
-    }
-    .gate-card[data-gate-state="fail"] .gate-chip {
-      border-color: var(--crimson-border);
-      background: var(--crimson-dim);
-      color: var(--crimson);
-    }
-    .gate-card[data-gate-state="not_run"] .gate-chip {
-      border-color: var(--line-strong);
-      background: rgba(148, 163, 184, 0.10);
-      color: var(--slate);
-    }
-    .kv-list {
-      margin: 0;
+    .hero-head p { max-width: 950px; color: var(--slate); text-wrap: pretty; }
+    .hero-head code { color: var(--ivory-soft); }
+    .classification {
       display: grid;
       gap: 6px;
-      font-size: 12px;
-    }
-    .kv-row {
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
-    }
-    .kv-key {
+      padding: 12px 16px;
+      background: var(--bg-elev);
+      border: 1px solid var(--line-strong);
+      border-left: 2px solid var(--cyan-border);
+      border-radius: 2px;
+      font: 11px/1.4 var(--mono);
+      letter-spacing: 0.06em;
       color: var(--slate);
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
     }
-    .kv-val {
-      font-family: var(--mono);
-      font-size: 11.5px;
+    .classification span { display: flex; justify-content: space-between; gap: 28px; }
+    .classification b { color: var(--ivory-soft); }
+    .classification span:first-child b { color: var(--cyan); }
+
+    /* One state signal drives the seal, chassis, gate rails and matching traces. */
+    [data-state], [data-gate-state] {
+      --signal: var(--cyan);
+      --wash: var(--cyan-dim);
+      --edge: var(--cyan-border);
+    }
+    [data-state="verified"], [data-gate-state="pass"] {
+      --signal: var(--em-bright);
+      --wash: var(--em-dim);
+      --edge: var(--em-border);
+    }
+    [data-state="failed"], [data-gate-state="fail"] {
+      --signal: var(--crimson);
+      --wash: var(--crimson-dim);
+      --edge: var(--crimson-border);
+    }
+    [data-state="warning"], #synthetic-policy-warning {
+      --signal: var(--amber-bright);
+      --wash: var(--amber-dim);
+      --edge: var(--amber-border);
+    }
+    [data-gate-state="not_run"] {
+      --signal: var(--slate);
+      --wash: var(--bg-elev);
+      --edge: var(--line-strong);
+    }
+    .receipt-banner, .gate-card, .panel {
+      position: relative;
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+    }
+    .receipt-banner::before, .gate-card::before, .panel::before {
+      content: "";
+      pointer-events: none;
+      position: absolute;
+      inset: -1px;
+      color: var(--corner, var(--bracket));
+      --stroke: linear-gradient(currentColor, currentColor);
+      background:
+        var(--stroke) left top, var(--stroke) right top,
+        var(--stroke) left bottom, var(--stroke) right bottom,
+        var(--stroke) left top, var(--stroke) right top,
+        var(--stroke) left bottom, var(--stroke) right bottom;
+      background-size: 10px 1px, 10px 1px, 10px 1px, 10px 1px, 1px 10px, 1px 10px, 1px 10px, 1px 10px;
+      background-repeat: no-repeat;
+    }
+    .receipt-banner {
+      --corner: var(--signal);
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 22px;
+      padding: 15px 22px;
+      border-color: var(--edge);
+      background: linear-gradient(102deg, var(--wash), transparent 64%), var(--bg-elev);
+    }
+    .seal { width: 78px; height: 78px; color: var(--signal); }
+    .seal-ring { transform-origin: center; }
+    [data-state="verified"] .seal-ring { transform: rotate(30deg); }
+    [data-state="warning"] .seal-ring { transform: rotate(15deg); }
+    [data-state="failed"] .seal-ring { transform: rotate(-15deg); }
+    .verdict-copy { display: grid; gap: 4px; }
+    .verdict-copy .eyebrow { color: var(--signal); }
+    .verdict-title {
+      font-size: clamp(18px, 1.55vw, 23px);
+      font-weight: 750;
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+      color: var(--signal);
+    }
+    [data-state="idle"] .verdict-title { color: var(--ivory); }
+    .verdict-detail { font: 12.5px/1.5 var(--mono); color: var(--ivory-soft); }
+    .telemetry {
+      display: grid;
+      border: 1px solid var(--line-strong);
+      border-radius: 2px;
+      background: var(--bg-code);
+      font: 12px/1.5 var(--mono);
       color: var(--ivory-soft);
-      overflow-wrap: anywhere;
+    }
+    .telemetry > span { display: flex; align-items: center; gap: 10px; padding: 7px 14px; }
+    #verdict-network-stamp {
+      border-top: 1px solid var(--line);
+      color: var(--cyan);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+    }
+    @keyframes lock-in {
+      from { box-shadow: inset 0 0 26px var(--wash), 0 0 0 1px var(--signal); }
+      to { box-shadow: inset 0 0 0 transparent, 0 0 0 0 transparent; }
+    }
+    .receipt-banner:is([data-state="verified"], [data-state="warning"], [data-state="failed"]) {
+      animation: lock-in 480ms ease-out;
+    }
+    .receipt-banner:not([data-state="idle"]) .seal-ring {
+      transition: transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1.16);
     }
 
-    .workbench {
+    /* Trace endpoints sit on the card centerlines, including the grid gutters. */
+    .pipeline {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 18px;
+      grid-template-columns: repeat(3, 38px 1fr) 38px;
+      align-items: center;
+      margin-inline: calc((100% - 3 * var(--gap)) / 8 - 19px);
+      height: 52px;
     }
-    @media (max-width: 860px) {
-      .workbench { grid-template-columns: 1fr; }
+    .pipe-node {
+      position: relative;
+      background: var(--bg-panel);
+      border: 1px solid var(--edge);
+      color: var(--signal);
+      text-align: center;
+      font: 700 12px/22px var(--mono);
+      letter-spacing: 0.08em;
     }
-    .panel {
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--bg-elev);
-      padding: 18px;
+    .pipe-node::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 100%;
+      height: 15px;
+      border-left: 1px solid var(--edge);
     }
-    .panel h2 {
-      margin: 0 0 6px;
-      font-size: 14px;
+    .pipe-link { width: 100%; height: 18px; color: var(--signal); }
+    .pipe-link path { vector-effect: non-scaling-stroke; }
+    .pipe-link[data-gate-state="idle"] { opacity: 0.65; }
+    .pipe-link[data-gate-state="not_run"] { stroke-dasharray: 3 4; opacity: 0.5; }
+
+    .gates-grid, .workbench {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--gap);
+    }
+    .gate-card {
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      gap: 6px;
+      background: var(--bg-panel);
+      padding: 12px 14px 13px;
+      box-shadow: inset 0 2px var(--edge);
+    }
+    .gate-card:is([data-gate-state="pass"], [data-gate-state="fail"]) {
+      --corner: var(--signal);
+      border-color: var(--edge);
+      box-shadow: inset 0 2px var(--signal);
+    }
+    .gate-header { justify-content: space-between; }
+    .gate-index { color: var(--signal); flex-shrink: 0; }
+    .gate-chip {
+      padding: 2px 7px;
+      text-align: right;
       font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--signal);
+      border-color: var(--edge);
+      background: var(--wash);
     }
-    .panel p {
-      margin: 0 0 12px;
-      font-size: 12px;
+    [data-gate-state="idle"] .gate-chip {
       color: var(--slate);
+      border-color: var(--line-strong);
+      background: var(--bg-elev);
+    }
+    .gate-title { margin-bottom: 4px; font-size: 15px; line-height: 1.35; letter-spacing: -0.015em; }
+    .kv-list { display: grid; gap: 4px; }
+    .kv-row {
+      display: grid;
+      align-content: start;
+      padding: 4px 9px;
+      border: 1px solid var(--line);
+      border-radius: 2px;
+      background: var(--bg-code);
+    }
+    .kv-key { color: var(--slate); font-size: 11.5px; }
+    .kv-val { font: 12px/1.45 var(--mono); color: var(--ivory-soft); }
+    @supports (grid-template-rows: subgrid) {
+      .gate-card { grid-row: span 5; grid-template-rows: subgrid; }
+      .kv-list { grid-row: span 3; grid-template-rows: subgrid; }
+    }
+
+    /* Separate local policy entry from the proof drop target. */
+    .workbench { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 18px; gap: 22px; }
+    .panel {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 18px 16px;
+      background: var(--bg-elev);
+    }
+    .panel-header { gap: 14px; }
+    .panel-header h2 { font-size: 16px; letter-spacing: -0.015em; }
+    .panel-header h2 svg, .boundary svg { color: var(--cyan); }
+    .panel-header::after { color: var(--bracket); margin: 0; flex-shrink: 0; }
+    .zone {
+      margin-left: auto;
+      color: var(--slate);
+      font-size: 10.5px;
+      letter-spacing: 0.1em;
     }
     .dropzone {
-      border: 1px dashed var(--line-strong);
-      border-radius: 8px;
-      padding: 10px 12px;
-      margin-bottom: 10px;
-      font-size: 12px;
+      justify-content: space-between;
+      padding: 8px 10px 8px 14px;
+      border: 1px dashed var(--cyan-border);
+      border-radius: var(--radius);
+      font-size: 13px;
       color: var(--ivory-soft);
       background: var(--bg-code);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
     }
-    .dropzone.drag-active {
-      border-color: var(--em);
-      background: var(--em-dim);
+    .dropzone > svg { color: var(--cyan-soft); }
+    .dropzone span { flex: 1; }
+    .dropzone.drag-active { background: var(--cyan-dim); border-color: var(--cyan); }
+    .panel p { color: var(--slate); font-size: 13px; }
+    .panel .boundary {
+      min-height: 38px;
+      border-top: 1px solid var(--line);
+      padding-top: 10px;
+      color: var(--ivory-soft);
     }
     textarea {
+      display: block;
       width: 100%;
-      min-height: 156px;
-      border-radius: 8px;
-      border: 1px solid var(--line);
-      background: var(--bg-code);
-      color: var(--ivory);
+      min-height: 90px;
+      flex-grow: 1;
       padding: 10px 12px;
-      font-size: 11.5px;
       resize: vertical;
-    }
-    textarea:focus {
-      outline: 2px solid var(--em);
-      outline-offset: 1px;
-    }
-    .btn-row {
-      margin-top: 12px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-    button, .file-label {
-      cursor: pointer;
-      font-family: var(--mono);
-      font-size: 12px;
-      font-weight: 600;
-      padding: 8px 14px;
-      border-radius: 8px;
       border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+      background: var(--bg-code);
+      font-size: 12.5px;
+      line-height: 1.55;
+      overflow-wrap: anywhere;
+      color: var(--ivory);
+    }
+    textarea::placeholder { color: var(--slate); opacity: 1; }
+    #policy-input { min-height: 126px; }
+    button, .file-label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 0 18px;
+      min-height: 38px;
+      border: 1px solid var(--line-strong);
+      border-radius: 2px;
+      cursor: pointer;
       background: var(--bg-panel);
       color: var(--ivory);
+      font: 700 12px/1.3 var(--mono);
+      letter-spacing: 0.025em;
+      transition: background-color 120ms, border-color 120ms;
     }
+    .file-label { position: relative; min-height: 34px; padding-inline: 12px; }
+    .file-label input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+    button:hover, .file-label:hover { background: var(--bg-hover); border-color: var(--cyan); }
     button.primary {
-      border-color: var(--em-border);
-      background: var(--em-dim);
-      color: var(--em-bright);
+      position: relative;
+      isolation: isolate;
+      padding-inline: 24px;
+      border: 0;
+      background: transparent;
+      color: var(--bg);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
     }
-    button:hover, .file-label:hover {
-      border-color: var(--em);
+    button.primary::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: var(--cyan);
+      clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
     }
+    button.primary:hover::before { background: var(--cyan-soft); }
+    button:active { transform: translateY(1px); }
     .warning-banner {
-      margin-top: 12px;
-      padding: 8px 12px;
-      border-radius: 8px;
-      border: 1px solid var(--amber-border);
-      background: var(--amber-dim);
-      color: var(--amber);
-      font-family: var(--mono);
-      font-size: 11.5px;
+      border: 1px solid var(--edge);
+      border-radius: 2px;
+      padding: 10px 12px;
+      color: var(--signal);
+      background: var(--wash);
+      font: 12px/1.5 var(--mono);
+    }
+    .pill, .gate-index, .pipe-node, .kv-val, .telemetry, .verdict-detail {
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 1190px) {
+      .brand-tag { display: none; }
+      .panel-header::after { display: none; }
+      .gate-card { padding-inline: 11px; }
+    }
+    @media (max-width: 1060px) {
+      .topbar-inner { padding-block: 10px; gap: 8px; }
+      .gates-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .pipeline { margin-inline: 8%; }
+      .pipe-node::after { display: none; }
+      .panel-header { align-items: flex-start; flex-direction: column-reverse; gap: 4px; }
+      .zone { margin-left: 0; }
+      .hero-head { gap: 18px; }
+    }
+    @media (max-width: 800px) {
+      .hero-head, .workbench { grid-template-columns: minmax(0, 1fr); }
+      .classification { grid-template-columns: repeat(3, 1fr); padding: 9px; }
+      .classification span { flex-direction: column; gap: 1px; align-items: center; }
+      .classification span + span { border-left: 1px solid var(--line); }
+      .receipt-banner { grid-template-columns: auto 1fr; gap: 14px; padding: 16px; }
+      .seal { width: 64px; height: 64px; }
+      .telemetry { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; }
+      .telemetry > span { justify-content: center; padding: 6px; }
+      #verdict-network-stamp { border-top: 0; border-left: 1px solid var(--line); }
+      .panel { padding: 14px; }
+    }
+    @media (max-width: 620px) {
+      :root { --gap: 12px; }
+      html { scroll-padding-top: 130px; }
+      .topbar-inner, .container { width: calc(100% - 32px); }
+      .brand { font-size: 13px; }
+      .pill-row { width: 100%; gap: 5px; }
+      .pill { font-size: 10.5px; justify-content: center; flex: 1 1 auto; padding: 3px 6px; }
+      .pill-zero-rpc { flex-basis: 100%; }
+      .container { padding-top: 20px; }
+      .hero-head { gap: 14px; margin-bottom: 14px; }
+      .eyebrow, .classification { font-size: 10px; letter-spacing: 0.06em; }
+      .hero-head .eyebrow::before { display: none; }
+      .hero-head p { font-size: 13px; }
+      .receipt-banner { gap: 12px; padding: 14px 12px; }
+      .seal { grid-row: span 2; width: 54px; height: 54px; }
+      .verdict-copy { display: contents; }
+      .verdict-copy .eyebrow, .verdict-title { grid-column: 2; }
+      .verdict-copy .eyebrow { align-self: end; }
+      .verdict-title { align-self: start; margin-top: -7px; }
+      .verdict-detail { grid-column: 1 / -1; font-size: 12px; }
+      .telemetry, #verdict-network-stamp { font-size: 10.5px; letter-spacing: 0; }
+      .telemetry > span { gap: 5px; }
+      .pipeline { height: 44px; margin: 0; }
+      .pipe-link { height: 12px; }
+      .pipe-link path:last-child { d: path("M66 9h57m54 0h57M136 4l21 5-21 5"); }
+      .gates-grid { grid-template-columns: minmax(0, 1fr); }
+      .gate-card { padding: 12px; gap: 5px; }
+      .gate-card[data-gate-state="idle"] .kv-row,
+      .gate-card[data-gate-state="not_run"] .kv-row {
+        grid-template-columns: 1fr auto;
+        gap: 10px;
+      }
+      .workbench { gap: 14px; margin-top: 14px; }
+      .dropzone { padding: 8px; }
+      .dropzone > svg { display: none; }
+      .file-label { font-size: 11px; padding-inline: 8px; }
+      button, .file-label { min-height: 44px; }
+      button.primary { flex: 1; padding-inline: 10px; }
+      textarea { font-size: 16px; }
+      #policy-input { min-height: 204px; }
+    }
+    @media (max-width: 720px) {
+      .topbar { position: relative; }
+    }
+    @media (max-width: 360px) {
+      .brand { font-size: 12px; }
+      .telemetry svg { display: none; }
+      .classification { font-size: 9px; }
+      .dropzone { flex-direction: column; }
+      .file-label { width: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
     }
   </style>
 </head>
@@ -357,46 +549,100 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true">
-          <rect width="32" height="32" rx="6" fill="#05070B" stroke="#34D399" stroke-width="1.5" />
-          <path d="M16 5 26 10.8v10.4L16 27 6 21.2V10.8Z" fill="none" stroke="#34D399" stroke-width="2" />
-          <circle cx="16" cy="16" r="3" fill="#34D399" />
+        <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M16 2 28 8v12L16 30 4 20V8Z" fill="#06090E" stroke="#38E0FF" stroke-width="2.5" />
+          <path d="m10 11 6 10 6-10" fill="none" stroke="#38E0FF" stroke-width="3" />
         </svg>
         <span>Valun Core v1.2.0 · ERC-8004 Proof Viewer</span>
+        <span class="brand-tag">DOSSIER // OFFLINE</span>
       </div>
       <div class="pill-row">
         <span class="pill pill-zero-rpc">0 RPC · 0 CDN · connect-src 'none'</span>
         <span class="pill" id="fragment-bytes-pill">Fragment: 0 B</span>
+        <span class="pill">RAW DEFLATE &lt;= 131 KB</span>
       </div>
     </div>
   </header>
 
   <main class="container">
     <section class="hero-head">
-      <h1>Zero-RPC Offline Accountability &amp; Slot-4 Credit Verifier</h1>
-      <p>
-        Verifies <code>#proof=&lt;base64url&gt;</code> entirely inside your browser with zero HTTP transmissions:
-        <code>ERC-8004</code> CAIP-10 identity &amp; <code>evidenceHash</code>, Intel TDX + <code>VALUNPQ1</code>
-        <code>PeerCard</code> Schnorr binding, Autolykos2 <code>NiPoPoW</code> reserve headers, and Sidecar Slot 4 ZK credit non-revocation.
-      </p>
+      <div>
+        <div class="eyebrow">OFFLINE CRYPTOGRAPHIC RECEIPT DOSSIER · #proof=v1z.</div>
+        <h1>Zero-RPC Accountability &amp; Slot-4 Credit Verifier</h1>
+        <p>
+          Verifies <code>#proof=&lt;base64url&gt;</code> entirely inside your browser with zero HTTP transmissions:
+          ERC-8004 CAIP-10 identity &amp; evidenceHash, Intel TDX + VALUNPQ1 PeerCard Schnorr binding,
+          proof-of-work header-chain reserve anchors, and Sidecar Slot 4 ZK credit non-revocation.
+        </p>
+      </div>
+      <div class="classification">
+        <span>NETWORK: <b>0 CALLS</b></span>
+        <span>MODE: <b>FAIL-CLOSED</b></span>
+        <span>DECODE: <b>CLIENT-ONLY</b></span>
+      </div>
     </section>
 
     <output id="verification-verdict" class="receipt-banner" role="status" data-state="idle">
-      <div class="receipt-top">
-        <span class="verdict-badge" id="verdict-title">IDLE · AWAITING #proof= FRAGMENT OR JSON BUNDLE</span>
-        <span class="latency-readout" id="verdict-latency">Latency: — ms</span>
-      </div>
-      <div class="verdict-detail" id="verdict-detail">
-        Supply a client-pinned trust policy and open a <code>#proof=v1z.&lt;base64url&gt;</code> URL (or drop a JSON bundle below).
-      </div>
+      <svg class="seal" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor">
+        <circle cx="32" cy="32" r="29" opacity=".24" />
+        <g class="seal-ring">
+          <circle cx="32" cy="32" r="29" pathLength="360" stroke-dasharray="26 9 46 9" stroke-dashoffset="-4.5" stroke-width="2" />
+          <circle cx="32" cy="32" r="25" pathLength="120" stroke-dasharray=".5 2.5" stroke-width="2.5" opacity=".68" />
+        </g>
+        <path d="M32 0v9m0 46v9M0 32h9m46 0h9" stroke-width="1.5" />
+        <path d="m32 11 18 10.5v21L32 53 14 42.5v-21Z" fill="currentColor" fill-opacity=".06" stroke-width="1.25" />
+        <path d="M26 30v-4a6 6 0 0 1 12 0v4" stroke-width="2.5" />
+        <rect x="22.5" y="29.5" width="19" height="14" rx="2" fill="currentColor" />
+        <path d="M32 35v4" stroke="var(--bg)" stroke-width="2.5" stroke-linecap="round" />
+      </svg>
+      <span class="verdict-copy">
+        <span class="eyebrow">VERDICT // CRYPTOGRAPHIC SEAL</span>
+        <strong class="verdict-title" id="verdict-title">IDLE · AWAITING PROOF</strong>
+        <span class="verdict-detail" id="verdict-detail">Pin your local trust policy, then open a <code>#proof=v1z.</code> URL or load a JSON bundle.</span>
+      </span>
+      <span class="telemetry">
+        <span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h5l4-9 4 18 4-9h5" /></svg>
+          <span id="verdict-latency">Latency: — ms</span>
+        </span>
+        <span id="verdict-network-stamp">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 4l16 16M3 10l2-1m4-2q6-2 12 3M6 14q2-2 5-2m5 1 2 1m-9 4q3-3 6 0M12 20v1" />
+          </svg>
+          0 NETWORK CALLS
+        </span>
+      </span>
     </output>
+
+    <div class="pipeline" aria-hidden="true">
+      <span class="pipe-node" id="pipe-node-1" data-gate-state="idle">01</span>
+      <svg class="pipe-link" id="pipe-link-1" data-gate-state="idle" viewBox="0 0 300 18" preserveAspectRatio="none" fill="none" stroke="currentColor">
+        <path d="M0 7.5h62l6-6h164l6 6h62M0 10.5h62l6 6h164l6-6h62" opacity=".5" />
+        <path d="M66 9h77m14 0h77m-88-4 4 4-4 4m5-8 4 4-4 4" />
+      </svg>
+      <span class="pipe-node" id="pipe-node-2" data-gate-state="idle">02</span>
+      <svg class="pipe-link" id="pipe-link-2" data-gate-state="idle" viewBox="0 0 300 18" preserveAspectRatio="none" fill="none" stroke="currentColor">
+        <path d="M0 7.5h62l6-6h164l6 6h62M0 10.5h62l6 6h164l6-6h62" opacity=".5" />
+        <path d="M66 9h77m14 0h77m-88-4 4 4-4 4m5-8 4 4-4 4" />
+      </svg>
+      <span class="pipe-node" id="pipe-node-3" data-gate-state="idle">03</span>
+      <svg class="pipe-link" id="pipe-link-3" data-gate-state="idle" viewBox="0 0 300 18" preserveAspectRatio="none" fill="none" stroke="currentColor">
+        <path d="M0 7.5h62l6-6h164l6 6h62M0 10.5h62l6 6h164l6-6h62" opacity=".5" />
+        <path d="M66 9h77m14 0h77m-88-4 4 4-4 4m5-8 4 4-4 4" />
+      </svg>
+      <span class="pipe-node" id="pipe-node-4" data-gate-state="idle">04</span>
+    </div>
 
     <section class="gates-grid" aria-label="Cryptographic Verification Gates">
       <article class="gate-card" id="gate-card-1" data-gate-state="idle">
         <div class="gate-header">
-          <span class="gate-title">1. ERC-8004 &amp; evidenceHash</span>
+          <span class="gate-index">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><circle cx="8.5" cy="10" r="2" /><path d="M5 16a3.5 3.5 0 0 1 7 0m2-7h5m-5 5h4" /></svg>
+            GATE 01
+          </span>
           <span class="gate-chip" id="gate-chip-1">IDLE</span>
         </div>
+        <h2 class="gate-title">1. ERC-8004 &amp; evidenceHash</h2>
         <div class="kv-list">
           <div class="kv-row"><span class="kv-key">CAIP-10 Subject</span><span class="kv-val" id="g1-subject">—</span></div>
           <div class="kv-row"><span class="kv-key">Validation Score</span><span class="kv-val" id="g1-score">—</span></div>
@@ -406,9 +652,13 @@
 
       <article class="gate-card" id="gate-card-2" data-gate-state="idle">
         <div class="gate-header">
-          <span class="gate-title">2. TEE + PeerCard + VALUNPQ1</span>
+          <span class="gate-index">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5ZM9 9h6v6H9ZM9 1v4m6-4v4m-6 14v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4" /></svg>
+            GATE 02
+          </span>
           <span class="gate-chip" id="gate-chip-2">IDLE</span>
         </div>
+        <h2 class="gate-title">2. TEE + PeerCard + VALUNPQ1</h2>
         <div class="kv-list">
           <div class="kv-row"><span class="kv-key">Hardware &amp; Binding</span><span class="kv-val" id="g2-hw">—</span></div>
           <div class="kv-row"><span class="kv-key">PeerCard Schnorr (bind_pq=1)</span><span class="kv-val" id="g2-card">—</span></div>
@@ -418,21 +668,29 @@
 
       <article class="gate-card" id="gate-card-3" data-gate-state="idle">
         <div class="gate-header">
-          <span class="gate-title">3. Ergo NiPoPoW Reserve</span>
+          <span class="gate-index">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7Zm-10 10 10 5 10-5M2 17l10 5 10-5" /></svg>
+            GATE 03
+          </span>
           <span class="gate-chip" id="gate-chip-3">IDLE</span>
         </div>
+        <h2 class="gate-title">3. Reserve Proof Anchor</h2>
         <div class="kv-list">
-          <div class="kv-row"><span class="kv-key">Autolykos2 Headers &amp; Work</span><span class="kv-val" id="g3-work">—</span></div>
-          <div class="kv-row"><span class="kv-key">L1 Vault Singleton NFT</span><span class="kv-val" id="g3-nft">—</span></div>
-          <div class="kv-row"><span class="kv-key">stateRoot AVL+ &amp; R8 Anchor</span><span class="kv-val" id="g3-r8">—</span></div>
+          <div class="kv-row"><span class="kv-key">PoW Headers &amp; Work</span><span class="kv-val" id="g3-work">—</span></div>
+          <div class="kv-row"><span class="kv-key">L1 Reserve Vault ID</span><span class="kv-val" id="g3-nft">—</span></div>
+          <div class="kv-row"><span class="kv-key">State Root &amp; Anchor Digest</span><span class="kv-val" id="g3-r8">—</span></div>
         </div>
       </article>
 
       <article class="gate-card" id="gate-card-4" data-gate-state="idle">
         <div class="gate-header">
-          <span class="gate-title">4. Slot 4 Credit &amp; Warranty</span>
+          <span class="gate-index">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5Zm-4 10 3 3 5-6" /></svg>
+            GATE 04
+          </span>
           <span class="gate-chip" id="gate-chip-4">IDLE</span>
         </div>
+        <h2 class="gate-title">4. Slot 4 Credit &amp; Warranty</h2>
         <div class="kv-list">
           <div class="kv-row"><span class="kv-key">Slot 4 Tier &amp; Revocation</span><span class="kv-val" id="g4-tier">—</span></div>
           <div class="kv-row"><span class="kv-key">Clean Cycles &amp; Cohort Ring</span><span class="kv-val" id="g4-ring">—</span></div>
@@ -441,38 +699,69 @@
       </article>
     </section>
 
-    <section class="workbench">
+    <section class="workbench" aria-label="Offline verification workbench">
       <div class="panel">
-        <h2>Untrusted Proof Input (<code>#proof=</code> Hash or JSON)</h2>
-        <p>Reads automatically from <code>window.location.hash</code> (never transmitted over HTTP) or paste/drop below.</p>
+        <div class="panel-header">
+          <h2>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 2h9l5 5v15H5ZM14 2v6h5m-11 5h8m-8 4h5" />
+            </svg>
+            <label for="proof-input">Proof bundle</label>
+          </h2>
+          <span class="zone">ZONE A · UNTRUSTED INPUT</span>
+        </div>
         <div class="dropzone" id="proof-dropzone">
-          <span>Drop <code>proof_bundle.json</code> here or choose local file</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M3 14v6h18v-6" /></svg>
+          <span>Drop <code>proof_bundle.json</code> here</span>
           <label class="file-label">
             Browse JSON
-            <input type="file" id="proof-file-input" accept=".json,application/json,text/plain" hidden />
+            <input type="file" id="proof-file-input" accept=".json,application/json,text/plain" />
           </label>
         </div>
         <textarea
           id="proof-input"
           spellcheck="false"
-          placeholder="Paste #proof=v1z.<base64url> URL, fragment, or raw proofBundle JSON..."
+          autocomplete="off"
+          autocapitalize="off"
+          placeholder="Paste a #proof=v1z.&lt;base64url&gt; URL, fragment, or proof bundle JSON…"
         ></textarea>
         <div class="btn-row">
-          <button type="button" class="primary" id="btn-verify">Verify Offline</button>
+          <button type="button" class="primary" id="btn-verify">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 8V3h5m8 0h5v5m0 8v5h-5M8 21H3v-5m5-4 3 3 6-7" stroke-width="2.3" />
+            </svg>
+            Verify Offline
+          </button>
           <button type="button" id="btn-clear">Clear</button>
         </div>
       </div>
 
       <div class="panel">
-        <h2>Client-Pinned Trust Policy (Local Trust Anchor)</h2>
-        <p>Verification fails closed unless all 4 gates match these locally pinned keys, digests, and PoW floors.</p>
+        <div class="panel-header">
+          <h2>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="10" width="16" height="12" rx="2" /><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v3" />
+            </svg>
+            <label for="policy-input">Client-pinned trust policy</label>
+          </h2>
+          <span class="zone">ZONE B · LOCAL TRUST ANCHOR</span>
+        </div>
+        <p>Paste policy JSON from a trusted source. All four gates must match your local policy.</p>
         <textarea
           id="policy-input"
           spellcheck="false"
-          placeholder='{"expectedBureauPubkeyHex":"...","expectedFrostQuorumPubkeyHex":"...","expectedImageDigest":"sha256:...","jwks":{"keys":[...]},"nipopowPolicy":{...},"currentHeight":1950000,"nowTs":1800000000}'
+          autocomplete="off"
+          autocapitalize="off"
+          placeholder='{"expectedBureauPubkeyHex":"...","expectedFrostQuorumPubkeyHex":"...","expectedImageDigest":"sha256:...","jwks":{"keys":[...]},"currentHeight":1950000,"nowTs":1800000000}'
         ></textarea>
-        <div id="synthetic-policy-warning" class="warning-banner" hidden>
-          TEST POLICY NOTICE: allow_synthetic_bundle=true is enabled in nipopowPolicy. Production policy rejects synthetic bundles fail-closed.
+        <p class="boundary">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 3v18m4-18v18M1 12h6m-3-3 3 3-3 3m13-3h6m-3-3-3 3 3 3" />
+          </svg>
+          Dropped proof files cannot overwrite this policy.
+        </p>
+        <div id="synthetic-policy-warning" class="warning-banner" role="alert" hidden>
+          TEST POLICY NOTICE: allow_synthetic_bundle=true is enabled in the pinned reserve policy. Production policy rejects synthetic bundles fail-closed.
         </div>
       </div>
     </section>
@@ -2258,11 +2547,41 @@
       const dropzone = document.querySelector("#proof-dropzone");
       const fileInput = document.querySelector("#proof-file-input");
 
+      // Error codes are part of the verification receipt. Translate only the prose.
+      function sanitizeUiErrorMessage(msg) {
+        return String(msg).split(/(\bE_[A-Z0-9_]+\b)/).map((part, i) => i % 2 ? part : part
+          .replace(/nipopowPolicy(?: object)?/gi, "reserve policy object")
+          .replace(/Autolykos2?(?: PoW)?/gi, "PoW")
+          .replace(/NiPoPoW(?:Bundle)?/gi, "header-chain proof")
+          .replace(/Scorex AVL\+/gi, "authenticated state-root")
+          .replace(/AVL\+|\bAVL\b/gi, "state-root")
+          .replace(/Scorex/gi, "authenticated")
+          .replace(/Ergo_?Tree/gi, "covenant script")
+          .replace(/Ergo ?Box/gi, "vault record")
+          .replace(/Ergo(?: L1)?/gi, "L1")
+          .replace(/nanoerg/gi, "atomic units")
+          .replace(/\bERG\b/gi, "units")
+          .replace(/e?UTXO/gi, "output")
+          .replace(/Sigma/gi, "proof")
+          .replace(/(?:l1_)?vault_r8_hex|\bR8\b/gi, "anchor")
+          .replace(/\bR4\b/gi, "vault key")
+          .replace(/(?:l1_)?vault_nft_id/gi, "vault ID")
+          .replace(/\bNFT\b(?: ID)?/gi, "ID")
+        ).join("");
+      }
+
       function setGateState(idx, state, chipText) {
         const card = document.querySelector(`#gate-card-${idx}`);
         const chip = document.querySelector(`#gate-chip-${idx}`);
         card.dataset.gateState = state;
         chip.textContent = chipText;
+
+        const node = document.getElementById("pipe-node-" + idx);
+        if (node && node.dataset) node.dataset.gateState = state;
+        if (idx > 1) {
+          const link = document.getElementById("pipe-link-" + (idx - 1));
+          if (link && link.dataset) link.dataset.gateState = state;
+        }
       }
 
       function resetGates() {
@@ -2341,22 +2660,24 @@
         const runId = ++verificationRunId;
         resetGates();
         const rawProof = proofInput.value.trim() || window.location.hash;
+        synWarn.hidden = true;
+        verdictBanner.dataset.state = "idle";
+        verdictLatency.textContent = "Latency: — ms";
         if (!rawProof) {
-          synWarn.hidden = true;
-          verdictBanner.dataset.state = "idle";
-          verdictTitle.textContent = "IDLE · AWAITING #proof= FRAGMENT OR JSON BUNDLE";
-          verdictLatency.textContent = "Latency: — ms";
+          fragPill.textContent = "Fragment: 0 B";
+          verdictTitle.textContent = "IDLE · AWAITING PROOF";
+          verdictDetail.textContent = "Open a #proof=v1z. URL or load a JSON bundle in Zone A.";
           return;
         }
         fragPill.textContent = `Fragment: ${encoder.encode(rawProof).byteLength.toLocaleString()} B`;
-        verdictBanner.dataset.state = "idle";
         verdictTitle.textContent = "VERIFYING OFFLINE…";
+        verdictDetail.textContent = "Checking the proof against your local trust policy.";
 
         const t0 = performance.now();
         let startedVerification = false;
         try {
           const policyText = policyInput.value.trim();
-          if (!policyText) fail("E_POLICY_REQUIRED", "Paste your client-pinned trust policy JSON in the right panel");
+          if (!policyText) fail("E_POLICY_REQUIRED", "Paste your client-pinned trust policy JSON in Zone B.");
           const policyObj = parseJsonNoDupKeys(policyText, "E_POLICY_INVALID");
           if (!isPlainObject(policyObj)) fail("E_POLICY_INVALID", "Client-pinned trust policy must be a JSON object");
           const isSyntheticPolicy = policyObj?.nipopowPolicy?.allow_synthetic_bundle === true;
@@ -2392,7 +2713,7 @@
             `${g3.prefix_headers + g3.suffix_headers} hdrs · work=${g3.cumulative_work} · confs=${g3.confirmations}`;
           document.getElementById("g3-nft").textContent = g3.vault_box.vaultNftIdHex;
           document.getElementById("g3-r8").textContent =
-            `H#${g3.anchor_height} · R8=${g3.vault_box.vaultR8Hex.slice(0, 20)}…`;
+            `H#${g3.anchor_height} · Anchor=${g3.vault_box.vaultR8Hex.slice(0, 20)}…`;
 
           const g4s = res.gates.slot4CreditAndWarranty.slot4;
           const g4w = res.gates.slot4CreditAndWarranty.warranty;
@@ -2401,7 +2722,7 @@
           document.getElementById("g4-ring").textContent =
             `>= ${g4s.provenMinCleanCycles} clean cycles · 1-of-${g4s.cohortAnonymitySet} CDS94 ring`;
           document.getElementById("g4-warranty").textContent =
-            `${(g4w.payoutCapNanoerg / 1e9).toFixed(2)} ERG cap · ${g4w.activePredicate}`;
+            `${(g4w.payoutCapNanoerg / 1e9).toFixed(2)} units cap · ${g4w.activePredicate}`;
         } catch (err) {
           if (runId !== verificationRunId) return;
           const dt = Math.round((performance.now() - t0) * 100) / 100;
@@ -2425,7 +2746,7 @@
           verdictBanner.dataset.state = "failed";
           verdictTitle.textContent = `REJECTED FAIL-CLOSED · ${code}`;
           verdictLatency.textContent = `Latency: ${dt.toFixed(2)} ms`;
-          verdictDetail.textContent = err?.message || String(err);
+          verdictDetail.textContent = sanitizeUiErrorMessage(err?.message || String(err));
         }
       }
 
@@ -2466,7 +2787,7 @@
         synWarn.hidden = true;
         resetGates();
         verdictBanner.dataset.state = "idle";
-        verdictTitle.textContent = "IDLE · AWAITING #proof= FRAGMENT OR JSON BUNDLE";
+        verdictTitle.textContent = "IDLE · AWAITING PROOF";
         verdictLatency.textContent = "Latency: — ms";
         verdictDetail.textContent = "Cleared.";
       });

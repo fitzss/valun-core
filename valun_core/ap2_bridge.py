@@ -60,6 +60,7 @@ __all__ = [
     "AP2_ALLOWED_SD_ALGS",
     "PRED_AGENT_MANDATE_BREACH_CONTRACT",
     "PRED_AGENT_MANDATE_BREACH_MAX_RECEIPTS",
+    "PRED_AGENT_MANDATE_BREACH_MAX_SEQ",
     "PRED_AGENT_MANDATE_BREACH_MIN_RECEIPTS",
     "PRED_AGENT_MANDATE_BREACH_AMOUNT_LIMIT",
     "AP2Error",
@@ -97,12 +98,13 @@ AP2_SUPPORTED_VCTS: frozenset[str] = frozenset({AP2_VCT_CLOSED, AP2_VCT_OPEN})
 AP2_ALLOWED_TYPS: frozenset[str] = frozenset({"dc+sd-jwt", "vc+sd-jwt", "ap2+sd-jwt", "sd-jwt"})
 AP2_ALLOWED_SD_ALGS: frozenset[str] = frozenset({"sha-256"})
 AP2_SECURITY_CRITICAL_CLAIMS: frozenset[str] = frozenset(
-    {"merchant_allowlist", "agent_pk", "per_tx_max_amount", "nbf", "max_amount", "currency"}
+    {"merchant_allowlist", "agent_pk", "per_tx_max_amount", "max_seq", "nbf", "max_amount", "currency"}
 )
 
 PRED_AGENT_MANDATE_BREACH_CONTRACT = "pred_agent_mandate_breach.es"
 PRED_AGENT_MANDATE_BREACH_MIN_RECEIPTS = 2
 PRED_AGENT_MANDATE_BREACH_MAX_RECEIPTS = 4
+PRED_AGENT_MANDATE_BREACH_MAX_SEQ = PRED_AGENT_MANDATE_BREACH_MAX_RECEIPTS  # 4 (closes B5 5-receipt smurfing)
 PRED_AGENT_MANDATE_BREACH_AMOUNT_LIMIT = 9_900_000_000_000_000  # 9.9e15 (pred_agent_mandate_breach.es:14)
 
 _HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
@@ -362,6 +364,7 @@ class VerifiedAP2Mandate:
     disclosed_claims: dict[str, Any]
     disclosed_digests: tuple[str, ...]
     sd_jwt_sha256: bytes
+    max_seq: int | None = None
     key_binding_verified: bool = False
 
     @property
@@ -399,6 +402,7 @@ class VerifiedAP2Mandate:
             "merchant_allowlist": list(self.merchant_allowlist),
             "expires_at": self.expires_at,
             "per_tx_max_amount": self.per_tx_max_amount,
+            "max_seq": self.max_seq,
             "agent_pk": self.agent_pk.hex() if self.agent_pk is not None else None,
             "sd_jwt_sha256": self.sd_jwt_sha256.hex(),
         }
@@ -548,6 +552,8 @@ def issue_ap2_sd_jwt(
     issued_at: int | None = None,
     not_before: int | None = None,
     per_tx_max_amount: int | None = None,
+    max_seq: int | None = None,
+    breach_enforceable: bool = True,
     selectively_disclose: Sequence[str] = ("max_amount", "currency", "merchant_allowlist", "agent_pk"),
     withhold_claims: Sequence[str] = (),
     extra_claims: Mapping[str, Any] | None = None,
@@ -581,6 +587,25 @@ def issue_ap2_sd_jwt(
         _sk.decode_point(agent_pk)
     if per_tx_max_amount is not None:
         _require_pos_int(per_tx_max_amount, "per_tx_max_amount", allow_zero=False, upper=max_amount)
+    if type(breach_enforceable) is not bool:
+        raise AP2MandateError("breach_enforceable must be a bool")
+    if breach_enforceable:
+        eff_max_seq: int | None = PRED_AGENT_MANDATE_BREACH_MAX_SEQ if max_seq is None else max_seq
+        if type(eff_max_seq) is not int or eff_max_seq < 1:
+            raise AP2MandateError(
+                f"breach-enforceable mandate max_seq must be an integer in [1, {PRED_AGENT_MANDATE_BREACH_MAX_SEQ}]"
+            )
+        if eff_max_seq > PRED_AGENT_MANDATE_BREACH_MAX_SEQ:
+            raise AP2MandateError(
+                f"breach-enforceable mandate max_seq {eff_max_seq} exceeds "
+                f"{PRED_AGENT_MANDATE_BREACH_CONTRACT} limit {PRED_AGENT_MANDATE_BREACH_MAX_SEQ}"
+            )
+    else:
+        eff_max_seq = (
+            _require_pos_int(max_seq, "max_seq", allow_zero=False, upper=(1 << 62))
+            if max_seq is not None
+            else None
+        )
 
     all_claims: dict[str, Any] = {
         "vct": vct,
@@ -601,11 +626,13 @@ def issue_ap2_sd_jwt(
         all_claims["agent_pk"] = agent_pk.hex()
     if per_tx_max_amount is not None:
         all_claims["per_tx_max_amount"] = per_tx_max_amount
+    if eff_max_seq is not None:
+        all_claims["max_seq"] = eff_max_seq
     if cnf_p256_pub is not None:
         all_claims["cnf"] = {"jwk": p256_public_key_to_jwk(cnf_p256_pub)}
     if extra_claims:
         for k, v in extra_claims.items():
-            if k in all_claims or k in ("_sd", "_sd_alg", "..."):
+            if k in all_claims or k in ("_sd", "_sd_alg", "...", "max_seq"):
                 raise AP2MandateError(f"conflicting extra claim {k!r}")
             all_claims[k] = v
 
@@ -942,6 +969,12 @@ def verify_ap2_sd_jwt(
         if per_tx_raw is not None
         else None
     )
+    max_seq_raw = claims.get("max_seq")
+    max_seq_val = (
+        _require_pos_int(max_seq_raw, "max_seq", allow_zero=False, upper=(1 << 62))
+        if max_seq_raw is not None
+        else None
+    )
 
     agent_pk = _extract_agent_pk(claims)
     if mandate_id16_override is not None:
@@ -978,6 +1011,7 @@ def verify_ap2_sd_jwt(
         disclosed_claims=disclosed_claims,
         disclosed_digests=tuple(disc_digests_order),
         sd_jwt_sha256=hashlib.sha256(sd_jwt.encode("ascii")).digest(),
+        max_seq=max_seq_val,
         key_binding_verified=kb_verified,
     )
 
@@ -1051,6 +1085,17 @@ def bridge_ap2_to_warrant(
 
     spend_cap_lattice = mandate.max_amount * lattice_scale
     pred_hash = default_mandate_predicate_hash() if predicate_hash is None else predicate_hash
+    if pred_hash == default_mandate_predicate_hash():
+        if mandate.max_seq is None:
+            raise AP2MandateError(
+                f"breach-enforceable mandate requires max_seq in [1, {PRED_AGENT_MANDATE_BREACH_MAX_SEQ}] "
+                f"matching {PRED_AGENT_MANDATE_BREACH_CONTRACT}"
+            )
+        if mandate.max_seq < 1 or mandate.max_seq > PRED_AGENT_MANDATE_BREACH_MAX_SEQ:
+            raise AP2MandateError(
+                f"breach-enforceable mandate max_seq {mandate.max_seq} exceeds "
+                f"{PRED_AGENT_MANDATE_BREACH_CONTRACT} limit {PRED_AGENT_MANDATE_BREACH_MAX_SEQ}"
+            )
     subject57 = pack_mandate_subject57(resolved_agent_pk, mandate.mandate_id16, spend_cap_lattice)
     warrant_id = _sk.compute_warrant_id(vault_nft_id, claimant_pk, subject57)
 

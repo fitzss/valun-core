@@ -42,9 +42,9 @@ MAX_BTC_SATS: int = 21_000_000 * 100_000_000
 # --- Swarm B Proven Hardened Equilibrium Defaults (0.00% Contagion, <= 0 ERG EV) ---
 DEFAULT_MIN_BILL_FACE_RATIO: float = 0.75
 DEFAULT_MIN_BILL_FACE_NANOERG: int = 1_258_291_200_000  # ceil_unit(0.75 * V20_MAX_FACE_NANOERG)
-DEFAULT_OPTION_CLAUSE_BPS: int = 100  # 1.00% Scottish Option Clause senior coupon
-DEFAULT_ISSUANCE_FEE_BASE_BPS: int = 85  # Base issuance fee (85 + 18 funding = 103 > 100 bps)
-DEFAULT_ISSUANCE_FEE_CONVEX_BPS: int = 65  # Convex slope: f(u) = 85 + 65 * u^2 bps
+DEFAULT_OPTION_CLAUSE_BPS: int = 200  # 2.00% Scottish Option Clause senior coupon (frozen v20_prorata_liquidation_pool.es: l / 50L)
+DEFAULT_ISSUANCE_FEE_BASE_BPS: int = 185  # Base issuance fee (185 + 18 funding = 203 > 200 bps; -3 bps Raider EV)
+DEFAULT_ISSUANCE_FEE_CONVEX_BPS: int = 65  # Convex slope: f(u) = 185 + 65 * u^2 bps
 DEFAULT_OPTION_FUNDING_COST_BPS: int = 18  # 7,200-block delta-hedge funding cost (10 * 1.8 bps)
 DEFAULT_RESERVE_RATIO: float = 0.45  # 45.0% post-issuance liquid reserve floor
 DEFAULT_GROSS_QUOTA_RATIO: float = 0.15  # 15.0% 720-block gross issuance cap vs reserves
@@ -338,8 +338,8 @@ def convex_issuance_fee_bps(
 ) -> float:
     """Convex underwriting fee curve: base_bps + convex_bps * u^2 for u in [0, 1].
 
-    Under Swarm B defaults (85 + 65 * u^2), combining this fee with 18 bps
-    7,200-block funding cost gives 103..168 bps > 100 bps Scottish Option Clause
+    Under Swarm B defaults (185 + 65 * u^2), combining this fee with 18 bps
+    7,200-block funding cost gives 203..268 bps > 200 bps Scottish Option Clause
     across the entire utilization domain [0, 1].
     """
     pol = _require_policy(policy)
