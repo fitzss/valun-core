@@ -139,8 +139,8 @@ All checks below were recorded against `v1.2.1` RC Commit B `65301f21f631493df76
 
 ## Documentation & Links
 
-- **Founding Charter:** [WHY_VALUN.md](https://github.com/fitzss/valun-core/blob/main/WHY_VALUN.md) *(staged to be committed at repo root alongside this README before release)*
-- **Security Policy & Disclosure:** [SECURITY.md](https://github.com/fitzss/valun-core/blob/main/SECURITY.md) *(staged to be committed at repo root alongside this README before release)*
+- **Founding Charter:** [WHY_VALUN.md](https://github.com/fitzss/valun-core/blob/main/WHY_VALUN.md)
+- **Security Policy & Disclosure:** [SECURITY.md](https://github.com/fitzss/valun-core/blob/main/SECURITY.md)
 - **Protocol Specifications:** [Runtime Spec](https://github.com/fitzss/valun-core/blob/main/docs/VALUN_RUNTIME_SPEC.md) | [`x402` Netted Spec](https://github.com/fitzss/valun-core/blob/main/docs/X402_VALUN_NETTED_SPEC.md) | [WorkNote Spec](https://github.com/fitzss/valun-core/blob/main/docs/WORK_BACKED_NOTES_SPEC.md) | [ERC-8004 Plugin Spec](https://github.com/fitzss/valun-core/blob/main/docs/ERC8004_VALUN_PLUGIN_SPEC.md) | [ADR-001](https://github.com/fitzss/valun-core/blob/main/docs/ADR-001-CANONICAL-BASELINE.md)
 - **Project:** [valun.tech](https://valun.tech/) | [GitHub](https://github.com/fitzss/valun-core) | [PyPI](https://pypi.org/project/valun-core/) | [MIT License](https://github.com/fitzss/valun-core/blob/main/LICENSE)
 
