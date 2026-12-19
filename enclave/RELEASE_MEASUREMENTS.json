@@ -1,7 +1,7 @@
 {
   "release": {
     "profile": "OFFLINE_FIXTURE_ONLY/v1",
-    "commit": "31a443d15085c85e1dfbb31e6221c64d9d9331a5",
+    "commit": "e760c2c7d77dfbe721da9a8405446a24868d829b",
     "git_sources": {
       "LICENSE": {
         "git_blob": "ecc09d6e293b0d16c5542d65dfc3952fce75b1d0",
@@ -136,8 +136,8 @@
         "sha256": "7d30e5bce5e86bbb5edd7a032c422537a3d8c7feba7ef14e4a5bedfa8749332c"
       },
       "valun_core/cockpit_bridge.py": {
-        "git_blob": "7cfbeed600cb5712b3443fae1fed67d89d87d3ea",
-        "sha256": "6bab9e0f9b0ec0e9e2c28eed8b0eba50a7790ad1c42b030e3c89a39022425483"
+        "git_blob": "f242a3885a57c240c43ed30f021af07f45c82fc7",
+        "sha256": "dfa2610a4ae0bdc0de1218784a20914db972558cfff963885dbed7bb5204f1cb"
       },
       "valun_core/delegation.py": {
         "git_blob": "800aa6c4549d26078842cf4a25af8a2464b101ec",
@@ -496,8 +496,8 @@
         "sha256": "5358d2baab77a8f1988a46afddffbde98bd2cf93a2e1d59ea8da4fa70176bcb4"
       },
       "valun_core/runtime_proxy.py": {
-        "git_blob": "5adcd2e3132a49d3f37fdea96905d11926040e70",
-        "sha256": "7040ba3c23c6a0092eb2c3591739ef3d3fb6899df68826288ad722fdcfcd0417"
+        "git_blob": "3ee5ed5ebc2e247f74ab9001d02fd807d954db8e",
+        "sha256": "5870063ee44f197ebfcc88df5fd66c5cd04b1126c07289a48b97ce62f4786dc8"
       },
       "valun_core/schnorr.py": {
         "git_blob": "9c4b8482f05ab764e26736c4f4d2c2fd66d50e5e",
@@ -520,8 +520,8 @@
         "sha256": "e677bac5a11b89dcd8e42ce2f0edb0e514e93abe3bca43354e13244f9d6dd0d5"
       },
       "valun_core/three_vendor_dkg.py": {
-        "git_blob": "11a76db39851b3a090b7e4f9e2243e2c87a26fa0",
-        "sha256": "bf24ed03973e5c9b3c56c188fd17f68e0008986c41de9a4bf366e4c0af7b151c"
+        "git_blob": "63f8e5ff3b049cdebb4c9e8cd77b29bc0e3c5769",
+        "sha256": "4bf204efd3eed72cfcbf2dee191119359810b89ecd3135368e517a7989955ff9"
       },
       "valun_core/treasury.py": {
         "git_blob": "b19f8daf9806dd795bb57fbbd4ac464b9566d9c6",
@@ -544,8 +544,8 @@
         "sha256": "bd43344486510905b241de42d90ec97e10e2081c103bd483f349f6d88811d15c"
       },
       "valun_core/x402_netted.py": {
-        "git_blob": "49ec67bd264c7f741efbdd6b87ee96ee68b88e19",
-        "sha256": "b7ffab9982243cd0a942e6c403bedab27954ebbf11e99b8779c4261fb856f42f"
+        "git_blob": "dace7e6516ac50f80e130d095d2d0e4a384babdb",
+        "sha256": "92d33dd1597c9ea9cf30aae157d63677adc97b70ec2e8c3e297b2452eba52b1f"
       },
       "valun_core/zk_credit_bureau.py": {
         "git_blob": "908df6a854dc44427acc4c7fed68b15bfb2262ed",
@@ -572,25 +572,25 @@
         "sha256": "27b9f184c071e1a464d2a406cf0cb1cb258fa5ccdc635140579601615c70ae99"
       }
     },
-    "source_sha256": "8d30dcb98fe78206346626170695768981c90212a4886c76784edc7c1aeddbec",
+    "source_sha256": "8aca4d36fe997904b4c7040d6af6c31107db423826b4e26a5ebd42be12d9e6be",
     "measurements": {
-      "tdx_oci_sha256": "sha256:6cac02f7802f9a0d5736aaa3141b00adb34c5f36ebd2f2241d8e643042391afe",
-      "sev_snp_oci_sha256": "sha256:3f8d3ee1e2e85118792839feacda767e23042041bccdd32cc05a86efb3dacab4",
-      "tdx_mrtd": "90cc6e3e6eb5f6ffeb46ef714b6d9e8eb08da4cd91ef659f4c08881823bc6fb973ead2d58d9c974f10917cc7ac8fe481",
-      "snp_measurement": "3a5cdfd91b63441733ca2d01566f1d265d50f244f10fb51b720409441bc20640bbff970d4b19368845d1e8d319383cda",
-      "nitro_eif_pcr0_sha384": "ee361ee2146d2e6cbbb25c75723c8c40f93851ff76bcaa9485aa4de803dbaa335065c82ac9dc79a6441a6748564d2455",
-      "pcr1": "4fac04591e556dce4c1203c7c63c36b078557bedb6c5535c4183a134dcb6de0dd22adea4aee67e5bf5775d61b501df48",
-      "pcr2": "e5009b8a708b035f13c1e592ebab6d227cbea6fed593217d83927ec0a42aab32991318284d8619077927de73057c3cb8",
-      "pcr8": "b4026fa15e6dc51093b378a0af0863f81eccebadb281cebcf6fcba4f549ee6828561d9db7fed6a31ad39141f49caa793",
-      "rtmr0": "3f087f8a430dd535dba1feb498f2f8addb3f5d488d854900d3cb688ba67ec449f227519526b78b9e19111416b9a9b262",
-      "rtmr1": "f02cac7bb80ed178cbc9f3f903af82cfe1e60f5583b468bcf42a25e23e4b3b3dab46e58ada68ef3a750712f4da1462fd",
-      "rtmr2": "7c44675d0f523ebecec6c2294694eadb04e232d058e9ba3efab765c6f3f62402d38657c384e428538c4ba89a5fe23527",
-      "rtmr3": "7f83d026b43b215dc9b015142d886b6cb28913ad6d3dd12570ccaa46d6e2df8f47062a7e03e413d3ee75091b860e94b6"
+      "tdx_oci_sha256": "sha256:b2347e9f779e89a2423e27a76c9c05bd3ad25be1108878ef9b2dc57dfcf10bf6",
+      "sev_snp_oci_sha256": "sha256:88a070709732986b5682b3598d2d283cb437f845e4aa1879bbdab4e9eb38e361",
+      "tdx_mrtd": "53b839d8c66f420e1f22c32e283e1bc1753e6896907ba0bb4dc50773a50fd29148c162f8e6ed4d91dc96460dfb17bbde",
+      "snp_measurement": "161d60ef2d1466838caa63bfbed10928ebdcaa62c1a7ccdd22f80da8f5f05d447a3651ac5ea566c108b327d9a546cc9e",
+      "nitro_eif_pcr0_sha384": "ec2ef1f8632e3959503e2d008ac83efe107502ba6a256bbe9c7ae7e235128cce462826e6c4e71ac89421899dac620c71",
+      "pcr1": "e25bbc1f5714e6c12f7789de9465f433f302b36a3d87ee2c12f7320700e4a230aaf4019a181c0c2f85f62b47002cc41a",
+      "pcr2": "069282d9e7f53259e8e97fcb78947a96b5d52f868c18e32635733fab988bf66c351d5bfd4f77b5c04ee27ae3d6e4335e",
+      "pcr8": "ce088fcddebae78aeb2f99c69e6052ada182ca6f921363af383c1df7953a8ba7d497db524d8d0609a714458df982f013",
+      "rtmr0": "d34fdb2e22402bc5eea48e2319c359a7df5fedb264b8dfc8fe1686df7dd965251a468a76e15f247dbdfea031e3aaa4f0",
+      "rtmr1": "6b5fde9982612cfe62286b97cbb2f390256b8b1fd2b93ff76eb9e19fd43ae82bd930d574e75e8d9039546154efab7b64",
+      "rtmr2": "b67e5ba1af3cfec944621b58694c5c4badced3d3ef6f92915f0f2fb0f1e75dbf5f52cfeb70ea0634185194885c764a86",
+      "rtmr3": "a414fd50a93e90c328103ffb7356314e663b55fb925202f5a5163b8170067a6983786bdb50dea6d58a8aa006fa64cea9"
     },
     "minimum_swversion": 261200,
     "network": "841e5eccd6540b0be57cb80af247919da01b1275a6c938dbeb598850f274fbc6",
     "vault": "998a96ed908d71544b05ecaf2a26b31cd3341441f300ac69b3b2a242dae5c72e",
     "epoch": 1
   },
-  "ed25519_signature": "c0067f6301b91f3a4d610736a204b76f9bcbebe9619bde89154aabcced71bd557b5e0e90fcfa7be55c463172dc49f3896ed1aa2206ecaf247759527688dbf703"
+  "ed25519_signature": "0af5a12e056e4bf1da3e3014f027d4fd3490589b4871bab05e5de472005103b45b3192fc518830935793de9fbe86b7b678f7f04778b11d9fc2f423167ca53301"
 }
