@@ -377,7 +377,7 @@ test("S1. Static Security Audit: zero external URLs/CDNs, strict loopback CSP, z
 
   // 1. Exact strict loopback-only CSP
   const expectedCsp =
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http://127.0.0.1:* http://localhost:* http://[::1]:*;";
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' http://127.0.0.1:* http://localhost:*;";
   assert.ok(html.includes(expectedCsp), "Exact loopback-only Content-Security-Policy meta tag missing");
 
   // 2. Zero external script/link/font/CDN references and zero non-loopback URLs

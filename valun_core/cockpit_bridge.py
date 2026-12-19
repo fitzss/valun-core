@@ -58,7 +58,7 @@ COCKPIT_CSP = (
     "default-src 'none'; "
     "script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; "
-    "connect-src http://127.0.0.1:* http://localhost:* http://[::1]:*;"
+    "connect-src 'self' http://127.0.0.1:* http://localhost:*;"
 )
 VIEWER_CSP = (
     "default-src 'none'; "
