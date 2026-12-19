@@ -47,6 +47,8 @@ from .runtime_proxy import (
     _is_client_disconnect_error,
     _is_loopback_host,
     _lingering_close_socket,
+    _parse_strict_http_request,
+    _prepare_strict_header_rejection,
     _validate_host_header,
     _validate_origin_header,
 )
@@ -580,13 +582,19 @@ def _make_bridge_handler(server_ref: CockpitBridgeServer) -> type[BaseHTTPReques
         def parse_request(self) -> bool:
             self._body_consumed = False
             self._has_body_framing = False
-            ok = super().parse_request()
-            if ok and self.headers is not None:
+            ok, bad_reason = _parse_strict_http_request(self, super().parse_request)
+            if not ok:
+                if bad_reason is not None:
+                    self._has_body_framing = True
+                    _prepare_strict_header_rejection(self)
+                    self._reject_bad_header(bad_reason)
+                return False
+            if self.headers is not None and hasattr(self.headers, "get_all"):
                 te_present = bool(self.headers.get_all("Transfer-Encoding"))
                 cl_vals = self.headers.get_all("Content-Length") or []
                 cl_nonzero = len(cl_vals) > 1 or any(v.strip() != "0" for v in cl_vals)
                 self._has_body_framing = te_present or cl_nonzero
-            return ok
+            return True
 
         def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
             self.close_connection = True

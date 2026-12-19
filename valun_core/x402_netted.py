@@ -2198,6 +2198,8 @@ class X402NettedServer:
 
     def make_http_handler(self) -> type[BaseHTTPRequestHandler]:
         """Return a `BaseHTTPRequestHandler` subclass ready for `ThreadingHTTPServer`."""
+        from .runtime_proxy import _parse_strict_http_request, _prepare_strict_header_rejection
+
         parent = self
 
         class _Handler(BaseHTTPRequestHandler):
@@ -2205,6 +2207,23 @@ class X402NettedServer:
 
             def log_message(self, fmt: str, *args: Any) -> None:
                 return
+
+            def parse_request(self) -> bool:
+                ok, bad_reason = _parse_strict_http_request(self, super().parse_request)
+                if not ok:
+                    if bad_reason is not None:
+                        _prepare_strict_header_rejection(self)
+                        self._send_reply(
+                            *parent._error_http_reply(
+                                "invalid_request",
+                                bad_reason,
+                                400,
+                                extra_fields={"ok": False, "error_code": "E_INVALID_REQUEST"},
+                            ),
+                            linger=True,
+                        )
+                    return False
+                return True
 
             def _send_reply(
                 self, status: int, resp_hdrs: Mapping[str, str], resp_body: bytes, *, linger: bool = False

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import errno
 import http.client
+import io
 import json
 import os
 import shutil
@@ -568,3 +569,193 @@ def test_m1_multi_interrupt_wal_checkpoint_recovery_preserves_rollback_guard(tmp
         shutil.copyfile(stale, pp_path)
         with pytest.raises(P.PassportRollbackError):
             RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path)
+
+
+# ---------------------------------------------------------------------------
+# KC-04 P0: RFC 9112 Double-Bare-CR (\r\r) Header-Truncation Seal (All 3 Servers)
+# ---------------------------------------------------------------------------
+
+
+def _assert_kc04_400(raw: bytes, *, expect_denial_pubkey: str | None = None, expect_payment_resp: bool = False) -> None:
+    assert _count_http_responses(raw) == 1, raw[:256]
+    assert raw.startswith(b"HTTP/1.1 400"), raw[:256]
+    head, sep, body = raw.partition(b"\r\n\r\n")
+    assert sep == b"\r\n\r\n", raw[:256]
+    assert b"connection: close" in head.lower(), head
+    if expect_payment_resp:
+        assert b"payment-response:" in head.lower(), head
+    parsed = json.loads(body.decode("utf-8"))
+    assert parsed.get("ok") is False, parsed
+    assert parsed.get("error_code") == "E_INVALID_REQUEST", parsed
+    if expect_denial_pubkey is not None:
+        drec = parsed.get("denial_receipt")
+        assert isinstance(drec, dict), parsed
+        assert RP.verify_signed_receipt(RP.DENIAL_RECEIPT_TAG, drec, expect_denial_pubkey)
+
+
+def test_kc04_strict_raw_http_headers_sealed_across_all_three_servers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 1. Pure-stdlib raw header reader invariants (bounded 64 KiB, strict CRLF, no bare CR/LF/NUL/CTL/obs-fold/sp-before-colon).
+    exact_repro = (
+        b"Host: 127.0.0.1:9000\r\nContent-Length: 2\r\n"
+        b"X-Pad: 1\r\rIgnored: x\r\n"
+        b"Origin: https://evil.attacker.local\r\nTransfer-Encoding: chunked\r\n\r\n"
+    )
+    for bad_block in (
+        exact_repro,
+        b"Host: 127.0.0.1\rTransfer-Encoding: chunked\r\n\r\n",
+        b"Host: 127.0.0.1\nContent-Length: 0\r\n\r\n",
+        b"Host: 127.0.0.1\r\n\n",
+        b"Host: 127.0.0.1\r\nX-Nul: a\x00b\r\n\r\n",
+        b"Host: 127.0.0.1\r\nX-Ctl: a\x0bb\r\n\r\n",
+        b"Host: 127.0.0.1\r\n obs-fold-space\r\n\r\n",
+        b"Host: 127.0.0.1\r\n\tobs-fold-tab\r\n\r\n",
+        b"Host: 127.0.0.1\r\nX-Bad : space-before-colon\r\n\r\n",
+        b"Host: 127.0.0.1\r\nX-Bad\t: tab-before-colon\r\n\r\n",
+        b"Host: 127.0.0.1\r\nNoColonHere\r\n\r\n",
+        b"Host: 127.0.0.1\r\n: empty-name\r\n\r\n",
+        b"Host: 127.0.0.1\r\n",  # unexpected EOF without terminating CRLF
+    ):
+        with pytest.raises(RP._StrictHttpHeaderError):
+            RP.read_strict_http_headers(io.BytesIO(bad_block))
+
+    # Exact 64 KiB (65,536 B) raw header block succeeds; 65,537 B fails closed before reading past limit.
+    prefix = b"Host: 127.0.0.1\r\nX-Pad: "
+    suffix = b"\r\n\r\n"
+    pad_exact = RP.MAX_HTTP_HEADER_BYTES - len(prefix) - len(suffix)
+    exact_64k = prefix + (b"a" * pad_exact) + suffix
+    assert len(exact_64k) == RP.MAX_HTTP_HEADER_BYTES
+    assert RP.read_strict_http_headers(io.BytesIO(exact_64k + b"BODY")) == exact_64k
+    with pytest.raises(RP._StrictHttpHeaderError):
+        RP.read_strict_http_headers(io.BytesIO(prefix + (b"a" * (pad_exact + 1)) + suffix))
+
+    # Trailing parser payload / defects defense-in-depth (including before Expect: 100-continue).
+    class _FakeHandler:
+        raw_requestline = b"POST /mcp HTTP/1.1\r\n"
+        rfile = io.BytesIO(b"Host: 127.0.0.1\r\n\r\n")
+        close_connection = False
+        headers: Any = None
+        expect_called = False
+
+        def handle_expect_100(self) -> bool:
+            self.expect_called = True
+            return True
+
+    for payload_val, defects_val in (("Transfer-Encoding: chunked\r\n", []), ("", ["synthetic-defect"])):
+        fh = _FakeHandler()
+        msg = http.client.HTTPMessage()
+        msg.set_payload(payload_val)
+        msg.defects = list(defects_val)
+
+        def _fake_super(h: Any = fh, m: Any = msg) -> bool:
+            h.headers = m
+            return h.handle_expect_100()
+
+        ok, reason = RP._parse_strict_http_request(fh, _fake_super)  # type: ignore[arg-type]
+        assert not ok and reason is not None
+        assert fh.close_connection is True
+        assert fh.expect_called is False
+
+    # 2. Live TCP reproducer across all 3 HTTP servers.
+    def _send_repro(port: int, path: str, body: bytes, method: str = "POST") -> bytes:
+        pkt = (
+            f"{method} {path} HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{port}\r\n"
+            f"Content-Length: {len(body)}\r\n"
+            "Connection: close\r\n"
+            "X-Pad: 1\r\rIgnored: x\r\n"
+            "Origin: https://evil.attacker.local\r\n"
+            "Transfer-Encoding: chunked\r\n\r\n"
+        ).encode("latin-1") + body
+        return _raw_http_exchange(port, pkt)
+
+    # Server A: ValunProxyHttpServer (valun_core/runtime_proxy.py)
+    owner_kp = KeyPair.from_seed(b"kc04-owner")
+    root_kp = KeyPair.from_seed(b"kc04-root")
+    seal_kp = generate_hybrid_keypair(seed96=b"kc04-seal" * 10 + b"123456")
+    pp = P.create_passport(
+        owner_kp,
+        root_agent_key=root_kp,
+        root_cap=1_000,
+        per_tx_cap=500,
+        allowed_domains=["api.trusted.merchant"],
+        unit="USD_CENTS",
+    )
+    pp_path = tmp_path / "kc04.valun"
+    db_path = tmp_path / "kc04.sqlite3"
+    P.export_passport_file(pp, pp_path, seal_kp)
+    pay_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "valun_pay",
+                "arguments": {"domain": "api.trusted.merchant", "amount": "200", "request_id": "kc04-r1"},
+            },
+        }
+    ).encode("utf-8")
+
+    with RP.PassportRuntime.open_sealed(pp_path, seal_kp, db_path) as rt:
+        srv = RP.ValunProxyHttpServer(rt, host="127.0.0.1", port=0)
+        srv.start_background()
+        try:
+            _assert_kc04_400(_send_repro(srv.port, "/mcp", pay_body), expect_denial_pubkey=root_kp.pubkey.hex())
+            assert rt.health()["total_spent"] == 0
+            # Bare-LF header line and space-before-colon also rejected with 400 E_INVALID_REQUEST + Connection: close.
+            for bad_hdr in (
+                f"Host: 127.0.0.1:{srv.port}\nContent-Length: 0\r\n",
+                f"Host: 127.0.0.1:{srv.port}\r\nX-Injected : 1\r\n",
+                f"Host: 127.0.0.1:{srv.port}\r\n obs-fold\r\n",
+                f"Host: 127.0.0.1:{srv.port}\r\nX-Nul: a\x00b\r\n",
+            ):
+                _assert_kc04_400(
+                    _raw_http_exchange(srv.port, f"GET /health HTTP/1.1\r\n{bad_hdr}\r\n".encode("latin-1")),
+                    expect_denial_pubkey=root_kp.pubkey.hex(),
+                )
+            # Oversized (>64 KiB) raw header block rejected with 400 E_INVALID_REQUEST + Connection: close.
+            big_hdr = (
+                f"GET /health HTTP/1.1\r\nHost: 127.0.0.1:{srv.port}\r\nX-Big: ".encode("ascii")
+                + (b"x" * 66_000)
+                + b"\r\n\r\n"
+            )
+            _assert_kc04_400(_raw_http_exchange(srv.port, big_hdr), expect_denial_pubkey=root_kp.pubkey.hex())
+            # Clean request still succeeds on a fresh connection.
+            ok_raw = _raw_http_exchange(
+                srv.port, f"GET /health HTTP/1.1\r\nHost: 127.0.0.1:{srv.port}\r\nConnection: close\r\n\r\n".encode()
+            )
+            assert ok_raw.startswith(b"HTTP/1.1 200")
+        finally:
+            srv.stop()
+
+    # Server B: CockpitBridgeServer (valun_core/cockpit_bridge.py)
+    bridge = CB.CockpitBridgeServer(host="127.0.0.1", port=0)
+    bridge.start_background()
+    try:
+        _assert_kc04_400(_send_repro(bridge.port, "/cockpit/snapshot", b"{}", method="GET"))
+        ok_br = _raw_http_exchange(
+            bridge.port,
+            f"GET /cockpit/snapshot HTTP/1.1\r\nHost: 127.0.0.1:{bridge.port}\r\nConnection: close\r\n\r\n".encode(),
+        )
+        assert ok_br.startswith(b"HTTP/1.1 200")
+    finally:
+        bridge.stop()
+
+    # Server C: X402NettedServer.make_http_handler (valun_core/x402_netted.py)
+    quorum_kp = KeyPair.from_seed(b"kc04-x402-quorum")
+    x402_srv = X402.X402NettedServer(
+        pay_to="valun:merchant-kc04",
+        vault_id=b"\x11" * 32,
+        quorum_pk=quorum_kp.pubkey,
+    )
+    with x402_srv.serve_http("127.0.0.1", 0) as (httpd, _base_url):
+        xport = httpd.server_address[1]
+        _assert_kc04_400(_send_repro(xport, "/verify", b"{}"), expect_payment_resp=True)
+        # Valid follow-up request succeeds (returns structured JSON error/404, not 500 or hung socket).
+        ok_x = _raw_http_exchange(
+            xport, f"GET /unknown HTTP/1.1\r\nHost: 127.0.0.1:{xport}\r\nConnection: close\r\n\r\n".encode()
+        )
+        assert _count_http_responses(ok_x) == 1 and ok_x.startswith(b"HTTP/1.1 404")
+
+    assert "Traceback (most recent call last)" not in capsys.readouterr().err

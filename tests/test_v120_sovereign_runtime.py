@@ -294,6 +294,22 @@ def test_zero_third_party_imports_and_hedged_nonces_and_isolation(monkeypatch: p
         assert bad not in tools_blob, f"forbidden concept {bad!r} leaked in MCP tool schema"
     assert not re.search(r"\berg\b", tools_blob)
 
+    # Glama 5/5 TDQS metadata coverage: 5/5 MCP annotations + 55/55 property descriptions.
+    expected_ann_keys = {"title", "readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}
+    total_props = 0
+    for tool_def in RP.TOOL_DEFINITIONS:
+        assert isinstance(tool_def.get("description"), str) and len(tool_def["description"]) >= 200
+        ann = tool_def.get("annotations")
+        assert isinstance(ann, dict) and set(ann.keys()) == expected_ann_keys, tool_def["name"]
+        assert isinstance(ann["title"], str) and ann["title"]
+        for hk in ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"):
+            assert isinstance(ann[hk], bool), (tool_def["name"], hk)
+        props = tool_def["inputSchema"]["properties"]
+        total_props += len(props)
+        for pname, pspec in props.items():
+            assert isinstance(pspec.get("description"), str) and pspec["description"].strip(), (tool_def["name"], pname)
+    assert total_props == 55
+
     # Hedged Schnorr nonces remain distinct across frozen OS RNG for every runtime signing surface.
     owner_kp = KeyPair.from_seed(b"hedge-owner")
     root_kp = KeyPair.from_seed(b"hedge-root")

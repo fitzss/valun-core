@@ -30,6 +30,7 @@ import copy
 import errno
 import hashlib
 import hmac
+import io
 import ipaddress
 import os
 import re
@@ -184,116 +185,433 @@ _PERSISTED_HASH_BY_PATH: dict[str, tuple[str, str]] = {}
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "valun_pay",
-        "description": "Authorize and record a capped payment to an allowlisted domain, optionally using a delegated sub-warrant.",
+        "description": (
+            "Authorize and commit a capped HTTP or x402 V2 (valun-netted) payment to an allowlisted domain. "
+            "Use for immediate API payments or HTTP 402 challenges; use valun_issue_note for deferred bearer "
+            "credit notes, valun_delegate_budget to fund worker sub-agents, and valun_settle_btc for Bitcoin "
+            "or Lightning settlement authorizations. Mutating and idempotent per request_id (mismatched replay "
+            "returns E_IDEMPOTENCY_CONFLICT). Debits durable SQLite WAL state; in x402 mode (execute_http=true "
+            "default), once a signed payment header hits the wire, spend stays irrevocably committed even on "
+            "HTTP 5xx or timeout. Returns valun-payment-receipt/1 (plus optional x402/warranty headers) on "
+            "success, or signed valun-denial-receipt/1 on failure (e.g., E_ZERO_CAP, E_PER_TX_CAP, "
+            "E_DAILY_CAP, E_DOMAIN_DENIED, E_UNIT_MISMATCH, E_X402_ERROR, E_KILL_SWITCH)."
+        ),
+        "annotations": {
+            "title": "Authorize Capped Payment",
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
             "required": ["domain", "amount", "request_id"],
             "properties": {
-                "domain": {"type": "string", "minLength": 1, "maxLength": 253},
-                "amount": {"type": "string", "pattern": "^[1-9][0-9]*$"},
-                "request_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "scheme": {"type": "string", "minLength": 1, "maxLength": 16},
-                "url": {"type": "string", "minLength": 1, "maxLength": 2048},
-                "unit": {"type": "string", "enum": ["USD_CENTS", "SATS", "ATOMIC"]},
-                "warrant_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-                "memo": {"type": "string", "maxLength": 256},
-                "payment_required": {"type": ["string", "object"]},
-                "method": {"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
-                "ap2_mandate": {"type": "string", "maxLength": 65536},
-                "credit_proof_b64": {"type": "string", "maxLength": 512},
-                "seq": {"type": "integer", "minimum": 0},
-                "pay_to": {"type": "string", "minLength": 1, "maxLength": 256},
-                "execute_http": {"type": "boolean"},
+                "domain": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 253,
+                    "description": "ASCII FQDN or loopback host matching the policy allowlist (e.g., 'api.example.com').",
+                },
+                "amount": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]*$",
+                    "description": "Positive atomic integer string in passport units; floats and leading zeros are rejected (e.g., '250').",
+                },
+                "request_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Caller-chosen idempotency key (chars A-Za-z0-9_.:/-). Reuse on safe retries with identical args.",
+                },
+                "scheme": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16,
+                    "description": "Payment/URL scheme allowed by policy. Defaults to 'https'; use 'valun-netted' for x402 V2.",
+                },
+                "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "description": "Target HTTP/HTTPS URL. Its host (and scheme unless valun-netted) must match domain/scheme.",
+                },
+                "unit": {
+                    "type": "string",
+                    "enum": ["USD_CENTS", "SATS", "ATOMIC"],
+                    "description": "Optional explicit unit assertion; must match the active passport unit or E_UNIT_MISMATCH is returned.",
+                },
+                "warrant_id": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "Optional 64-hex delegated sub-warrant ID to debit instead of the root passport balance.",
+                },
+                "memo": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "description": "Optional short audit label embedded in the signed payment receipt.",
+                },
+                "payment_required": {
+                    "type": ["string", "object"],
+                    "description": "Optional x402 V2 PAYMENT-REQUIRED challenge as a base64 header string or decoded JSON object.",
+                },
+                "method": {
+                    "type": "string",
+                    "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"],
+                    "description": "HTTP method bound to the x402 request when execute_http is true. Defaults to 'POST'.",
+                },
+                "ap2_mandate": {
+                    "type": "string",
+                    "maxLength": 65536,
+                    "description": "Optional ES256 AP2 SD-JWT mandate authorizing merchant and cap constraints for x402 V2.",
+                },
+                "credit_proof_b64": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "description": "Optional URL-safe base64 blind credit-tier presentation attached to an x402 V2 payment.",
+                },
+                "seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Optional monotonic x402 mandate sequence number (regressions fail with E_X402_SEQ_REPLAY).",
+                },
+                "pay_to": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "Optional locally pinned merchant recipient string; x402 quotes with a different payTo are rejected.",
+                },
+                "execute_http": {
+                    "type": "boolean",
+                    "description": "When true (default) in x402 mode, proxy sends the signed HTTP retry. Set false to return headers without sending.",
+                },
             },
         },
     },
     {
         "name": "valun_issue_note",
-        "description": "Issue a signed bearer credit note with a blinded amount commitment under the active spend cap.",
+        "description": (
+            "Issue a signed bearer credit note with a blinded amount commitment against the root passport cap. "
+            "Use for deferred-maturity obligations to a known counterparty public key; use valun_pay for "
+            "immediate HTTP/x402 payments and valun_delegate_budget to allocate spend budget to a worker agent. "
+            "Mutating, local-only (no outbound HTTP), idempotent per request_id, and always debits the root cap "
+            "(sub-warrants are not supported). Returns note (valun-note-receipt/1) and remaining balance string, "
+            "or signed valun-denial-receipt/1 (e.g., E_ZERO_CAP, E_CAP_EXCEEDED, E_DOMAIN_DENIED, E_KILL_SWITCH)."
+        ),
+        "annotations": {
+            "title": "Issue Signed Credit Note",
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
             "required": ["recipient", "domain", "amount", "maturity_sec", "request_id"],
             "properties": {
-                "recipient": {"type": "string", "pattern": "^[0-9a-f]{66}$"},
-                "domain": {"type": "string", "minLength": 1, "maxLength": 253},
-                "amount": {"type": "string", "pattern": "^[1-9][0-9]*$"},
-                "maturity_sec": {"type": "integer", "minimum": 60, "maximum": 31536000},
-                "request_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "scheme": {"type": "string", "minLength": 1, "maxLength": 16},
-                "memo": {"type": "string", "maxLength": 256},
+                "recipient": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{66}$",
+                    "description": "66-hex compressed secp256k1 public key of the note recipient.",
+                },
+                "domain": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 253,
+                    "description": "Allowlisted ASCII domain associated with the counterparty (e.g., 'clearing.example.com').",
+                },
+                "amount": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]*$",
+                    "description": "Positive atomic integer string in passport units; floats are forbidden.",
+                },
+                "maturity_sec": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 31536000,
+                    "description": "Seconds until note maturity (60 s minimum, 31536000 s / 365 days maximum).",
+                },
+                "request_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Caller-chosen idempotency key (chars A-Za-z0-9_.:/-). Reuse with identical args on retry.",
+                },
+                "scheme": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16,
+                    "description": "Optional policy-checked scheme label. Defaults to 'https'.",
+                },
+                "memo": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "description": "Optional short audit label stored inside the signed note receipt.",
+                },
             },
         },
     },
     {
         "name": "valun_delegate_budget",
-        "description": "Mint a narrowed recursive sub-warrant for a sub-agent, refresh a worker heartbeat lease, revoke a sub-warrant, or reclaim expired or stale budget.",
+        "description": (
+            "Manage attenuated recursive sub-warrants (mint, heartbeat, revoke, reclaim, reclaim_stale) up to "
+            "depth 3. Use to isolate worker-agent spend caps instead of sharing the root passport; use valun_pay "
+            "to actually spend a minted warrant_id. Mutating, local-only, idempotent per request_id. Never raises "
+            "the root cap (operator /admin/policy only). Required args by op (default 'mint'): 'mint' needs "
+            "delegate_pubkey + cap + non-empty domains (or signed_warrant for depth>=2); 'heartbeat' and 'revoke' "
+            "need warrant_id; 'reclaim' and 'reclaim_stale' need only request_id. Returns valun-delegation-receipt/1 "
+            "or signed denial (E_ATTENUATION_VIOLATION, ERR_MAX_DEPTH, E_TTL_EXCEEDED, E_UNKNOWN_WARRANT)."
+        ),
+        "annotations": {
+            "title": "Manage Delegated Sub-Warrants",
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
             "required": ["request_id"],
             "properties": {
-                "op": {"type": "string", "enum": ["mint", "revoke", "reclaim", "heartbeat", "reclaim_stale"]},
-                "request_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "delegate_pubkey": {"type": "string", "pattern": "^[0-9a-f]{66}$"},
-                "cap": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"},
-                "ttl_sec": {"type": "integer", "minimum": 1, "maximum": 31536000, "default": DEFAULT_SUBWARRANT_TTL_SEC},
+                "op": {
+                    "type": "string",
+                    "enum": ["mint", "revoke", "reclaim", "heartbeat", "reclaim_stale"],
+                    "description": "Lifecycle action. Defaults to 'mint'.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Caller-chosen idempotency key (chars A-Za-z0-9_.:/-).",
+                },
+                "delegate_pubkey": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{66}$",
+                    "description": "Required for root 'mint' (without signed_warrant): 66-hex compressed pubkey of the worker.",
+                },
+                "cap": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$",
+                    "description": "Required for root 'mint': non-negative atomic integer string (<= remaining parent cap).",
+                },
+                "ttl_sec": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31536000,
+                    "default": DEFAULT_SUBWARRANT_TTL_SEC,
+                    "description": "Optional sub-warrant lifetime in seconds (default 60; policy caps at 300 unless batch override is enabled).",
+                },
                 "heartbeat_lease_sec": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": MAX_SUBWARRANT_TTL_SEC,
                     "default": WORKER_HEARTBEAT_LEASE_SEC,
+                    "description": "Optional worker liveness lease in seconds for 'mint', 'heartbeat', or 'reclaim_stale' (default 30, max 300).",
                 },
-                "domains": {"type": "array", "items": {"type": "string"}, "maxItems": 256},
-                "schemes": {"type": "array", "items": {"type": "string"}, "maxItems": 16},
-                "parent_warrant_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-                "signed_warrant": {"type": "object"},
-                "max_depth": {"type": "integer", "minimum": 1, "maximum": MAX_DELEGATION_DEPTH},
-                "domain_id": {"type": "integer", "enum": [1, 2, 3]},
-                "warrant_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-                "reason": {"type": "string", "maxLength": 256},
+                "domains": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 256,
+                    "description": "Required for root 'mint': non-empty list of allowed domains (must be subset of parent domains).",
+                },
+                "schemes": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 16,
+                    "description": "Optional narrowed list of allowed schemes (must be subset of parent schemes).",
+                },
+                "parent_warrant_id": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "Parent 64-hex warrant ID when registering depth>=2; requires signed_warrant (omitting fails with E_MISSING_FIELD).",
+                },
+                "signed_warrant": {
+                    "type": "object",
+                    "description": "Pre-signed SubWarrant object signed by the parent delegate key for depth>=2 registration under 'mint'.",
+                },
+                "max_depth": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": MAX_DELEGATION_DEPTH,
+                    "description": "Optional delegation depth ceiling for the child (1..3; cannot exceed parent or policy max_delegation_depth).",
+                },
+                "domain_id": {
+                    "type": "integer",
+                    "enum": [1, 2, 3],
+                    "description": "Optional anti-replay nonce journal partition ID (1, 2, or 3). Defaults to 1.",
+                },
+                "warrant_id": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "Required for 'heartbeat' and 'revoke': 64-hex target sub-warrant ID.",
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "description": "Optional human-readable revocation note recorded when op='revoke'. Defaults to 'revoked'.",
+                },
             },
         },
     },
     {
         "name": "valun_prove_credit",
-        "description": "Produce a privacy-preserving proof of the passport's active credit tier credential for a verifier context.",
+        "description": (
+            "Generate a privacy-preserving proof of the passport's active credit tier credential for a verifier "
+            "context. Use before or alongside valun_pay when a counterparty asks for credit-tier or ERC-8004 "
+            "accountability; never moves funds or alters caps. Strictly read-only, local-only (no outbound "
+            "network calls), and safe to retry. Lower tier numbers are stricter (passes only when passport "
+            "tier_bucket <= required_max_tier, clean cycles >= min_clean_cycles, and zero defaults). Set "
+            "format='erc8004' to also emit an offline #proof=v1z. bundle (requires configured proxy contexts). "
+            "Returns proof (valun-credit-proof/1) plus optional erc8004 object, or E_NO_CREDIT_CREDENTIAL / "
+            "E_CREDIT_TIER_INSUFFICIENT / E_ERC8004_NOT_CONFIGURED."
+        ),
+        "annotations": {
+            "title": "Prove Credit Tier Credential",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
             "required": ["verifier_context", "required_max_tier", "request_id"],
             "properties": {
-                "verifier_context": {"type": "string", "minLength": 1, "maxLength": 256},
-                "required_max_tier": {"type": "integer", "minimum": 0, "maximum": 7},
-                "min_clean_cycles": {"type": "integer", "minimum": 0, "maximum": 1000000},
-                "request_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "format": {"type": "string", "enum": ["default", "erc8004"]},
-                "agent_registry": {"type": "string", "minLength": 1, "maxLength": 128},
-                "agent_id": {"type": "integer", "minimum": 0},
-                "request_hash": {"type": "string", "pattern": "^0x[0-9a-fA-F]{64}$"},
-                "validator_address": {"type": "string", "pattern": "^0x[0-9a-fA-F]{40}$"},
-                "viewer_base_url": {"type": "string", "minLength": 1, "maxLength": 512},
+                "verifier_context": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "Opaque domain-separation string binding the proof to one verifier/session (e.g., 'merchant:alpha:2026-12').",
+                },
+                "required_max_tier": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 7,
+                    "description": "Maximum allowed credit tier bucket (0=strictest, 7=broadest). Fails if tier_bucket > required_max_tier.",
+                },
+                "min_clean_cycles": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000,
+                    "description": "Optional minimum completed clean settlement cycles required. Defaults to 0.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Caller-chosen request correlation ID (chars A-Za-z0-9_.:/-).",
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["default", "erc8004"],
+                    "description": "Output format. Defaults to 'default'; 'erc8004' appends registration, validation_response, proof_fragment, and proof_url.",
+                },
+                "agent_registry": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Optional (erc8004 only): CAIP-10/registry identifier override for the agent.",
+                },
+                "agent_id": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Optional (erc8004 only): non-negative integer agent ID override.",
+                },
+                "request_hash": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]{64}$",
+                    "description": "Optional (erc8004 only): 0x-prefixed 32-byte hex request hash (defaults to SHA-256 of verifier_context).",
+                },
+                "validator_address": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]{40}$",
+                    "description": "Optional (erc8004 only): 0x-prefixed 20-byte hex validator address override.",
+                },
+                "viewer_base_url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "description": "Optional (erc8004 only): base URL for #proof=v1z. (no '?' or '#'; e.g., 'https://valun.tech/verify/').",
+                },
             },
         },
     },
     {
         "name": "valun_settle_btc",
-        "description": "Prepare and authorize a Bitcoin or Lightning settlement under the active spend cap and network gate.",
+        "description": (
+            "Authorize and reserve a Bitcoin ONCHAIN or LIGHTNING settlement under a SATS passport cap and "
+            "network gate. Use only for Bitcoin/Lightning payouts on 'offline', 'regtest', or 'signet'; use "
+            "valun_pay for HTTP/x402 calls and valun_issue_note for off-chain credit notes. Mainnet fails closed "
+            "with E_MAINNET_BLOCKED before any cap mutation. Mutating, local-only (does NOT broadcast a transaction "
+            "or pay an invoice), idempotent per request_id. Debits amount_sats + max_fee_sats from a SATS passport "
+            "(E_UNIT_MISMATCH otherwise). Returns valun-btc-settle-receipt/1 with status='authorized_pending_settlement' "
+            "and observed_settlement=false, or signed valun-denial-receipt/1."
+        ),
+        "annotations": {
+            "title": "Authorize Bitcoin Settlement",
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
             "required": ["network", "rail", "destination", "amount_sats", "domain", "request_id"],
             "properties": {
-                "network": {"type": "string", "minLength": 1, "maxLength": 32},
-                "rail": {"type": "string", "enum": ["LIGHTNING", "ONCHAIN"]},
-                "destination": {"type": "string", "minLength": 8, "maxLength": 512},
-                "amount_sats": {"type": "string", "pattern": "^[1-9][0-9]*$"},
-                "domain": {"type": "string", "minLength": 1, "maxLength": 253},
-                "request_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "scheme": {"type": "string", "minLength": 1, "maxLength": 16},
-                "warrant_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-                "max_fee_sats": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"},
+                "network": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32,
+                    "description": "Target Bitcoin network: 'offline', 'regtest', or 'signet'. 'mainnet' always fails closed (E_MAINNET_BLOCKED).",
+                },
+                "rail": {
+                    "type": "string",
+                    "enum": ["LIGHTNING", "ONCHAIN"],
+                    "description": "Settlement rail: 'LIGHTNING' (BOLT11 invoice) or 'ONCHAIN' (Bitcoin address).",
+                },
+                "destination": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 512,
+                    "description": "Validated invoice or address matching the chosen network and rail (E_INVALID_DESTINATION otherwise).",
+                },
+                "amount_sats": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]*$",
+                    "description": "Positive integer satoshi amount string; floats are forbidden.",
+                },
+                "domain": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 253,
+                    "description": "Allowlisted ASCII counterparty domain (e.g., 'merchant.example.com').",
+                },
+                "request_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Caller-chosen idempotency key (chars A-Za-z0-9_.:/-). Reuse with identical args on retry.",
+                },
+                "scheme": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16,
+                    "description": "Optional policy-checked scheme label. Defaults to 'https'.",
+                },
+                "warrant_id": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "Optional 64-hex delegated sub-warrant ID to debit instead of the root passport.",
+                },
+                "max_fee_sats": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$",
+                    "description": "Optional non-negative integer fee ceiling in satoshis added to total_authorized_sats. Defaults to '0'.",
+                },
             },
         },
     },
@@ -532,6 +850,169 @@ _CLIENT_DISCONNECT_ERRNOS: frozenset[int] = frozenset(
     )
     if e is not None
 )
+
+
+MAX_HTTP_HEADER_BYTES = 65_536
+_HTTP_HEADER_NAME_RE = re.compile(rb"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+_HTTP_HEADER_CTL_RE = re.compile(rb"[\x00-\x08\x0a-\x1f\x7f]")
+
+
+class _StrictHttpHeaderError(ValueError):
+    """Raised when a raw HTTP/1.x request-line or header block violates RFC 9112 framing."""
+
+
+def _validate_raw_http_header_line(line: bytes) -> None:
+    """Validate a single non-empty raw HTTP/1.x header line before `email.parser` runs."""
+    if not line.endswith(b"\r\n"):
+        raise _StrictHttpHeaderError("HTTP header line must terminate with CRLF")
+    body = line[:-2]
+    if b"\r" in body or b"\n" in body or b"\x00" in body:
+        raise _StrictHttpHeaderError("bare CR, bare LF, or NUL byte in HTTP header line")
+    if _HTTP_HEADER_CTL_RE.search(body) is not None:
+        raise _StrictHttpHeaderError("forbidden control character in HTTP header line")
+    if body[:1] in (b" ", b"\t"):
+        raise _StrictHttpHeaderError("obs-fold leading whitespace in HTTP header line")
+    colon = body.find(b":")
+    if colon <= 0:
+        raise _StrictHttpHeaderError("malformed HTTP header line missing field name or colon")
+    if _HTTP_HEADER_NAME_RE.fullmatch(body[:colon]) is None:
+        raise _StrictHttpHeaderError("invalid whitespace or character in HTTP header field name")
+
+
+def read_strict_http_headers(rfile: Any, *, max_bytes: int = MAX_HTTP_HEADER_BYTES) -> bytes:
+    """Read and strictly validate a raw RFC 9112 HTTP header block bounded to `max_bytes`.
+
+    Reads directly from `rfile` up to and including the terminating `b"\\r\\n"` line
+    before `http.client.parse_headers()` / `email.feedparser` executes, blocking bare-CR
+    (`\\r` / `\\r\\r`) header-truncation bypasses (KC-04).
+    """
+    if max_bytes < 2:
+        raise ValueError("max_bytes must be at least 2")
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        remaining = max_bytes - total
+        if remaining <= 0:
+            raise _StrictHttpHeaderError(f"HTTP header block exceeds {max_bytes}B limit")
+        line = rfile.readline(remaining + 1)
+        if not isinstance(line, (bytes, bytearray)):
+            raise _StrictHttpHeaderError("HTTP header stream must yield bytes")
+        line_b = bytes(line)
+        if not line_b:
+            raise _StrictHttpHeaderError("unexpected EOF before end of HTTP header block")
+        total += len(line_b)
+        if total > max_bytes:
+            raise _StrictHttpHeaderError(f"HTTP header block exceeds {max_bytes}B limit")
+        if line_b == b"\r\n":
+            chunks.append(line_b)
+            return b"".join(chunks)
+        _validate_raw_http_header_line(line_b)
+        chunks.append(line_b)
+
+
+class _StrictHeaderBlockStream:
+    """Lazy one-shot reader that validates the full raw HTTP header block prior to parsing."""
+
+    def __init__(self, rfile: Any, *, max_bytes: int = MAX_HTTP_HEADER_BYTES) -> None:
+        self._rfile = rfile
+        self._max_bytes = max_bytes
+        self._buf: io.BytesIO | None = None
+
+    def readline(self, size: int = -1) -> bytes:
+        if self._buf is None:
+            raw_block = read_strict_http_headers(self._rfile, max_bytes=self._max_bytes)
+            self._buf = io.BytesIO(raw_block)
+        if size is None or size < 0:
+            return self._buf.readline()
+        return self._buf.readline(size)
+
+
+def _headers_have_payload_or_defects(headers: Any) -> bool:
+    """Return True if parsed HTTP headers carried unexpected payload text or parser defects."""
+    if headers is None:
+        return False
+    get_payload = getattr(headers, "get_payload", None)
+    if callable(get_payload) and bool(get_payload()):
+        return True
+    return bool(getattr(headers, "defects", None))
+
+
+def _parse_strict_http_request(
+    handler: BaseHTTPRequestHandler,
+    super_parse_request: Callable[[], bool],
+    *,
+    max_bytes: int = MAX_HTTP_HEADER_BYTES,
+) -> tuple[bool, str | None]:
+    """Run strict RFC 9112 raw framing validation around `BaseHTTPRequestHandler.parse_request`.
+
+    Returns `(True, None)` on success, `(False, None)` if `super_parse_request` already
+    emitted an HTTP error response, or `(False, reason)` when the caller must fail closed
+    with `400 E_INVALID_REQUEST` and `Connection: close`.
+    """
+    raw_rl = getattr(handler, "raw_requestline", b"")
+    if not isinstance(raw_rl, (bytes, bytearray)):
+        handler.close_connection = True
+        return False, "HTTP request line must be bytes"
+    raw_rl_b = bytes(raw_rl)
+    if not raw_rl_b.endswith(b"\r\n"):
+        handler.close_connection = True
+        return False, "HTTP request line must terminate with CRLF"
+    rl_body = raw_rl_b[:-2]
+    if b"\r" in rl_body or b"\n" in rl_body or b"\x00" in rl_body:
+        handler.close_connection = True
+        return False, "bare CR, bare LF, or NUL byte in HTTP request line"
+    if _HTTP_HEADER_CTL_RE.search(rl_body) is not None or b"\t" in rl_body:
+        handler.close_connection = True
+        return False, "forbidden control character in HTTP request line"
+
+    orig_rfile = handler.rfile
+    had_expect_override = "handle_expect_100" in handler.__dict__
+    orig_expect = handler.__dict__.get("handle_expect_100")
+    base_expect = handler.handle_expect_100
+
+    def _guarded_expect_100() -> bool:
+        if _headers_have_payload_or_defects(getattr(handler, "headers", None)):
+            raise _StrictHttpHeaderError("HTTP headers produced unexpected payload or parser defects")
+        return bool(base_expect())
+
+    handler.rfile = _StrictHeaderBlockStream(orig_rfile, max_bytes=max_bytes)  # type: ignore[assignment]
+    handler.handle_expect_100 = _guarded_expect_100  # type: ignore[method-assign]
+    try:
+        ok = bool(super_parse_request())
+    except _StrictHttpHeaderError as exc:
+        handler.close_connection = True
+        return False, str(exc)
+    finally:
+        handler.rfile = orig_rfile
+        if had_expect_override:
+            handler.__dict__["handle_expect_100"] = orig_expect
+        else:
+            handler.__dict__.pop("handle_expect_100", None)
+
+    if not ok:
+        handler.close_connection = True
+        return False, None
+    if _headers_have_payload_or_defects(getattr(handler, "headers", None)):
+        handler.close_connection = True
+        return False, "HTTP headers produced unexpected payload or parser defects"
+    return True, None
+
+
+def _prepare_strict_header_rejection(handler: BaseHTTPRequestHandler) -> None:
+    """Ensure handler attributes are safe for emitting an HTTP/1.1 400 error during `parse_request`."""
+    handler.close_connection = True
+    handler.request_version = "HTTP/1.1"
+    if not getattr(handler, "command", None):
+        handler.command = ""
+    if not getattr(handler, "path", None):
+        handler.path = ""
+    if not getattr(handler, "requestline", None):
+        raw_rl = getattr(handler, "raw_requestline", b"")
+        handler.requestline = (
+            bytes(raw_rl).decode("iso-8859-1", errors="replace").rstrip("\r\n")
+            if isinstance(raw_rl, (bytes, bytearray))
+            else ""
+        )
 
 
 def _check_http_request_framing(headers: Any, *, method: str) -> tuple[bool, str | None, bool]:
@@ -3399,13 +3880,19 @@ def _make_http_handler(
         def parse_request(self) -> bool:
             self._body_consumed = False
             self._has_body_framing = False
-            ok = super().parse_request()
-            if ok and self.headers is not None:
+            ok, bad_reason = _parse_strict_http_request(self, super().parse_request)
+            if not ok:
+                if bad_reason is not None:
+                    self._has_body_framing = True
+                    _prepare_strict_header_rejection(self)
+                    self._reject_bad_header(bad_reason)
+                return False
+            if self.headers is not None and hasattr(self.headers, "get_all"):
                 te_present = bool(self.headers.get_all("Transfer-Encoding"))
                 cl_vals = self.headers.get_all("Content-Length") or []
                 cl_nonzero = len(cl_vals) > 1 or any(v.strip() != "0" for v in cl_vals)
                 self._has_body_framing = te_present or cl_nonzero
-            return ok
+            return True
 
         def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
             self.close_connection = True
