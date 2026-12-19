@@ -84,8 +84,8 @@ MAX_DAILY_WINDOW_SEC = 31_536_000
 _LOWER_HEX_RE = re.compile(r"^[0-9a-f]+$")
 _DOMAIN_ALLOWED_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 _DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
-_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]{0,15}$")
-_ATOMIC_STR_RE = re.compile(r"^(0|[1-9][0-9]*)$")
+_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]{0,15}\Z")
+_ATOMIC_STR_RE = re.compile(r"^(0|[1-9][0-9]*)\Z")
 
 _ZERO_HEX32 = "00" * 32
 

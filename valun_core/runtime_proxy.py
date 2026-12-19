@@ -623,12 +623,21 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 # ---------------------------------------------------------------------------
 
 
+_RECEIPT_HEX_RE = re.compile(r"^[0-9a-fA-F]+\Z")
+
+
 def verify_signed_receipt(domain_tag: str, receipt: Any, signer_pubkey_hex: str) -> bool:
     """Verify a hedged-Schnorr receipt emitted by `valun-proxy`."""
     if not isinstance(receipt, dict) or "signature" not in receipt:
         return False
     sig_hex = receipt.get("signature")
-    if not isinstance(sig_hex, str) or len(sig_hex) != 130:
+    if not isinstance(sig_hex, str) or len(sig_hex) != 130 or not _RECEIPT_HEX_RE.fullmatch(sig_hex):
+        return False
+    if (
+        not isinstance(signer_pubkey_hex, str)
+        or len(signer_pubkey_hex) != 66
+        or not _RECEIPT_HEX_RE.fullmatch(signer_pubkey_hex)
+    ):
         return False
     try:
         sig = bytes.fromhex(sig_hex)

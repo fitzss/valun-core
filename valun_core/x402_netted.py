@@ -224,6 +224,8 @@ def normalize_request_url(url: str) -> str:
     if type(url) is not str or not url.strip():
         raise X402Error("empty request URL", error_reason="quote_url_mismatch")
     stripped = url.strip()
+    if "\\" in stripped:
+        raise X402Error("URL contains forbidden backslash", error_reason="quote_url_mismatch")
     try:
         stripped.encode("utf-8")
         parts = urllib.parse.urlsplit(stripped)
@@ -232,6 +234,8 @@ def normalize_request_url(url: str) -> str:
     scheme = parts.scheme.lower()
     if scheme not in ("http", "https"):
         raise X402Error(f"unsupported URL scheme {scheme!r}", error_reason="quote_url_mismatch")
+    if "@" in parts.netloc or parts.username is not None or parts.password is not None:
+        raise X402Error("URL userinfo is forbidden", error_reason="quote_url_mismatch")
     try:
         hostname = (parts.hostname or "").lower()
     except ValueError as exc:

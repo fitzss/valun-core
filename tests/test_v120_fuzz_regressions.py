@@ -12,6 +12,7 @@ import shutil
 import socket
 import sqlite3
 import struct
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ import pytest
 from valun_core import ap2_bridge as AP2
 from valun_core import clearing as CL
 from valun_core import cockpit_bridge as CB
+from valun_core import erc8004_accountability as ERC
 from valun_core import nipopow_builder as NB
 from valun_core import passport as P
 from valun_core import runtime_proxy as RP
@@ -759,3 +761,106 @@ def test_kc04_strict_raw_http_headers_sealed_across_all_three_servers(
         assert _count_http_responses(ok_x) == 1 and ok_x.startswith(b"HTTP/1.1 404")
 
     assert "Traceback (most recent call last)" not in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# Drop-34 Cross-Language Differential Audit Python Parser-Hygiene Regressions
+# ---------------------------------------------------------------------------
+
+
+def _raw_deflate(data: bytes) -> bytes:
+    comp = zlib.compressobj(level=9, wbits=-15)
+    return comp.compress(data) + comp.flush()
+
+
+def test_drop34_proof02_rejects_nonstandard_json_constants() -> None:
+    # PROOF-02: NaN / Infinity / -Infinity inside #proof=v1z. and v1j. must fail closed.
+    for payload in (b'{"a":NaN}', b'{"a":Infinity}', b'{"a":-Infinity}', b'{"nested":[1,NaN]}'):
+        v1z = f"#proof=v1z.{_b64u(_raw_deflate(payload))}"
+        v1j = f"v1j.{_b64u(payload)}"
+        for frag in (v1z, v1j):
+            with pytest.raises(ERC.Erc8004AccountabilityError) as exc_info:
+                ERC.decode_proof_fragment(frag)
+            assert exc_info.value.code == "E_JSON_FORMAT"
+    with pytest.raises(ERC.Erc8004AccountabilityError) as exc_info:
+        ERC.decode_proof_fragment("v1z.q1ZKVLLyS_SrBQA")
+    assert exc_info.value.code == "E_JSON_FORMAT"
+    assert ERC.decode_proof_fragment(f"#proof=v1z.{_b64u(_raw_deflate(b'{\"a\":1}'))}") == {"a": 1}
+
+
+def test_drop34_amt02_rejects_trailing_newline() -> None:
+    # AMT-02: trailing \n must not match regex terminator in atomic amounts or schemes.
+    for bad_amt in ("0\n", "1\n", "42\n", "1\r\n"):
+        with pytest.raises(P.PassportValidationError) as exc_info:
+            P.parse_atomic_int_str(bad_amt)
+        assert exc_info.value.error_code == "E_INVALID_ATOMIC_STR"
+    assert P.parse_atomic_int_str("0") == 0
+    assert P.parse_atomic_int_str("1") == 1
+
+    for bad_scheme in ("https\n", "http\n", "https\r\n", "x402+v2\n"):
+        with pytest.raises(P.PassportValidationError) as exc_info:
+            P.normalize_scheme(bad_scheme)
+        assert exc_info.value.error_code == "E_INVALID_SCHEME"
+    assert P.normalize_scheme("HTTPS") == "https"
+
+
+def test_drop34_url01_url02_rejects_userinfo_and_backslash() -> None:
+    # URL-01 (userinfo / @ in authority) and URL-02 (backslash) fail closed.
+    for bad_url in (
+        "http://user@example.com/api",
+        "https://user:pass@example.com:8443/api",
+        "https://@example.com/api",
+        "https://:@example.com/",
+        "http://good.com\\@evil.com/",
+        "https://example.com/a\\b",
+        "https://example.com/?q=\\",
+        "https://example.com/#\\",
+    ):
+        with pytest.raises(X402.X402Error) as exc_info:
+            X402.normalize_request_url(bad_url)
+        assert exc_info.value.error_reason == "quote_url_mismatch"
+    assert (
+        X402.normalize_request_url("HTTPS://Example.COM:443/@alice?email=a@b.com#frag")
+        == "https://example.com/@alice?email=a@b.com"
+    )
+
+
+def test_drop34_sig03_rejects_padded_or_non_exact_hex() -> None:
+    # SIG-03: reject whitespace-padded / non-exact-length hex before bytes.fromhex.
+    kp = KeyPair.from_seed(b"drop34-sig03-regression")
+    pk_hex = kp.pubkey.hex()
+    tag = RP.DENIAL_RECEIPT_TAG
+    body = {"schema": tag, "reason": "E_ZERO_CAP", "seq": 1}
+    sk_int = int.from_bytes(kp.secret_bytes, "big")
+    sig_hex = SK.schnorr_sign_ergo(sk_int, P.domain_digest(tag, body), aux_seed=b"sig03").hex()
+    receipt = {**body, "signature": sig_hex}
+
+    assert RP.verify_signed_receipt(tag, receipt, pk_hex) is True
+    for bad_pk in (
+        f" {pk_hex}",
+        f"{pk_hex} ",
+        f" {pk_hex} ",
+        f"{pk_hex}\n",
+        f"{pk_hex[:10]} {pk_hex[10:]}",
+        f" {pk_hex[:64]} ",
+        pk_hex[:64],
+        f"{pk_hex}00",
+        "g" * 66,
+        None,
+        123,
+    ):
+        assert RP.verify_signed_receipt(tag, receipt, bad_pk) is False  # type: ignore[arg-type]
+
+    for bad_sig in (
+        f" {sig_hex}",
+        f"{sig_hex} ",
+        f"{sig_hex}\n",
+        f"{sig_hex[:128]}  ",
+        f"  {sig_hex[:128]}",
+        f"{sig_hex[:64]}  {sig_hex[66:]}",
+        sig_hex[:128],
+        f"{sig_hex}00",
+        "z" * 130,
+    ):
+        assert RP.verify_signed_receipt(tag, {**body, "signature": bad_sig}, pk_hex) is False
+

@@ -135,8 +135,11 @@ def _parse_json_no_dup_keys(raw_bytes: bytes, *, err_code: str = "E_JSON_FORMAT"
             out[k] = v
         return out
 
+    def _reject_constant(token: str) -> Any:
+        _fail(err_code, f"Non-standard JSON constant {token!r} forbidden")
+
     try:
-        parsed = json.loads(text, object_pairs_hook=_no_dups)
+        parsed = json.loads(text, object_pairs_hook=_no_dups, parse_constant=_reject_constant)
     except Erc8004AccountabilityError:
         raise
     except (ValueError, RecursionError) as exc:
