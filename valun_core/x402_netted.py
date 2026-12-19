@@ -1052,12 +1052,11 @@ class X402NettedServer:
         mid = _as_bytes(mandate_id16, 16, "mandate_id16").hex()
         if type(spend_cap_lattice) is not int or spend_cap_lattice < 0:
             raise ValueError("spend_cap_lattice must be a non-negative integer")
+        is_default_pred = self.predicate_hash == _ap2.default_mandate_predicate_hash()
+        if max_seq is None and is_default_pred:
+            max_seq = _ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ
         if max_seq is not None:
-            upper = (
-                _ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ
-                if self.predicate_hash == _ap2.default_mandate_predicate_hash()
-                else (1 << 63) - 1
-            )
+            upper = _ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ if is_default_pred else (1 << 63) - 1
             if type(max_seq) is not int or not (1 <= max_seq <= upper):
                 raise ValueError(f"max_seq must be an integer in [1, {upper}]")
         with self._lock:
@@ -1465,6 +1464,17 @@ class X402NettedServer:
                     payer_hex,
                 )
 
+        # Unconditionally enforce [1, 4] for the default mandate breach predicate even when ap2Mandate is omitted.
+        if self.predicate_hash == _ap2.default_mandate_predicate_hash() and not (
+            1 <= v_seq <= _ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ
+        ):
+            return fail(
+                "ap2_seq_exceeds_max",
+                f"voucher seq {v_seq} outside default mandate breach predicate max_seq "
+                f"[1, {_ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ}]",
+                payer_hex,
+            )
+
         # Resolve expected spend cap (in lattice units) and verify warrant signature + subject57.
         spend_cap_lattice: int | None = None
         mandate_key = (payer_hex, v_mandate_id16.hex())
@@ -1752,6 +1762,10 @@ class X402NettedServer:
 
         if ver.spend_cap_lattice is not None:
             self._mandate_caps.setdefault(mkey, ver.spend_cap_lattice)
+        if ver.mandate is not None and ver.mandate.max_seq is not None:
+            prev_max_seq = self._mandate_max_seqs.get(mkey)
+            if prev_max_seq is None or ver.mandate.max_seq < prev_max_seq:
+                self._mandate_max_seqs[mkey] = ver.mandate.max_seq
         spend_cap = self._mandate_caps.get(mkey)
         local_recs = self._mandate_receipts.setdefault(mkey, [])
 
@@ -2531,6 +2545,7 @@ class X402NettedClient:
         ap2_mandate: str | None = None,
         mandate_id16: bytes | None = None,
         seq: int | None = None,
+        max_seq: int | None = None,
         credit_proof149: bytes | None = None,
         lattice_scale: int | None = None,
         expected_asset: str | None = None,
@@ -2621,7 +2636,37 @@ class X402NettedClient:
         eff_ap2 = self.resolve_ap2_mandate(pay_to, ap2_mandate) if include_ap2_mandate else None
         eff_mid16 = self.resolve_mandate_id16(pay_to, mandate_id16)
 
-        eff_seq = self._next_seq(eff_mid16) if seq is None else int(seq)
+        if seq is not None and type(seq) is not int:
+            raise X402Error("seq must be an integer", error_reason="ap2_seq_exceeds_max")
+        if max_seq is not None and (type(max_seq) is not int or max_seq < 1):
+            raise X402Error("max_seq must be a positive integer", error_reason="ap2_seq_exceeds_max")
+        default_pred = _ap2.default_mandate_predicate_hash()
+        raw_pred_hex = extra.get("slot3PredicateHash")
+        is_default_pred = (
+            isinstance(raw_pred_hex, str) and raw_pred_hex.lower() == default_pred.hex()
+        ) or (eff_warrant is not None and eff_warrant.predicate_hash == default_pred)
+        eff_max_seq = max_seq
+        if is_default_pred:
+            eff_max_seq = (
+                _ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ
+                if eff_max_seq is None
+                else min(eff_max_seq, _ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ)
+            )
+        with self._lock:
+            cand_seq = self._seq_counters.get(eff_mid16, self._seq_start) if seq is None else seq
+            if type(cand_seq) is not int or cand_seq < 1 or cand_seq >= (1 << 63):
+                raise X402Error(
+                    f"voucher seq {cand_seq} must be in [1, {(1 << 63) - 1}]",
+                    error_reason="ap2_seq_exceeds_max",
+                )
+            if eff_max_seq is not None and cand_seq > eff_max_seq:
+                raise X402Error(
+                    f"voucher seq {cand_seq} exceeds mandate max_seq {eff_max_seq}",
+                    error_reason="ap2_seq_exceeds_max",
+                )
+            if seq is None:
+                self._seq_counters[eff_mid16] = cand_seq + 1
+            eff_seq = cand_seq
         eff_cp = credit_proof149 if credit_proof149 is not None else self.credit_proof149
         cp_b64 = b64url_encode(eff_cp).decode("ascii") if eff_cp is not None else None
         w_hdr = eff_warrant.to_http_header() if eff_warrant is not None else None

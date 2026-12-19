@@ -1308,6 +1308,51 @@ class PassportRuntime:
             error_code="E_IDEMPOTENCY_CONFLICT",
         )
 
+    def _check_x402_seq_bounds(
+        self,
+        eff_seq: int,
+        *,
+        max_seq: int | None = None,
+        req_obj: Mapping[str, Any] | None = None,
+        pay_to: str | None = None,
+    ) -> None:
+        from . import ap2_bridge as _ap2
+
+        if eff_seq < 1:
+            raise PassportValidationError(
+                f"ap2_seq_exceeds_max: x402 seq {eff_seq} must be >= 1",
+                error_code="E_X402_ERROR",
+            )
+        if max_seq is not None and eff_seq > max_seq:
+            raise PassportValidationError(
+                f"ap2_seq_exceeds_max: x402 seq {eff_seq} exceeds AP2 mandate max_seq {max_seq}",
+                error_code="E_X402_ERROR",
+            )
+        default_pred = _ap2.default_mandate_predicate_hash()
+        is_default_pred = False
+        if req_obj is not None:
+            extra = req_obj.get("extra")
+            if isinstance(extra, Mapping):
+                raw_pred = extra.get("slot3PredicateHash")
+                if isinstance(raw_pred, str) and raw_pred.lower() == default_pred.hex():
+                    is_default_pred = True
+        if not is_default_pred and self._x402_client is not None:
+            warrant = (
+                (self._x402_client.warrants.get(pay_to) if pay_to else None)
+                or self._x402_client.warrants.get("*")
+                or self._x402_client.default_warrant
+            )
+            if warrant is None and not pay_to and len(self._x402_client.warrants) == 1:
+                warrant = next(iter(self._x402_client.warrants.values()))
+            if warrant is not None and warrant.predicate_hash == default_pred:
+                is_default_pred = True
+        if is_default_pred and eff_seq > _ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ:
+            raise PassportValidationError(
+                f"ap2_seq_exceeds_max: x402 seq {eff_seq} exceeds default mandate predicate max_seq "
+                f"{_ap2.PRED_AGENT_MANDATE_BREACH_MAX_SEQ}",
+                error_code="E_X402_ERROR",
+            )
+
     def _allocate_and_sign_x402(
         self,
         db: sqlite3.Connection,
@@ -1327,6 +1372,7 @@ class PassportRuntime:
         allowed_merchants: Iterable[str] | None = None,
         include_ap2_mandate: bool = True,
         expected_mandate_id16: bytes | None = None,
+        max_seq: int | None = None,
     ) -> tuple[str, str | None, bytes, bytes, int]:
         assert self._x402_client is not None
         pay_to = str(req.get("payTo", ""))
@@ -1336,6 +1382,13 @@ class PassportRuntime:
                 "AP2 mandate_id16 does not match x402 warrant mandate_id16", error_code="E_AP2_ERROR"
             )
         min_next = self._x402_client.peek_next_seq(eff_mid16)
+        seq_floor = max(
+            self._store.peek_x402_seq_in_tx(db, passport_id, self._x402_client.agent_pk.hex(), eff_mid16.hex()),
+            min_next,
+        )
+        if seq_opt is None or seq_opt >= seq_floor:
+            cand_seq = seq_floor if seq_opt is None else seq_opt
+            self._check_x402_seq_bounds(cand_seq, max_seq=max_seq, req_obj=req, pay_to=pay_to)
         eff_seq = self._store.allocate_x402_seq_in_tx(
             db,
             passport_id,
@@ -1353,6 +1406,7 @@ class PassportRuntime:
             mandate_id16=eff_mid16,
             credit_proof149=cp_bytes,
             seq=eff_seq,
+            max_seq=max_seq,
             lattice_scale=expected_scale,
             expected_asset=expected_asset,
             authorized_spend_cap=amount,
@@ -1970,18 +2024,32 @@ class PassportRuntime:
                         allow_lower_quote=True,
                         eff_verified_ap2=pre_verified_ap2,
                     )
-                    if seq_opt is not None and pre_mid16 is not None:
+                    pre_max_seq = pre_verified_ap2.max_seq if pre_verified_ap2 is not None else None
+                    if pre_mid16 is not None:
                         pre_floor = max(
                             self._store.peek_x402_seq_in_tx(
                                 db, cand_pre.passport_id, self._x402_client.agent_pk.hex(), pre_mid16.hex()
                             ),
                             self._x402_client.peek_next_seq(pre_mid16),
                         )
-                        if seq_opt < pre_floor:
+                        if seq_opt is not None and seq_opt < pre_floor:
                             raise PassportValidationError(
                                 f"x402 seq regression: {seq_opt} < next_seq {pre_floor}",
                                 error_code="E_X402_SEQ_REPLAY",
                             )
+                        self._check_x402_seq_bounds(
+                            pre_floor if seq_opt is None else seq_opt,
+                            max_seq=pre_max_seq,
+                            req_obj=None,
+                            pay_to=req_pay_to,
+                        )
+                    elif seq_opt is not None:
+                        self._check_x402_seq_bounds(
+                            seq_opt,
+                            max_seq=pre_max_seq,
+                            req_obj=None,
+                            pay_to=req_pay_to,
+                        )
 
             # Phase 1: Unauthenticated HTTP 402 quote probe outside SQLite transaction & lock.
             try:
@@ -2127,6 +2195,7 @@ class PassportRuntime:
                             allowed_merchants=allowed_merchants,
                             include_ap2_mandate=(eff_ap2_raw is not None),
                             expected_mandate_id16=(eff_verified_ap2.mandate_id16 if eff_verified_ap2 is not None else None),
+                            max_seq=(eff_verified_ap2.max_seq if eff_verified_ap2 is not None else None),
                         )
                     except (PassportError, MainnetActivationBlockedError):
                         raise
@@ -2355,6 +2424,7 @@ class PassportRuntime:
                                 expected_mandate_id16=(
                                     eff_verified_ap2.mandate_id16 if eff_verified_ap2 is not None else None
                                 ),
+                                max_seq=(eff_verified_ap2.max_seq if eff_verified_ap2 is not None else None),
                             )
                             seq_to_advance.append((signed_mid16, signed_seq + 1))
                             audit_extra["x402_seq"] = signed_seq

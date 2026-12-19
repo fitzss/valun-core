@@ -434,7 +434,7 @@ def test_spec_edge_cases_payment_response_always_emitted() -> None:
 
             # (b) Wrong URL replay (quote from /v1/a replayed to /v1/b) -> quote_url_mismatch
             q_a = _get_quote(url_a)
-            _, sig_a, w_hdr, _ = client.sign_payment_for_requirement(q_a["accepts"][0], q_a["resource"], url=url_a, method="POST", seq=10)
+            _, sig_a, w_hdr, _ = client.sign_payment_for_requirement(q_a["accepts"][0], q_a["resource"], url=url_a, method="POST", seq=1)
             st, hdrs, _ = _raw_http(url_b, headers={"PAYMENT-SIGNATURE": sig_a, "X-Valun-Warranty": w_hdr})
             _assert_err(st, hdrs, "quote_url_mismatch")
 
@@ -445,7 +445,7 @@ def test_spec_edge_cases_payment_response_always_emitted() -> None:
             # (d) Bad amount -> quote_amount_mismatch
             q_amt = _get_quote(url_a)
             _, sig_bad_amt, w_hdr, _ = client.sign_payment_for_requirement(
-                q_amt["accepts"][0], q_amt["resource"], url=url_a, method="POST", seq=11, amount_override=400_000
+                q_amt["accepts"][0], q_amt["resource"], url=url_a, method="POST", seq=1, amount_override=400_000
             )
             st, hdrs, _ = _raw_http(url_a, headers={"PAYMENT-SIGNATURE": sig_bad_amt, "X-Valun-Warranty": w_hdr})
             _assert_err(st, hdrs, "quote_amount_mismatch")
@@ -453,7 +453,7 @@ def test_spec_edge_cases_payment_response_always_emitted() -> None:
             # (e) Missing warranty & mismatched header vs payload warranty
             q_w = _get_quote(url_a)
             client_no_w = x402.X402NettedClient(agent_sk=agent_sk, default_mandate_id16=bridged.mandate_id16, clock_fn=clock)
-            _, sig_no_w, _, _ = client_no_w.sign_payment_for_requirement(q_w["accepts"][0], q_w["resource"], url=url_a, method="POST", seq=12)
+            _, sig_no_w, _, _ = client_no_w.sign_payment_for_requirement(q_w["accepts"][0], q_w["resource"], url=url_a, method="POST", seq=1)
             st, hdrs, _ = _raw_http(url_a, headers={"PAYMENT-SIGNATURE": sig_no_w})
             _assert_err(st, hdrs, "missing_warranty")
 
@@ -466,7 +466,7 @@ def test_spec_edge_cases_payment_response_always_emitted() -> None:
             tampered_disc = b64url_encode(b'["salt","max_amount",999999999]').decode("ascii")
             tampered_sd_jwt = "~".join([segs[0], tampered_disc, *segs[2:]])
             _, sig_bad_sd, w_hdr, _ = client.sign_payment_for_requirement(
-                q_sd["accepts"][0], q_sd["resource"], url=url_a, method="POST", seq=13, ap2_mandate=tampered_sd_jwt
+                q_sd["accepts"][0], q_sd["resource"], url=url_a, method="POST", seq=1, ap2_mandate=tampered_sd_jwt
             )
             st, hdrs, _ = _raw_http(url_a, headers={"PAYMENT-SIGNATURE": sig_bad_sd, "X-Valun-Warranty": w_hdr})
             _assert_err(st, hdrs, "invalid_ap2_disclosure_hash")
@@ -485,7 +485,7 @@ def test_spec_edge_cases_payment_response_always_emitted() -> None:
                 issued_at=BASE_TS,
             )
             _, sig_forged_jwt, w_hdr, _ = client.sign_payment_for_requirement(
-                q_sd["accepts"][0], q_sd["resource"], url=url_a, method="POST", seq=14, ap2_mandate=forged_jwt
+                q_sd["accepts"][0], q_sd["resource"], url=url_a, method="POST", seq=1, ap2_mandate=forged_jwt
             )
             st, hdrs, _ = _raw_http(url_a, headers={"PAYMENT-SIGNATURE": sig_forged_jwt, "X-Valun-Warranty": w_hdr})
             _assert_err(st, hdrs, "invalid_ap2_mandate")
@@ -503,7 +503,7 @@ def test_spec_edge_cases_payment_response_always_emitted() -> None:
                 issued_at=BASE_TS,
             )
             _, sig_other_m, w_hdr, _ = client.sign_payment_for_requirement(
-                q_sd["accepts"][0], q_sd["resource"], url=url_a, method="POST", seq=15, ap2_mandate=other_jwt
+                q_sd["accepts"][0], q_sd["resource"], url=url_a, method="POST", seq=1, ap2_mandate=other_jwt
             )
             st, hdrs, _ = _raw_http(url_a, headers={"PAYMENT-SIGNATURE": sig_other_m, "X-Valun-Warranty": w_hdr})
             _assert_err(st, hdrs, "ap2_merchant_not_allowed")
@@ -2283,7 +2283,7 @@ def test_r3_v120_r2_04_r4_live_x402_free_200_and_lower_quote_accounting(tmp_path
     import threading
     import time as _time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from valun_core import passport as P, runtime_proxy as RP
+    from valun_core import delegation as D, passport as P, runtime_proxy as RP
     from valun_core.schnorr import KeyPair
 
     class _FreeHandler(BaseHTTPRequestHandler):
@@ -2484,7 +2484,7 @@ def test_r5_v120_r4_01_unmapped_pay_to_and_mandate_id16_fail_closed() -> None:
     import threading
     import time as _time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from valun_core import passport as P, runtime_proxy as RP
+    from valun_core import delegation as D, passport as P, runtime_proxy as RP
     from valun_core.schnorr import KeyPair
 
     owner_kp, root_kp, sub_kp = KeyPair.from_seed(b"r5-ap2-o"), KeyPair.from_seed(b"r5-ap2-r"), KeyPair.from_seed(b"r5-ap2-s")
@@ -2547,6 +2547,73 @@ def test_r5_v120_r4_01_unmapped_pay_to_and_mandate_id16_fail_closed() -> None:
     finally:
         free_srv.shutdown()
         free_srv.server_close()
+
+
+def _forge_x402_payment_header(
+    agent_sk: int,
+    agent_pk: bytes,
+    pr: dict,
+    *,
+    url: str,
+    mandate_id16: bytes,
+    seq: int,
+    warrant: sk.ValunBearerWarrant | None = None,
+    ap2_mandate: str | None = None,
+    method: str = "POST",
+    now: int = BASE_TS,
+) -> tuple[str, str | None, bytes]:
+    """Craft a raw validly signed wire envelope bypassing X402NettedClient pre-signing guards (for server tests)."""
+    req = pr["accepts"][0]
+    extra = req["extra"]
+    vault_id = bytes.fromhex(extra["vaultId"])
+    merch16 = bytes.fromhex(extra["merchantId16"])
+    amount = int(req["amount"])
+    scale = int(extra.get("latticeScale", 1))
+    receipt97 = ap2.sign_mandate_receipt(
+        agent_sk,
+        agent_pk,
+        vault_nft_id=vault_id,
+        mandate_id16=mandate_id16,
+        seq=seq,
+        amount=amount * scale,
+        merchant_id16=merch16,
+        aux_seed=f"forge-{seq}-{extra['quoteId']}".encode("ascii"),
+    )
+    w_hdr = warrant.to_http_header() if warrant is not None else None
+    voucher = {
+        "version": x402.X402_VERSION,
+        "quoteId": extra["quoteId"],
+        "method": method.upper(),
+        "url": x402.normalize_request_url(url),
+        "amount": str(amount),
+        "asset": req["asset"],
+        "payTo": req["payTo"],
+        "payer": agent_pk.hex(),
+        "nonce": f"{seq:016x}" + extra["quoteId"][:16],
+        "seq": seq,
+        "issuedAt": now,
+        "expiresAt": int(extra["expiresAt"]),
+        "vaultId": vault_id.hex(),
+        "mandateId": mandate_id16.hex(),
+        "merchantId16": merch16.hex(),
+        "receipt97Hex": receipt97.hex(),
+    }
+    v_msg = x402.voucher_signing_message(voucher, warranty_header=w_hdr, ap2_mandate=ap2_mandate)
+    voucher["signatureHex"] = sk.schnorr_sign_ergo(agent_sk, v_msg, aux_seed=extra["quoteId"].encode("ascii")).hex()
+    inner: dict = {"voucher": voucher}
+    if w_hdr is not None:
+        inner["warranty"] = w_hdr
+    if ap2_mandate is not None:
+        inner["ap2Mandate"] = ap2_mandate
+    envelope = {
+        "x402Version": x402.X402_VERSION,
+        "scheme": x402.X402_SCHEME,
+        "network": req["network"],
+        "resource": dict(pr["resource"]),
+        "accepted": dict(req),
+        "payload": inner,
+    }
+    return x402.encode_x402_header(envelope), w_hdr, receipt97
 
 
 def test_b5_mandate_max_seq_guard_enforces_pred_agent_mandate_breach_limit() -> None:
@@ -2703,11 +2770,17 @@ def test_b5_mandate_max_seq_guard_enforces_pred_agent_mandate_breach_limit() -> 
             default_mandate_id16=bridged.mandate_id16,
             clock_fn=lambda: BASE_TS,
         )
-        # seq=0 and seq=5 (5-receipt smurfing) are rejected; seq=4 passes.
+        # seq=0 and seq=5 (5-receipt smurfing) are rejected both client-side pre-signing and server-side; seq=4 passes.
         for bad_seq in (0, 5):
             pr, _ = srv.build_payment_required("http://127.0.0.1/v1/x", method="POST", price=100_000)
-            _, sig_hdr, w_hdr, _ = client.sign_payment_for_requirement(
-                pr["accepts"][0], pr["resource"], url="http://127.0.0.1/v1/x", method="POST", seq=bad_seq
+            with pytest.raises(x402.X402Error) as c_exc:
+                client.sign_payment_for_requirement(
+                    pr["accepts"][0], pr["resource"], url="http://127.0.0.1/v1/x", method="POST", seq=bad_seq
+                )
+            assert c_exc.value.error_reason == "ap2_seq_exceeds_max"
+            sig_hdr, w_hdr, _ = _forge_x402_payment_header(
+                agent_sk, agent_pk, pr, url="http://127.0.0.1/v1/x", mandate_id16=bridged.mandate_id16,
+                seq=bad_seq, warrant=bridged.warrant, ap2_mandate=sd_default,
             )
             out = srv.verify_payment(sig_hdr, url="http://127.0.0.1/v1/x", method="POST", warranty_header=w_hdr)
             assert out.is_valid is False and out.error_reason == "ap2_seq_exceeds_max"
@@ -2718,8 +2791,21 @@ def test_b5_mandate_max_seq_guard_enforces_pred_agent_mandate_breach_limit() -> 
         )
         assert srv.verify_payment(sig_ok, url="http://127.0.0.1/v1/x", method="POST", warranty_header=w_ok).is_valid
 
-        # Tighter max_seq=2 rejects seq=3.
+        # Tighter max_seq=2 rejects seq=3 (both client-side when max_seq passed and server-side on raw wire envelope).
         pr_t, _ = srv.build_payment_required("http://127.0.0.1/v1/x", method="POST", price=100_000)
+        with pytest.raises(x402.X402Error) as c_t_exc:
+            client.sign_payment_for_requirement(
+                pr_t["accepts"][0],
+                pr_t["resource"],
+                url="http://127.0.0.1/v1/x",
+                method="POST",
+                warrant=bridged_two.warrant,
+                mandate_id16=bridged_two.mandate_id16,
+                ap2_mandate=sd_two,
+                seq=3,
+                max_seq=2,
+            )
+        assert c_t_exc.value.error_reason == "ap2_seq_exceeds_max"
         _, sig_t, w_t, _ = client.sign_payment_for_requirement(
             pr_t["accepts"][0],
             pr_t["resource"],
@@ -2747,3 +2833,259 @@ def test_b5_mandate_max_seq_guard_enforces_pred_agent_mandate_breach_limit() -> 
         )
         out_5 = srv.verify_payment(sig_5, url="http://127.0.0.1/v1/x", method="POST", warranty_header=w_5)
         assert out_5.is_valid is False and out_5.error_reason == "invalid_ap2_mandate"
+
+
+def test_v121_blocker1_single_server_retry_bypass_and_5_merchant_smurfing() -> None:
+    """Blocker #1 regression: default mandate predicate enforces 1 <= seq <= 4 even when ap2Mandate is omitted,
+    register_mandate defaults max_seq=4, and _prepare_settlement_locked caches ver.mandate.max_seq."""
+    issuer_sk = _p256_sk(b"b1-issuer")
+    agent_sk, agent_pk = sk.keypair_from_seed(b"b1-agent")
+    _, merch_pk = sk.keypair_from_seed(b"b1-merch")
+    vault_nft = b"\xb1" * 32
+    issuer_uri = "https://wallet.valun.local"
+
+    sd_four, issuer_pub = ap2.issue_ap2_sd_jwt(
+        issuer_sk, issuer=issuer_uri, mandate_id="mnd-b1-four", max_amount=1_000_000, currency="BTC-SAT",
+        expires_at=BASE_TS + 600,
+        merchant_allowlist=["merch-single", "merch-0", "merch-1", "merch-2", "merch-3", "merch-4"],
+        agent_pk=agent_pk, issued_at=BASE_TS, max_seq=4,
+    )
+    sd_two, _ = ap2.issue_ap2_sd_jwt(
+        issuer_sk, issuer=issuer_uri, mandate_id="mnd-b1-two", max_amount=1_000_000, currency="BTC-SAT",
+        expires_at=BASE_TS + 600, merchant_allowlist=["merch-single"], agent_pk=agent_pk, issued_at=BASE_TS, max_seq=2,
+    )
+
+    with sk.FrostQuorum.run_dkg(b"b1-quorum", vault_nft) as quorum:
+        br_four = ap2.bridge_ap2_to_warrant(
+            sd_four, issuer_pub, vault_nft_id=vault_nft, claimant_pk=merch_pk,
+            payout_cap=1_000_000, expiry_height=BASE_HEIGHT + 500, quorum=quorum, now=BASE_TS,
+        )
+        br_two = ap2.bridge_ap2_to_warrant(
+            sd_two, issuer_pub, vault_nft_id=vault_nft, claimant_pk=merch_pk,
+            payout_cap=1_000_000, expiry_height=BASE_HEIGHT + 500, quorum=quorum, now=BASE_TS,
+        )
+
+        # (1) Single-server retry bypass: settle seq=1 with ap2Mandate (max_seq=4), omit ap2Mandate on seq=0 & seq=5.
+        srv = x402.X402NettedServer(
+            pay_to="merch-single", vault_id=vault_nft, quorum_pk=quorum.group_pk, claimant_pk=merch_pk,
+            ap2_issuer_keys={issuer_uri: issuer_pub}, current_height=BASE_HEIGHT, clock_fn=lambda: BASE_TS,
+            require_ap2_mandate=False,
+        )
+        url = "http://127.0.0.1/v1/x"
+        pr1, _ = srv.build_payment_required(url, method="POST", price=250_000)
+        sig1, w1, _ = _forge_x402_payment_header(
+            agent_sk, agent_pk, pr1, url=url, mandate_id16=br_four.mandate_id16,
+            seq=1, warrant=br_four.warrant, ap2_mandate=sd_four,
+        )
+        res1 = srv.settle_payment(sig1, url=url, method="POST", warranty_header=w1)
+        assert res1.success is True
+        assert srv._mandate_max_seqs[(agent_pk.hex(), br_four.mandate_id16.hex())] == 4
+
+        for bad_seq in (0, 5):
+            pr_b, _ = srv.build_payment_required(url, method="POST", price=250_000)
+            sig_b, w_b, _ = _forge_x402_payment_header(
+                agent_sk, agent_pk, pr_b, url=url, mandate_id16=br_four.mandate_id16,
+                seq=bad_seq, warrant=br_four.warrant, ap2_mandate=None,
+            )
+            ver_b = srv.verify_payment(sig_b, url=url, method="POST", warranty_header=w_b)
+            assert ver_b.is_valid is False and ver_b.error_reason == "ap2_seq_exceeds_max"
+            set_b = srv.settle_payment(sig_b, url=url, method="POST", warranty_header=w_b)
+            assert set_b.success is False and set_b.http_status == 402 and set_b.error_reason == "ap2_seq_exceeds_max"
+
+        # Tighter max_seq=2 cached from Tx #1 tightens even after register_mandate(..., max_seq=None) defaulted to 4.
+        srv.register_mandate(agent_pk, br_two.mandate_id16, 1_000_000)
+        assert srv._mandate_max_seqs[(agent_pk.hex(), br_two.mandate_id16.hex())] == 4
+        pr_t1, _ = srv.build_payment_required(url, method="POST", price=100_000)
+        sig_t1, w_t1, _ = _forge_x402_payment_header(
+            agent_sk, agent_pk, pr_t1, url=url, mandate_id16=br_two.mandate_id16,
+            seq=1, warrant=br_two.warrant, ap2_mandate=sd_two,
+        )
+        assert srv.settle_payment(sig_t1, url=url, method="POST", warranty_header=w_t1).success is True
+        assert srv._mandate_max_seqs[(agent_pk.hex(), br_two.mandate_id16.hex())] == 2
+        pr_t3, _ = srv.build_payment_required(url, method="POST", price=100_000)
+        sig_t3, w_t3, _ = _forge_x402_payment_header(
+            agent_sk, agent_pk, pr_t3, url=url, mandate_id16=br_two.mandate_id16,
+            seq=3, warrant=br_two.warrant, ap2_mandate=None,
+        )
+        ver_t3 = srv.verify_payment(sig_t3, url=url, method="POST", warranty_header=w_t3)
+        assert ver_t3.is_valid is False and ver_t3.error_reason == "ap2_seq_exceeds_max"
+
+        # (2) 5-merchant warrant-only smurfing: 5 x 250,000 = 1,250,000 > 1,000,000 cap without ap2Mandate.
+        settled_total = 0
+        for idx in range(5):
+            msrv = x402.X402NettedServer(
+                pay_to=f"merch-{idx}", vault_id=vault_nft, quorum_pk=quorum.group_pk, claimant_pk=merch_pk,
+                current_height=BASE_HEIGHT, clock_fn=lambda: BASE_TS, require_ap2_mandate=False,
+            )
+            msrv.register_mandate(agent_pk, br_four.mandate_id16, 1_000_000)
+            assert msrv._mandate_max_seqs[(agent_pk.hex(), br_four.mandate_id16.hex())] == 4
+            murl = f"http://127.0.0.1/m/{idx}"
+            mpr, _ = msrv.build_payment_required(murl, method="POST", price=250_000)
+            msig, mw, _ = _forge_x402_payment_header(
+                agent_sk, agent_pk, mpr, url=murl, mandate_id16=br_four.mandate_id16,
+                seq=idx + 1, warrant=br_four.warrant, ap2_mandate=None,
+            )
+            mout = msrv.settle_payment(msig, url=murl, method="POST", warranty_header=mw)
+            if idx < 4:
+                assert mout.success is True
+                settled_total += 250_000
+            else:
+                assert mout.success is False and mout.error_reason == "ap2_seq_exceeds_max"
+        assert settled_total == 1_000_000
+
+
+def test_v121_blocker2_pre_signing_max_seq_preserves_passport_budget(tmp_path: Path) -> None:
+    """Blocker #2 regression: PassportRuntime (Phase 0 & Phase 2) and X402NettedClient.sign_payment_for_requirement
+    fail closed on seq > max_seq (or seq < 1) BEFORE committing irrevocable spend (0 sats burned)."""
+    import time as _time
+    from valun_core import delegation as D, passport as P, runtime_proxy as RP
+    from valun_core.schnorr import KeyPair
+
+    owner_kp = KeyPair.from_seed(b"b2-owner")
+    root_kp = KeyPair.from_seed(b"b2-root")
+    sub_kp = KeyPair.from_seed(b"b2-sub")
+    sub_sk = int.from_bytes(sub_kp.secret_bytes, "big")
+    _, merch_pk = sk.keypair_from_seed(b"b2-merch")
+    vault_nft = b"\xb2" * 32
+    issuer_uri = "https://wallet.valun.local"
+    issuer_sk = _p256_sk(b"b2-issuer")
+    now = int(_time.time())
+
+    with sk.FrostQuorum.run_dkg(b"b2-quorum", vault_nft) as quorum:
+        sd_jwt, issuer_pub = ap2.issue_ap2_sd_jwt(
+            issuer_sk, issuer=issuer_uri, mandate_id="mnd-b2-honest", max_amount=1_000, currency="BTC-SAT",
+            merchant_allowlist=["merch-b2"], agent_pk=sub_kp.pubkey, expires_at=now + 600, issued_at=now - 5, max_seq=4,
+        )
+        scale = 100_000
+        bridged = ap2.bridge_ap2_to_warrant(
+            sd_jwt, issuer_pub, vault_nft_id=vault_nft, claimant_pk=merch_pk,
+            payout_cap=1_000 * scale, expiry_height=BASE_HEIGHT + 500, quorum=quorum, lattice_scale=scale, now=now,
+        )
+        srv = x402.X402NettedServer(
+            pay_to="merch-b2", vault_id=vault_nft, quorum_pk=quorum.group_pk, claimant_pk=merch_pk,
+            asset="BTC-SAT", lattice_scale=scale, ap2_issuer_keys={issuer_uri: issuer_pub},
+            current_height=BASE_HEIGHT, clock_fn=lambda: now, require_ap2_mandate=True,
+        )
+        probes = [0]
+        signed_hits = [0]
+        orig_handle = srv.handle_request
+        def _spy_handle(*, method, url, headers, body=b""):
+            if "payment-signature" in {k.lower() for k in headers}:
+                signed_hits[0] += 1
+            else:
+                probes[0] += 1
+            return orig_handle(method=method, url=url, headers=headers, body=body)
+        srv.handle_request = _spy_handle
+        srv.add_route("/v1/pay", lambda _m, _u, _h, _b: (200, {}, b'{"ok":true}'), price=200)
+
+        xc = x402.X402NettedClient(
+            agent_sk=sub_sk, agent_pk=sub_kp.pubkey, default_warrant=bridged.warrant,
+            default_mandate_id16=bridged.mandate_id16, default_ap2_mandate=sd_jwt,
+            expected_asset="BTC-SAT", expected_lattice_scale=scale, clock_fn=lambda: now,
+        )
+        pp = P.create_passport(
+            owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=1_000, per_tx_cap=1_000,
+            daily_cap=1_000, allowed_domains=["127.0.0.1"], allowed_schemes=["http", "https", "valun-netted"],
+        )
+        with srv.serve_http() as (_, base_url), P.PassportStateStore(tmp_path / "b2.sqlite") as st, RP.PassportRuntime(
+            pp, st, x402_client=xc, ap2_issuer_keys={issuer_uri: issuer_pub}, clock=lambda: now
+        ) as rt:
+            wid = rt.call_tool(
+                "valun_delegate_budget",
+                {"op": "mint", "delegate_pubkey": sub_kp.pubkey.hex(), "cap": "1000", "ttl_sec": 300,
+                 "domains": ["127.0.0.1"], "schemes": ["http", "https", "valun-netted"], "request_id": "b2-mint"},
+            )["warrant"]["warrant_id"]
+            for i in range(1, 5):
+                r = rt.call_tool(
+                    "valun_pay",
+                    {"request_id": f"b2-pay-{i}", "warrant_id": wid, "domain": "127.0.0.1", "scheme": "valun-netted",
+                     "pay_to": "merch-b2", "amount": "200", "url": f"{base_url}/v1/pay", "execute_http": True},
+                )
+                assert r["ok"] is True
+                assert int(r["receipt"]["remaining"]) == 1_000 - 200 * i
+
+            assert rt.public_summary()["total_spent"] == 800
+            probes_before, signed_before = probes[0], signed_hits[0]
+
+            # Call #5 (Phase 0) MUST fail closed before probe/signing and preserve remaining == 200.
+            with pytest.raises(P.PassportValidationError, match="ap2_seq_exceeds_max") as exc5:
+                rt.call_tool(
+                    "valun_pay",
+                    {"request_id": "b2-pay-5", "warrant_id": wid, "domain": "127.0.0.1", "scheme": "valun-netted",
+                     "pay_to": "merch-b2", "amount": "200", "url": f"{base_url}/v1/pay", "execute_http": True},
+                )
+            assert exc5.value.error_code == "E_X402_ERROR"
+            assert probes[0] == probes_before
+            assert signed_hits[0] == signed_before
+            assert rt.public_summary()["total_spent"] == 800
+            assert D.get_warrant_record(rt._passport.state, wid).remaining == 200
+            assert rt._passport.state.ap2_mandate_spent == {bridged.mandate_id16.hex(): 800}
+
+            # Direct Phase 2 / non-live pre-signing check via execute_http=False with payment_required
+            pr_extra, _ = srv.build_payment_required(f"{base_url}/v1/pay", method="POST", price=200)
+            with pytest.raises(P.PassportValidationError, match="ap2_seq_exceeds_max"):
+                rt.call_tool(
+                    "valun_pay",
+                    {"request_id": "b2-pay-5-p2", "warrant_id": wid, "domain": "127.0.0.1", "scheme": "valun-netted",
+                     "pay_to": "merch-b2", "amount": "200", "payment_required": pr_extra, "execute_http": False},
+                )
+            assert rt.public_summary()["total_spent"] == 800
+            assert D.get_warrant_record(rt._passport.state, wid).remaining == 200
+            assert rt._passport.state.ap2_mandate_spent == {bridged.mandate_id16.hex(): 800}
+
+            # Phase 2 concurrent seq exhaustion during Phase 1 probe (passes Phase 0 at seq=4, bumped to 5 before Phase 2)
+            st2 = P.PassportStateStore(tmp_path / "b2-race.sqlite")
+            xc_race = x402.X402NettedClient(
+                agent_sk=sub_sk, agent_pk=sub_kp.pubkey, default_warrant=bridged.warrant,
+                default_mandate_id16=bridged.mandate_id16, default_ap2_mandate=sd_jwt,
+                expected_asset="BTC-SAT", expected_lattice_scale=scale, clock_fn=lambda: now, seq_start=4,
+            )
+            bumped = [False]
+            orig_probe = xc_race.probe_payment_required
+            def _race_probe(*a, **kw):
+                out_p = orig_probe(*a, **kw)
+                if not bumped[0]:
+                    bumped[0] = True
+                    xc_race.advance_seq(bridged.mandate_id16, 5)
+                return out_p
+            xc_race.probe_payment_required = _race_probe
+            pp2 = P.create_passport(
+                owner_kp, root_agent_key=root_kp, unit="SATS", root_cap=1_000, per_tx_cap=1_000,
+                daily_cap=1_000, allowed_domains=["127.0.0.1"], allowed_schemes=["http", "https", "valun-netted"],
+            )
+            try:
+                with RP.PassportRuntime(pp2, st2, x402_client=xc_race, ap2_issuer_keys={issuer_uri: issuer_pub}, clock=lambda: now) as rt2:
+                    wid2 = rt2.call_tool(
+                        "valun_delegate_budget",
+                        {"op": "mint", "delegate_pubkey": sub_kp.pubkey.hex(), "cap": "1000", "ttl_sec": 300,
+                         "domains": ["127.0.0.1"], "schemes": ["http", "https", "valun-netted"], "request_id": "b2-r-mint"},
+                    )["warrant"]["warrant_id"]
+                    signed_before_race = signed_hits[0]
+                    with pytest.raises(P.PassportValidationError, match="ap2_seq_exceeds_max"):
+                        rt2.call_tool(
+                            "valun_pay",
+                            {"request_id": "b2-race-5", "warrant_id": wid2, "domain": "127.0.0.1", "scheme": "valun-netted",
+                             "pay_to": "merch-b2", "amount": "200", "url": f"{base_url}/v1/pay", "execute_http": True},
+                        )
+                    assert signed_hits[0] == signed_before_race
+                    assert rt2.public_summary()["total_spent"] == 0
+                    assert D.get_warrant_record(rt2._passport.state, wid2).remaining == 1_000
+                    assert rt2._passport.state.ap2_mandate_spent == {}
+            finally:
+                st2.close()
+
+        # X402NettedClient.sign_payment_for_requirement auto-seq fails on 5 without burning counter
+        xc_auto = x402.X402NettedClient(
+            agent_sk=sub_sk, agent_pk=sub_kp.pubkey, default_mandate_id16=bridged.mandate_id16,
+            expected_asset="BTC-SAT", expected_lattice_scale=scale, clock_fn=lambda: now,
+        )
+        for expected_seq in range(1, 5):
+            pr_i, _ = srv.build_payment_required("http://127.0.0.1/v1/pay", method="POST", price=200)
+            env_i, _, _, _ = xc_auto.sign_payment_for_requirement(pr_i["accepts"][0], pr_i["resource"], url="http://127.0.0.1/v1/pay")
+            assert env_i["payload"]["voucher"]["seq"] == expected_seq
+        assert xc_auto.peek_next_seq(bridged.mandate_id16) == 5
+        pr_5, _ = srv.build_payment_required("http://127.0.0.1/v1/pay", method="POST", price=200)
+        with pytest.raises(x402.X402Error) as auto_exc:
+            xc_auto.sign_payment_for_requirement(pr_5["accepts"][0], pr_5["resource"], url="http://127.0.0.1/v1/pay")
+        assert auto_exc.value.error_reason == "ap2_seq_exceeds_max"
+        assert xc_auto.peek_next_seq(bridged.mandate_id16) == 5

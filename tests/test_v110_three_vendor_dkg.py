@@ -205,6 +205,83 @@ def test_release_measurements_manifest_schema_and_ed25519_signature():
     assert dkg.authenticate_manifest(raw, verify_source_tree=True, repo_root=REPO_ROOT)["source_sha256"] == release["source_sha256"]
 
 
+def test_authenticate_manifest_prod_profile_and_stage_context_excludes_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Blocker #7 regression: non-fixture VALUN_THREE_VENDOR_PROD/v1 validates git_sources + source_sha256,
+    OFFLINE_FIXTURE_ONLY/v1 stays strict, and stage_context / .dockerignore exclude RELEASE_MEASUREMENTS.json."""
+    from enclave import verify_reproducible as vr
+
+    seed = secrets.token_bytes(32)
+    pub_hex = dkg.ed25519_public_key(seed).hex()
+    commit = "b" * 40
+    proj = dkg.source_projection(REPO_ROOT, commit=commit)
+    prod_measurements = {
+        "tdx_oci_sha256": "sha256:" + "11" * 32,
+        "sev_snp_oci_sha256": "sha256:" + "11" * 32,
+        "tdx_mrtd": "22" * 48,
+        "snp_measurement": "33" * 48,
+        "nitro_eif_pcr0_sha384": "44" * 48,
+        "pcr1": "55" * 48,
+        "pcr2": "66" * 48,
+        "pcr8": "77" * 48,
+        "rtmr0": "88" * 48,
+        "rtmr1": "99" * 48,
+        "rtmr2": "aa" * 48,
+        "rtmr3": "bb" * 48,
+    }
+    prod_release = {
+        "profile": "VALUN_THREE_VENDOR_PROD/v1",
+        "commit": commit,
+        "git_sources": proj["git_sources"],
+        "source_sha256": proj["source_sha256"],
+        "measurements": prod_measurements,
+        "minimum_swversion": 261201,
+        "network": "cc" * 32,
+        "vault": "dd" * 32,
+        "epoch": 2,
+    }
+    prod_raw = dkg.canonical({"release": prod_release, "ed25519_signature": dkg.ed25519_sign(seed, dkg.canonical(prod_release)).hex()})
+    verified = dkg.authenticate_manifest(
+        prod_raw, release_public_hex=pub_hex, verify_source_tree=True, repo_root=REPO_ROOT, expected_commit=commit
+    )
+    assert verified["profile"] == "VALUN_THREE_VENDOR_PROD/v1"
+    assert verified["measurements"] == prod_measurements
+
+    # Mismatched commit or tampered git_sources (even re-signed) MUST fail closed
+    with pytest.raises(dkg.Reject, match="source projection"):
+        dkg.authenticate_manifest(
+            prod_raw, release_public_hex=pub_hex, verify_source_tree=True, repo_root=REPO_ROOT, expected_commit="c" * 40
+        )
+    bad_sources = json.loads(json.dumps(proj["git_sources"]))
+    bad_sources["valun_core/__init__.py"]["sha256"] = "00" * 32
+    bad_release = {**prod_release, "git_sources": bad_sources, "source_sha256": dkg.h(dkg.canonical(bad_sources)).hex()}
+    bad_raw = dkg.canonical({"release": bad_release, "ed25519_signature": dkg.ed25519_sign(seed, dkg.canonical(bad_release)).hex()})
+    with pytest.raises(dkg.Reject, match="source projection"):
+        dkg.authenticate_manifest(bad_raw, release_public_hex=pub_hex, verify_source_tree=True, repo_root=REPO_ROOT)
+
+    # OFFLINE_FIXTURE_ONLY/v1 still rejects custom measurements even when re-signed
+    bad_offline = {**proj, "measurements": prod_measurements}
+    bad_offline_raw = dkg.canonical({"release": bad_offline, "ed25519_signature": dkg.ed25519_sign(seed, dkg.canonical(bad_offline)).hex()})
+    with pytest.raises(dkg.Reject, match="source projection"):
+        dkg.authenticate_manifest(bad_offline_raw, release_public_hex=pub_hex, verify_source_tree=True, repo_root=REPO_ROOT)
+
+    # stage_context and .dockerignore exclude enclave/RELEASE_MEASUREMENTS.json (no Commit A/B OCI circularity)
+    monkeypatch.setattr(vr.os, "utime", lambda *a, **kw: None)
+    stage_dir = tmp_path / "staged"
+    vr.stage_context(REPO_ROOT, stage_dir, allow_stub_core=False)
+    assert not (stage_dir / "enclave" / "RELEASE_MEASUREMENTS.json").exists()
+    staged_rels = sorted(
+        p.relative_to(stage_dir).as_posix()
+        for p in stage_dir.rglob("*")
+        if p.is_file() and p.relative_to(stage_dir).as_posix() != ".dockerignore"
+    )
+    assert staged_rels == vr.list_staged_source_files(REPO_ROOT)
+
+    dockerignore_lines = [ln.strip() for ln in (REPO_ROOT / "enclave" / ".dockerignore").read_text(encoding="utf-8").splitlines()]
+    assert "!enclave/**" in dockerignore_lines
+    assert "enclave/RELEASE_MEASUREMENTS.json" in dockerignore_lines
+    assert dockerignore_lines.index("enclave/RELEASE_MEASUREMENTS.json") > dockerignore_lines.index("!enclave/**")
+
+
 def test_resign_manifest_helper_cli_and_offline_fixture_guard(tmp_path: Path):
     """V110-WB-HIGH-02: resign_release_manifest CLI passes verify_source_tree=True cleanly,
     and admit() rejects OFFLINE_FIXTURE_ONLY/v1 unless allow_offline_fixture=True."""

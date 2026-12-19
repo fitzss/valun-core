@@ -7,6 +7,7 @@
 !valun_core/**
 !enclave/
 !enclave/**
+enclave/RELEASE_MEASUREMENTS.json
 !infra/
 !infra/gcp-enclave/
 !infra/gcp-enclave/Caddyfile

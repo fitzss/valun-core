@@ -1,20 +1,19 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "valun-core"
-version = "0.9.5"
-description = "State-Independent Digital Free Banking & Anti-Omission Ergo Covenants for AI Agents and Borderless Humans"
+version = "1.2.1"
+description = "Zero-dependency runtime firewall, multilateral x402 netting & verifiable accountability for AI agents"
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
 requires-python = ">=3.12"
 authors = [{ name = "Fitz Doud", email = "108477283+fitzss@users.noreply.github.com" }]
-keywords = ["ergo", "ergoscript", "free-banking", "mcp", "ai-agents", "clearing", "micropayments", "schnorr"]
+keywords = ["free-banking", "mcp", "x402", "ai-agents", "clearing", "micropayments", "schnorr"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -35,6 +34,7 @@ dev = ["pytest>=8.0", "networkx>=3.0", "numpy>=1.26"]
 valun = "valun_core.valun_cli:main"
 valun-core = "valun_core.valun_cli:main"
 valun-bank-mcp = "valun_core.mcp_server:main"
+valun-proxy = "valun_core.runtime_proxy:main"
 valun-audit = "valun_core.cli:main"
 
 [tool.setuptools.packages.find]

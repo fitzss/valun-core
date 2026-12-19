@@ -70,7 +70,7 @@ ISS = "https://confidentialcomputing.googleapis.com"
 AUD = "https://enclave.valun.tech/dkg/1"
 HEADER: dict[str, str] = {"alg": "RS256", "kid": "offline-google", "typ": "JWT"}
 
-RELEASE_PUBLIC = "e1b632155a6009ee8e74e5d66fe51165b538ea8937e04f1e274a015739cada14"
+RELEASE_PUBLIC = "8a453753e938d96aedafe043ed293aff828f2c02a8fe5584351a3064ff8ecc21"
 MANIFEST_RELPATH = "enclave/RELEASE_MEASUREMENTS.json"
 INPUTS: tuple[str, ...] = (
     "enclave/Dockerfile.enclave",
@@ -1933,7 +1933,15 @@ def authenticate_manifest(
             projected = source_projection(repo_root, commit=target_commit)
         except (OSError, ValueError) as exc:
             raise Reject("source projection") from exc
-        check(body == canonical(projected), "source projection")
+        if doc["release"]["profile"] == "OFFLINE_FIXTURE_ONLY/v1":
+            check(body == canonical(projected), "source projection")
+        else:
+            check(
+                doc["release"]["commit"] == projected["commit"]
+                and doc["release"]["git_sources"] == projected["git_sources"]
+                and doc["release"]["source_sha256"] == projected["source_sha256"],
+                "source projection",
+            )
     return doc["release"]
 
 

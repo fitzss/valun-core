@@ -41,6 +41,7 @@ MAX_V08_TENOR_BLOCKS = 5_040
 EPOCH_LENGTH_BLOCKS = 720
 MAX_HISTORY_EPOCHS = 100
 V08_MIN_INDEPENDENT_COUNTERPARTIES = 3
+V08_MIN_COUNTERPARTY_SHARE_DENOM = 20  # >= 5% of total punctual external volume (blocks 1-atom Sybil dust)
 
 # Exact V11 §7.2 stress factor: k = (1 - 0.40)/(1 + 0.10) * (1 - 0.08) * (1 - 0.02) * (1 - 0.05)
 V11_STRESS_K = Fraction(60, 110) * Fraction(92, 100) * Fraction(98, 100) * Fraction(95, 100)
@@ -120,10 +121,11 @@ class ClearingObservation:
     def on_time_punctual_amount(self) -> int:
         """ONLY on-time direct external issuer redemption counts (V08-RISK-2).
 
-        Circular netting (`netting_amount`), self-settlement, reserve seizure,
-        guarantor rescue, and late payment all contribute strictly 0.
+        Unattributed (`counterparty_pubkey=None`), circular netting (`netting_amount`),
+        self-settlement, reserve seizure, guarantor rescue, and late payment all
+        contribute strictly 0.
         """
-        if self.counterparty_pubkey is not None and self.counterparty_pubkey == self.issuer_pubkey:
+        if self.counterparty_pubkey is None or self.counterparty_pubkey == self.issuer_pubkey:
             return 0
         return min(self.face_value, self.issuer_paid_amount)
 
@@ -196,18 +198,24 @@ def compute_effective_clearing_history(
     n_epochs = len(distinct_epoch_heights)
     raw_due = sum(obs.face_value for obs in matching)
     # Fail closed: unattributed (counterparty_pubkey=None) and self-settled observations
-    # contribute 0 to both raw_paid and independent external counterparty counts.
-    raw_paid = sum(
-        obs.on_time_punctual_amount
-        for obs in matching
-        if obs.counterparty_pubkey is not None and obs.counterparty_pubkey != issuer_pubkey
+    # contribute 0 to both raw_paid and independent external counterparty counts, and each
+    # counted counterparty must clear a meaningful cumulative punctual volume floor.
+    counterparty_volume: dict[bytes, int] = {}
+    for obs in matching:
+        punctual = obs.on_time_punctual_amount
+        if punctual > 0 and obs.counterparty_pubkey is not None and obs.counterparty_pubkey != issuer_pubkey:
+            counterparty_volume[obs.counterparty_pubkey] = (
+                counterparty_volume.get(obs.counterparty_pubkey, 0) + punctual
+            )
+    raw_paid = sum(counterparty_volume.values())
+    share_denom = max(V08_MIN_COUNTERPARTY_SHARE_DENOM, min_independent_counterparties)
+    min_cp_volume = max(
+        1,
+        _ceil_div(raw_paid, share_denom) if raw_paid > 0 else 1,
+        proposed_unsecured // min_independent_counterparties,
     )
     external_counterparties = {
-        obs.counterparty_pubkey
-        for obs in matching
-        if obs.on_time_punctual_amount > 0
-        and obs.counterparty_pubkey is not None
-        and obs.counterparty_pubkey != issuer_pubkey
+        cp for cp, vol in counterparty_volume.items() if vol >= min_cp_volume
     }
     n_counterparties = len(external_counterparties)
     diversity_cap = n_counterparties < min_independent_counterparties

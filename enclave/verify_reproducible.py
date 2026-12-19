@@ -186,9 +186,11 @@ def list_staged_source_files(root, *, exclude=("enclave/RELEASE_MEASUREMENTS.jso
     return sorted(collected)
 
 
-def stage_context(root, stage, allow_stub_core):
+def stage_context(root, stage, allow_stub_core, *, exclude=("enclave/RELEASE_MEASUREMENTS.json",)):
     """Copy a fixed input set without inheriting checkout metadata."""
+    root = Path(root).resolve()
     ignored = STAGED_IGNORED_PATTERNS
+    excluded = set(exclude)
 
     def copy_input(source, destination):
         require(not source.is_symlink() and not source.is_junction(),
@@ -200,7 +202,8 @@ def stage_context(root, stage, allow_stub_core):
                     copy_input(child, destination / child.name)
         else:
             require(source.is_file(), f"Missing or invalid build input: {source}")
-            shutil.copyfile(source, destination)
+            if source.relative_to(root).as_posix() not in excluded:
+                shutil.copyfile(source, destination)
 
     stage.mkdir()
     core = root / "valun_core"

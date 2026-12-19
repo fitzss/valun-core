@@ -180,3 +180,4 @@ If Windows blocks the console launcher, run `python -m valun_core verify` from t
 
 <!-- Official MCP Registry ownership verification -->
 mcp-name: io.github.fitzss/valun-core
+<!-- mcp-name: io.github.fitzss/valun-proxy -->

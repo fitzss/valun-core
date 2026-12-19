@@ -775,6 +775,7 @@ def test_v08_clearing_history_cold_start_and_zero_credit_for_rescue_seizure_late
         )
         for i in range(1, 26)
     ]
+    assert unattributed[0].on_time_punctual_amount == 0
     h_none = compute_effective_clearing_history(unattributed, issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=100)
     assert h_none.effective_rate_bps == 0 and h_none.counterparty_diversity_capped
 
@@ -806,6 +807,27 @@ def test_v08_clearing_history_cold_start_and_zero_credit_for_rescue_seizure_late
     dust_plus_unattr = [_obs(i, 1, 1, cp=cps[i - 1]) for i in range(1, 4)] + unattributed
     h_dust = compute_effective_clearing_history(dust_plus_unattr, issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=100)
     assert h_dust.raw_paid == 3 and h_dust.effective_rate_bps < 10
+
+    # Blocker #3 regression: 1-atom Sybil dust peers cannot bypass V08-RISK-2 diversity floor
+    sybil_dust = (
+        [_obs(i, 1_000_000, 1_000_000, cp=cps[0]) for i in range(1, 21)]
+        + [_obs(21, 1, 1, cp=cps[1]), _obs(22, 1, 1, cp=cps[2])]
+    )
+    h_sybil = compute_effective_clearing_history(
+        sybil_dust, issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=100
+    )
+    assert h_sybil.distinct_counterparties == 1
+    assert h_sybil.counterparty_diversity_capped is True
+    assert h_sybil.effective_rate_bps == 0
+
+    # Counterparties below proposed_unsecured // min_independent_counterparties floor do not count
+    tiny_vs_proposed = [_obs(i, 10, 10, cp=cps[(i - 1) % 3]) for i in range(1, 22)]
+    h_tiny = compute_effective_clearing_history(
+        tiny_vs_proposed, issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=1_000
+    )
+    assert h_tiny.distinct_counterparties == 0
+    assert h_tiny.counterparty_diversity_capped is True
+    assert h_tiny.effective_rate_bps == 0
 
     with pytest.raises(DiscountError, match="min_independent_counterparties"):
         compute_effective_clearing_history([], issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=0, min_independent_counterparties=2)
