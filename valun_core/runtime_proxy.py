@@ -43,6 +43,7 @@ import threading
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
@@ -116,6 +117,7 @@ SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = (
 SERVER_NAME = "valun-runtime/1"
 PROXY_SCHEMA = "valun-proxy/1"
 MAX_REQUEST_BYTES = 65_536
+MAX_JSONRPC_BATCH_SIZE = 64
 MAX_ADMIN_IMPORT_BYTES = min(MAX_PASSPORT_ENVELOPE_BYTES * 2 + 1024, 1_048_576)
 ADMIN_REQUEST_TAG = "valun-admin-request/1"
 ADMIN_AUTH_CLOCK_SKEW_SEC = 300
@@ -775,13 +777,16 @@ def _require_request_id(value: Any) -> str:
     return value
 
 
+_BIDI_CTL_RE = re.compile(r"[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]")
+
+
 def _require_optional_memo(value: Any) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str) or len(value) > 256:
         raise PassportValidationError("memo must be a string <= 256 chars", error_code="E_INVALID_PARAMS")
-    if any(ord(ch) < 0x20 and ch not in ("\t",) or ord(ch) == 0x7F for ch in value):
-        raise PassportValidationError("memo contains forbidden control character", error_code="E_INVALID_PARAMS")
+    if any(ord(ch) < 0x20 and ch not in ("\t",) or ord(ch) == 0x7F for ch in value) or _BIDI_CTL_RE.search(value):
+        raise PassportValidationError("memo contains forbidden control or BiDi character", error_code="E_INVALID_PARAMS")
     return value
 
 
@@ -862,8 +867,50 @@ _CLIENT_DISCONNECT_ERRNOS: frozenset[int] = frozenset(
 
 
 MAX_HTTP_HEADER_BYTES = 65_536
+DEFAULT_HTTP_REQUEST_TIMEOUT_SEC = 10.0
+DEFAULT_MAX_CONCURRENT_CONNECTIONS = 64
+_OVERFLOW_503_BODY = b'{"error_code":"E_SERVER_BUSY","message":"too many concurrent connections","ok":false}'
+_OVERFLOW_503_RESPONSE = (
+    b"HTTP/1.1 503 Service Unavailable\r\n"
+    b"Content-Type: application/json\r\n"
+    b"Content-Length: " + str(len(_OVERFLOW_503_BODY)).encode("ascii") + b"\r\n"
+    b"Cache-Control: no-store\r\n"
+    b"X-Content-Type-Options: nosniff\r\n"
+    b"Connection: close\r\n\r\n"
+    + _OVERFLOW_503_BODY
+)
 _HTTP_HEADER_NAME_RE = re.compile(rb"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _HTTP_HEADER_CTL_RE = re.compile(rb"[\x00-\x08\x0a-\x1f\x7f]")
+
+
+class _DeadlineSocketReader(io.RawIOBase):
+    """Non-owning socket reader enforcing an overall monotonic per-request read deadline."""
+
+    def __init__(
+        self,
+        sock: socket.socket,
+        get_deadline: Callable[[], float | None],
+        on_bytes: Callable[[], None],
+    ) -> None:
+        super().__init__()
+        self._sock = sock
+        self._get_deadline = get_deadline
+        self._on_bytes = on_bytes
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, b: Any) -> int:
+        deadline = self._get_deadline()
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.0:
+                raise TimeoutError("HTTP request read deadline exceeded")
+            self._sock.settimeout(remaining)
+        n = int(self._sock.recv_into(b))
+        if n > 0:
+            self._on_bytes()
+        return n
 
 
 class _StrictHttpHeaderError(ValueError):
@@ -888,22 +935,32 @@ def _validate_raw_http_header_line(line: bytes) -> None:
         raise _StrictHttpHeaderError("invalid whitespace or character in HTTP header field name")
 
 
-def read_strict_http_headers(rfile: Any, *, max_bytes: int = MAX_HTTP_HEADER_BYTES) -> bytes:
+def read_strict_http_headers(
+    rfile: Any,
+    *,
+    max_bytes: int = MAX_HTTP_HEADER_BYTES,
+    deadline: float | None = None,
+) -> bytes:
     """Read and strictly validate a raw RFC 9112 HTTP header block bounded to `max_bytes`.
 
     Reads directly from `rfile` up to and including the terminating `b"\\r\\n"` line
     before `http.client.parse_headers()` / `email.feedparser` executes, blocking bare-CR
-    (`\\r` / `\\r\\r`) header-truncation bypasses (KC-04).
+    (`\\r` / `\\r\\r`) header-truncation bypasses (KC-04). When `deadline` (a `time.monotonic()`
+    timestamp) is supplied, raises `TimeoutError` if reading exceeds it.
     """
     if max_bytes < 2:
         raise ValueError("max_bytes must be at least 2")
     chunks: list[bytes] = []
     total = 0
     while True:
+        if deadline is not None and time.monotonic() > deadline:
+            raise TimeoutError("HTTP header read deadline exceeded")
         remaining = max_bytes - total
         if remaining <= 0:
             raise _StrictHttpHeaderError(f"HTTP header block exceeds {max_bytes}B limit")
         line = rfile.readline(remaining + 1)
+        if deadline is not None and time.monotonic() > deadline:
+            raise TimeoutError("HTTP header read deadline exceeded")
         if not isinstance(line, (bytes, bytearray)):
             raise _StrictHttpHeaderError("HTTP header stream must yield bytes")
         line_b = bytes(line)
@@ -922,14 +979,21 @@ def read_strict_http_headers(rfile: Any, *, max_bytes: int = MAX_HTTP_HEADER_BYT
 class _StrictHeaderBlockStream:
     """Lazy one-shot reader that validates the full raw HTTP header block prior to parsing."""
 
-    def __init__(self, rfile: Any, *, max_bytes: int = MAX_HTTP_HEADER_BYTES) -> None:
+    def __init__(
+        self,
+        rfile: Any,
+        *,
+        max_bytes: int = MAX_HTTP_HEADER_BYTES,
+        deadline: float | None = None,
+    ) -> None:
         self._rfile = rfile
         self._max_bytes = max_bytes
+        self._deadline = deadline
         self._buf: io.BytesIO | None = None
 
     def readline(self, size: int = -1) -> bytes:
         if self._buf is None:
-            raw_block = read_strict_http_headers(self._rfile, max_bytes=self._max_bytes)
+            raw_block = read_strict_http_headers(self._rfile, max_bytes=self._max_bytes, deadline=self._deadline)
             self._buf = io.BytesIO(raw_block)
         if size is None or size < 0:
             return self._buf.readline()
@@ -951,6 +1015,7 @@ def _parse_strict_http_request(
     super_parse_request: Callable[[], bool],
     *,
     max_bytes: int = MAX_HTTP_HEADER_BYTES,
+    deadline: float | None = None,
 ) -> tuple[bool, str | None]:
     """Run strict RFC 9112 raw framing validation around `BaseHTTPRequestHandler.parse_request`.
 
@@ -984,7 +1049,7 @@ def _parse_strict_http_request(
             raise _StrictHttpHeaderError("HTTP headers produced unexpected payload or parser defects")
         return bool(base_expect())
 
-    handler.rfile = _StrictHeaderBlockStream(orig_rfile, max_bytes=max_bytes)  # type: ignore[assignment]
+    handler.rfile = _StrictHeaderBlockStream(orig_rfile, max_bytes=max_bytes, deadline=deadline)  # type: ignore[assignment]
     handler.handle_expect_100 = _guarded_expect_100  # type: ignore[method-assign]
     try:
         ok = bool(super_parse_request())
@@ -3580,8 +3645,8 @@ class PassportRuntime:
         *,
         mcp_method_header: str | None = None,
         mcp_name_header: str | None = None,
-    ) -> dict[str, Any]:
-        """Process a single JSON-RPC 2.0 / MCP frame (<= 64 KiB) with fail-closed signed denials."""
+    ) -> dict[str, Any] | list[dict[str, Any]]:
+        """Process a single JSON-RPC 2.0 / MCP frame (or bounded batch, <= 64 KiB) with fail-closed signed denials."""
         if isinstance(raw_bytes, str):
             data = raw_bytes.encode("utf-8", errors="replace")
         elif isinstance(raw_bytes, (bytes, bytearray)):
@@ -3606,10 +3671,59 @@ class PassportRuntime:
             rpc_code = -32700 if exc.error_code == "E_PARSE_ERROR" else -32600
             return self._rpc_error(None, rpc_code, str(exc), error_code=exc.error_code, raw_bytes=data)
 
+        if isinstance(req, list):
+            if len(req) == 0 or len(req) > MAX_JSONRPC_BATCH_SIZE:
+                return self._rpc_error(
+                    None,
+                    -32600,
+                    f"JSON-RPC batch must contain 1..{MAX_JSONRPC_BATCH_SIZE} items",
+                    error_code="E_INVALID_REQUEST",
+                    raw_bytes=data,
+                )
+            if mcp_method_header is not None or mcp_name_header is not None:
+                return self._rpc_error(
+                    None,
+                    -32600,
+                    "Mcp-Method/Mcp-Name headers are ambiguous on JSON-RPC batch",
+                    error_code="E_MCP_HEADER_MISMATCH",
+                    raw_bytes=data,
+                    tool="http",
+                )
+            out: list[dict[str, Any]] = []
+            for item in req:
+                if not isinstance(item, dict):
+                    out.append(
+                        self._rpc_error(
+                            None, -32600, "JSON-RPC batch element must be an object", error_code="E_INVALID_REQUEST", raw_bytes=data
+                        )
+                    )
+                    continue
+                is_notif = "id" not in item
+                r_item = self._handle_jsonrpc_obj(item, data, mcp_method_header=None, mcp_name_header=None)
+                if is_notif and r_item.get("id") is None and "error" not in r_item:
+                    continue
+                out.append(r_item)
+            return out
+
         if not isinstance(req, dict):
             return self._rpc_error(
                 None, -32600, "JSON-RPC request must be an object", error_code="E_INVALID_REQUEST", raw_bytes=data
             )
+        return self._handle_jsonrpc_obj(
+            req,
+            data,
+            mcp_method_header=mcp_method_header,
+            mcp_name_header=mcp_name_header,
+        )
+
+    def _handle_jsonrpc_obj(
+        self,
+        req: dict[str, Any],
+        data: bytes,
+        *,
+        mcp_method_header: str | None = None,
+        mcp_name_header: str | None = None,
+    ) -> dict[str, Any]:
 
         req_id = req.get("id")
         if (req_id is not None and not isinstance(req_id, (str, int))) or isinstance(req_id, bool):
@@ -3697,13 +3811,17 @@ class PassportRuntime:
                 },
             }
 
-        if method in ("notifications/initialized", "notifications/cancelled", "ping"):
+        if method == "ping" or method in ("notifications/initialized", "notifications/cancelled") or (
+            "id" not in req and method.startswith("notifications/")
+        ):
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
         if method == "tools/list":
             if params:
                 try:
-                    require_closed_keys(params, allowed={"cursor"}, required=set(), context="tools/list")
+                    require_closed_keys(params, allowed={"cursor", "_meta"}, required=set(), context="tools/list")
+                    if "_meta" in params and not isinstance(params["_meta"], dict):
+                        raise PassportValidationError("tools/list _meta must be a JSON object", error_code="E_INVALID_PARAMS")
                 except PassportError as exc:
                     return self._rpc_error(req_id, -32602, str(exc), error_code=exc.error_code, raw_bytes=data)
             return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOL_DEFINITIONS}}
@@ -3712,10 +3830,12 @@ class PassportRuntime:
             try:
                 require_closed_keys(
                     params,
-                    allowed={"name", "arguments"},
+                    allowed={"name", "arguments", "_meta"},
                     required={"name", "arguments"},
                     context="tools/call",
                 )
+                if "_meta" in params and not isinstance(params["_meta"], dict):
+                    raise PassportValidationError("tools/call _meta must be a JSON object", error_code="E_INVALID_PARAMS")
             except PassportError as exc:
                 return self._rpc_error(req_id, -32602, str(exc), error_code=exc.error_code, raw_bytes=data)
 
@@ -3806,6 +3926,7 @@ class ValunProxyHttpServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
     request_queue_size = 256
+    max_concurrent_connections = DEFAULT_MAX_CONCURRENT_CONNECTIONS
 
     def __init__(
         self,
@@ -3815,6 +3936,8 @@ class ValunProxyHttpServer(ThreadingHTTPServer):
         *,
         admin_token: str | None = None,
         allowed_origins: Iterable[str] | None = None,
+        request_timeout: float = DEFAULT_HTTP_REQUEST_TIMEOUT_SEC,
+        max_connections: int = DEFAULT_MAX_CONCURRENT_CONNECTIONS,
     ) -> None:
         if not _is_loopback_host(host):
             raise PassportValidationError(
@@ -3823,6 +3946,10 @@ class ValunProxyHttpServer(ThreadingHTTPServer):
             )
         if admin_token is not None and (not isinstance(admin_token, str) or len(admin_token) < 16):
             raise PassportValidationError("admin_token must be at least 16 characters when set", error_code="E_INVALID_PARAMS")
+        if isinstance(request_timeout, bool) or not isinstance(request_timeout, (int, float)) or request_timeout <= 0:
+            raise PassportValidationError("request_timeout must be a positive number", error_code="E_INVALID_PARAMS")
+        if isinstance(max_connections, bool) or not isinstance(max_connections, int) or max_connections < 1:
+            raise PassportValidationError("max_connections must be a positive integer", error_code="E_INVALID_PARAMS")
         bind_host = host.strip()
         if bind_host.startswith("[") and bind_host.endswith("]"):
             bind_host = bind_host[1:-1]
@@ -3830,10 +3957,18 @@ class ValunProxyHttpServer(ThreadingHTTPServer):
         self.runtime = runtime
         self.admin_token = admin_token
         self.allowed_origins = frozenset(str(o).strip() for o in (allowed_origins or ()) if str(o).strip())
+        self.request_timeout = float(request_timeout)
+        self.max_concurrent_connections = max_connections
+        self._conn_semaphore = threading.BoundedSemaphore(max_connections)
         self._thread: threading.Thread | None = None
         super().__init__(
             (bind_host, port),
-            _make_http_handler(runtime, admin_token=admin_token, allowed_origins=self.allowed_origins),
+            _make_http_handler(
+                runtime,
+                admin_token=admin_token,
+                allowed_origins=self.allowed_origins,
+                request_timeout=self.request_timeout,
+            ),
         )
 
     @property
@@ -3863,6 +3998,33 @@ class ValunProxyHttpServer(ThreadingHTTPServer):
             self._thread = None
         self.server_close()
 
+    def _reject_overflow_connection(self, request: Any) -> None:
+        try:
+            if hasattr(request, "settimeout"):
+                request.settimeout(0.05)
+            if hasattr(request, "sendall"):
+                request.sendall(_OVERFLOW_503_RESPONSE)
+        except OSError:
+            pass
+        finally:
+            self.shutdown_request(request)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._conn_semaphore.acquire(blocking=False):
+            self._reject_overflow_connection(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._conn_semaphore.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._conn_semaphore.release()
+
     def handle_error(self, request: Any, client_address: Any) -> None:
         _, exc, _ = sys.exc_info()
         if exc is not None and _is_client_disconnect_error(exc):
@@ -3875,23 +4037,110 @@ def _make_http_handler(
     *,
     admin_token: str | None = None,
     allowed_origins: frozenset[str] = frozenset(),
+    request_timeout: float = DEFAULT_HTTP_REQUEST_TIMEOUT_SEC,
 ) -> type[BaseHTTPRequestHandler]:
+    if isinstance(request_timeout, bool) or not isinstance(request_timeout, (int, float)) or request_timeout <= 0:
+        raise PassportValidationError("request_timeout must be a positive number", error_code="E_INVALID_PARAMS")
     _POST_ONLY_PATHS = frozenset({"/", "/mcp", "/rpc", "/admin/policy", "/admin/import"})
+    _handler_timeout = float(request_timeout)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = _handler_timeout
         _body_consumed: bool = False
         _has_body_framing: bool = False
+        _request_deadline: float | None = None
+        _request_saw_bytes: bool = False
+        _requests_handled: int = 0
 
         def log_message(self, fmt: str, *args: Any) -> None:
             return
 
+        def _get_request_deadline(self) -> float | None:
+            return self._request_deadline
+
+        def _mark_request_bytes_seen(self) -> None:
+            self._request_saw_bytes = True
+
+        def _restore_socket_timeout(self, seconds: float | None = None) -> None:
+            self._request_deadline = None
+            conn = getattr(self, "connection", None)
+            if conn is not None and hasattr(conn, "settimeout"):
+                try:
+                    t_val = float(self.timeout) if self.timeout is not None else DEFAULT_HTTP_REQUEST_TIMEOUT_SEC
+                    conn.settimeout(t_val if seconds is None else min(t_val, float(seconds)))
+                except OSError:
+                    pass
+
+        def setup(self) -> None:
+            self._request_deadline = None
+            self._request_saw_bytes = False
+            self._requests_handled = 0
+            super().setup()
+            conn = getattr(self, "connection", None)
+            if conn is not None and hasattr(conn, "recv_into"):
+                orig_rfile = self.rfile
+                buf_sz = self.rbufsize if self.rbufsize > 0 else io.DEFAULT_BUFFER_SIZE
+                self.rfile = io.BufferedReader(  # type: ignore[assignment]
+                    _DeadlineSocketReader(conn, self._get_request_deadline, self._mark_request_bytes_seen),
+                    buffer_size=max(1, buf_sz),
+                )
+                try:
+                    orig_rfile.close()
+                except OSError:
+                    pass
+
+        def _send_request_timeout(self, reason: str) -> None:
+            self._restore_socket_timeout(seconds=1.0)
+            self._has_body_framing = True
+            _prepare_strict_header_rejection(self)
+            self._send_json(408, {"ok": False, "error_code": "E_REQUEST_TIMEOUT", "message": reason})
+
+        def handle_one_request(self) -> None:
+            t_val = float(self.timeout) if self.timeout is not None else DEFAULT_HTTP_REQUEST_TIMEOUT_SEC
+            self._request_deadline = time.monotonic() + t_val
+            self._request_saw_bytes = False
+            try:
+                self.raw_requestline = self.rfile.readline(MAX_HTTP_HEADER_BYTES + 1)
+                if len(self.raw_requestline) > MAX_HTTP_HEADER_BYTES:
+                    self.requestline = ""
+                    self.request_version = ""
+                    self.command = ""
+                    self._restore_socket_timeout(seconds=1.0)
+                    self.send_error(HTTPStatus.REQUEST_URI_TOO_LONG)
+                    return
+                if not self.raw_requestline:
+                    self.close_connection = True
+                    return
+                if not self.parse_request():
+                    return
+                mname = "do_" + self.command
+                if not hasattr(self, mname):
+                    self._restore_socket_timeout(seconds=1.0)
+                    self.send_error(HTTPStatus.NOT_IMPLEMENTED, "Unsupported method (%r)" % self.command)
+                    return
+                method = getattr(self, mname)
+                method()
+                self.wfile.flush()
+                self._requests_handled += 1
+            except TimeoutError:
+                self.close_connection = True
+                if self._request_saw_bytes or self._requests_handled == 0:
+                    self._send_request_timeout("HTTP request read deadline exceeded")
+            finally:
+                self._restore_socket_timeout()
+
         def parse_request(self) -> bool:
             self._body_consumed = False
             self._has_body_framing = False
-            ok, bad_reason = _parse_strict_http_request(self, super().parse_request)
+            ok, bad_reason = _parse_strict_http_request(
+                self,
+                super().parse_request,
+                deadline=self._request_deadline,
+            )
             if not ok:
                 if bad_reason is not None:
+                    self._restore_socket_timeout(seconds=1.0)
                     self._has_body_framing = True
                     _prepare_strict_header_rejection(self)
                     self._reject_bad_header(bad_reason)
@@ -3901,6 +4150,8 @@ def _make_http_handler(
                 cl_vals = self.headers.get_all("Content-Length") or []
                 cl_nonzero = len(cl_vals) > 1 or any(v.strip() != "0" for v in cl_vals)
                 self._has_body_framing = te_present or cl_nonzero
+            if not self._has_body_framing:
+                self._restore_socket_timeout()
             return True
 
         def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
@@ -3922,7 +4173,7 @@ def _make_http_handler(
                     return
                 raise
 
-        def _send_json(self, status: int, payload: dict[str, Any], *, extra_headers: Mapping[str, str] | None = None) -> None:
+        def _send_json(self, status: int, payload: dict[str, Any] | list[Any], *, extra_headers: Mapping[str, str] | None = None) -> None:
             unread_framing = getattr(self, "_has_body_framing", False) and not getattr(self, "_body_consumed", False)
             if status >= 400 or unread_framing:
                 self.close_connection = True
@@ -3948,6 +4199,22 @@ def _make_http_handler(
                 raise
             if self.close_connection and unread_framing:
                 _lingering_close_socket(self.connection, timeout_sec=0.15 if status == 413 else 0.05)
+
+        def _send_accepted(self) -> None:
+            try:
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if self.close_connection:
+                    self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.flush()
+            except OSError as exc:
+                self.close_connection = True
+                if _is_client_disconnect_error(exc):
+                    return
+                raise
 
         def _drain_small_body(self, limit: int = 4096) -> None:
             """Drain a tiny unread request body before replying so Windows TCP avoids RST."""
@@ -4078,11 +4345,16 @@ def _make_http_handler(
                 return None, "E_REQUEST_TOO_LARGE", f"request size {cl} exceeds {max_bytes}B ceiling"
             try:
                 body = self.rfile.read(cl) if cl > 0 else b""
+            except TimeoutError:
+                self.close_connection = True
+                self._restore_socket_timeout(seconds=1.0)
+                return None, "E_REQUEST_TIMEOUT", "request body read deadline exceeded"
             except OSError as exc:
                 self.close_connection = True
                 if _is_client_disconnect_error(exc):
                     return None, "E_PARSE_ERROR", "connection closed while reading request body"
                 raise
+            self._restore_socket_timeout()
             if len(body) != cl:
                 self.close_connection = True
                 return None, "E_PARSE_ERROR", "truncated request body"
@@ -4142,7 +4414,7 @@ def _make_http_handler(
                 body, err_code, err_msg = self._read_body(MAX_REQUEST_BYTES)
                 if body is None:
                     assert err_code is not None and err_msg is not None
-                    status = 413 if err_code == "E_REQUEST_TOO_LARGE" else 400
+                    status = 408 if err_code == "E_REQUEST_TIMEOUT" else (413 if err_code == "E_REQUEST_TOO_LARGE" else 400)
                     resp = runtime._rpc_error(None, -32600, err_msg, error_code=err_code, raw_bytes=b"")
                     self._send_json(status, resp)
                     return
@@ -4157,6 +4429,15 @@ def _make_http_handler(
                     mcp_method_header=mcp_method_hdr,
                     mcp_name_header=mcp_name_hdr,
                 )
+                if isinstance(resp, list):
+                    if not resp:
+                        self._send_accepted()
+                        return
+                    self._send_json(200, resp)
+                    return
+                if resp.get("id") is None and "error" not in resp:
+                    self._send_accepted()
+                    return
                 err_data = resp.get("error", {}).get("data", {}) if isinstance(resp.get("error"), dict) else {}
                 status = 400 if err_data.get("error_code") == "E_MCP_HEADER_MISMATCH" else 200
                 self._send_json(status, resp)
@@ -4166,7 +4447,7 @@ def _make_http_handler(
                 body, err_code, err_msg = self._read_body(MAX_REQUEST_BYTES)
                 if body is None:
                     assert err_code is not None and err_msg is not None
-                    status = 413 if err_code == "E_REQUEST_TOO_LARGE" else 400
+                    status = 408 if err_code == "E_REQUEST_TIMEOUT" else (413 if err_code == "E_REQUEST_TOO_LARGE" else 400)
                     self._send_denial(status, tool="admin/policy", error_code=err_code, reason=err_msg, request_bytes=b"")
                     return
                 try:
@@ -4193,7 +4474,7 @@ def _make_http_handler(
                 body, err_code, err_msg = self._read_body(MAX_ADMIN_IMPORT_BYTES)
                 if body is None:
                     assert err_code is not None and err_msg is not None
-                    status = 413 if err_code == "E_REQUEST_TOO_LARGE" else 400
+                    status = 408 if err_code == "E_REQUEST_TIMEOUT" else (413 if err_code == "E_REQUEST_TOO_LARGE" else 400)
                     self._send_denial(status, tool="admin/import", error_code=err_code, reason=err_msg, request_bytes=b"")
                     return
                 try:
@@ -4269,7 +4550,10 @@ def serve_stdio(runtime: PassportRuntime, *, stdin: Any = None, stdout: Any = No
         if not frame.strip():
             continue
         response = runtime.handle_jsonrpc(frame)
-        if response.get("id") is None and "error" not in response:
+        if isinstance(response, list):
+            if not response:
+                continue
+        elif response.get("id") is None and "error" not in response:
             continue
         out_stream.write(jcs_encode(response) + b"\n")
         out_stream.flush()
@@ -4280,6 +4564,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="valun-proxy",
         description="Out-of-process Valun Sovereign Runtime firewall & 5-tool MCP daemon.",
     )
+    parser.add_argument("--version", action="version", version=f"valun-proxy {__version__}")
     parser.add_argument("--passport", required=True, help="Path to VALUNPQ1-sealed .valun passport file")
     parser.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file (64-hex or 192-hex seed)")
     parser.add_argument("--state-db", required=True, help="Path to SQLite WAL anti-rollback state DB")
@@ -4325,22 +4610,42 @@ def main(argv: list[str] | None = None) -> int:
     if args.cockpit and not (0 <= args.cockpit_port <= 65535):
         parser.error("--cockpit-port must be in 0..65535")
 
-    admin_token: str | None = None
-    if args.admin_token_file:
-        admin_token = Path(args.admin_token_file).read_text(encoding="utf-8").strip()
-    elif os.environ.get("VALUN_ADMIN_TOKEN", "").strip():
-        admin_token = os.environ["VALUN_ADMIN_TOKEN"].strip()
+    def _emit_startup_error(error_code: str, exc: BaseException) -> int:
+        sys.stderr.write(
+            jcs_encode({"ok": False, "error_code": error_code, "message": _sanitize_error_reason(str(exc))}).decode("utf-8")
+            + "\n"
+        )
+        sys.stderr.flush()
+        return 2
 
-    seal_kp = load_seal_key(args.seal_key)
+    admin_token: str | None = None
+    try:
+        if args.admin_token_file:
+            admin_token = Path(args.admin_token_file).read_text(encoding="utf-8").strip()
+        elif os.environ.get("VALUN_ADMIN_TOKEN", "").strip():
+            admin_token = os.environ["VALUN_ADMIN_TOKEN"].strip()
+    except OSError as exc:
+        return _emit_startup_error("E_ADMIN_TOKEN_UNREADABLE", exc)
+
+    try:
+        seal_kp = load_seal_key(args.seal_key)
+    except (PassportError, OSError, UnicodeError) as exc:
+        return _emit_startup_error(getattr(exc, "error_code", "E_SEAL_KEY_INVALID"), exc)
+
     export_dst = args.export_path if args.export_path else (args.passport if args.save_on_exit else None)
-    runtime = PassportRuntime.open_sealed(
-        args.passport,
-        seal_kp,
-        args.state_db,
-        save_on_exit=(export_dst is not None),
-        write_through=(export_dst is not None),
-        persist_path=export_dst,
-    )
+    try:
+        runtime = PassportRuntime.open_sealed(
+            args.passport,
+            seal_kp,
+            args.state_db,
+            save_on_exit=(export_dst is not None),
+            write_through=(export_dst is not None),
+            persist_path=export_dst,
+        )
+    except PassportError as exc:
+        return _emit_startup_error(exc.error_code, exc)
+    except (sqlite3.Error, OSError) as exc:
+        return _emit_startup_error("E_STATE_DB_UNAVAILABLE", exc)
 
     try:
         if args.transport == "stdio":

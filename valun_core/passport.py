@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from .cbor import blake2b256, jcs_encode
+from .cbor import DEFAULT_MAX_JSON_DEPTH, JsonDepthError, blake2b256, check_json_depth, jcs_encode
 from .pq_hybrid_envelope import (
     ENVELOPE_MAGIC,
     ENVELOPE_OVERHEAD_BYTES,
@@ -174,8 +174,13 @@ def _assert_no_json_surrogates(root: Any) -> None:
             stack.extend(cur)
 
 
-def strict_json_loads_bytes(raw: bytes, *, max_bytes: int = MAX_PASSPORT_PLAINTEXT_BYTES) -> Any:
-    """Decode strict UTF-8 JSON with size ceiling, rejecting floats, NaN/Inf, and duplicate keys."""
+def strict_json_loads_bytes(
+    raw: bytes,
+    *,
+    max_bytes: int = MAX_PASSPORT_PLAINTEXT_BYTES,
+    max_depth: int = DEFAULT_MAX_JSON_DEPTH,
+) -> Any:
+    """Decode strict UTF-8 JSON with size and depth ceilings, rejecting floats, NaN/Inf, and duplicate keys."""
     if not isinstance(raw, (bytes, bytearray)):
         raise PassportValidationError("JSON input must be bytes", error_code="E_PARSE_ERROR")
     if len(raw) > max_bytes:
@@ -188,6 +193,10 @@ def strict_json_loads_bytes(raw: bytes, *, max_bytes: int = MAX_PASSPORT_PLAINTE
         text = raw_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise PassportValidationError("payload is not valid UTF-8", error_code="E_PARSE_ERROR") from exc
+    try:
+        check_json_depth(text, max_depth=max_depth)
+    except JsonDepthError as exc:
+        raise PassportValidationError(str(exc), error_code="E_JSON_DEPTH") from exc
     try:
         obj = json.loads(
             text,
@@ -304,7 +313,10 @@ def parse_target_url(url: Any) -> tuple[str, str]:
         raise PassportValidationError("url must be a string of length 1..2048", error_code="E_INVALID_URL")
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url) or "\\" in url:
         raise PassportValidationError("url contains forbidden control character or backslash", error_code="E_INVALID_URL")
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError as exc:
+        raise PassportValidationError(f"malformed url: {exc}", error_code="E_INVALID_URL") from exc
     if not parts.scheme or not parts.netloc:
         raise PassportValidationError("url must include scheme and host", error_code="E_INVALID_URL")
     if "@" in parts.netloc or parts.username is not None or parts.password is not None:

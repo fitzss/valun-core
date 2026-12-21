@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any
@@ -19,6 +20,32 @@ from typing import Any
 
 class CborError(ValueError):
     """Raised when CBOR input violates deterministic RFC 8949 rules."""
+
+
+DEFAULT_MAX_JSON_DEPTH = 64
+_JSON_DEPTH_TOKEN_RE = re.compile(r'[{}\[\]]|"(?:[^"\\]+|\\.)*(?:"|$)', re.DOTALL)
+
+
+class JsonDepthError(ValueError):
+    """Raised when JSON input or an object graph exceeds the maximum container nesting depth."""
+
+    error_code = "E_JSON_DEPTH"
+
+
+def check_json_depth(text: str, *, max_depth: int = DEFAULT_MAX_JSON_DEPTH) -> None:
+    """Iteratively verify JSON container nesting depth does not exceed `max_depth`."""
+    if max_depth < 1:
+        raise ValueError("max_depth must be at least 1")
+    depth = 0
+    for match in _JSON_DEPTH_TOKEN_RE.finditer(text):
+        ch = match.group(0)[0]
+        if ch == "{" or ch == "[":
+            depth += 1
+            if depth > max_depth:
+                raise JsonDepthError(f"JSON nesting depth exceeds maximum of {max_depth}")
+        elif ch == "}" or ch == "]":
+            if depth > 0:
+                depth -= 1
 
 
 class RefKind(IntEnum):
@@ -258,24 +285,39 @@ def domain_hash_cbor(tag: str, obj: Any) -> bytes:
     return blake2b256(tag_bytes + b"\x00" + cbor_encode(obj))
 
 
-def _check_jcs_safe(obj: Any) -> None:
-    if isinstance(obj, float):
-        if math.isnan(obj) or math.isinf(obj):
-            raise ValueError("NaN/Inf forbidden in JCS")
-        raise ValueError("floats forbidden in Valun JCS envelopes; use integer atomic strings")
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            if not isinstance(k, str):
-                raise ValueError("JCS object keys must be strings")
-            _check_jcs_safe(v)
-    elif isinstance(obj, (list, tuple)):
-        for item in obj:
-            _check_jcs_safe(item)
+def _check_jcs_safe(obj: Any, *, max_depth: int = DEFAULT_MAX_JSON_DEPTH) -> None:
+    stack: list[tuple[Any, int]] = [(obj, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if isinstance(cur, str):
+            if any(0xD800 <= ord(ch) <= 0xDFFF for ch in cur):
+                raise CborError("lone UTF-16 surrogate forbidden in Valun JCS")
+            continue
+        if isinstance(cur, float):
+            if math.isnan(cur) or math.isinf(cur):
+                raise ValueError("NaN/Inf forbidden in JCS")
+            raise ValueError("floats forbidden in Valun JCS envelopes; use integer atomic strings")
+        if isinstance(cur, dict):
+            if depth >= max_depth:
+                raise JsonDepthError(f"JSON nesting depth exceeds maximum of {max_depth}")
+            next_depth = depth + 1
+            for k, v in cur.items():
+                if not isinstance(k, str):
+                    raise ValueError("JCS object keys must be strings")
+                if any(0xD800 <= ord(ch) <= 0xDFFF for ch in k):
+                    raise CborError("lone UTF-16 surrogate forbidden in Valun JCS key")
+                stack.append((v, next_depth))
+        elif isinstance(cur, (list, tuple)):
+            if depth >= max_depth:
+                raise JsonDepthError(f"JSON nesting depth exceeds maximum of {max_depth}")
+            next_depth = depth + 1
+            for item in cur:
+                stack.append((item, next_depth))
 
 
-def jcs_encode(obj: Any) -> bytes:
-    """RFC 8785 Canonical JSON (JCS) for MCP/Basis HTTP boundaries (UTF-8, sorted keys, no spaces, no floats)."""
-    _check_jcs_safe(obj)
+def jcs_encode(obj: Any, *, max_depth: int = DEFAULT_MAX_JSON_DEPTH) -> bytes:
+    """RFC 8785 Canonical JSON (JCS) for HTTP/wire boundaries (UTF-8, sorted keys, no spaces, no floats)."""
+    _check_jcs_safe(obj, max_depth=max_depth)
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 

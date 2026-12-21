@@ -2783,14 +2783,44 @@ def main(argv: list[str] | None = None) -> int:
                 _stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    show_all = "--help-all" in raw_argv
+
+    def _adv_help(text: str) -> dict[str, str]:
+        # Omitting the 'help' kwarg drops a subparser from argparse's help table
+        # while keeping the subcommand registered and callable (unlike SUPPRESS).
+        return {"help": text} if show_all else {}
+
+    primary_cmds = ("verify", "demo", "prove", "setup", "mcp", "passport", "delegate", "proxy", "audit")
     parser = argparse.ArgumentParser(
         prog="valun",
-        description="Valun -- State-Independent Digital Free Banking for AI Agents & Borderless Humans",
+        description=(
+            "Valun -- $0-default local spend firewall & verifiable clearing CLI "
+            "(pass --help-all to list all 20 subcommands)"
+        ),
+        epilog=(
+            "Quickstart: valun passport init --out agent.valun --seal-key seal.key --state-db state.db\n"
+            "            valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db\n"
+            "Advanced/legacy node, clearing-bank, and L1 operator subcommands remain callable; "
+            "run 'valun --help-all' to display them."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"valun-core {__version__}")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    parser.add_argument(
+        "--help-all",
+        action="store_true",
+        help="Show all 20 subcommands, including advanced/legacy node and L1 operator commands",
+    )
+    sub_kwargs: dict[str, Any] = {"dest": "cmd", "required": True}
+    if not show_all:
+        sub_kwargs["metavar"] = "{" + ",".join(primary_cmds) + "}"
+    sub = parser.add_subparsers(**sub_kwargs)
 
-    p_verify = sub.add_parser("verify", help="Check Ergo VM records, Bitcoin SPV and V18 cycle netting offline")
+    p_verify = sub.add_parser(
+        "verify",
+        help="Check bundled offline verification receipts, SPV and cycle netting",
+    )
     p_verify.add_argument("--json", action="store_true", help="Output structured JSON")
     p_verify.set_defaults(func=_cmd_verify)
 
@@ -2816,7 +2846,7 @@ def main(argv: list[str] | None = None) -> int:
     p_pe.add_argument("--json", action="store_true", help="Output structured JSON")
     p_pe.set_defaults(func=_cmd_prove)
 
-    p_priv = sub.add_parser("privacy", help="Run V15/V16 Zero-Knowledge Dark-Pool, 64-Bit Range Proof, Ring & Solvency proofs")
+    p_priv = sub.add_parser("privacy", **_adv_help("Run V15/V16 Zero-Knowledge Dark-Pool, 64-Bit Range Proof, Ring & Solvency proofs"))
     priv_sub = p_priv.add_subparsers(dest="privacy_cmd", required=True)
     p_priv_demo = priv_sub.add_parser("demo", help="Execute end-to-end V15 ZK privacy & dark-pool solvency proof locally")
     p_priv_demo.add_argument("--json", action="store_true", help="Output structured JSON")
@@ -2832,11 +2862,11 @@ def main(argv: list[str] | None = None) -> int:
     p_priv_cn.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_cn.set_defaults(func=_cmd_privacy)
 
-    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 1,287/1,287 VM proofs")
+    p_contracts = sub.add_parser("contracts", **_adv_help("Verify bundled Ergo 6.0.8 covenants & 1,287/1,287 VM proofs"))
     p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")
     p_contracts.set_defaults(func=_cmd_contracts)
 
-    p_p2p = sub.add_parser("p2p", help="Zero-coordinator Direct P2P CBOR multi-peer cryptographic coordination")
+    p_p2p = sub.add_parser("p2p", **_adv_help("Zero-coordinator Direct P2P CBOR multi-peer cryptographic coordination"))
     p2p_sub = p_p2p.add_subparsers(dest="p2p_cmd", required=True)
     p_p2p_cosign = p2p_sub.add_parser(
         "batch-cosign",
@@ -2845,7 +2875,7 @@ def main(argv: list[str] | None = None) -> int:
     p_p2p_cosign.add_argument("--json", action="store_true", help="Output structured JSON")
     p_p2p_cosign.set_defaults(func=_cmd_p2p)
 
-    p_node = sub.add_parser("node", help="Run or inspect a live founder-offline ValunNode P2P daemon")
+    p_node = sub.add_parser("node", **_adv_help("Run or inspect a live founder-offline ValunNode P2P daemon"))
     node_sub = p_node.add_subparsers(dest="node_cmd", required=True)
     p_start = node_sub.add_parser("start", help="Start a live HTTP/CBOR ValunNode")
     p_start.add_argument("--name", default="operator", help="Local operator label")
@@ -2865,12 +2895,12 @@ def main(argv: list[str] | None = None) -> int:
     p_card.add_argument("--url", required=True, help="Peer base URL (e.g. http://127.0.0.1:9100)")
     p_card.set_defaults(func=_cmd_node_card)
 
-    p_connect = sub.add_parser("connect", help="Connect to a live remote ValunNode for P2P handshake, quotes, and house endorsement")
+    p_connect = sub.add_parser("connect", **_adv_help("Connect to a live remote ValunNode for P2P handshake, quotes, and house endorsement"))
     p_connect.add_argument("url", help="Remote peer base URL (http:// or https://)")
     p_connect.add_argument("--json", action="store_true", help="Output structured JSON")
     p_connect.set_defaults(func=_cmd_connect)
 
-    p_bank = sub.add_parser("bank", help="Inspect or operate a live Valun V12/V17 Autonomous Smart-Contract Bank")
+    p_bank = sub.add_parser("bank", **_adv_help("Inspect or operate a live Valun V12/V17 Autonomous Smart-Contract Bank"))
     bank_sub = p_bank.add_subparsers(dest="bank_cmd", required=True)
     p_bstat = bank_sub.add_parser("status", help="Fetch live /bank/status balance sheet, covenants & chain height")
     p_bstat.add_argument("url", nargs="?", default="https://valun-peer.fly.dev", help="Remote bank base URL (default https://valun-peer.fly.dev)")
@@ -2894,14 +2924,14 @@ def main(argv: list[str] | None = None) -> int:
     p_bpool.add_argument("--json", action="store_true", help="Output structured JSON")
     p_bpool.set_defaults(func=_cmd_bank)
 
-    p_keeper = sub.add_parser("keeper", help="Inspect live AutonomousBankKeeper daemon (Sweep + Ring + BTC Relay Advancer)")
+    p_keeper = sub.add_parser("keeper", **_adv_help("Inspect live AutonomousBankKeeper daemon (Sweep + Ring + BTC Relay Advancer)"))
     keeper_sub = p_keeper.add_subparsers(dest="keeper_cmd", required=True)
     p_kstat = keeper_sub.add_parser("status", help="Fetch live /bank/keeper daemon telemetry, quorum, relay lag & recent sweeps")
     p_kstat.add_argument("--url", default="https://valun-peer.fly.dev", help="Remote peer/bank base URL (default https://valun-peer.fly.dev)")
     p_kstat.add_argument("--json", action="store_true", help="Output structured JSON")
     p_kstat.set_defaults(func=_cmd_keeper)
 
-    p_spv = sub.add_parser("spv", help="Pure-Python Bitcoin Mainnet SPV, BitcoinHeaderRelay Advancer & Permissionless Clearing")
+    p_spv = sub.add_parser("spv", **_adv_help("Pure-Python Bitcoin Mainnet SPV, BitcoinHeaderRelay Advancer & Permissionless Clearing"))
     spv_sub = p_spv.add_subparsers(dest="spv_cmd", required=True)
     p_spv_v = spv_sub.add_parser("verify-btc", help="Verify any confirmed Bitcoin Mainnet TX + generate Ergo V14/BitcoinHeaderRelay AVL+ proofs")
     p_spv_v.add_argument("txid", nargs="?", default=_TAPROOT_TXID, help="64-hex confirmed Bitcoin Mainnet TXID")
@@ -2950,7 +2980,7 @@ def main(argv: list[str] | None = None) -> int:
     p_spv_clr.add_argument("--json", action="store_true", help="Output structured JSON")
     p_spv_clr.set_defaults(func=_cmd_spv)
 
-    p_mn = sub.add_parser("mainnet", help="Live Ergo Mainnet dual-node status, V12 genesis TX builder, broadcaster & watchdog")
+    p_mn = sub.add_parser("mainnet", **_adv_help("Live Ergo Mainnet dual-node status, V12 genesis TX builder, broadcaster & watchdog"))
     mn_sub = p_mn.add_subparsers(dest="mainnet_cmd", required=True)
     p_mn_st = mn_sub.add_parser("status", help="Inspect live Ergo Mainnet dual-node consensus, V12/V09/V03R UTXOs & invariants")
     p_mn_st.add_argument("--bank-url", default=None, help="Optional remote bank URL (omit to query Ergo Mainnet nodes directly)")
@@ -3066,7 +3096,7 @@ def main(argv: list[str] | None = None) -> int:
     p_setup.add_argument("--json", action="store_true", help="Output structured JSON")
     p_setup.set_defaults(func=_cmd_setup)
 
-    p_mcp = sub.add_parser("mcp", help="Run canonical 6-tool valun-bank/1 local stdio MCP server")
+    p_mcp = sub.add_parser("mcp", help="Run 6-tool valun-bank/1 local stdio MCP server (use 'proxy' for 5-tool firewall)")
     p_mcp.add_argument("mcp_args", nargs=argparse.REMAINDER)
 
     p_pass = sub.add_parser("passport", help="Manage VALUNPQ1-sealed portable .valun economic passports")
@@ -3153,15 +3183,17 @@ def main(argv: list[str] | None = None) -> int:
     p_prx_s.add_argument("--cockpit-port", type=int, default=0, help="Loopback bind port for Owner Cockpit (0 = ephemeral)")
     p_prx_s.set_defaults(func=_cmd_proxy)
 
-    p_vtee = sub.add_parser("verify-tee", help="Verify Intel TDX Confidential Space hardware attestation for a live peer")
+    p_vtee = sub.add_parser("verify-tee", **_adv_help("Verify Intel TDX Confidential Space hardware attestation for a live peer"))
     p_vtee.add_argument("verify_tee_args", nargs=argparse.REMAINDER)
 
     p_audit = sub.add_parser("audit", help="Forensic read-only audit of a Valun SQLite WAL ledger")
     p_audit.add_argument("db_path", help="Path to SQLite WAL ledger file")
 
-    sub.add_parser("manifest", help="Print active vs disabled denomination manifest (USE disabled)")
+    sub.add_parser("manifest", **_adv_help("Print active vs disabled denomination manifest (USE disabled)"))
 
-    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if show_all and not any(not a.startswith("-") for a in raw_argv):
+        parser.print_help()
+        return 0
     if len(raw_argv) >= 2 and raw_argv[0] == "demo" and raw_argv[1] == "swarm":
         return int(_cmd_demo_swarm(raw_argv[2:]) or 0)
     if raw_argv and raw_argv[0] == "mcp":

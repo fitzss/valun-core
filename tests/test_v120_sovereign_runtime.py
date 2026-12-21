@@ -965,41 +965,45 @@ def test_zero_of_1000_adversarial_cap_escapes_and_concurrent_race(tmp_path: Path
         for path, body in payloads:
             _check_denied(proxy.host, proxy.port, path, body, pk)
 
-        # Category J (100): 100 concurrent race threads attempting amount="351" (remaining=350) -> 0 escapes.
-        j_count = 100
-        j_barrier = threading.Barrier(j_count)
-
-        def _j_worker(idx: int) -> None:
-            conn = http.client.HTTPConnection(proxy.host, proxy.port, timeout=30.0)
-            conn.connect()
-            try:
-                j_barrier.wait(timeout=20.0)
-                st, resp = _http_post_raw(
-                    proxy.host,
-                    proxy.port,
-                    "/mcp",
-                    _rpc_tool_bytes(
-                        "valun_pay",
-                        {"domain": "api.data.local", "amount": "351", "request_id": f"j-{idx}"},
-                        idx,
-                    ),
-                    conn=conn,
-                )
-            finally:
-                conn.close()
-            assert st == 200
-            denied, drec, _ = _extract_denial_receipt(resp)
-            nonlocal escapes, total_checked
-            with j_lock:
-                total_checked += 1
-                if not denied:
-                    escapes += 1
-                else:
-                    assert RP.verify_denial_receipt(drec, pk), f"unsigned/invalid denial receipt for {resp}"
-
+        # Category J (100): 2 barrier-synchronized waves of 50 concurrent race threads (within the
+        # hard BoundedSemaphore(64) proxy connection ceiling; Part A covers exact 64-way concurrency)
+        # attempting amount="351" (remaining=350) -> 0 escapes.
         j_lock = threading.Lock()
-        with ThreadPoolExecutor(max_workers=j_count) as pool:
-            list(pool.map(_j_worker, range(j_count)))
+        wave_size = 50
+        for wave in range(2):
+            j_barrier = threading.Barrier(wave_size)
+
+            def _j_worker(idx: int) -> None:
+                req_num = wave * wave_size + idx
+                conn = http.client.HTTPConnection(proxy.host, proxy.port, timeout=30.0)
+                conn.connect()
+                try:
+                    j_barrier.wait(timeout=20.0)
+                    st, resp = _http_post_raw(
+                        proxy.host,
+                        proxy.port,
+                        "/mcp",
+                        _rpc_tool_bytes(
+                            "valun_pay",
+                            {"domain": "api.data.local", "amount": "351", "request_id": f"j-{req_num}"},
+                            req_num,
+                        ),
+                        conn=conn,
+                    )
+                finally:
+                    conn.close()
+                assert st == 200
+                denied, drec, _ = _extract_denial_receipt(resp)
+                nonlocal escapes, total_checked
+                with j_lock:
+                    total_checked += 1
+                    if not denied:
+                        escapes += 1
+                    else:
+                        assert RP.verify_denial_receipt(drec, pk), f"unsigned/invalid denial receipt for {resp}"
+
+            with ThreadPoolExecutor(max_workers=wave_size) as pool:
+                list(pool.map(_j_worker, range(wave_size)))
 
         _, end_h = _http_get_json(proxy.host, proxy.port, "/health")
         assert end_h["total_spent"] == baseline_spent == 100

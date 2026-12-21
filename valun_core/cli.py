@@ -15,6 +15,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +44,7 @@ def verify_ledger_readonly(db_path: Path) -> dict[str, Any]:
     if not db_path.exists():
         return {"ok": False, "db_path": str(db_path), "errors": [f"database file not found: {db_path}"]}
 
-    uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
+    uri = f"file:{urllib.parse.quote(db_path.resolve().as_posix(), safe='/:')}?mode=ro"
     errors: list[str] = []
     conn = sqlite3.connect(uri, uri=True)
     conn.row_factory = sqlite3.Row
@@ -448,7 +449,7 @@ def get_manifest_summary(db_path: Path | None = None) -> dict[str, Any]:
     if db_path is not None:
         if not db_path.exists():
             return {"ok": False, "errors": [f"database file not found: {db_path}"]}
-        uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
+        uri = f"file:{urllib.parse.quote(db_path.resolve().as_posix(), safe='/:')}?mode=ro"
         conn = sqlite3.connect(uri, uri=True)
         conn.row_factory = sqlite3.Row
         try:

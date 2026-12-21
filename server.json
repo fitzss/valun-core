@@ -1,10 +1,10 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.fitzss/valun-core",
-  "title": "Valun Core — $0 Spend-Cap Wallet Guard",
-  "description": "$0 spend-cap wallet guard & verifiable credit for AI agents (6 tools, owner-signed spend limits)",
+  "name": "io.github.fitzss/valun-proxy",
+  "title": "Valun Proxy — $0-Default Agent Spend Firewall",
+  "description": "$0-default local spend firewall & 5-tool MCP 2026-07-28 proxy for AI agents (zero deps).",
   "version": "1.2.1",
-  "websiteUrl": "https://fitzss.github.io/valun-core/",
+  "websiteUrl": "https://valun.tech",
   "repository": {
     "url": "https://github.com/fitzss/valun-core",
     "source": "github"
@@ -19,16 +19,40 @@
       "transport": {
         "type": "stdio"
       },
-      "packageArguments": [
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--from",
+          "value": "valun-core==1.2.1"
+        },
         {
           "type": "positional",
-          "value": "mcp"
+          "value": "valun-proxy"
+        }
+      ],
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--transport",
+          "value": "stdio"
         }
       ],
       "environmentVariables": [
         {
-          "name": "VALUN_DB",
-          "description": "Optional path to local SQLite WAL ledger database file",
+          "name": "VALUN_PASSPORT",
+          "description": "Path to the sealed local agent passport file (starts at $0 spend cap by default).",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "VALUN_SEAL_KEY",
+          "description": "Path to the local seal-key file kept outside the agent workspace.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "VALUN_STATE_DB",
+          "description": "Path to the local SQLite WAL (synchronous=FULL) spend state database.",
           "isRequired": false,
           "isSecret": false
         }

@@ -170,10 +170,14 @@ _canonical_json_bytes = _ap2._canonical_json_bytes
 
 
 def _loads_x402_object(raw: bytes) -> dict[str, Any]:
-    """Decode strict UTF-8 JSON object, rejecting duplicate keys and NaN/Infinity."""
+    """Decode strict UTF-8 JSON object, rejecting duplicate keys, depth > 64, and NaN/Infinity."""
+    from .cbor import DEFAULT_MAX_JSON_DEPTH, JsonDepthError, check_json_depth
+
     try:
+        text = raw.decode("utf-8")
+        check_json_depth(text, max_depth=DEFAULT_MAX_JSON_DEPTH)
         return _ap2._loads_strict_object(raw)
-    except _ap2.AP2Error as exc:
+    except (UnicodeDecodeError, JsonDepthError, _ap2.AP2Error) as exc:
         raise X402Error(str(exc), error_reason="invalid_payment_signature") from exc
 
 
@@ -224,8 +228,8 @@ def normalize_request_url(url: str) -> str:
     if type(url) is not str or not url.strip():
         raise X402Error("empty request URL", error_reason="quote_url_mismatch")
     stripped = url.strip()
-    if "\\" in stripped:
-        raise X402Error("URL contains forbidden backslash", error_reason="quote_url_mismatch")
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in stripped) or "\\" in stripped:
+        raise X402Error("URL contains forbidden control character or backslash", error_reason="quote_url_mismatch")
     try:
         stripped.encode("utf-8")
         parts = urllib.parse.urlsplit(stripped)

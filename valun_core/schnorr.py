@@ -54,18 +54,92 @@ def _point_add(p1: Point, p2: Point) -> Point:
     return (x3, y3)
 
 
+_B3 = 21
+_TWO_N = 2 * N
+_P_MINUS_2 = P - 2
+
+
+def _rcb_add(
+    x1: int, y1: int, z1: int, x2: int, y2: int, z2: int
+) -> tuple[int, int, int]:
+    """Complete projective addition on secp256k1 (a=0, b=7; Renes-Costello-Batina Alg. 7)."""
+    p = P
+    b3 = _B3
+    t0 = (x1 * x2) % p
+    t1 = (y1 * y2) % p
+    t2 = (z1 * z2) % p
+    t3 = ((x1 + y1) * (x2 + y2) - t0 - t1) % p
+    t4 = ((y1 + z1) * (y2 + z2) - t1 - t2) % p
+    y3 = ((x1 + z1) * (x2 + z2) - t0 - t2) % p
+    t0 = (t0 + t0 + t0) % p
+    t2 = (b3 * t2) % p
+    z3 = (t1 + t2) % p
+    t1 = (t1 - t2) % p
+    y3 = (b3 * y3) % p
+    x3 = (t3 * t1 - t4 * y3) % p
+    y3 = (t1 * z3 + y3 * t0) % p
+    z3 = (z3 * t4 + t0 * t3) % p
+    return (x3, y3, z3)
+
+
+def _rcb_dbl(x1: int, y1: int, z1: int) -> tuple[int, int, int]:
+    """Exception-free projective doubling on secp256k1 (a=0, b=7; Renes-Costello-Batina Alg. 9)."""
+    p = P
+    b3 = _B3
+    t0 = (y1 * y1) % p
+    z3 = (t0 << 3) % p
+    t1 = (y1 * z1) % p
+    t2 = (b3 * ((z1 * z1) % p)) % p
+    x3 = (t2 * z3) % p
+    y3 = (t0 + t2) % p
+    z3 = (t1 * z3) % p
+    t0 = (t0 - 3 * t2) % p
+    y3 = (t0 * y3 + x3) % p
+    x3 = (((t0 * ((x1 * y1) % p)) % p) << 1) % p
+    return (x3, y3, z3)
+
+
 def _point_mul(k: int, p: Point = G) -> Point:
-    k = k % N
-    if k == 0 or p is None:
+    """Fixed-256-bit Montgomery ladder scalar multiplication with complete RCB formulas.
+
+    Normalizes scalar k mod N into a fixed 257-bit representative in [2^256, 2^257)
+    (Joye-Tunstall k+N / k+2N selection) so bit 256 is always set, then runs an exact
+    256-iteration branchless ladder using symmetric bitwise conditional swaps and
+    homogeneous projective coordinates, finishing with public-exponent Fermat inversion.
+    """
+    if p is None:
         return None
-    result: Point = None
-    addend: Point = p
-    while k:
-        if k & 1:
-            result = _point_add(result, addend)
-        addend = _point_add(addend, addend)
-        k >>= 1
-    return result
+    mod_p = P
+    k_red = k % N
+    k1 = k_red + N
+    k2 = k_red + _TWO_N
+    hi = (k1 >> 256) & 1
+    m1 = -hi
+    m0 = ~m1
+    k_eff = (k1 & m1) | (k2 & m0)
+    r0x, r0y, r0z = p[0] % mod_p, p[1] % mod_p, 1
+    r1x, r1y, r1z = _rcb_dbl(r0x, r0y, r0z)
+    swap = 0
+    for i in range(255, -1, -1):
+        bit = (k_eff >> i) & 1
+        sw = bit ^ swap
+        s1 = -sw
+        s0 = ~s1
+        r0x, r1x = (r0x & s0) | (r1x & s1), (r1x & s0) | (r0x & s1)
+        r0y, r1y = (r0y & s0) | (r1y & s1), (r1y & s0) | (r0y & s1)
+        r0z, r1z = (r0z & s0) | (r1z & s1), (r1z & s0) | (r0z & s1)
+        swap = bit
+        r1x, r1y, r1z = _rcb_add(r0x, r0y, r0z, r1x, r1y, r1z)
+        r0x, r0y, r0z = _rcb_dbl(r0x, r0y, r0z)
+    s1 = -swap
+    s0 = ~s1
+    r0x = (r0x & s0) | (r1x & s1)
+    r0y = (r0y & s0) | (r1y & s1)
+    r0z = (r0z & s0) | (r1z & s1)
+    if r0z == 0:
+        return None
+    inv_z = pow(r0z, _P_MINUS_2, mod_p)
+    return ((r0x * inv_z) % mod_p, (r0y * inv_z) % mod_p)
 
 
 def encode_point(p: Point) -> bytes:

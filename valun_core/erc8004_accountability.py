@@ -33,7 +33,15 @@ import zlib
 from . import nipopow_builder as _nb
 from . import surety_kernel as _surety
 from . import zk_credit_bureau as _zk
-from .cbor import blake2b256, domain_hash_jcs_sha256, jcs_encode, sha256
+from .cbor import (
+    DEFAULT_MAX_JSON_DEPTH,
+    JsonDepthError,
+    blake2b256,
+    check_json_depth,
+    domain_hash_jcs_sha256,
+    jcs_encode,
+    sha256,
+)
 from .p2p import P2PError, PeerCard
 from .pq_hybrid_envelope import COMPOSITE_PUBKEY_BYTES, split_composite_pubkey
 from .schnorr import CryptoError, KeyPair, schnorr_sign, schnorr_verify, validate_pubkey
@@ -121,11 +129,20 @@ def _b64url_decode_strict(token: str, *, err_code: str = "E_FRAGMENT_FORMAT") ->
         _fail(err_code, str(exc))
 
 
-def _parse_json_no_dup_keys(raw_bytes: bytes, *, err_code: str = "E_JSON_FORMAT") -> dict[str, Any]:
+def _parse_json_no_dup_keys(
+    raw_bytes: bytes,
+    *,
+    err_code: str = "E_JSON_FORMAT",
+    max_depth: int = DEFAULT_MAX_JSON_DEPTH,
+) -> dict[str, Any]:
     try:
         text = raw_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         _fail(err_code, f"Invalid UTF-8 in JSON payload: {exc}")
+    try:
+        check_json_depth(text, max_depth=max_depth)
+    except JsonDepthError as exc:
+        _fail("E_JSON_DEPTH", str(exc))
 
     def _no_dups(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         out: dict[str, Any] = {}

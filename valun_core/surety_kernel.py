@@ -33,7 +33,7 @@ import urllib.error
 import urllib.request
 
 from . import frost_threshold as _frost
-from .schnorr import hedged_nonce_scalar as _hedged_nonce_scalar
+from .schnorr import _point_mul as _ct_point_mul, hedged_nonce_scalar as _hedged_nonce_scalar
 
 EXPECTED_JAR_SHA256 = "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346"
 SCALA_21220_SHA256 = {
@@ -200,21 +200,8 @@ def _secp_jac_add(X1: int, Y1: int, Z1: int, X2: int, Y2: int, Z2: int) -> tuple
 
 
 def point_mul(k: int, pt: Point = G) -> Point:
-    k = k % N
-    if k == 0 or pt is None:
-        return None
-    rx, ry, rz = 1, 1, 0
-    cx, cy, cz = pt[0], pt[1], 1
-    while k:
-        if k & 1:
-            rx, ry, rz = _secp_jac_add(rx, ry, rz, cx, cy, cz)
-        cx, cy, cz = _secp_jac_double(cx, cy, cz)
-        k >>= 1
-    if rz == 0:
-        return None
-    inv_z = pow(rz, -1, P)
-    inv_z2 = (inv_z * inv_z) % P
-    return ((rx * inv_z2) % P, (ry * inv_z2 * inv_z) % P)
+    """Multiply secp256k1 point `pt` by scalar `k` via the fixed-256-bit constant-time ladder."""
+    return _ct_point_mul(k, pt)
 
 
 def encode_point(pt: Point) -> bytes:

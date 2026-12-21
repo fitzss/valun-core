@@ -588,7 +588,8 @@ def test_lane5_mcp_db_cli_flag_and_ecosystem_configs(tmp_path: pathlib.Path) -> 
     assert "fitzss" in glama["maintainers"]
     assert (REPO_ROOT / "smithery.yaml").exists()
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["name"] == "io.github.fitzss/valun-core"
+    assert srv["name"] == "io.github.fitzss/valun-proxy"
+    assert srv["websiteUrl"] == "https://valun.tech"
     assert srv["version"] == "1.2.1"
     assert srv["packages"][0]["version"] == "1.2.1"
     assert len(srv["description"]) <= 100
