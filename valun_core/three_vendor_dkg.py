@@ -70,7 +70,7 @@ ISS = "https://confidentialcomputing.googleapis.com"
 AUD = "https://enclave.valun.tech/dkg/1"
 HEADER: dict[str, str] = {"alg": "RS256", "kid": "offline-google", "typ": "JWT"}
 
-RELEASE_PUBLIC = "d24862403695830f8f10216230e4a2cf2ecf3f5d5709610a4d2abbfec1a47192"
+RELEASE_PUBLIC = "8f4b507858a139789d3be99f138badd04243203660b39e14c4fdbe6017868da1"
 MANIFEST_RELPATH = "enclave/RELEASE_MEASUREMENTS.json"
 INPUTS: tuple[str, ...] = (
     "enclave/Dockerfile.enclave",
