@@ -276,7 +276,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "seq": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Optional monotonic x402 mandate sequence number (regressions fail with E_X402_SEQ_REPLAY).",
+                    "description": "Optional x402 mandate sequence number. Out-of-order seqs within the 64-wide window are accepted; exact replays and seqs more than 63 behind highest_seq fail with E_X402_SEQ_REPLAY.",
                 },
                 "pay_to": {
                     "type": "string",
@@ -1941,9 +1941,12 @@ class PassportRuntime:
             self._store.peek_x402_seq_in_tx(db, passport_id, self._x402_client.agent_pk.hex(), eff_mid16.hex()),
             min_next,
         )
-        if seq_opt is None or seq_opt >= seq_floor:
-            cand_seq = seq_floor if seq_opt is None else seq_opt
-            self._check_x402_seq_bounds(cand_seq, max_seq=max_seq, req_obj=req, pay_to=pay_to)
+        cand_seq = seq_floor if seq_opt is None else seq_opt
+        if seq_opt is not None:
+            self._store.check_x402_seq_acceptable_in_tx(
+                db, passport_id, self._x402_client.agent_pk.hex(), eff_mid16.hex(), seq_opt
+            )
+        self._check_x402_seq_bounds(cand_seq, max_seq=max_seq, req_obj=req, pay_to=pay_to)
         eff_seq = self._store.allocate_x402_seq_in_tx(
             db,
             passport_id,
@@ -2587,10 +2590,13 @@ class PassportRuntime:
                             ),
                             self._x402_client.peek_next_seq(pre_mid16),
                         )
-                        if seq_opt is not None and seq_opt < pre_floor:
-                            raise PassportValidationError(
-                                f"x402 seq regression: {seq_opt} < next_seq {pre_floor}",
-                                error_code="E_X402_SEQ_REPLAY",
+                        if seq_opt is not None:
+                            self._store.check_x402_seq_acceptable_in_tx(
+                                db,
+                                cand_pre.passport_id,
+                                self._x402_client.agent_pk.hex(),
+                                pre_mid16.hex(),
+                                seq_opt,
                             )
                         self._check_x402_seq_bounds(
                             pre_floor if seq_opt is None else seq_opt,
