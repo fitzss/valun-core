@@ -13,6 +13,7 @@ Matches `contract/basis.es`, `contract/basis-token.es`, and `basis_core::impls::
 
 from __future__ import annotations
 
+import hmac
 import os
 from dataclasses import dataclass
 
@@ -330,7 +331,9 @@ def schnorr_verify(signature: bytes, message: bytes, pubkey: bytes) -> bool:
         return False
     lhs = _point_mul(z, G)
     rhs = _point_add(a_point, _point_mul(e, x_point))
-    return lhs is not None and lhs == rhs
+    if lhs is None or rhs is None:
+        return False
+    return hmac.compare_digest(encode_point(lhs), encode_point(rhs))
 
 
 def basis_debt_key(owner_pubkey: bytes, receiver_pubkey: bytes, token_id: bytes | None = None) -> bytes:

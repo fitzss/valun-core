@@ -3,7 +3,7 @@
   "name": "io.github.fitzss/valun-proxy",
   "title": "Valun Proxy — $0-Default Agent Spend Firewall",
   "description": "$0-default local spend firewall & 5-tool MCP 2026-07-28 proxy for AI agents (zero deps).",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "websiteUrl": "https://valun.tech",
   "repository": {
     "url": "https://github.com/fitzss/valun-core",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "valun-core",
-      "version": "1.2.1",
+      "version": "1.2.2",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -23,7 +23,7 @@
         {
           "type": "named",
           "name": "--from",
-          "value": "valun-core==1.2.1"
+          "value": "valun-core==1.2.2"
         },
         {
           "type": "positional",

@@ -70,6 +70,8 @@ LEGACY_ENVELOPE_MAGIC = b"VALUNENC1"
 ALLOWED_UNITS: tuple[str, ...] = ("USD_CENTS", "SATS", "ATOMIC")
 DEFAULT_ALLOWED_SCHEMES: tuple[str, ...] = ("https",)
 MAX_I63 = (1 << 63) - 1
+X402_SEQ_WINDOW = 64
+X402_SEQ_MASK64 = (1 << 64) - 1
 MAX_PASSPORT_PLAINTEXT_BYTES = 4 * 1024 * 1024
 MAX_PASSPORT_ENVELOPE_BYTES = MAX_PASSPORT_PLAINTEXT_BYTES + ENVELOPE_OVERHEAD_BYTES
 MAX_ALLOWED_DOMAINS = 256
@@ -1682,10 +1684,13 @@ class PassportStateStore:
                     agent_pubkey TEXT NOT NULL,
                     mandate_id_hex TEXT NOT NULL,
                     next_seq INTEGER NOT NULL,
+                    highest_seq INTEGER NOT NULL DEFAULT 0,
+                    seen_mask_hex TEXT NOT NULL DEFAULT '0000000000000000',
                     PRIMARY KEY (passport_id, agent_pubkey, mandate_id_hex)
                 );
                 """
             )
+            self._migrate_x402_seq_window()
         except BaseException:
             self.close()
             raise
@@ -2238,6 +2243,71 @@ class PassportStateStore:
             (passport_id, event_type, int(state_seq), jcs_encode(payload).decode("utf-8"), int(now)),
         )
 
+    def _migrate_x402_seq_window(self) -> None:
+        cols = {str(row[1]) for row in self._db.execute("PRAGMA table_info(x402_mandate_seqs)").fetchall()}
+        if "highest_seq" not in cols:
+            self._db.execute("ALTER TABLE x402_mandate_seqs ADD COLUMN highest_seq INTEGER NOT NULL DEFAULT 0")
+        if "seen_mask_hex" not in cols:
+            self._db.execute(
+                "ALTER TABLE x402_mandate_seqs ADD COLUMN seen_mask_hex TEXT NOT NULL DEFAULT '0000000000000000'"
+            )
+        rows = self._db.execute(
+            """
+            SELECT passport_id, agent_pubkey, mandate_id_hex, next_seq, highest_seq, seen_mask_hex
+            FROM x402_mandate_seqs
+            """
+        ).fetchall()
+        for passport_id, agent_pubkey, mandate_id_hex, next_seq, highest_seq, seen_mask_hex in rows:
+            next_seq_i = int(next_seq)
+            highest_i = int(highest_seq or 0)
+            mask_hex = str(seen_mask_hex or "0000000000000000")
+            if highest_i == 0 and mask_hex == "0000000000000000" and next_seq_i > 1:
+                highest_i = next_seq_i - 1
+                width = min(highest_i, X402_SEQ_WINDOW)
+                mask = ((1 << width) - 1) & X402_SEQ_MASK64
+                self._db.execute(
+                    """
+                    UPDATE x402_mandate_seqs
+                    SET highest_seq = ?, seen_mask_hex = ?, next_seq = ?
+                    WHERE passport_id = ? AND agent_pubkey = ? AND mandate_id_hex = ?
+                    """,
+                    (
+                        highest_i,
+                        f"{mask:016x}",
+                        highest_i + 1,
+                        passport_id,
+                        agent_pubkey,
+                        mandate_id_hex,
+                    ),
+                )
+
+    @staticmethod
+    def _load_x402_seq_window_in_tx(
+        db: sqlite3.Connection,
+        passport_id: str,
+        agent_pubkey: str,
+        mandate_id_hex: str,
+    ) -> tuple[int, int, bool]:
+        row = db.execute(
+            """
+            SELECT next_seq, highest_seq, seen_mask_hex FROM x402_mandate_seqs
+            WHERE passport_id = ? AND agent_pubkey = ? AND mandate_id_hex = ?
+            """,
+            (passport_id, agent_pubkey, mandate_id_hex),
+        ).fetchone()
+        if row is None:
+            return 0, 0, False
+        next_seq = int(row[0])
+        highest = int(row[1] or 0)
+        mask_hex = str(row[2] or "0000000000000000")
+        if highest == 0 and next_seq > 1:
+            highest = next_seq - 1
+        mask = int(mask_hex, 16) & X402_SEQ_MASK64
+        if mask == 0 and highest > 0:
+            width = min(highest, X402_SEQ_WINDOW)
+            mask = ((1 << width) - 1) & X402_SEQ_MASK64
+        return highest, mask, True
+
     @staticmethod
     def peek_x402_seq_in_tx(
         db: sqlite3.Connection,
@@ -2246,14 +2316,41 @@ class PassportStateStore:
         mandate_id_hex: str,
     ) -> int:
         """Return the durable next unused x402 mandate sequence number (0 if none recorded)."""
-        row = db.execute(
-            """
-            SELECT next_seq FROM x402_mandate_seqs
-            WHERE passport_id = ? AND agent_pubkey = ? AND mandate_id_hex = ?
-            """,
-            (passport_id, agent_pubkey, mandate_id_hex),
-        ).fetchone()
-        return int(row[0]) if row is not None else 0
+        highest, _mask, exists = PassportStateStore._load_x402_seq_window_in_tx(
+            db, passport_id, agent_pubkey, mandate_id_hex
+        )
+        if not exists:
+            return 0
+        return highest + 1
+
+    @staticmethod
+    def check_x402_seq_acceptable_in_tx(
+        db: sqlite3.Connection,
+        passport_id: str,
+        agent_pubkey: str,
+        mandate_id_hex: str,
+        seq: int,
+    ) -> None:
+        """Fail closed on exact replay or seq more than 63 behind `highest_seq`."""
+        chosen = validate_u63(seq, "seq")
+        highest, mask, exists = PassportStateStore._load_x402_seq_window_in_tx(
+            db, passport_id, agent_pubkey, mandate_id_hex
+        )
+        if not exists or highest == 0:
+            return
+        if chosen > highest:
+            return
+        if chosen + (X402_SEQ_WINDOW - 1) < highest:
+            raise PassportValidationError(
+                f"x402 seq stale: {chosen} is more than {X402_SEQ_WINDOW - 1} behind highest_seq {highest}",
+                error_code="E_X402_SEQ_REPLAY",
+            )
+        age = highest - chosen
+        if mask & (1 << age):
+            raise PassportValidationError(
+                f"x402 seq replay: {chosen} already seen (highest_seq {highest})",
+                error_code="E_X402_SEQ_REPLAY",
+            )
 
     @staticmethod
     def allocate_x402_seq_in_tx(
@@ -2265,16 +2362,16 @@ class PassportStateStore:
         min_next_seq: int = 1,
         explicit_seq: int | None = None,
     ) -> int:
-        """Durably allocate a monotonic x402 mandate sequence number inside an active transaction."""
-        cur = PassportStateStore.peek_x402_seq_in_tx(db, passport_id, agent_pubkey, mandate_id_hex)
-        floor = max(cur, int(min_next_seq))
+        """Durably accept an x402 seq into the 64-bit sliding window. Never recycles a burned seq."""
+        highest, mask, exists = PassportStateStore._load_x402_seq_window_in_tx(
+            db, passport_id, agent_pubkey, mandate_id_hex
+        )
+        floor = max((highest + 1) if exists else 0, int(min_next_seq), 1)
         if explicit_seq is not None:
             chosen = validate_u63(explicit_seq, "seq")
-            if chosen < floor:
-                raise PassportValidationError(
-                    f"x402 seq regression: {chosen} < next_seq {floor}",
-                    error_code="E_X402_SEQ_REPLAY",
-                )
+            PassportStateStore.check_x402_seq_acceptable_in_tx(
+                db, passport_id, agent_pubkey, mandate_id_hex, chosen
+            )
         else:
             if floor >= MAX_I63:
                 raise PassportValidationError(
@@ -2287,18 +2384,47 @@ class PassportStateStore:
                 f"x402 seq exhausted: {chosen} >= {MAX_I63}",
                 error_code="E_INVALID_PARAMS",
             )
-        new_next = chosen + 1
+        if chosen < 1:
+            raise PassportValidationError(
+                f"x402 seq {chosen} must be >= 1",
+                error_code="E_INVALID_PARAMS",
+            )
+
+        if not exists or highest == 0:
+            new_highest = chosen
+            new_mask = 1
+        elif chosen > highest:
+            shift = chosen - highest
+            if shift >= X402_SEQ_WINDOW:
+                new_mask = 1
+            else:
+                new_mask = ((mask << shift) | 1) & X402_SEQ_MASK64
+            new_highest = chosen
+        else:
+            age = highest - chosen
+            new_mask = (mask | (1 << age)) & X402_SEQ_MASK64
+            new_highest = highest
+
+        new_next = new_highest + 1
         db.execute(
             """
-            INSERT INTO x402_mandate_seqs (passport_id, agent_pubkey, mandate_id_hex, next_seq)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO x402_mandate_seqs (
+                passport_id, agent_pubkey, mandate_id_hex, next_seq, highest_seq, seen_mask_hex
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(passport_id, agent_pubkey, mandate_id_hex) DO UPDATE SET
-                next_seq = CASE
-                    WHEN excluded.next_seq > x402_mandate_seqs.next_seq THEN excluded.next_seq
-                    ELSE x402_mandate_seqs.next_seq
-                END
+                next_seq = excluded.next_seq,
+                highest_seq = excluded.highest_seq,
+                seen_mask_hex = excluded.seen_mask_hex
             """,
-            (passport_id, agent_pubkey, mandate_id_hex, new_next),
+            (
+                passport_id,
+                agent_pubkey,
+                mandate_id_hex,
+                new_next,
+                new_highest,
+                f"{new_mask:016x}",
+            ),
         )
         return chosen
 
