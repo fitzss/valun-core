@@ -372,6 +372,34 @@ class AutonomousBankEngine:
         except Exception:
             self._v18_vm_proofs = {}
         try:
+            self._v20_vm_proofs = _load_bundled_json("V20_MICROKERNEL_VM_PROOFS.json")
+        except Exception:
+            self._v20_vm_proofs = {}
+        try:
+            self._v20_pair_clear_vm_proofs = _load_bundled_json("V20_PAIR_CLEAR_VM_PROOFS.json")
+        except Exception:
+            self._v20_pair_clear_vm_proofs = {}
+        try:
+            self._v182_vm_proofs = _load_bundled_json("V182_ZK_SHUFFLE_VM_PROOFS.json")
+        except Exception:
+            self._v182_vm_proofs = {}
+        try:
+            self._v100_adaptor_vm_proofs = _load_bundled_json("V100_ADAPTOR_LOCK_VM_PROOFS.json")
+        except Exception:
+            self._v100_adaptor_vm_proofs = {}
+        try:
+            self._warranty_kernel_vm_proofs = _load_bundled_json("WARRANTY_KERNEL_VM_PROOFS.json")
+        except Exception:
+            self._warranty_kernel_vm_proofs = {}
+        try:
+            self._zktls_ark_vm_proofs = _load_bundled_json("ZKTLS_ARK_VM_PROOFS.json")
+        except Exception:
+            self._zktls_ark_vm_proofs = {}
+        try:
+            self._v20_credit_bureau_vm_proofs = _load_bundled_json("V20_CREDIT_BUREAU_VM_PROOFS.json")
+        except Exception:
+            self._v20_credit_bureau_vm_proofs = {}
+        try:
             self._testnet_proofs = _load_bundled_json("ERGO_TESTNET_LIVE_PROOFS.json")
         except Exception:
             self._testnet_proofs = {}
@@ -967,6 +995,25 @@ class AutonomousBankEngine:
     # Live Bank Balance Sheet, Revenue Engine & Chain Status (`GET /bank/status`)
     # ------------------------------------------------------------------
 
+    def _vm_count(self, field: str) -> int:
+        """Count disjoint receipt sets for status and signed attestations."""
+        # The original 14 cases include five separately reported rejections.
+        total = 0 if field == "adversarial_rejections" else 14
+        for report in (
+            self._v12_vm_proofs, self._v13_vm_proofs, self._v14_vm_proofs,
+            self._v14b_vm_proofs, self._v15_vm_proofs, self._v16_vm_proofs,
+            self._v17_vm_proofs, self._v18_vm_proofs, self._v20_vm_proofs,
+            self._v20_pair_clear_vm_proofs, self._v182_vm_proofs, self._v100_adaptor_vm_proofs,
+            self._warranty_kernel_vm_proofs, self._zktls_ark_vm_proofs,
+            self._v20_credit_bureau_vm_proofs,
+        ):
+            # V14 aggregates extensions in all_cases. V18's combined_vm
+            # includes scaling and hardening. Recovery is a separate suite.
+            primary = report.get("all_cases", report.get("combined_vm", report))
+            total += int(primary.get(field, report.get(field, 0)))
+            total += int(report.get("recovery", {}).get(field, 0))
+        return total
+
     def status(self) -> dict[str, Any]:
         with self._lock:
             r = self._row()
@@ -1103,6 +1150,9 @@ class AutonomousBankEngine:
                 "v17_btc_spv_batch_dark_bank": self._contract_meta("v17_btc_spv_batch_dark_bank.es"),
                 "v17_batchable_dark_pool_bill": self._contract_meta("v17_batchable_dark_pool_bill.es"),
                 "v18_zk_cycle_netting": self._contract_meta("v18_zk_cycle_netting.es"),
+                "v18_constant_shape_zeroleak_v2": self._contract_meta("v18_constant_shape_zeroleak_v2.es"),
+                "v20_pair_clear": self._contract_meta("v20_pair_clear.es"),
+                "v100_adaptor_lock": self._contract_meta("v100_adaptor_lock.es"),
                 "v09_acceptance_vault": self._contract_meta("v09_acceptance_vault.es"),
                 "v03r_anti_omission_reserve": self._contract_meta("v03r_anti_omission_reserve.es"),
                 "v12_vm_proofs_passed": (
@@ -1175,11 +1225,43 @@ class AutonomousBankEngine:
                     )
                     + int(self._v18_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
                 ),
-                "v15_nums_pedersen_h_hex": NUMS_H_HEX,
-                "total_ergo6_vm_proofs": (
-                    f"{14 + int(self._v12_vm_proofs.get('cases_passed', 0)) + int(self._v13_vm_proofs.get('cases_passed', 0)) + int(self._v14_vm_proofs.get('all_cases', {}).get('cases_passed', self._v14_vm_proofs.get('cases_passed', 0))) + int(self._v14b_vm_proofs.get('cases_passed', 0)) + int(self._v15_vm_proofs.get('cases_passed', 0)) + int(self._v15_vm_proofs.get('recovery', {}).get('cases_passed', 0)) + int(self._v16_vm_proofs.get('cases_passed', 0)) + int(self._v16_vm_proofs.get('recovery', {}).get('cases_passed', 0)) + int(self._v17_vm_proofs.get('cases_passed', 0)) + int(self._v17_vm_proofs.get('recovery', {}).get('cases_passed', 0)) + int(self._v18_vm_proofs.get('combined_vm', {}).get('cases_passed', self._v18_vm_proofs.get('cases_passed', 0))) + int(self._v18_vm_proofs.get('recovery', {}).get('cases_passed', 0))}/"
-                    f"{14 + int(self._v12_vm_proofs.get('cases_total', 0)) + int(self._v13_vm_proofs.get('cases_total', 0)) + int(self._v14_vm_proofs.get('all_cases', {}).get('cases_total', self._v14_vm_proofs.get('cases_total', 0))) + int(self._v14b_vm_proofs.get('cases_total', 0)) + int(self._v15_vm_proofs.get('cases_total', 0)) + int(self._v15_vm_proofs.get('recovery', {}).get('cases_total', 0)) + int(self._v16_vm_proofs.get('cases_total', 0)) + int(self._v16_vm_proofs.get('recovery', {}).get('cases_total', 0)) + int(self._v17_vm_proofs.get('cases_total', 0)) + int(self._v17_vm_proofs.get('recovery', {}).get('cases_total', 0)) + int(self._v18_vm_proofs.get('combined_vm', {}).get('cases_total', self._v18_vm_proofs.get('cases_total', 0))) + int(self._v18_vm_proofs.get('recovery', {}).get('cases_total', 0))}"
+                "v20_vm_proofs_passed": (
+                    f"{self._v20_vm_proofs['cases_passed']}/{self._v20_vm_proofs['cases_total']}"
+                    if self._v20_vm_proofs else "pending"
                 ),
+                "v20_adversarial_rejections": int(self._v20_vm_proofs.get("adversarial_rejections", 0)),
+                "v20_pair_clear_vm_proofs_passed": (
+                    f"{self._v20_pair_clear_vm_proofs['cases_passed']}/{self._v20_pair_clear_vm_proofs['cases_total']}"
+                    if self._v20_pair_clear_vm_proofs else "pending"
+                ),
+                "v20_pair_clear_adversarial_rejections": int(self._v20_pair_clear_vm_proofs.get("adversarial_rejections", 0)),
+                "v182_vm_proofs_passed": (
+                    f"{self._v182_vm_proofs['cases_passed']}/{self._v182_vm_proofs['cases_total']}"
+                    if self._v182_vm_proofs else "pending"
+                ),
+                "v182_adversarial_rejections": int(self._v182_vm_proofs.get("adversarial_rejections", 0)),
+                "v100_adaptor_vm_proofs_passed": (
+                    f"{self._v100_adaptor_vm_proofs['cases_passed']}/{self._v100_adaptor_vm_proofs['cases_total']}"
+                    if self._v100_adaptor_vm_proofs else "pending"
+                ),
+                "v100_adaptor_adversarial_rejections": int(self._v100_adaptor_vm_proofs.get("adversarial_rejections", 0)),
+                "warranty_kernel_vm_proofs_passed": (
+                    f"{self._warranty_kernel_vm_proofs['cases_passed']}/{self._warranty_kernel_vm_proofs['cases_total']}"
+                    if self._warranty_kernel_vm_proofs else "pending"
+                ),
+                "warranty_kernel_adversarial_rejections": int(self._warranty_kernel_vm_proofs.get("adversarial_rejections", 0)),
+                "zktls_ark_vm_proofs_passed": (
+                    f"{self._zktls_ark_vm_proofs['cases_passed']}/{self._zktls_ark_vm_proofs['cases_total']}"
+                    if self._zktls_ark_vm_proofs else "pending"
+                ),
+                "zktls_ark_adversarial_rejections": int(self._zktls_ark_vm_proofs.get("adversarial_rejections", 0)),
+                "v20_credit_bureau_vm_proofs_passed": (
+                    f"{self._v20_credit_bureau_vm_proofs['cases_passed']}/{self._v20_credit_bureau_vm_proofs['cases_total']}"
+                    if self._v20_credit_bureau_vm_proofs else "pending"
+                ),
+                "v20_credit_bureau_adversarial_rejections": int(self._v20_credit_bureau_vm_proofs.get("adversarial_rejections", 0)),
+                "v15_nums_pedersen_h_hex": NUMS_H_HEX,
+                "total_ergo6_vm_proofs": f"{self._vm_count('cases_passed')}/{self._vm_count('cases_total')}",
                 "public_testnet_confirmed_txs": int(
                     self._testnet_proofs.get("summary", {}).get("confirmed_protocol_transactions", 16)
                 ),
@@ -1253,25 +1335,6 @@ class AutonomousBankEngine:
         mn = self.mainnet_client.scan_live_state()
         cons = mn.get("consensus", {})
         tot = mn.get("onchain_totals_nanoerg", {})
-        v12_p = int(self._v12_vm_proofs.get("cases_passed", 0))
-        v13_p = int(self._v13_vm_proofs.get("cases_passed", 0))
-        v14_p = int(self._v14_vm_proofs.get("all_cases", {}).get("cases_passed", self._v14_vm_proofs.get("cases_passed", 0)))
-        v14b_p = int(self._v14b_vm_proofs.get("cases_passed", 0))
-        v15_p = int(self._v15_vm_proofs.get("cases_passed", 0)) + int(self._v15_vm_proofs.get("recovery", {}).get("cases_passed", 0))
-        v16_p = int(self._v16_vm_proofs.get("cases_passed", 0)) + int(self._v16_vm_proofs.get("recovery", {}).get("cases_passed", 0))
-        v17_p = int(self._v17_vm_proofs.get("cases_passed", 0)) + int(self._v17_vm_proofs.get("recovery", {}).get("cases_passed", 0))
-        v18_p = int(self._v18_vm_proofs.get("combined_vm", {}).get("cases_passed", self._v18_vm_proofs.get("cases_passed", 0))) + int(self._v18_vm_proofs.get("recovery", {}).get("cases_passed", 0))
-        total_vm_passed = 14 + v12_p + v13_p + v14_p + v14b_p + v15_p + v16_p + v17_p + v18_p
-        total_adv_rej = (
-            int(self._v12_vm_proofs.get("adversarial_rejections", 0))
-            + int(self._v13_vm_proofs.get("adversarial_rejections", 0))
-            + int(self._v14_vm_proofs.get("all_cases", {}).get("adversarial_rejections", self._v14_vm_proofs.get("adversarial_rejections", 0)))
-            + int(self._v14b_vm_proofs.get("adversarial_rejections", 0))
-            + int(self._v15_vm_proofs.get("adversarial_rejections", 0)) + int(self._v15_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
-            + int(self._v16_vm_proofs.get("adversarial_rejections", 0)) + int(self._v16_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
-            + int(self._v17_vm_proofs.get("adversarial_rejections", 0)) + int(self._v17_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
-            + int(self._v18_vm_proofs.get("combined_vm", {}).get("adversarial_rejections", self._v18_vm_proofs.get("adversarial_rejections", 0))) + int(self._v18_vm_proofs.get("recovery", {}).get("adversarial_rejections", 0))
-        )
         attestation = {
             "schema": "valun-proof-of-reserves/1",
             "attested_at": int(time.time()),
@@ -1284,9 +1347,9 @@ class AutonomousBankEngine:
             "owner_treasury_address": OWNER_TREASURY_ADDRESS,
             "avl_digest_hex": self._get_avl_digest_hex(),
             "onchain_totals_nanoerg": {k: int(v) for k, v in tot.items()},
-            "ergo6_vm_proofs_total": total_vm_passed,
-            "ergo6_vm_proofs_passed": total_vm_passed,
-            "adversarial_rejections": total_adv_rej,
+            "ergo6_vm_proofs_total": self._vm_count("cases_total"),
+            "ergo6_vm_proofs_passed": self._vm_count("cases_passed"),
+            "adversarial_rejections": self._vm_count("adversarial_rejections"),
             "covenant_blake2b256": {
                 k: str(v.get("ergo_tree_blake2b256", ""))
                 for k, v in mn.get("contracts", {}).items()

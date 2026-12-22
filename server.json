@@ -1,10 +1,10 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.fitzss/valun-core",
+  "name": "io.github.fitzss/valun-proxy",
   "title": "Valun Core — $0 Spend-Cap Wallet Guard",
-  "description": "$0 spend-cap wallet guard & verifiable credit for AI agents (6 tools, owner-signed spend limits)",
-  "version": "0.9.5",
-  "websiteUrl": "https://fitzss.github.io/valun-core/",
+  "description": "$0 spend-cap wallet guard and receipts for AI agents (loopback proxy)",
+  "version": "1.2.2",
+  "websiteUrl": "https://valun.tech",
   "repository": {
     "url": "https://github.com/fitzss/valun-core",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "valun-core",
-      "version": "0.9.5",
+      "version": "1.2.2",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

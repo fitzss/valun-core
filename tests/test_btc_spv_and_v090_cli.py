@@ -89,7 +89,7 @@ def test_relay_append_preserves_nonempty_r9(r9_form: str) -> None:
 
 
 def test_pure_python_btc_spv_batch_avl_and_adversarial_tamper_rejection() -> None:
-    assert __version__ == "0.9.5"
+    assert __version__ == "1.2.2"
     raw = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
     ver = verify_and_build_ergo_spv_proofs(raw)
     assert ver["verified"] is True

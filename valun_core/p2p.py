@@ -47,6 +47,7 @@ from .cbor import (
     jcs_encode,
 )
 from ._observatory import bank_console, observatory, prefers_html, privacy_lab
+from .pq_hybrid_envelope import COMPOSITE_PUBKEY_BYTES, split_composite_pubkey
 from .schnorr import KeyPair, schnorr_verify, validate_pubkey
 
 MAX_ENVELOPE_BYTES = 256 * 1024  # 256 KiB hard wire ceiling
@@ -200,6 +201,7 @@ class PeerCard:
     capabilities: tuple[str, ...]
     created_at: int
     signature65: bytes = b""
+    pq_hybrid_pubkey: bytes = b""
 
     def __post_init__(self) -> None:
         if not isinstance(self.peer_id, str) or not (1 <= len(self.peer_id) <= 128):
@@ -224,9 +226,20 @@ class PeerCard:
             object.__setattr__(self, "signature65", bytes(self.signature65))
         if not isinstance(self.signature65, bytes) or len(self.signature65) not in (0, 65):
             raise P2PError("PeerCard signature65 must be 0 (unsigned) or 65 bytes", error_code="E_INVALID_CARD")
+        raw_pq = self.pq_hybrid_pubkey
+        if raw_pq in (b"", "", None):
+            object.__setattr__(self, "pq_hybrid_pubkey", b"")
+        elif isinstance(raw_pq, (bytes, bytearray, str)):
+            try:
+                x_pk, mlkem_ek = split_composite_pubkey(raw_pq)
+            except (ValueError, TypeError) as exc:
+                raise P2PError(f"invalid PeerCard pq_hybrid_pubkey: {exc}", error_code="E_INVALID_CARD") from exc
+            object.__setattr__(self, "pq_hybrid_pubkey", x_pk + mlkem_ek)
+        else:
+            raise P2PError("PeerCard pq_hybrid_pubkey must be 0 or 1216 bytes", error_code="E_INVALID_CARD")
 
     def unsigned_cbor_map(self) -> dict[int, Any]:
-        return {
+        m: dict[int, Any] = {
             0: 1,  # card format version
             1: self.peer_id,
             2: self.bank_pubkey33,
@@ -234,6 +247,9 @@ class PeerCard:
             4: list(self.capabilities),
             5: self.created_at,
         }
+        if self.pq_hybrid_pubkey:
+            m[7] = self.pq_hybrid_pubkey
+        return m
 
     def signing_digest(self) -> bytes:
         return domain_hash_cbor("valun/p2p/peer-card/1", self.unsigned_cbor_map())
@@ -257,6 +273,7 @@ class PeerCard:
             capabilities=self.capabilities,
             created_at=self.created_at,
             signature65=sig,
+            pq_hybrid_pubkey=self.pq_hybrid_pubkey,
         )
         if not card.verify():
             raise InvalidSignatureError("produced PeerCard signature failed self-verification")
@@ -283,12 +300,20 @@ class PeerCard:
             obj = cbor_decode(bytes(data))
         except CborError as exc:
             raise P2PError(f"malformed PeerCard CBOR: {exc}", error_code="E_INVALID_CBOR") from exc
-        if not isinstance(obj, dict) or set(obj.keys()) != {0, 1, 2, 3, 4, 5, 6}:
+        if not isinstance(obj, dict) or set(obj.keys()) not in (
+            {0, 1, 2, 3, 4, 5, 6},
+            {0, 1, 2, 3, 4, 5, 6, 7},
+        ):
             raise P2PError("PeerCard CBOR schema mismatch", error_code="E_INVALID_CARD")
         if obj[0] != 1:
             raise P2PError(f"unsupported PeerCard version {obj[0]!r}", error_code="E_INVALID_CARD")
         if not isinstance(obj[4], list):
             raise P2PError("PeerCard capabilities must be a CBOR array", error_code="E_INVALID_CARD")
+        pq_pk = b""
+        if 7 in obj:
+            if not isinstance(obj[7], bytes) or len(obj[7]) != COMPOSITE_PUBKEY_BYTES:
+                raise P2PError("PeerCard CBOR pq_hybrid_pubkey must be 1216 bytes", error_code="E_INVALID_CARD")
+            pq_pk = obj[7]
         return cls(
             peer_id=obj[1],
             bank_pubkey33=obj[2],
@@ -296,6 +321,7 @@ class PeerCard:
             capabilities=tuple(obj[4]),
             created_at=obj[5],
             signature65=obj[6],
+            pq_hybrid_pubkey=pq_pk,
         )
 
 
@@ -1126,6 +1152,7 @@ class DirectPeerTransport:
         get_batch_pool_status: Callable[[], dict[str, Any]] | None = None,
         get_bounty_status: Callable[[], dict[str, Any]] | None = None,
         get_attestation: Callable[[str], tuple[int, dict[str, Any]]] | None = None,
+        get_l1_nipopow_bundle: Callable[[], dict[str, Any]] | None = None,
         on_bank_post: Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     ) -> None:
         self.host = host
@@ -1142,6 +1169,7 @@ class DirectPeerTransport:
         self._get_batch_pool_status = get_batch_pool_status
         self._get_bounty_status = get_bounty_status
         self._get_attestation = get_attestation
+        self._get_l1_nipopow_bundle = get_l1_nipopow_bundle
         self._on_bank_post = on_bank_post
         self._server: _ValunThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -1181,12 +1209,14 @@ class DirectPeerTransport:
             get_batch_pool_status = self._get_batch_pool_status
             get_bounty_status = self._get_bounty_status
             get_attestation = self._get_attestation
+            get_l1_nipopow_bundle = self._get_l1_nipopow_bundle
             handle_bank_post = self._on_bank_post
             concurrency_sem = threading.BoundedSemaphore(12)
             get_concurrency_sem = threading.BoundedSemaphore(24)
             rate_lock = threading.Lock()
             rate_hits: OrderedDict[str, list[float]] = OrderedDict()
             attest_rate_hits: OrderedDict[str, list[float]] = OrderedDict()
+            nipopow_rate_hits: OrderedDict[str, list[float]] = OrderedDict()
             _RATE_MAX_BUCKETS = 1024
 
             def _evict_rate_buckets(table: OrderedDict[str, list[float]], now_m: float, *, limit: int) -> None:
@@ -1245,6 +1275,22 @@ class DirectPeerTransport:
                     attest_rate_hits[client_ip] = bucket
                     attest_rate_hits.move_to_end(client_ip)
                     _evict_rate_buckets(attest_rate_hits, now_m, limit=20)
+                    return True
+
+            def _check_nipopow_rate_limit(client_ip: str, *, is_direct_localhost: bool = False) -> bool:
+                if is_direct_localhost:
+                    return True
+                now_m = time.monotonic()
+                with rate_lock:
+                    bucket = [t for t in nipopow_rate_hits.get(client_ip, []) if now_m - t < 60.0]
+                    if len(bucket) >= 20:
+                        nipopow_rate_hits[client_ip] = bucket
+                        nipopow_rate_hits.move_to_end(client_ip)
+                        return False
+                    bucket.append(now_m)
+                    nipopow_rate_hits[client_ip] = bucket
+                    nipopow_rate_hits.move_to_end(client_ip)
+                    _evict_rate_buckets(nipopow_rate_hits, now_m, limit=20)
                     return True
 
             def _resolve_client_ip(raw_peer_ip: str, headers: Any) -> tuple[str, bool]:
@@ -1417,19 +1463,21 @@ class DirectPeerTransport:
                     if path == "/valun/p2p/card.json":
                         try:
                             card = get_card()
-                            self._send_json(
-                                200,
-                                {
-                                    "peer_id": card.peer_id,
-                                    "bank_pubkey": card.bank_pubkey33.hex(),
-                                    "endpoint_url": card.endpoint_url,
-                                    "capabilities": list(card.capabilities),
-                                    "created_at": card.created_at,
-                                    "signature_hex": card.signature65.hex(),
-                                    "card_cbor_hex": card.to_cbor().hex(),
-                                    "signature_valid": card.verify(),
-                                },
-                            )
+                            card_payload: dict[str, Any] = {
+                                "peer_id": card.peer_id,
+                                "bank_pubkey": card.bank_pubkey33.hex(),
+                                "endpoint_url": card.endpoint_url,
+                                "capabilities": list(card.capabilities),
+                                "created_at": card.created_at,
+                                "signature_hex": card.signature65.hex(),
+                                "card_cbor_hex": card.to_cbor().hex(),
+                                "signature_valid": card.verify(),
+                            }
+                            if card.pq_hybrid_pubkey:
+                                card_payload["pq_hybrid_pubkey"] = card.pq_hybrid_pubkey.hex()
+                                card_payload["pq_hybrid_alg"] = "X25519+ML-KEM-768"
+                                card_payload["pq_hybrid_pubkey_bytes"] = len(card.pq_hybrid_pubkey)
+                            self._send_json(200, card_payload)
                         except Exception as exc:
                             self._send_json(500, {"error": "E_CARD_UNAVAILABLE", "message": str(exc)})
                         return
@@ -1484,6 +1532,9 @@ class DirectPeerTransport:
                                 "/bank/keeper": {"get": {"summary": "AutonomousBankKeeper & BitcoinHeaderRelay status", "responses": {"200": {"description": "Keeper telemetry"}}}},
                                 "/bank/mainnet/bounty": {"get": {"summary": "V14B 0-signature gasless Bitcoin PoW relay tip-bounty vaults", "responses": {"200": {"description": "Bounty vaults"}}}},
                                 "/bank/attestation": {"get": {"summary": "Intel TDX Confidential Space hardware attestation (OIDC+PKI) bound to caller nonce, RAM-only ephemeral key, and live state root", "responses": {"200": {"description": "Hardware attestation payload or local enclave_mode=false"}}}},
+                                "/bank/l1-nipopow-bundle": {"get": {"summary": "Zero-RPC verifiable Ergo Autolykos2 NiPoPoW + Scorex AVL+ Vault UTXO proof bundle", "responses": {"200": {"description": "NiPoPoW bundle JSON"}}}},
+                                "/assets/verify_attestation_browser.js": {"get": {"summary": "Browser Intel TDX + Zero-RPC NiPoPoW verifier ES module", "responses": {"200": {"description": "JavaScript ES module"}}}},
+                                "/assets/nipopow_verifier.mjs": {"get": {"summary": "Zero-RPC pure-JS Ergo Autolykos2 NiPoPoW + Scorex AVL+ verifier ES module", "responses": {"200": {"description": "JavaScript ES module"}}}},
                                 "/bank/mainnet/batch-pool": {"get": {"summary": "Multi-peer V17 dark-pool batch clearing queue status", "responses": {"200": {"description": "Batch pool status"}}}},
                                 "/bank/quote/underwrite": {"post": {"summary": "Quote work-backed underwriting fee + V12 Action 0 blueprint", "responses": {"200": {"description": "Signed quote"}}}},
                                 "/bank/quote/discount": {"post": {"summary": "Quote secondary discount desk bid + V12 Action 2 blueprint", "responses": {"200": {"description": "Signed quote"}}}},
@@ -1594,13 +1645,34 @@ class DirectPeerTransport:
                         except Exception as exc:
                             self._send_json(500, {"ok": False, "error": str(exc)})
                         return
-                    if path == "/bank/attestation/verifier.js":
+                    if path in ("/bank/attestation/verifier.js", "/assets/verify_attestation_browser.js"):
                         try:
                             js_path = Path(__file__).resolve().parent.parent / "enclave" / "verify_attestation_browser.js"
                             if not js_path.is_file():
                                 self._send_json(404, {"ok": False, "error": "E_VERIFIER_NOT_FOUND"})
                                 return
                             self._send_js(js_path.read_bytes())
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
+                        return
+                    if path in ("/assets/nipopow_verifier.mjs", "/bank/attestation/nipopow_verifier.mjs"):
+                        try:
+                            mjs_path = Path(__file__).resolve().parent.parent / "enclave" / "nipopow_verifier.mjs"
+                            if not mjs_path.is_file():
+                                self._send_json(404, {"ok": False, "error": "E_VERIFIER_NOT_FOUND"})
+                                return
+                            self._send_js(mjs_path.read_bytes())
+                        except Exception:
+                            self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
+                        return
+                    if path == "/bank/l1-nipopow-bundle" and get_l1_nipopow_bundle is not None:
+                        raw_peer_ip = str((self.client_address or ("", 0))[0])
+                        client_ip, is_direct_localhost = _resolve_client_ip(raw_peer_ip, self.headers)
+                        if not _check_nipopow_rate_limit(client_ip, is_direct_localhost=is_direct_localhost):
+                            self._send_json(429, {"ok": False, "error": "E_RATE_LIMITED"}, close_connection=True)
+                            return
+                        try:
+                            self._send_json(200, get_l1_nipopow_bundle())
                         except Exception:
                             self._send_json(500, {"ok": False, "error": "E_INTERNAL_ERROR"})
                         return

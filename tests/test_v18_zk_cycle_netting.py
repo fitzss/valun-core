@@ -1,7 +1,7 @@
 """Comprehensive Verification Suite for V18 Zero-Knowledge Multilateral Cycle Netting (`v18_zk_cycle_netting.es`).
 
 Covers:
-  1. Ergo 6.0.8 compiled manifest integrity & `package_data` byte-for-byte parity (all 19 contracts).
+  1. Ergo 6.0.8 compiled manifest integrity & `package_data` byte-for-byte parity (all 27 contracts).
   2. Real unmodified `ergo-6.0.8.jar` Sigma VM proof receipt (`31/31` passed, `19` adversarial rejections, `Range64`).
   3. NUMS generator `H` and exact inverse `-H` curve identity (`H + (-H) == O`).
   4. 3-node partial residual & 3-node 100% full cycle wipeout (zero auth token escape).
@@ -61,7 +61,7 @@ def test_v18_compiled_manifest_and_vm_proofs_artifact_integrity() -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert "6.0.8" in manifest["compiler"]
     contracts = manifest["contracts"]
-    assert len(contracts) >= 19
+    assert len(contracts) >= 27
     assert V18_COVENANT_FILENAME in contracts
 
     v18_src_path = CONTRACTS_DIR / V18_COVENANT_FILENAME

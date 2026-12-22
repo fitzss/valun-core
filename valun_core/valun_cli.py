@@ -9,7 +9,7 @@ Subcommands:
   valun node card --url <URL>      Fetch & cryptographically verify a peer's signed PeerCard.
   valun mcp [--db <PATH>]          Run the canonical 6-tool `valun-bank/1` stdio MCP server.
   valun verify [--json]            Check Ergo, Bitcoin SPV and V18 cycle netting offline.
-  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 696 VM records,
+  valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 1,287 VM records,
                                    and side-by-side upstream `basis.es` vs Valun `V03R` proof.
   valun audit <DB_PATH>            Read-only forensic audit of a node's SQLite WAL ledger.
   valun manifest                   Display denomination staging status (USE disabled by default).
@@ -369,11 +369,11 @@ def run_live_demo() -> dict[str, Any]:
                 n.stop()
 
 
-# SHA-256 of the 19 binary ErgoTree SHA-256 digests, in filename order.
+# SHA-256 of the 35 binary ErgoTree SHA-256 digests, in filename order.
 # Pin the compiled set independently of the manifest shipped beside the sources.
-_COMPILED_TREES_SHA256 = "28e55a731465666af00ec2b3952ca1fdbcdfae9ccbeb3323d45923b0afa9b500"
+_COMPILED_TREES_SHA256 = "1d72e659831a4886e718ec7c6b72a053c570ed24d88b18fc6ed94f0a2b0e352d"
 # Compact, key-sorted JSON of the reference VM reports in _VM_SUITES order.
-_VM_LEDGER_SHA256 = "78b47c182ddebbb5d33930bba2e225d05b4ad233492581bc64bf8b013492abbb"
+_VM_LEDGER_SHA256 = "29e85ec61c2004d5b033d7d57bad5a17b0f7df708b70fda5d65fe42ceba5b6ae"
 _TAPROOT_TXID = "8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41"
 _V14B_MAINNET_TXID = "bac88f554103b9209f3d6c8c1d3ffd1b41dfa8544aaa2b120fae964f42a63c0b"
 _MAX_PROPOSITION_BYTES = 4096
@@ -385,10 +385,10 @@ def _verify_manifest() -> dict[str, Any]:
     manifest = _load_package_json("COMPILED_MANIFEST.json")
     contracts = manifest["contracts"]
     if not (
-        len(contracts) == 19 and manifest["network"] == "mainnet"
+        len(contracts) == 35 and manifest["network"] == "mainnet"
         and manifest["compiler"].startswith("ergo-6.0.8 ")
     ):
-        raise ValueError("expected 19 Ergo 6.0.8 mainnet covenants")
+        raise ValueError("expected 35 Ergo 6.0.8 mainnet covenants")
 
     compiled = hashlib.sha256()
     max_box_bytes = 0
@@ -475,6 +475,13 @@ _VM_SUITES = (
             ("recovery", "results", "sigma_result", 10, 7),
         ),
     ),
+    ("v20_microkernel", "V20_MICROKERNEL_VM_PROOFS.json", "cases", "sigma_result", 254, 169, ()),
+    ("v20_pair_clear", "V20_PAIR_CLEAR_VM_PROOFS.json", "cases", "sigma_result", 55, 48, ()),
+    ("v182_zk_shuffle", "V182_ZK_SHUFFLE_VM_PROOFS.json", None, None, 65, 49, ()),
+    ("v100_adaptor_lock", "V100_ADAPTOR_LOCK_VM_PROOFS.json", "cases", "result", 40, 35, ()),
+    ("warranty_kernel", "WARRANTY_KERNEL_VM_PROOFS.json", "cases", "sigma_result", 114, 72, ()),
+    ("zktls_ark", "ZKTLS_ARK_VM_PROOFS.json", "cases", "sigma_result", 44, 30, ()),
+    ("v20_credit_bureau", "V20_CREDIT_BUREAU_VM_PROOFS.json", "cases", "sigma_result", 19, 14, ()),
 )
 
 _V18_GATED_SIG_CASES = frozenset({
@@ -496,15 +503,27 @@ def _classify_vm_rejection(case: str, sigma: Any, sigma_key: str) -> str | None:
         return "script_false"
     if case == "v13_bill_block_witness_diversion_without_beneficiary_sig" and isinstance(sigma, str) and sigma.startswith("Compound(-106;"):
         return "gated_sig"
+    if case in {"rotate.hot_only", "retire.hot_only"} and isinstance(sigma, dict) and sigma.get("op") == -51:
+        return "gated_sig"
     if case in _V18_GATED_SIG_CASES and isinstance(sigma, dict) and sigma.get("op") == -106:
         return "gated_sig"
+    if (
+        isinstance(sigma, dict)
+        and sigma.get("op") == -46
+        and sigma.get("condition") is False
+        and isinstance(sigma.get("exception"), str)
+        and sigma["exception"].startswith("executeWithContext HTTP 400:")
+    ):
+        return "parse_error"
     if case == "v14_relay_t2_03_reject_tampered_reorg_avl_proof" and isinstance(sigma, str) and sigma.startswith("HTTP_400:"):
         return "parse_error"
     return None
 
 
 def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
-    """Recount the bundled VM records across all 9 suites + 9 disjoint extensions. No JVM is started."""
+    """Recount the bundled VM records across all 13 suites + 9 disjoint extensions. No JVM is started."""
+    from .ergo_tx import worst_case_covenant_box_bytes
+
     results: dict[str, Any] = {}
     reports = []
     total = 0
@@ -512,12 +531,110 @@ def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
     for key, filename, rows_key, sigma_key, expected, negatives, sub_suites in _VM_SUITES:
         report = _load_package_json(filename)
         reports.append(report)
-        rows = report[rows_key]
         engine = report.get("compiler") or report.get("engine") or report.get("vm")
-        if not engine.startswith("ergo-6.0.8 ") or not (
-            len(rows) == report["cases_passed"] == report["cases_total"] == expected
-        ):
-            raise ValueError(f"{filename} VM version or case count mismatch")
+        if not (isinstance(engine, str) and (engine.startswith("ergo-6.0.8 ") or engine == "ergo-6.0.8.jar")):
+            raise ValueError(f"{filename} VM version mismatch")
+
+        if key == "v182_zk_shuffle":
+            entry = contracts["v18_constant_shape_zeroleak_v2.es"]
+            if (
+                report["ergo_tree_bytes"] != entry["ergo_tree_bytes"]
+                or report["ergo_tree_blake2b256"] != entry["ergo_tree_blake2b256"]
+                or report["worst_case_serialized_box_bytes"] != worst_case_covenant_box_bytes(
+                    "v18_constant_shape_zeroleak_v2.es", entry["ergo_tree_hex"]
+                )
+            ):
+                raise ValueError(f"{filename} covenant size or digest mismatch")
+            wire = report["jni_signed_wire"]
+            pos_wire = [wire["k4_control"], wire["max_p2pk"], wire["max_threshold"], *wire["padded"].values()]
+            if len(wire["padded"]) != 7 or not all(
+                row["all_inputs_verified"] is True and row["gate_accepted"] is True and row["transaction_bytes"] <= 98_304
+                for row in pos_wire
+            ):
+                raise ValueError(f"{filename} positive JNI signed wire verification failed")
+            gate_rej = [wire[k] for k in ("one_over_relay", "unused_bill", "unused_close_range", "unused_sponsor")]
+            if report["wire_gate_rejections"] != len(gate_rej) or not all(
+                row["gate_accepted"] is False for row in gate_rej
+            ):
+                raise ValueError(f"{filename} wire gate rejection mismatch")
+            a0 = report["action0_negative"]
+            if len(a0) != report["action0_rejections"] or not all(v.get("prover_rejected") is True for v in a0.values()):
+                raise ValueError(f"{filename} action0 rejection mismatch")
+            a1 = report["action1"]
+            a1_pos = [v for v in a1.values() if not v.get("prover_rejected")]
+            a1_neg = [v for v in a1.values() if v.get("prover_rejected") is True]
+            if len(a1_neg) != report["action1_rejections"] or not all(
+                v.get("all_inputs_verified") is True for v in a1_pos
+            ):
+                raise ValueError(f"{filename} action1 verdict mismatch")
+            suite_rejected = len(a0) + len(a1_neg)
+            suite_total = len(pos_wire) + len(a1_pos) + suite_rejected
+            if not (suite_total == report["cases_passed"] == report["cases_total"] == expected):
+                raise ValueError(f"{filename} case count mismatch")
+            if suite_rejected != negatives or suite_rejected != report["adversarial_rejections"]:
+                raise ValueError(f"{filename} rejection count mismatch")
+            for row in (*a0.values(), *a1_neg):
+                hostile["script_false" if row.get("reduced_false") is True else "gated_sig"] += 1
+            total += suite_total
+            results[f"{key}_vm_proofs_passed"] = f"{suite_total}/{suite_total}"
+            results[f"{key}_adversarial_rejections"] = suite_rejected
+            results["v182_max_k8_wire_bytes"] = int(wire["max_threshold"]["transaction_bytes"])
+            continue
+
+        rows = report[rows_key]
+        if not (len(rows) == report["cases_passed"] == report["cases_total"] == expected):
+            raise ValueError(f"{filename} VM case count mismatch")
+        if key == "v20_microkernel":
+            from .v20_microkernel import V20_CONTRACTS
+
+            if set(report["contracts"]) != set(V20_CONTRACTS):
+                raise ValueError("V20 VM report has an incomplete contract set")
+            for name, probe in report["contracts"].items():
+                entry = contracts[name]
+                if (probe["tree_bytes"] != entry["ergo_tree_bytes"]
+                        or probe["ergo_tree_blake2b256"] != entry["ergo_tree_blake2b256"]
+                        or probe["full_box_bytes"] != worst_case_covenant_box_bytes(name, entry["ergo_tree_hex"])
+                        or probe["result"]["value"] != {"op": -45, "condition": True}):
+                    raise ValueError(f"{name} VM size or digest mismatch")
+            results["v20_box_bytes"] = {k: v["full_box_bytes"] for k, v in report["contracts"].items()}
+        if key == "v20_pair_clear":
+            entry = contracts["v20_pair_clear.es"]
+            if (
+                report["file"] != "v20_pair_clear.es"
+                or report["ergo_tree_bytes"] != entry["ergo_tree_bytes"]
+                or report["ergo_tree_blake2b256"] != entry["ergo_tree_blake2b256"]
+                or report["worst_case_serialized_box_bytes"] != worst_case_covenant_box_bytes(
+                    "v20_pair_clear.es", entry["ergo_tree_hex"]
+                )
+                or report["probe"]["result"]["value"] != {"op": -45, "condition": True}
+            ):
+                raise ValueError("v20_pair_clear.es VM size or digest mismatch")
+        if key == "v100_adaptor_lock":
+            entry = contracts["v100_adaptor_lock.es"]
+            comp = report["compiled"]
+            stress31 = next((s for s in report["stress"] if s["tokens"] == 31), None)
+            stress32 = next((s for s in report["stress"] if s["tokens"] == 32), None)
+            if (
+                comp["ergo_tree_bytes"] != entry["ergo_tree_bytes"]
+                or comp["ergo_tree_blake2b256"] != entry["ergo_tree_blake2b256"]
+                or stress31 is None
+                or stress32 is None
+                or stress31["within_budget"] is not True
+                or stress32["within_budget"] is not False
+                or stress31["full_box_bytes"] != worst_case_covenant_box_bytes(
+                    "v100_adaptor_lock.es", entry["ergo_tree_hex"]
+                )
+                or stress31["result"]["value"] != {"op": -45, "condition": True}
+            ):
+                raise ValueError("v100_adaptor_lock.es VM size or digest mismatch")
+        if key in ("warranty_kernel", "zktls_ark", "v20_credit_bureau"):
+            for name, meta in report["contracts"].items():
+                entry = contracts[name]
+                if (
+                    meta["ergo_tree_bytes"] != entry["ergo_tree_bytes"]
+                    or meta["ergo_tree_blake2b256"] != entry["ergo_tree_blake2b256"]
+                ):
+                    raise ValueError(f"{filename}:{name} covenant digest mismatch")
         if key in ("v14b_bounty", "v18_cycle_netting"):
             tree = report if key == "v14b_bounty" else report["contract"]
             name = report["contract"] if key == "v14b_bounty" else tree["file"]
@@ -528,10 +645,20 @@ def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
         rejected = 0
         for row in rows:
             case = row.get("case") or row.get("test") or row.get("name")
-            if not case or case in seen or row["passed"] is not True:
-                raise ValueError(f"{filename} missing, duplicate or failed VM case")
+            if not case or case in seen:
+                raise ValueError(f"{filename} missing or duplicate VM case")
+            if key == "v100_adaptor_lock":
+                if row.get("expected") not in ("accept", "reject"):
+                    raise ValueError(f"{filename} invalid expected verdict for {case}")
+            elif row["passed"] is not True:
+                raise ValueError(f"{filename} failed VM case {case}")
             seen.add(case)
             kind = _classify_vm_rejection(case, row[sigma_key], sigma_key)
+            if key in ("v20_microkernel", "v20_pair_clear", "v100_adaptor_lock", "warranty_kernel", "zktls_ark", "v20_credit_bureau") and row["expected"] != ("reject" if kind else "accept"):
+                raise ValueError(f"{case} verdict mismatch")
+            if key == "v100_adaptor_lock" and row["expected"] == "accept":
+                if row[sigma_key].get("op") not in (-51, -106) or not row.get("verification"):
+                    raise ValueError(f"{case} missing V100 positive verification proof")
             if kind is None:
                 continue
             rejected += 1
@@ -573,7 +700,7 @@ def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
             results[f"{key}_vm_proofs_passed"] = f"{suite_total}/{suite_total}"
             results[f"{key}_adversarial_rejections"] = suite_rejected
 
-    if total != 696 or hostile != {"script_false": 443, "gated_sig": 9, "parse_error": 1}:
+    if total != 1287 or hostile != {"script_false": 843, "gated_sig": 22, "parse_error": 5}:
         raise ValueError("unexpected Ergo VM ledger totals")
     # Bind the full transcripts, including positive results and costs. Ignore
     # OS-specific newlines and whitespace in packaged copies of the reports.
@@ -618,6 +745,7 @@ def verify_bundled_contracts() -> dict[str, Any]:
     return {
         "ok": True,
         "compiler": manifest["compiler"],
+        "covenants_verified": len(manifest["contracts"]),
         "all_covenants_within_4096_bytes": max_bytes <= _MAX_PROPOSITION_BYTES,
         "all_serialized_boxes_within_4096_bytes": max_box_bytes <= _MAX_PROPOSITION_BYTES,
         "max_covenant_bytes": max_bytes,
@@ -640,6 +768,9 @@ def verify_bundled_contracts() -> dict[str, Any]:
         "v17_dark_bank_ergotree_bytes": manifest["contracts"]["v17_btc_spv_batch_dark_bank.es"]["ergo_tree_bytes"],
         "v17_batch_bill_ergotree_bytes": manifest["contracts"]["v17_batchable_dark_pool_bill.es"]["ergo_tree_bytes"],
         "v18_cycle_netting_ergotree_bytes": manifest["contracts"]["v18_zk_cycle_netting.es"]["ergo_tree_bytes"],
+        "v182_zk_shuffle_ergotree_bytes": manifest["contracts"]["v18_constant_shape_zeroleak_v2.es"]["ergo_tree_bytes"],
+        "v20_pair_clear_ergotree_bytes": manifest["contracts"]["v20_pair_clear.es"]["ergo_tree_bytes"],
+        "v100_adaptor_lock_ergotree_bytes": manifest["contracts"]["v100_adaptor_lock.es"]["ergo_tree_bytes"],
         **ledger,
         "chain_proofs_mined_txs": chain["summary"]["confirmed_protocol_transactions"],
         "chain_proofs_negative_rejected": chain["summary"]["negative_attacks_rejected"],
@@ -668,6 +799,15 @@ def _verify_ergo() -> dict[str, Any]:
         "compiled_sha256": _COMPILED_TREES_SHA256,
         "vm_ledger_sha256": _VM_LEDGER_SHA256,
         "vm_proofs_passed": ledger["total_ergo6_vm_proofs_passed"],
+        "v20_microkernel_vm_proofs_passed": ledger["v20_microkernel_vm_proofs_passed"],
+        "v20_pair_clear_vm_proofs_passed": ledger["v20_pair_clear_vm_proofs_passed"],
+        "v182_zk_shuffle_vm_proofs_passed": ledger["v182_zk_shuffle_vm_proofs_passed"],
+        "v182_max_k8_wire_bytes": ledger["v182_max_k8_wire_bytes"],
+        "v100_adaptor_lock_vm_proofs_passed": ledger["v100_adaptor_lock_vm_proofs_passed"],
+        "warranty_kernel_vm_proofs_passed": ledger["warranty_kernel_vm_proofs_passed"],
+        "zktls_ark_vm_proofs_passed": ledger["zktls_ark_vm_proofs_passed"],
+        "v20_credit_bureau_vm_proofs_passed": ledger["v20_credit_bureau_vm_proofs_passed"],
+        "v20_box_bytes": ledger["v20_box_bytes"],
         "hostile_rejections": ledger["total_adversarial_rejections"],
         "rejection_breakdown": ledger["rejection_breakdown"],
         "base_rejections": ledger["base_rejections"],
@@ -777,9 +917,9 @@ def _verify_receipt(report: dict[str, Any]) -> str:
         timed("valun-core verify  |  OFFLINE  |  3/3 PASS", report),
         "",
         timed("PASS  Ergo 6.0.8 covenants + recorded VM proofs", ergo),
-        f"  {ergo['covenants_verified']}/19 SHA-256 (all <= 4,096 B)  |  {ergo['vm_proofs_passed']} unmodified ergo-6.0.8.jar",
+        f"  {ergo['covenants_verified']}/35 SHA-256 (all <= 4,096 B)  |  {ergo['vm_proofs_passed']} unmodified ergo-6.0.8.jar",
         f"  {ergo['hostile_rejections']} hostile rejections  |  {ergo['base_rejections']} base rejections counted separately",
-        f"  V12-V18  |  {counts['script_false']} script-false + {counts['gated_sig']} gated-sig + {counts['parse_error']} parse-error",
+        f"  V12-V110 |  {counts['script_false']} script-false + {counts['gated_sig']} gated-sig + {counts['parse_error']} parse-error",
         f"  {tree('v14b')}  |  {tree('v18')}",
         "",
         timed("PASS  Bitcoin Mainnet Taproot SPV", btc),
@@ -832,6 +972,67 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     else:
         print(f"FAIL  {name}  {ascii(checks[name]['error'])}", file=sys.stderr)
     return 0 if report["ok"] else 2
+
+
+def _cmd_demo_swarm(extra_argv: list[str]) -> int:
+    from . import swarm_demo
+
+    return int(swarm_demo.main(extra_argv) or 0)
+
+
+def _cmd_prove(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    from . import erc8004_accountability as _e8
+    from .passport import import_passport_file, load_seal_key
+
+    if args.prove_cmd == "erc8004":
+        cred_override = None
+        if args.passport:
+            if not args.seal_key:
+                raise ValueError("--seal-key is required when --passport is supplied")
+            seal_kp = load_seal_key(args.seal_key)
+            passport = import_passport_file(args.passport, seal_kp)
+            if passport.credit_tier_handle is not None:
+                cred_override = passport.credit_tier_handle
+        req_hash = args.request_hash or ("0x" + hashlib.sha256(f"valun-cli-erc8004:{args.agent_id}".encode("utf-8")).hexdigest())
+        built = _e8.build_offline_erc8004_demo_bundle(
+            agent_registry=args.agent_registry,
+            agent_id=int(args.agent_id),
+            agent_name=args.agent_name,
+            agent_description=args.agent_description,
+            request_hash=req_hash,
+            validator_address=args.validator_address,
+            viewer_base_url=args.viewer_base_url,
+            tier_bucket=cred_override.tier_bucket if cred_override is not None else int(args.tier),
+            clean_settlement_count=cred_override.clean_settlement_count if cred_override is not None else int(args.clean_cycles),
+        )
+        artifacts = built["artifacts"]
+        payload = {
+            "ok": True,
+            "mode": "offline_fixture",
+            "live_attestation": False,
+            "agent_registry": _e8.canonical_agent_registry(args.agent_registry),
+            "agent_id": int(args.agent_id),
+            "evidence_hash": artifacts.evidence_hash,
+            "proof_url": artifacts.zero_rpc_proof_url,
+            "proof_fragment": artifacts.proof_fragment,
+            "registration": artifacts.registration_json,
+            "validation_response": artifacts.validation_response,
+            "proof_bundle": artifacts.proof_bundle,
+            "js_policy": built["js_policy"],
+            "verified_offline": True,
+        }
+        if args.out:
+            Path(args.out).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        if args.json:
+            print(json.dumps(payload, indent=2, sort_keys=True))
+        else:
+            print(f"ERC-8004 Accountability Bundle (mode=offline_fixture, verified_offline=True)")
+            print(f"  Subject      : {payload['agent_registry']}:{payload['agent_id']}")
+            print(f"  Evidence Hash: {payload['evidence_hash']}")
+            print(f"  Proof URL    : {payload['proof_url']}")
+        return 0
+    raise ValueError(f"unknown prove subcommand: {args.prove_cmd}")
 
 
 def _cmd_demo(args: argparse.Namespace) -> int:
@@ -893,7 +1094,11 @@ def _cmd_contracts(args: argparse.Namespace) -> int:
         f"(base {res['vm_proofs_passed']} + V12 {res['v12_bank_vm_proofs_passed']} + V13 {res['v13_industrial_vm_proofs_passed']} "
         f"+ V14 {res['v14_btc_spv_vm_proofs_passed']} + V14B {res['v14b_bounty_vm_proofs_passed']} "
         f"+ V15 {res['v15_zk_privacy_vm_proofs_passed']} + V16 {res['v16_dark_bank_vm_proofs_passed']} "
-        f"+ V17 {res['v17_batch_btc_vm_proofs_passed']} + V18 {res['v18_cycle_netting_vm_proofs_passed']})"
+        f"+ V17 {res['v17_batch_btc_vm_proofs_passed']} + V18 {res['v18_cycle_netting_vm_proofs_passed']} "
+        f"+ V18.2 {res['v182_zk_shuffle_vm_proofs_passed']} + V20 {res['v20_microkernel_vm_proofs_passed']} "
+        f"+ V20-Pair {res['v20_pair_clear_vm_proofs_passed']} + V100-Adaptor {res['v100_adaptor_lock_vm_proofs_passed']} "
+        f"+ Warranty {res['warranty_kernel_vm_proofs_passed']} + zkTLS-Ark {res['zktls_ark_vm_proofs_passed']} "
+        f"+ Credit {res['v20_credit_bureau_vm_proofs_passed']})"
     )
     print(f"Full-Chain PoW Proofs   : {res['chain_proofs_mined_txs']} mined txs + {res['chain_proofs_negative_rejected']} attacks rejected ({res['chain_proofs_network']})")
     print(f"Public Ergo Testnet     : {res['public_testnet_mined_txs']}/16 mined txs confirmed (heights {res['public_testnet_heights']}, third-party peer verified={res['public_testnet_peer_verified']})")
@@ -2305,6 +2510,272 @@ def _cmd_connect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_passport(args: argparse.Namespace) -> int:
+    from .passport import (
+        OwnerPolicy,
+        PassportStateStore,
+        apply_owner_policy,
+        create_passport,
+        export_passport_file,
+        import_passport_file,
+        load_or_create_owner_key,
+        load_or_create_seal_key,
+        load_owner_key,
+        load_seal_key,
+    )
+
+    if args.passport_cmd == "init":
+        out_path = pathlib.Path(args.out)
+        owner_key_path = pathlib.Path(args.owner_key) if args.owner_key else pathlib.Path(f"{out_path}.owner.key")
+        seal_key_path = pathlib.Path(args.seal_key) if args.seal_key else pathlib.Path(f"{out_path}.seal.key")
+        owner_kp, owner_created = load_or_create_owner_key(owner_key_path)
+        seal_kp, seal_created = load_or_create_seal_key(seal_key_path)
+        passport = create_passport(owner_kp, unit=args.unit)
+        raw = export_passport_file(passport, out_path, seal_kp)
+        if args.state_db:
+            with PassportStateStore(args.state_db) as store:
+                store.mount_passport(passport)
+        res = {
+            "ok": True,
+            "passport_path": str(out_path.resolve()),
+            "envelope_bytes": len(raw),
+            "envelope_magic": raw[:8].decode("ascii"),
+            "owner_key_path": str(owner_key_path.resolve()),
+            "owner_key_created": owner_created,
+            "seal_key_path": str(seal_key_path.resolve()),
+            "seal_key_created": seal_created,
+            "passport": passport.to_public_summary(),
+        }
+        if args.json:
+            print(json.dumps(res, indent=2, sort_keys=True))
+        else:
+            s = res["passport"]
+            print(
+                f"Initialized VALUNPQ1 passport {s['passport_id'][:16]}... "
+                f"(unit={s['unit']}, root_cap={s['root_cap']} [fail-closed $0 default], {len(raw)} B)"
+            )
+            print(f"  Passport  : {out_path}")
+            print(f"  Owner key : {owner_key_path} (keep offline; never loaded by valun-proxy)")
+            print(f"  Seal key  : {seal_key_path}")
+        return 0
+
+    if args.passport_cmd == "inspect":
+        seal_kp = load_seal_key(args.seal_key)
+        passport = import_passport_file(args.passport, seal_kp)
+        summary = passport.to_public_summary()
+        if args.json:
+            print(json.dumps(summary, indent=2, sort_keys=True))
+        else:
+            print(
+                f"Passport {summary['passport_id'][:16]}... status={summary['status']} "
+                f"policy_seq={summary['policy_seq']} state_seq={summary['state_seq']}"
+            )
+            print(
+                f"  Cap ({summary['unit']}): root={summary['root_cap']} per_tx={summary['per_tx_cap']} "
+                f"daily={summary['daily_cap']} spent={summary['total_spent']} "
+                f"reserved={summary['reserved']} remaining={summary['remaining']}"
+            )
+            print(f"  Domains : {summary['allowed_domains'] or ['<none>']}")
+            print(f"  Schemes : {summary['allowed_schemes']}")
+            print(f"  Warrants: {summary['active_warrants_count']} active | Notes: {summary['notes_count']}")
+            print(f"  Credit  : {summary['credit_tier'] or '<none>'}")
+        return 0
+
+    if args.passport_cmd == "set-cap":
+        seal_kp = load_seal_key(args.seal_key)
+        owner_kp = load_owner_key(args.owner_key)
+        passport = import_passport_file(args.passport, seal_kp)
+        cur = passport.policy
+        new_root = cur.root_cap if args.root_cap is None else int(args.root_cap)
+        if args.per_tx_cap is not None:
+            new_ptx = int(args.per_tx_cap)
+        elif args.root_cap is not None:
+            new_ptx = new_root
+        else:
+            new_ptx = min(cur.per_tx_cap, new_root)
+        if args.daily_cap is not None:
+            new_daily = int(args.daily_cap)
+        elif args.root_cap is not None:
+            new_daily = new_root
+        else:
+            new_daily = min(cur.daily_cap, new_root)
+        new_domains = tuple(args.domain) if args.domain is not None else cur.allowed_domains
+        new_schemes = tuple(args.scheme) if args.scheme is not None else cur.allowed_schemes
+        if args.kill_switch is None:
+            new_ks = cur.kill_switch
+        else:
+            new_ks = args.kill_switch == "true"
+        new_mdepth = cur.max_delegation_depth if args.max_depth is None else int(args.max_depth)
+        if args.allow_batch_ttl_override is None:
+            new_batch_override = cur.allow_batch_ttl_override
+        else:
+            new_batch_override = args.allow_batch_ttl_override == "true"
+        now_ts = int(time.time())
+        new_exp = cur.expires_at if args.expires_in is None else (now_ts + int(args.expires_in))
+        new_policy = OwnerPolicy.sign_new(
+            owner_kp,
+            passport_id=passport.passport_id,
+            root_agent_pubkey=passport.root_agent_pubkey,
+            policy_seq=cur.policy_seq + 1,
+            unit=cur.unit,
+            root_cap=new_root,
+            per_tx_cap=new_ptx,
+            daily_cap=new_daily,
+            daily_window_sec=cur.daily_window_sec,
+            allowed_domains=new_domains,
+            allowed_schemes=new_schemes,
+            kill_switch=new_ks,
+            max_delegation_depth=new_mdepth,
+            issued_at=now_ts,
+            expires_at=new_exp,
+            allow_batch_ttl_override=new_batch_override,
+        )
+        apply_owner_policy(passport, new_policy, now=now_ts)
+        if args.state_db:
+            with PassportStateStore(args.state_db) as store:
+                store.mount_passport(passport, now=now_ts)
+        raw = export_passport_file(passport, args.passport, seal_kp)
+        summary = passport.to_public_summary()
+        if args.json:
+            print(json.dumps({"ok": True, "envelope_bytes": len(raw), "passport": summary}, indent=2, sort_keys=True))
+        else:
+            print(
+                f"Updated passport {summary['passport_id'][:16]}... -> policy_seq={summary['policy_seq']} "
+                f"root_cap={summary['root_cap']} per_tx={summary['per_tx_cap']} daily={summary['daily_cap']} "
+                f"kill_switch={summary['kill_switch']} ({len(raw)} B)"
+            )
+        return 0
+
+    raise ValueError(f"unknown passport subcommand: {args.passport_cmd}")
+
+
+def _cmd_delegate(args: argparse.Namespace) -> int:
+    from .delegation import SubWarrantRecord, mint_subwarrant
+    from .passport import load_owner_key, load_seal_key, write_bytes_atomic
+    from .runtime_proxy import PassportRuntime
+
+    seal_kp = load_seal_key(args.seal_key)
+    with PassportRuntime.open_sealed(args.passport, seal_kp, args.state_db) as runtime:
+        if args.delegate_cmd == "mint":
+            req_id = f"cli-mint-{int(time.time() * 1000)}"
+            if args.parent_warrant_id:
+                if not args.parent_key:
+                    raise ValueError("--parent-key is required when minting a child of --parent-warrant-id")
+                parent_kp = load_owner_key(args.parent_key)
+                parent_rec_raw = next(
+                    (
+                        w
+                        for w in runtime._passport.state.warrants
+                        if w.get("warrant", {}).get("warrant_id") == args.parent_warrant_id
+                    ),
+                    None,
+                )
+                if parent_rec_raw is None:
+                    raise ValueError(f"unknown parent_warrant_id {args.parent_warrant_id}")
+                parent_rec = SubWarrantRecord.from_dict(parent_rec_raw, verify_sig=False)
+                child = mint_subwarrant(
+                    issuer_signer=parent_kp,
+                    policy=runtime._passport.policy,
+                    delegate_pubkey=args.delegate_pubkey,
+                    cap=int(args.cap),
+                    ttl_sec=int(args.ttl),
+                    domains=list(args.domain),
+                    schemes=list(args.scheme) if args.scheme else None,
+                    parent=parent_rec.warrant,
+                    parent_remaining=parent_rec.remaining,
+                    max_depth=args.max_depth,
+                    domain_id=int(args.domain_id),
+                )
+                res = runtime.call_tool(
+                    "valun_delegate_budget",
+                    {"op": "mint", "request_id": req_id, "signed_warrant": child.to_dict()},
+                )
+            else:
+                call_args: dict[str, Any] = {
+                    "op": "mint",
+                    "request_id": req_id,
+                    "delegate_pubkey": args.delegate_pubkey,
+                    "cap": str(int(args.cap)),
+                    "ttl_sec": int(args.ttl),
+                    "domains": list(args.domain),
+                    "domain_id": int(args.domain_id),
+                }
+                if args.scheme:
+                    call_args["schemes"] = list(args.scheme)
+                if args.max_depth is not None:
+                    call_args["max_depth"] = int(args.max_depth)
+                res = runtime.call_tool("valun_delegate_budget", call_args)
+            runtime.export_sealed(args.passport)
+            if args.out:
+                write_bytes_atomic(args.out, (json.dumps(res["warrant"], indent=2, sort_keys=True) + "\n").encode("utf-8"))
+            if args.json:
+                print(json.dumps(res, indent=2, sort_keys=True))
+            else:
+                w = res["warrant"]
+                print(
+                    f"Minted sub-warrant {w['warrant_id'][:16]}... depth={w['depth']} "
+                    f"cap={w['cap']} {w['unit']} domains={w['domains']} expires_at={w['expires_at']}"
+                )
+            return 0
+
+        if args.delegate_cmd == "revoke":
+            req_id = f"cli-revoke-{int(time.time() * 1000)}"
+            res = runtime.call_tool(
+                "valun_delegate_budget",
+                {
+                    "op": "revoke",
+                    "request_id": req_id,
+                    "warrant_id": args.warrant_id,
+                    "reason": args.reason,
+                },
+            )
+            runtime.export_sealed(args.passport)
+            if args.json:
+                print(json.dumps(res, indent=2, sort_keys=True))
+            else:
+                print(
+                    f"Revoked sub-warrant {res['warrant_id'][:16]}... "
+                    f"cascaded={len(res['revoked_ids'])} reclaimed_to_root={res['reclaimed_to_root']}"
+                )
+            return 0
+
+    raise ValueError(f"unknown delegate subcommand: {args.delegate_cmd}")
+
+
+def _cmd_proxy(args: argparse.Namespace) -> int:
+    from .runtime_proxy import main as proxy_main
+
+    if args.proxy_cmd == "start":
+        forwarded = [
+            "--passport",
+            args.passport,
+            "--seal-key",
+            args.seal_key,
+            "--state-db",
+            args.state_db,
+            "--transport",
+            args.transport,
+            "--host",
+            args.host,
+            "--port",
+            str(args.port),
+        ]
+        if args.save_on_exit:
+            forwarded.append("--save-on-exit")
+        if args.export_path:
+            forwarded.extend(["--export-path", args.export_path])
+        if args.duration_sec is not None:
+            forwarded.extend(["--duration-sec", str(args.duration_sec)])
+        if getattr(args, "admin_token_file", None):
+            forwarded.extend(["--admin-token-file", str(args.admin_token_file)])
+        if getattr(args, "cockpit", False):
+            forwarded.append("--cockpit")
+            forwarded.extend(["--cockpit-host", str(getattr(args, "cockpit_host", "127.0.0.1"))])
+            forwarded.extend(["--cockpit-port", str(int(getattr(args, "cockpit_port", 0)))])
+        return int(proxy_main(forwarded) or 0)
+    raise ValueError(f"unknown proxy subcommand: {args.proxy_cmd}")
+
+
 def main(argv: list[str] | None = None) -> int:
     for _stream in (sys.stdout, sys.stderr):
         if hasattr(_stream, "reconfigure"):
@@ -2312,22 +2783,70 @@ def main(argv: list[str] | None = None) -> int:
                 _stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    show_all = "--help-all" in raw_argv
+
+    def _adv_help(text: str) -> dict[str, str]:
+        # Omitting the 'help' kwarg drops a subparser from argparse's help table
+        # while keeping the subcommand registered and callable (unlike SUPPRESS).
+        return {"help": text} if show_all else {}
+
+    primary_cmds = ("verify", "demo", "prove", "setup", "mcp", "passport", "delegate", "proxy", "audit")
     parser = argparse.ArgumentParser(
         prog="valun",
-        description="Valun -- State-Independent Digital Free Banking for AI Agents & Borderless Humans",
+        description=(
+            "Valun -- $0-default local spend firewall & verifiable clearing CLI "
+            "(pass --help-all to list all 20 subcommands)"
+        ),
+        epilog=(
+            "Quickstart: valun passport init --out agent.valun --seal-key seal.key --state-db state.db\n"
+            "            valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db\n"
+            "Advanced/legacy node, clearing-bank, and L1 operator subcommands remain callable; "
+            "run 'valun --help-all' to display them."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"valun-core {__version__}")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    parser.add_argument(
+        "--help-all",
+        action="store_true",
+        help="Show all 20 subcommands, including advanced/legacy node and L1 operator commands",
+    )
+    sub_kwargs: dict[str, Any] = {"dest": "cmd", "required": True}
+    if not show_all:
+        sub_kwargs["metavar"] = "{" + ",".join(primary_cmds) + "}"
+    sub = parser.add_subparsers(**sub_kwargs)
 
-    p_verify = sub.add_parser("verify", help="Check Ergo VM records, Bitcoin SPV and V18 cycle netting offline")
+    p_verify = sub.add_parser(
+        "verify",
+        help="Check bundled offline verification receipts, SPV and cycle netting",
+    )
     p_verify.add_argument("--json", action="store_true", help="Output structured JSON")
     p_verify.set_defaults(func=_cmd_verify)
 
-    p_demo = sub.add_parser("demo", help="Run live 6-node + Acceptance House free-banking proof")
+    p_demo = sub.add_parser("demo", help="Run live free-banking proof (`valun demo`) or 60s swarm proof (`valun demo swarm`)")
     p_demo.add_argument("--json", action="store_true", help="Output structured JSON")
     p_demo.set_defaults(func=_cmd_demo)
 
-    p_priv = sub.add_parser("privacy", help="Run V15/V16 Zero-Knowledge Dark-Pool, 64-Bit Range Proof, Ring & Solvency proofs")
+    p_prove = sub.add_parser("prove", help="Generate zero-RPC cryptographic accountability proof bundles")
+    prove_sub = p_prove.add_subparsers(dest="prove_cmd", required=True)
+    p_pe = prove_sub.add_parser("erc8004", help="Emit an ERC-8004 registration/validation bundle + #proof=v1z. viewer URL")
+    p_pe.add_argument("--agent-registry", default="eip155:8453:0x8004000000000000000000000000000000008004", help="ERC-8004 agentRegistry")
+    p_pe.add_argument("--agent-id", type=int, default=42, help="Numeric ERC-8004 agentId")
+    p_pe.add_argument("--agent-name", default="valun-sovereign-agent", help="Agent display name")
+    p_pe.add_argument("--agent-description", default="Valun ERC-8004 Slot-4 accountability bundle.", help="Agent description")
+    p_pe.add_argument("--request-hash", default=None, help="Optional 0x-prefixed 32-byte requestHash")
+    p_pe.add_argument("--validator-address", default="0x71C7656EC7ab88b098defB751B7401B5f6d8976F", help="EVM validatorAddress")
+    p_pe.add_argument("--viewer-base-url", default="enclave/valun_proof_viewer.html", help="Base viewer URL before #proof=v1z.")
+    p_pe.add_argument("--tier", type=int, default=1, help="Credit tier bucket (default 1)")
+    p_pe.add_argument("--clean-cycles", type=int, default=15, help="Clean settlement count (default 15)")
+    p_pe.add_argument("--passport", default=None, help="Optional .valun passport to read attached credit tier metadata")
+    p_pe.add_argument("--seal-key", default=None, help="PQ hybrid seal key file (required with --passport)")
+    p_pe.add_argument("--out", default=None, help="Optional output JSON file path")
+    p_pe.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_pe.set_defaults(func=_cmd_prove)
+
+    p_priv = sub.add_parser("privacy", **_adv_help("Run V15/V16 Zero-Knowledge Dark-Pool, 64-Bit Range Proof, Ring & Solvency proofs"))
     priv_sub = p_priv.add_subparsers(dest="privacy_cmd", required=True)
     p_priv_demo = priv_sub.add_parser("demo", help="Execute end-to-end V15 ZK privacy & dark-pool solvency proof locally")
     p_priv_demo.add_argument("--json", action="store_true", help="Output structured JSON")
@@ -2343,11 +2862,11 @@ def main(argv: list[str] | None = None) -> int:
     p_priv_cn.add_argument("--json", action="store_true", help="Output structured JSON")
     p_priv_cn.set_defaults(func=_cmd_privacy)
 
-    p_contracts = sub.add_parser("contracts", help="Verify bundled Ergo 6.0.8 covenants & 696/696 VM proofs")
+    p_contracts = sub.add_parser("contracts", **_adv_help("Verify bundled Ergo 6.0.8 covenants & 1,287/1,287 VM proofs"))
     p_contracts.add_argument("--json", action="store_true", help="Output structured JSON")
     p_contracts.set_defaults(func=_cmd_contracts)
 
-    p_p2p = sub.add_parser("p2p", help="Zero-coordinator Direct P2P CBOR multi-peer cryptographic coordination")
+    p_p2p = sub.add_parser("p2p", **_adv_help("Zero-coordinator Direct P2P CBOR multi-peer cryptographic coordination"))
     p2p_sub = p_p2p.add_subparsers(dest="p2p_cmd", required=True)
     p_p2p_cosign = p2p_sub.add_parser(
         "batch-cosign",
@@ -2356,7 +2875,7 @@ def main(argv: list[str] | None = None) -> int:
     p_p2p_cosign.add_argument("--json", action="store_true", help="Output structured JSON")
     p_p2p_cosign.set_defaults(func=_cmd_p2p)
 
-    p_node = sub.add_parser("node", help="Run or inspect a live founder-offline ValunNode P2P daemon")
+    p_node = sub.add_parser("node", **_adv_help("Run or inspect a live founder-offline ValunNode P2P daemon"))
     node_sub = p_node.add_subparsers(dest="node_cmd", required=True)
     p_start = node_sub.add_parser("start", help="Start a live HTTP/CBOR ValunNode")
     p_start.add_argument("--name", default="operator", help="Local operator label")
@@ -2376,12 +2895,12 @@ def main(argv: list[str] | None = None) -> int:
     p_card.add_argument("--url", required=True, help="Peer base URL (e.g. http://127.0.0.1:9100)")
     p_card.set_defaults(func=_cmd_node_card)
 
-    p_connect = sub.add_parser("connect", help="Connect to a live remote ValunNode for P2P handshake, quotes, and house endorsement")
+    p_connect = sub.add_parser("connect", **_adv_help("Connect to a live remote ValunNode for P2P handshake, quotes, and house endorsement"))
     p_connect.add_argument("url", help="Remote peer base URL (http:// or https://)")
     p_connect.add_argument("--json", action="store_true", help="Output structured JSON")
     p_connect.set_defaults(func=_cmd_connect)
 
-    p_bank = sub.add_parser("bank", help="Inspect or operate a live Valun V12/V17 Autonomous Smart-Contract Bank")
+    p_bank = sub.add_parser("bank", **_adv_help("Inspect or operate a live Valun V12/V17 Autonomous Smart-Contract Bank"))
     bank_sub = p_bank.add_subparsers(dest="bank_cmd", required=True)
     p_bstat = bank_sub.add_parser("status", help="Fetch live /bank/status balance sheet, covenants & chain height")
     p_bstat.add_argument("url", nargs="?", default="https://valun-peer.fly.dev", help="Remote bank base URL (default https://valun-peer.fly.dev)")
@@ -2405,14 +2924,14 @@ def main(argv: list[str] | None = None) -> int:
     p_bpool.add_argument("--json", action="store_true", help="Output structured JSON")
     p_bpool.set_defaults(func=_cmd_bank)
 
-    p_keeper = sub.add_parser("keeper", help="Inspect live AutonomousBankKeeper daemon (Sweep + Ring + BTC Relay Advancer)")
+    p_keeper = sub.add_parser("keeper", **_adv_help("Inspect live AutonomousBankKeeper daemon (Sweep + Ring + BTC Relay Advancer)"))
     keeper_sub = p_keeper.add_subparsers(dest="keeper_cmd", required=True)
     p_kstat = keeper_sub.add_parser("status", help="Fetch live /bank/keeper daemon telemetry, quorum, relay lag & recent sweeps")
     p_kstat.add_argument("--url", default="https://valun-peer.fly.dev", help="Remote peer/bank base URL (default https://valun-peer.fly.dev)")
     p_kstat.add_argument("--json", action="store_true", help="Output structured JSON")
     p_kstat.set_defaults(func=_cmd_keeper)
 
-    p_spv = sub.add_parser("spv", help="Pure-Python Bitcoin Mainnet SPV, BitcoinHeaderRelay Advancer & Permissionless Clearing")
+    p_spv = sub.add_parser("spv", **_adv_help("Pure-Python Bitcoin Mainnet SPV, BitcoinHeaderRelay Advancer & Permissionless Clearing"))
     spv_sub = p_spv.add_subparsers(dest="spv_cmd", required=True)
     p_spv_v = spv_sub.add_parser("verify-btc", help="Verify any confirmed Bitcoin Mainnet TX + generate Ergo V14/BitcoinHeaderRelay AVL+ proofs")
     p_spv_v.add_argument("txid", nargs="?", default=_TAPROOT_TXID, help="64-hex confirmed Bitcoin Mainnet TXID")
@@ -2461,7 +2980,7 @@ def main(argv: list[str] | None = None) -> int:
     p_spv_clr.add_argument("--json", action="store_true", help="Output structured JSON")
     p_spv_clr.set_defaults(func=_cmd_spv)
 
-    p_mn = sub.add_parser("mainnet", help="Live Ergo Mainnet dual-node status, V12 genesis TX builder, broadcaster & watchdog")
+    p_mn = sub.add_parser("mainnet", **_adv_help("Live Ergo Mainnet dual-node status, V12 genesis TX builder, broadcaster & watchdog"))
     mn_sub = p_mn.add_subparsers(dest="mainnet_cmd", required=True)
     p_mn_st = mn_sub.add_parser("status", help="Inspect live Ergo Mainnet dual-node consensus, V12/V09/V03R UTXOs & invariants")
     p_mn_st.add_argument("--bank-url", default=None, help="Optional remote bank URL (omit to query Ergo Mainnet nodes directly)")
@@ -2577,18 +3096,106 @@ def main(argv: list[str] | None = None) -> int:
     p_setup.add_argument("--json", action="store_true", help="Output structured JSON")
     p_setup.set_defaults(func=_cmd_setup)
 
-    p_mcp = sub.add_parser("mcp", help="Run canonical 6-tool valun-bank/1 local stdio MCP server")
+    p_mcp = sub.add_parser("mcp", help="Run 6-tool valun-bank/1 local stdio MCP server (use 'proxy' for 5-tool firewall)")
     p_mcp.add_argument("mcp_args", nargs=argparse.REMAINDER)
 
-    p_vtee = sub.add_parser("verify-tee", help="Verify Intel TDX Confidential Space hardware attestation for a live peer")
+    p_pass = sub.add_parser("passport", help="Manage VALUNPQ1-sealed portable .valun economic passports")
+    pass_sub = p_pass.add_subparsers(dest="passport_cmd", required=True)
+    p_pi = pass_sub.add_parser("init", help="Create a new $0 fail-closed .valun passport (VALUNPQ1)")
+    p_pi.add_argument("--out", required=True, help="Output .valun passport path")
+    p_pi.add_argument("--owner-key", default=None, help="Owner secp256k1 secret key file (default <out>.owner.key)")
+    p_pi.add_argument("--seal-key", default=None, help="PQ hybrid seal key file (default <out>.seal.key)")
+    p_pi.add_argument("--unit", choices=["USD_CENTS", "SATS", "ATOMIC"], default="USD_CENTS", help="Atomic cap unit")
+    p_pi.add_argument("--state-db", default=None, help="Optional SQLite WAL state DB to initialize anti-rollback HWM")
+    p_pi.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_pi.set_defaults(func=_cmd_passport)
+
+    p_pin = pass_sub.add_parser("inspect", help="Unseal and inspect non-secret metadata of a .valun passport")
+    p_pin.add_argument("--passport", required=True, help="Path to .valun passport file")
+    p_pin.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file")
+    p_pin.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_pin.set_defaults(func=_cmd_passport)
+
+    p_psc = pass_sub.add_parser("set-cap", help="Sign and install a higher-seq owner policy onto a .valun passport")
+    p_psc.add_argument("--passport", required=True, help="Path to .valun passport file")
+    p_psc.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file")
+    p_psc.add_argument("--owner-key", required=True, help="Path to offline owner secp256k1 secret key file")
+    p_psc.add_argument("--root-cap", type=int, default=None, help="New root spend cap in passport units")
+    p_psc.add_argument("--per-tx-cap", type=int, default=None, help="New per-transaction ceiling (<= root-cap)")
+    p_psc.add_argument("--daily-cap", type=int, default=None, help="New daily window ceiling (<= root-cap)")
+    p_psc.add_argument("--domain", action="append", default=None, help="Allowlisted FQDN (repeatable)")
+    p_psc.add_argument("--scheme", action="append", default=None, help="Allowlisted scheme (repeatable)")
+    p_psc.add_argument("--kill-switch", choices=["true", "false"], default=None, help="Enable or clear kill switch")
+    p_psc.add_argument("--max-depth", type=int, default=None, help="Max recursive delegation depth (0..3)")
+    p_psc.add_argument("--allow-batch-ttl-override", choices=["true", "false"], default=None, help="Allow sub-warrant TTL > 300s (owner-signed)")
+    p_psc.add_argument("--expires-in", type=int, default=None, help="Policy expiry offset in seconds from now")
+    p_psc.add_argument("--state-db", default=None, help="Optional SQLite WAL state DB to update atomically")
+    p_psc.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_psc.set_defaults(func=_cmd_passport)
+
+    p_del = sub.add_parser("delegate", help="Mint or revoke recursive valun-subwarrant/1 sub-agent budgets")
+    del_sub = p_del.add_subparsers(dest="delegate_cmd", required=True)
+    p_dm = del_sub.add_parser("mint", help="Mint a narrowed recursive sub-warrant")
+    p_dm.add_argument("--passport", required=True, help="Path to .valun passport file")
+    p_dm.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file")
+    p_dm.add_argument("--state-db", required=True, help="Path to SQLite WAL state DB")
+    p_dm.add_argument("--delegate-pubkey", required=True, help="66-hex compressed secp256k1 sub-agent pubkey")
+    p_dm.add_argument("--cap", type=int, required=True, help="Sub-warrant spend cap (<= parent remaining)")
+    p_dm.add_argument("--ttl", type=int, default=60, help="Sub-warrant TTL in seconds (default 60, max 300 unless batch override)")
+    p_dm.add_argument("--domain", action="append", required=True, help="Allowlisted FQDN subset (repeatable)")
+    p_dm.add_argument("--scheme", action="append", default=None, help="Allowlisted scheme subset (repeatable)")
+    p_dm.add_argument("--parent-warrant-id", default=None, help="Optional 64-hex parent warrant ID for depth >= 2")
+    p_dm.add_argument("--parent-key", default=None, help="Parent delegate secret key file (for depth >= 2)")
+    p_dm.add_argument("--max-depth", type=int, default=None, help="Optional narrowed max delegation depth")
+    p_dm.add_argument("--domain-id", type=int, choices=[1, 2, 3], default=1, help="NonceJournal fault domain (1..3)")
+    p_dm.add_argument("--out", default=None, help="Optional output JSON file for signed sub-warrant")
+    p_dm.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_dm.set_defaults(func=_cmd_delegate)
+
+    p_dr = del_sub.add_parser("revoke", help="Revoke a sub-warrant (cascading) and reclaim unused budget")
+    p_dr.add_argument("--passport", required=True, help="Path to .valun passport file")
+    p_dr.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file")
+    p_dr.add_argument("--state-db", required=True, help="Path to SQLite WAL state DB")
+    p_dr.add_argument("--warrant-id", required=True, help="64-hex sub-warrant ID to revoke")
+    p_dr.add_argument("--reason", default="revoked", help="Optional revocation reason")
+    p_dr.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_dr.set_defaults(func=_cmd_delegate)
+
+    p_prx = sub.add_parser("proxy", help="Run out-of-process valun-proxy firewall & 5-tool MCP daemon")
+    prx_sub = p_prx.add_subparsers(dest="proxy_cmd", required=True)
+    p_prx_s = prx_sub.add_parser("start", help="Start valun-proxy HTTP/JSON-RPC or stdio MCP daemon")
+    p_prx_s.add_argument("--passport", required=True, help="Path to .valun passport file")
+    p_prx_s.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file")
+    p_prx_s.add_argument("--state-db", required=True, help="Path to SQLite WAL state DB")
+    p_prx_s.add_argument("--transport", choices=["http", "stdio"], default="http", help="Transport (default http)")
+    p_prx_s.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default 127.0.0.1)")
+    p_prx_s.add_argument("--port", type=int, default=0, help="Bind port (0 = ephemeral)")
+    p_prx_s.add_argument("--save-on-exit", action="store_true", help="Re-seal updated .valun passport on clean exit")
+    p_prx_s.add_argument("--export-path", default=None, help="Optional export .valun path on clean exit")
+    p_prx_s.add_argument("--duration-sec", type=float, default=None, help="Optional auto-stop duration in seconds")
+    p_prx_s.add_argument("--admin-token-file", default=None, help="Optional path to admin bearer token file (>= 16 chars)")
+    p_prx_s.add_argument(
+        "--cockpit",
+        action="store_true",
+        help="Serve the local loopback Owner Cockpit alongside valun-proxy (HTTP transport only)",
+    )
+    p_prx_s.add_argument("--cockpit-host", default="127.0.0.1", help="Loopback bind host for Owner Cockpit (default 127.0.0.1)")
+    p_prx_s.add_argument("--cockpit-port", type=int, default=0, help="Loopback bind port for Owner Cockpit (0 = ephemeral)")
+    p_prx_s.set_defaults(func=_cmd_proxy)
+
+    p_vtee = sub.add_parser("verify-tee", **_adv_help("Verify Intel TDX Confidential Space hardware attestation for a live peer"))
     p_vtee.add_argument("verify_tee_args", nargs=argparse.REMAINDER)
 
     p_audit = sub.add_parser("audit", help="Forensic read-only audit of a Valun SQLite WAL ledger")
     p_audit.add_argument("db_path", help="Path to SQLite WAL ledger file")
 
-    sub.add_parser("manifest", help="Print active vs disabled denomination manifest (USE disabled)")
+    sub.add_parser("manifest", **_adv_help("Print active vs disabled denomination manifest (USE disabled)"))
 
-    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if show_all and not any(not a.startswith("-") for a in raw_argv):
+        parser.print_help()
+        return 0
+    if len(raw_argv) >= 2 and raw_argv[0] == "demo" and raw_argv[1] == "swarm":
+        return int(_cmd_demo_swarm(raw_argv[2:]) or 0)
     if raw_argv and raw_argv[0] == "mcp":
         return int(mcp_main(raw_argv[1:]) or 0)
     if raw_argv and raw_argv[0] == "verify-tee":

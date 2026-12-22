@@ -270,8 +270,13 @@ def test_live_par_vs_wildcat_refusal_over_p2p(tmp_path: Path, active_nodes: list
     disciplined_c, _, _ = _spawn_node(active_nodes, tmp_path, "disciplined-c", reserve=0)
     _connect_mesh([dealer_a, wildcat_w, backed_b, disciplined_c])
 
-    # Seed 20 completed clean clearing epochs for disciplined_c on dealer_a (100% punctual, >= 10x denom)
+    # Seed 20 completed clean clearing epochs across 3 independent external counterparties (V08-RISK-2)
     asset_bytes = bytes.fromhex(ERG_ASSET_ID)
+    ext_counterparties = (
+        dealer_a.bank_pubkey33,
+        backed_b.bank_pubkey33,
+        KeyPair.from_seed(b"p2p-ext-counterparty-3").pubkey,
+    )
     for ep in range(1, 21):
         dealer_a.record_clearing_observation(
             ClearingObservation(
@@ -281,6 +286,7 @@ def test_live_par_vs_wildcat_refusal_over_p2p(tmp_path: Path, active_nodes: list
                 note_id=blake2b256(f"clean-epoch-{ep}".encode()),
                 face_value=2_000,
                 issuer_paid_amount=2_000,
+                counterparty_pubkey=ext_counterparties[(ep - 1) % 3],
             )
         )
 

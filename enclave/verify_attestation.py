@@ -37,10 +37,13 @@ if __package__:
         _json_object,
         _opt_hex32,
         _peer_bytes,
+        _pq_hybrid_pubkey_bytes,
         build_state_receipt_message,
         compute_binding_hash,
         compute_ephemeral_binding_hash,
         compute_ephemeral_pubkey_hash,
+        compute_pq_binding_hash,
+        compute_pq_hybrid_pubkey_hash,
         decode_jwt_unverified,
     )
 else:
@@ -52,10 +55,13 @@ else:
         _json_object,
         _opt_hex32,
         _peer_bytes,
+        _pq_hybrid_pubkey_bytes,
         build_state_receipt_message,
         compute_binding_hash,
         compute_ephemeral_binding_hash,
         compute_ephemeral_pubkey_hash,
+        compute_pq_binding_hash,
+        compute_pq_hybrid_pubkey_hash,
         decode_jwt_unverified,
     )
 
@@ -105,6 +111,7 @@ class AttestationVerificationResult:
     digest_pinned: bool = True
     ephemeral_pubkey_hex: str | None = None
     ephemeral_pubkey_sha256: str | None = None
+    pq_hybrid_pubkey_sha256: str | None = None
     state_root_hex: str | None = None
     state_signature_verified: bool = False
     state_receipt_schema: str | None = None
@@ -358,8 +365,12 @@ def _verify_pki_x5c_and_signature(
         x509.oid.ExtensionOID.SUBJECT_ALTERNATIVE_NAME,
     })
     for idx, cert in enumerate(chain):
-        nvb = cert.not_valid_before_utc
-        nva = cert.not_valid_after_utc
+        nvb = getattr(cert, "not_valid_before_utc", None)
+        nva = getattr(cert, "not_valid_after_utc", None)
+        if nvb is None:
+            nvb = cert.not_valid_before.replace(tzinfo=timezone.utc)
+        if nva is None:
+            nva = cert.not_valid_after.replace(tzinfo=timezone.utc)
         if now_dt + skew < nvb or now_dt - skew > nva:
             raise AttestationVerificationError("E_PKI_EXPIRED", f"certificate {idx} outside validity window")
         # RFC 5280 §4.2: fail closed on any unrecognized critical X.509 extension.
@@ -736,6 +747,7 @@ def verify_attestation_token(
     now_ts: int | None = None,
     clock_skew_sec: int = 60,
     ephemeral_pubkey: bytes | str | None = None,
+    pq_hybrid_pubkey: bytes | str | None = None,
     state_receipt: dict[str, Any] | None = None,
     expected_state_root: str | None = None,
     expected_vault_nft_id: str | None = None,
@@ -761,7 +773,25 @@ def verify_attestation_token(
         nonce_hex = caller_nonce.hex() if isinstance(caller_nonce, bytes) else caller_nonce.lower()
         eph_hex: str | None = None
         eph_sha: str | None = None
-        if ephemeral_pubkey is not None:
+        pq_sha: str | None = None
+        if pq_hybrid_pubkey is not None:
+            if ephemeral_pubkey is None:
+                raise AttestationVerificationError(
+                    "E_BINDING_INPUT",
+                    "pq_hybrid_pubkey binding (valun-tee-bind/3) requires ephemeral_pubkey",
+                )
+            eph_bytes = _peer_bytes(ephemeral_pubkey)
+            eph_hex = eph_bytes.hex()
+            if hmac.compare_digest(eph_hex, peer_hex):
+                raise AttestationVerificationError(
+                    "E_EPHEMERAL_REUSE",
+                    "ephemeral RAM-only pubkey must be distinct from persistent bank peer_pubkey",
+                )
+            eph_sha = compute_ephemeral_pubkey_hash(eph_bytes).hex()
+            pq_bytes = _pq_hybrid_pubkey_bytes(pq_hybrid_pubkey)
+            pq_sha = compute_pq_hybrid_pubkey_hash(pq_bytes).hex()
+            binding = compute_pq_binding_hash(caller_nonce, peer_pubkey, eph_bytes, pq_bytes)
+        elif ephemeral_pubkey is not None:
             eph_bytes = _peer_bytes(ephemeral_pubkey)
             eph_hex = eph_bytes.hex()
             if hmac.compare_digest(eph_hex, peer_hex):
@@ -858,6 +888,7 @@ def verify_attestation_token(
         binding_hash=binding,
         ephemeral_pubkey_hex=eph_hex,
         ephemeral_pubkey_sha256=eph_sha,
+        pq_hybrid_pubkey_sha256=pq_sha,
         state_root_hex=verified_state_root,
         state_signature_verified=state_sig_ok,
         state_receipt_schema=l1_meta["schema"],
@@ -905,6 +936,98 @@ def _fetch_live_v17_vault_for_crosscheck(
     return decoded, height, anchor_bh
 
 
+def _cbor_uint(major: int, value: int) -> bytes:
+    if type(value) is not int or value < 0 or value > 0xFFFFFFFFFFFFFFFF:
+        raise AttestationVerificationError("E_CARD_SIGNATURE", "PeerCard integer out of uint64 range")
+    prefix = major << 5
+    if value < 24:
+        return bytes([prefix | value])
+    if value <= 0xFF:
+        return bytes([prefix | 24, value])
+    if value <= 0xFFFF:
+        return bytes([prefix | 25]) + value.to_bytes(2, "big")
+    if value <= 0xFFFFFFFF:
+        return bytes([prefix | 26]) + value.to_bytes(4, "big")
+    return bytes([prefix | 27]) + value.to_bytes(8, "big")
+
+
+def _cbor_bytes(raw: bytes) -> bytes:
+    return _cbor_uint(2, len(raw)) + raw
+
+
+def _cbor_text(text: str) -> bytes:
+    raw = text.encode("utf-8")
+    return _cbor_uint(3, len(raw)) + raw
+
+
+def _verify_peer_card_json(card: dict[str, Any], *, expected_bank_pubkey_hex: str) -> str | None:
+    """Verify canonical `PeerCard` Schnorr signature over `/valun/p2p/card.json` (including `pq_hybrid_pubkey`)."""
+    peer_id = card.get("peer_id")
+    if not isinstance(peer_id, str) or not (1 <= len(peer_id) <= 128):
+        raise AttestationVerificationError("E_CARD_SIGNATURE", "PeerCard peer_id missing or invalid")
+    bank_pk_hex = card.get("bank_pubkey")
+    if not isinstance(bank_pk_hex, str) or not _equal_text(bank_pk_hex.lower(), expected_bank_pubkey_hex.lower()):
+        raise AttestationVerificationError("E_CARD", "PeerCard bank_pubkey mismatch")
+    try:
+        bank_pk = _peer_bytes(bank_pk_hex)
+    except ValueError as exc:
+        raise AttestationVerificationError("E_CARD", str(exc)) from exc
+    endpoint_url = card.get("endpoint_url")
+    if not isinstance(endpoint_url, str) or not endpoint_url:
+        raise AttestationVerificationError("E_CARD_SIGNATURE", "PeerCard endpoint_url missing or invalid")
+    caps = card.get("capabilities")
+    if not isinstance(caps, list) or not all(isinstance(c, str) and 1 <= len(c) <= 64 for c in caps):
+        raise AttestationVerificationError("E_CARD_SIGNATURE", "PeerCard capabilities missing or invalid")
+    if caps != sorted(set(caps)):
+        raise AttestationVerificationError("E_CARD_SIGNATURE", "PeerCard capabilities must be sorted and unique")
+    created_at = card.get("created_at")
+    if type(created_at) is not int or created_at < 0 or created_at > (1 << 63) - 1:
+        raise AttestationVerificationError("E_CARD_SIGNATURE", "PeerCard created_at missing or invalid")
+    sig_hex = card.get("signature_hex")
+    if not isinstance(sig_hex, str) or not re.fullmatch(r"[0-9a-fA-F]{130}", sig_hex):
+        raise AttestationVerificationError("E_CARD_SIGNATURE", "PeerCard signature_hex missing or invalid")
+    sig65 = bytes.fromhex(sig_hex)
+
+    raw_pq = card.get("pq_hybrid_pubkey")
+    pq_bytes: bytes | None = None
+    if raw_pq is not None and raw_pq != "":
+        try:
+            pq_bytes = _pq_hybrid_pubkey_bytes(raw_pq)
+        except ValueError as exc:
+            raise AttestationVerificationError("E_CARD_SIGNATURE", f"PeerCard pq_hybrid_pubkey invalid: {exc}") from exc
+
+    caps_cbor = _cbor_uint(4, len(caps)) + b"".join(_cbor_text(c) for c in caps)
+    head_pairs = (
+        b"\x00\x01"
+        + b"\x01" + _cbor_text(peer_id)
+        + b"\x02" + _cbor_bytes(bank_pk)
+        + b"\x03" + _cbor_text(endpoint_url)
+        + b"\x04" + caps_cbor
+        + b"\x05" + _cbor_uint(0, created_at)
+    )
+    unsigned_cbor = (
+        _cbor_uint(5, 7 if pq_bytes is not None else 6)
+        + head_pairs
+        + ((b"\x07" + _cbor_bytes(pq_bytes)) if pq_bytes is not None else b"")
+    )
+    signing_digest = hashlib.blake2b(b"valun/p2p/peer-card/1\x00" + unsigned_cbor, digest_size=32).digest()
+
+    card_cbor_hex = card.get("card_cbor_hex")
+    if card_cbor_hex is not None:
+        signed_cbor = (
+            _cbor_uint(5, 8 if pq_bytes is not None else 7)
+            + head_pairs
+            + b"\x06" + _cbor_bytes(sig65)
+            + ((b"\x07" + _cbor_bytes(pq_bytes)) if pq_bytes is not None else b"")
+        )
+        if not isinstance(card_cbor_hex, str) or not _equal_text(card_cbor_hex.lower(), signed_cbor.hex()):
+            raise AttestationVerificationError("E_CARD_SIGNATURE", "PeerCard card_cbor_hex mismatch")
+
+    if not verify_schnorr_signature(sig65, signing_digest, bank_pk):
+        raise AttestationVerificationError("E_CARD_SIGNATURE", "Invalid PeerCard Schnorr signature")
+    return pq_bytes.hex() if pq_bytes is not None else None
+
+
 def verify_remote_enclave(
     base_url: str,
     *,
@@ -926,6 +1049,8 @@ def verify_remote_enclave(
     allow_unpinned_digest: bool = False,
     verify_pki_if_present: bool = True,
     require_ephemeral: bool = True,
+    pq_hybrid_pubkey: bytes | str | None = None,
+    require_pq_binding: bool = True,
 ) -> AttestationVerificationResult:
     _check_url(base_url, https_only=False)
     if "?" in base_url or "#" in base_url:
@@ -933,6 +1058,13 @@ def verify_remote_enclave(
     base = base_url.rstrip("/")
     nonce = secrets.token_hex(32)
     q_extra = "&token_type=PKI" if token_type.lower() == "pki" else ""
+    send_bind_pq = (
+        require_pq_binding is True
+        or pq_hybrid_pubkey is not None
+        or (require_pq_binding is None and require_ephemeral)
+    )
+    if send_bind_pq:
+        q_extra += "&bind_pq=1"
     evidence = _get_json(f"{base}/bank/attestation?nonce={nonce}{q_extra}", timeout)
     token = evidence.get("token")
     if evidence.get("enclave_mode") is not True or not isinstance(token, str) or not token:
@@ -940,18 +1072,65 @@ def verify_remote_enclave(
     key = evidence.get("peer_pubkey_hex")
     if not isinstance(key, str) or (expected_pubkey is not None and expected_pubkey != key):
         raise AttestationVerificationError("E_PUBKEY", "missing or unexpected peer key")
+    card_pq_key: str | None = None
+    card_sig_verified = False
     if cross_check_card:
         card = _get_json(f"{base}/valun/p2p/card.json", timeout)
         if card.get("bank_pubkey") != key:
             raise AttestationVerificationError("E_CARD", "PeerCard bank_pubkey mismatch")
+        has_card_pq = card.get("pq_hybrid_pubkey") not in (None, "")
+        has_signed_card = has_card_pq or ("signature_hex" in card) or ("card_cbor_hex" in card)
+        if has_signed_card:
+            card_pq_key = _verify_peer_card_json(card, expected_bank_pubkey_hex=key)
+            card_sig_verified = True
 
     eph_key = evidence.get("ephemeral_pubkey_hex")
     state_receipt = evidence.get("state_receipt")
-    if require_ephemeral or evidence.get("schema") == "valun-tee-attestation/2":
+    if require_ephemeral or evidence.get("schema") in ("valun-tee-attestation/2", "valun-tee-attestation/3"):
         if not isinstance(eph_key, str) or not eph_key:
             raise AttestationVerificationError("E_EPHEMERAL", "ephemeral_pubkey_hex required (anti-downgrade)")
         if not isinstance(state_receipt, dict):
             raise AttestationVerificationError("E_STATE_SIG", "signed state_receipt required (anti-downgrade)")
+
+    pq_required = send_bind_pq or (card_pq_key is not None)
+    if pq_required:
+        ev_pq = evidence.get("pq_hybrid_pubkey_hex")
+        if evidence.get("schema") != "valun-tee-attestation/3" or not isinstance(ev_pq, str) or not ev_pq:
+            raise AttestationVerificationError(
+                "E_PQ_DOWNGRADE",
+                "enclave downgraded below valun-tee-attestation/3 while PQ binding is required",
+            )
+        if cross_check_card and not card_sig_verified:
+            raise AttestationVerificationError(
+                "E_CARD_SIGNATURE",
+                "signed PeerCard required when cross_check_card and PQ binding are enabled",
+            )
+
+    evidence_pq_hex: str | None = None
+    if evidence.get("schema") == "valun-tee-attestation/3":
+        raw_ev_pq = evidence.get("pq_hybrid_pubkey_hex")
+        if not isinstance(raw_ev_pq, str) or not raw_ev_pq:
+            raise AttestationVerificationError("E_PQ_DOWNGRADE", "valun-tee-attestation/3 missing pq_hybrid_pubkey_hex")
+        try:
+            evidence_pq_hex = _pq_hybrid_pubkey_bytes(raw_ev_pq).hex()
+        except ValueError as exc:
+            raise AttestationVerificationError("E_BINDING_INPUT", str(exc)) from exc
+
+    pinned_pq_hex: str | None = None
+    if pq_hybrid_pubkey is not None:
+        try:
+            pinned_pq_hex = _pq_hybrid_pubkey_bytes(pq_hybrid_pubkey).hex()
+        except ValueError as exc:
+            raise AttestationVerificationError("E_BINDING_INPUT", str(exc)) from exc
+
+    if pinned_pq_hex is not None and evidence_pq_hex is not None and not _equal_text(pinned_pq_hex, evidence_pq_hex):
+        raise AttestationVerificationError("E_CARD", "pinned pq_hybrid_pubkey diverges from attested pq_hybrid_pubkey_hex")
+    if evidence_pq_hex is not None and card_pq_key is not None and not _equal_text(evidence_pq_hex, card_pq_key):
+        raise AttestationVerificationError("E_CARD", "PeerCard pq_hybrid_pubkey mismatch")
+    if evidence_pq_hex is not None and card_sig_verified and card_pq_key is None:
+        raise AttestationVerificationError("E_CARD", "signed PeerCard omitted pq_hybrid_pubkey attested by enclave")
+
+    effective_pq_key: str | None = pinned_pq_hex if pinned_pq_hex is not None else evidence_pq_hex
 
     expected_state_root: str | None = None
     if cross_check_health and eph_key is not None:
@@ -988,6 +1167,7 @@ def verify_remote_enclave(
         jwks=jwks,
         expected_audience=aud,
         ephemeral_pubkey=eph_key,
+        pq_hybrid_pubkey=effective_pq_key,
         state_receipt=state_receipt,
         expected_state_root=expected_state_root,
         expected_vault_nft_id=expected_vault_nft_id,
@@ -1011,6 +1191,7 @@ def verify_remote_enclave(
             peer_pubkey=key,
             expected_audience=aud,
             ephemeral_pubkey=eph_key,
+            pq_hybrid_pubkey=effective_pq_key,
             state_receipt=state_receipt,
             expected_state_root=expected_state_root,
             expected_vault_nft_id=expected_vault_nft_id,
@@ -1036,6 +1217,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expected-pubkey")
     parser.add_argument("--expected-vault-nft-id", default=None, help="expected 64-hex Ergo L1 V17 vault singleton NFT ID for anti-rollback cross-check")
     parser.add_argument("--require-l1-anchor", action="store_true", help="fail closed unless enclave attests a verified Ergo L1 boot anchor (state_receipt/2)")
+    parser.add_argument("--require-pq-binding", action="store_true", help="fail closed unless enclave attests valun-tee-attestation/3 bound to pq_hybrid_pubkey (default)")
+    parser.add_argument("--allow-legacy-no-pq", action="store_true", help="explicitly opt out of valun-tee-attestation/3 PQ binding for legacy v1.0 peers")
     parser.add_argument("--audience", default=None)
     parser.add_argument("--token-type", choices=("auto", "oidc", "pki"), default="auto")
     parser.add_argument("--skip-card-check", action="store_true")
@@ -1089,6 +1272,7 @@ def main(argv: list[str] | None = None) -> int:
                 expected_pubkey=args.expected_pubkey,
                 expected_vault_nft_id=args.expected_vault_nft_id,
                 require_l1_anchor=bool(args.require_l1_anchor),
+                require_pq_binding=bool(args.require_pq_binding) or (not args.allow_legacy_no_pq),
                 expected_audience=audience,
                 cross_check_card=not args.skip_card_check,
                 cross_check_health=not args.skip_health_check,

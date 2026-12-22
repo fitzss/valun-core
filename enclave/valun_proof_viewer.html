@@ -1,0 +1,2834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';"
+  />
+  <meta name="theme-color" content="#06090E" />
+  <title>Valun Core v1.2.0 · Zero-RPC ERC-8004 &amp; Slot-4 Proof Viewer</title>
+  <link
+    rel="icon"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%2306090E'/%3E%3Cpath d='M16 2 28 8v12L16 30 4 20V8ZM10 11l6 10 6-10' fill='none' stroke='%2338E0FF' stroke-width='2.5'/%3E%3C/svg%3E"
+  />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #06090E;
+      --bg-elev: #0A0F17;
+      --bg-panel: #0E1520;
+      --bg-code: #070B12;
+      --bg-hover: #141E2E;
+      --line: rgba(148, 163, 184, 0.14);
+      --line-strong: rgba(148, 163, 184, 0.28);
+      --bracket: rgba(56, 224, 255, 0.44);
+      --ivory: #F1F5F9;
+      --ivory-soft: #CBD5E1;
+      --slate: #94A3B8;
+      --cyan: #38E0FF;
+      --cyan-soft: #7CEEFF;
+      --cyan-dim: rgba(56, 224, 255, 0.10);
+      --cyan-border: rgba(56, 224, 255, 0.36);
+      --em: #10B981;
+      --em-bright: #34D399;
+      --em-dim: rgba(16, 185, 129, 0.11);
+      --em-border: rgba(52, 211, 153, 0.46);
+      --amber: #F59E0B;
+      --amber-bright: #FBBF24;
+      --amber-dim: rgba(245, 158, 11, 0.11);
+      --amber-border: rgba(245, 158, 11, 0.44);
+      --crimson: #F87171;
+      --crimson-strong: #DC2626;
+      --crimson-dim: rgba(239, 68, 68, 0.13);
+      --crimson-border: rgba(248, 113, 113, 0.54);
+      --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      --gap: 16px;
+      --radius: 3px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { background: var(--bg); scroll-padding-top: 100px; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      overflow-x: clip;
+      background:
+        radial-gradient(ellipse at 50% 12%, transparent 24%, rgba(6, 9, 14, 0.8) 90%),
+        linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px) center top / 32px 32px,
+        linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px) center top / 32px 32px,
+        var(--bg);
+      color: var(--ivory);
+      font: 14px/1.5 var(--sans);
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+    body * { min-width: 0; }
+    code, .kv-val, .verdict-detail, .verdict-title, .gate-chip, .warning-banner { overflow-wrap: anywhere; }
+    h1, h2, p { margin: 0; }
+    code, textarea, button { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    svg { display: block; flex-shrink: 0; }
+    .icon { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; fill: none; }
+    [hidden] { display: none !important; }
+    :focus-visible, .file-label:focus-within {
+      outline: 2px solid var(--cyan);
+      outline-offset: 3px;
+    }
+    .topbar-inner, .container {
+      width: min(1320px, 92%);
+      margin-inline: auto;
+    }
+    .eyebrow, .gate-index, .zone, .brand-tag {
+      font: 700 11px/1.4 var(--mono);
+      letter-spacing: 0.14em;
+      color: var(--cyan);
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      border-bottom: 1px solid var(--line-strong);
+      background: rgba(10, 15, 23, 0.98);
+    }
+    .topbar-inner, .brand, .pill-row, .pill, .gate-header, .gate-index,
+    .panel-header, .panel-header h2, .dropzone, .btn-row, .boundary {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .topbar-inner {
+      justify-content: space-between;
+      gap: 12px;
+      padding-block: 13px;
+      flex-wrap: wrap;
+    }
+    .brand { font-weight: 650; letter-spacing: -0.01em; }
+    .brand-tag {
+      padding-left: 14px;
+      margin-left: 6px;
+      border-left: 1px solid var(--line-strong);
+      font-size: 10px;
+      color: var(--slate);
+    }
+    .pill-row { flex-wrap: wrap; }
+    .pill, .gate-chip {
+      padding: 5px 10px;
+      border: 1px solid var(--line-strong);
+      border-radius: 2px;
+      font: 11px/1.4 var(--mono);
+      background: var(--bg-code);
+      color: var(--ivory-soft);
+    }
+    .pill-zero-rpc {
+      color: var(--cyan);
+      background: var(--cyan-dim);
+      border-color: var(--cyan-border);
+    }
+    .pill-zero-rpc::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      background: currentColor;
+      border-radius: 50%;
+      box-shadow: 0 0 0 3px var(--cyan-dim);
+    }
+
+    /* Dossier identification */
+    .container { padding-block: 21px 24px; }
+    .hero-head {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 30px;
+      margin-bottom: 18px;
+    }
+    .hero-head .eyebrow::before, .panel-header::after {
+      content: "";
+      display: inline-block;
+      width: 22px;
+      height: 10px;
+      margin-right: 9px;
+      transform: skew(-28deg);
+      background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 8px);
+    }
+    h1 {
+      margin: 6px 0 8px;
+      font-size: clamp(26px, 2.55vw, 36px);
+      line-height: 1.15;
+      letter-spacing: -0.035em;
+      text-wrap: balance;
+    }
+    .hero-head p { max-width: 950px; color: var(--slate); text-wrap: pretty; }
+    .hero-head code { color: var(--ivory-soft); }
+    .classification {
+      display: grid;
+      gap: 6px;
+      padding: 12px 16px;
+      background: var(--bg-elev);
+      border: 1px solid var(--line-strong);
+      border-left: 2px solid var(--cyan-border);
+      border-radius: 2px;
+      font: 11px/1.4 var(--mono);
+      letter-spacing: 0.06em;
+      color: var(--slate);
+    }
+    .classification span { display: flex; justify-content: space-between; gap: 28px; }
+    .classification b { color: var(--ivory-soft); }
+    .classification span:first-child b { color: var(--cyan); }
+
+    /* One state signal drives the seal, chassis, gate rails and matching traces. */
+    [data-state], [data-gate-state] {
+      --signal: var(--cyan);
+      --wash: var(--cyan-dim);
+      --edge: var(--cyan-border);
+    }
+    [data-state="verified"], [data-gate-state="pass"] {
+      --signal: var(--em-bright);
+      --wash: var(--em-dim);
+      --edge: var(--em-border);
+    }
+    [data-state="failed"], [data-gate-state="fail"] {
+      --signal: var(--crimson);
+      --wash: var(--crimson-dim);
+      --edge: var(--crimson-border);
+    }
+    [data-state="warning"], #synthetic-policy-warning {
+      --signal: var(--amber-bright);
+      --wash: var(--amber-dim);
+      --edge: var(--amber-border);
+    }
+    [data-gate-state="not_run"] {
+      --signal: var(--slate);
+      --wash: var(--bg-elev);
+      --edge: var(--line-strong);
+    }
+    .receipt-banner, .gate-card, .panel {
+      position: relative;
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+    }
+    .receipt-banner::before, .gate-card::before, .panel::before {
+      content: "";
+      pointer-events: none;
+      position: absolute;
+      inset: -1px;
+      color: var(--corner, var(--bracket));
+      --stroke: linear-gradient(currentColor, currentColor);
+      background:
+        var(--stroke) left top, var(--stroke) right top,
+        var(--stroke) left bottom, var(--stroke) right bottom,
+        var(--stroke) left top, var(--stroke) right top,
+        var(--stroke) left bottom, var(--stroke) right bottom;
+      background-size: 10px 1px, 10px 1px, 10px 1px, 10px 1px, 1px 10px, 1px 10px, 1px 10px, 1px 10px;
+      background-repeat: no-repeat;
+    }
+    .receipt-banner {
+      --corner: var(--signal);
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 22px;
+      padding: 15px 22px;
+      border-color: var(--edge);
+      background: linear-gradient(102deg, var(--wash), transparent 64%), var(--bg-elev);
+    }
+    .seal { width: 78px; height: 78px; color: var(--signal); }
+    .seal-ring { transform-origin: center; }
+    [data-state="verified"] .seal-ring { transform: rotate(30deg); }
+    [data-state="warning"] .seal-ring { transform: rotate(15deg); }
+    [data-state="failed"] .seal-ring { transform: rotate(-15deg); }
+    .verdict-copy { display: grid; gap: 4px; }
+    .verdict-copy .eyebrow { color: var(--signal); }
+    .verdict-title {
+      font-size: clamp(18px, 1.55vw, 23px);
+      font-weight: 750;
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+      color: var(--signal);
+    }
+    [data-state="idle"] .verdict-title { color: var(--ivory); }
+    .verdict-detail { font: 12.5px/1.5 var(--mono); color: var(--ivory-soft); }
+    .telemetry {
+      display: grid;
+      border: 1px solid var(--line-strong);
+      border-radius: 2px;
+      background: var(--bg-code);
+      font: 12px/1.5 var(--mono);
+      color: var(--ivory-soft);
+    }
+    .telemetry > span { display: flex; align-items: center; gap: 10px; padding: 7px 14px; }
+    #verdict-network-stamp {
+      border-top: 1px solid var(--line);
+      color: var(--cyan);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+    }
+    @keyframes lock-in {
+      from { box-shadow: inset 0 0 26px var(--wash), 0 0 0 1px var(--signal); }
+      to { box-shadow: inset 0 0 0 transparent, 0 0 0 0 transparent; }
+    }
+    .receipt-banner:is([data-state="verified"], [data-state="warning"], [data-state="failed"]) {
+      animation: lock-in 480ms ease-out;
+    }
+    .receipt-banner:not([data-state="idle"]) .seal-ring {
+      transition: transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1.16);
+    }
+
+    /* Trace endpoints sit on the card centerlines, including the grid gutters. */
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(3, 38px 1fr) 38px;
+      align-items: center;
+      margin-inline: calc((100% - 3 * var(--gap)) / 8 - 19px);
+      height: 52px;
+    }
+    .pipe-node {
+      position: relative;
+      background: var(--bg-panel);
+      border: 1px solid var(--edge);
+      color: var(--signal);
+      text-align: center;
+      font: 700 12px/22px var(--mono);
+      letter-spacing: 0.08em;
+    }
+    .pipe-node::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 100%;
+      height: 15px;
+      border-left: 1px solid var(--edge);
+    }
+    .pipe-link { width: 100%; height: 18px; color: var(--signal); }
+    .pipe-link path { vector-effect: non-scaling-stroke; }
+    .pipe-link[data-gate-state="idle"] { opacity: 0.65; }
+    .pipe-link[data-gate-state="not_run"] { stroke-dasharray: 3 4; opacity: 0.5; }
+
+    .gates-grid, .workbench {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--gap);
+    }
+    .gate-card {
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      gap: 6px;
+      background: var(--bg-panel);
+      padding: 12px 14px 13px;
+      box-shadow: inset 0 2px var(--edge);
+    }
+    .gate-card:is([data-gate-state="pass"], [data-gate-state="fail"]) {
+      --corner: var(--signal);
+      border-color: var(--edge);
+      box-shadow: inset 0 2px var(--signal);
+    }
+    .gate-header { justify-content: space-between; }
+    .gate-index { color: var(--signal); flex-shrink: 0; }
+    .gate-chip {
+      padding: 2px 7px;
+      text-align: right;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--signal);
+      border-color: var(--edge);
+      background: var(--wash);
+    }
+    [data-gate-state="idle"] .gate-chip {
+      color: var(--slate);
+      border-color: var(--line-strong);
+      background: var(--bg-elev);
+    }
+    .gate-title { margin-bottom: 4px; font-size: 15px; line-height: 1.35; letter-spacing: -0.015em; }
+    .kv-list { display: grid; gap: 4px; }
+    .kv-row {
+      display: grid;
+      align-content: start;
+      padding: 4px 9px;
+      border: 1px solid var(--line);
+      border-radius: 2px;
+      background: var(--bg-code);
+    }
+    .kv-key { color: var(--slate); font-size: 11.5px; }
+    .kv-val { font: 12px/1.45 var(--mono); color: var(--ivory-soft); }
+    @supports (grid-template-rows: subgrid) {
+      .gate-card { grid-row: span 5; grid-template-rows: subgrid; }
+      .kv-list { grid-row: span 3; grid-template-rows: subgrid; }
+    }
+
+    /* Separate local policy entry from the proof drop target. */
+    .workbench { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 18px; gap: 22px; }
+    .panel {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 18px 16px;
+      background: var(--bg-elev);
+    }
+    .panel-header { gap: 14px; }
+    .panel-header h2 { font-size: 16px; letter-spacing: -0.015em; }
+    .panel-header h2 svg, .boundary svg { color: var(--cyan); }
+    .panel-header::after { color: var(--bracket); margin: 0; flex-shrink: 0; }
+    .zone {
+      margin-left: auto;
+      color: var(--slate);
+      font-size: 10.5px;
+      letter-spacing: 0.1em;
+    }
+    .dropzone {
+      justify-content: space-between;
+      padding: 8px 10px 8px 14px;
+      border: 1px dashed var(--cyan-border);
+      border-radius: var(--radius);
+      font-size: 13px;
+      color: var(--ivory-soft);
+      background: var(--bg-code);
+    }
+    .dropzone > svg { color: var(--cyan-soft); }
+    .dropzone span { flex: 1; }
+    .dropzone.drag-active { background: var(--cyan-dim); border-color: var(--cyan); }
+    .panel p { color: var(--slate); font-size: 13px; }
+    .panel .boundary {
+      min-height: 38px;
+      border-top: 1px solid var(--line);
+      padding-top: 10px;
+      color: var(--ivory-soft);
+    }
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 90px;
+      flex-grow: 1;
+      padding: 10px 12px;
+      resize: vertical;
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+      background: var(--bg-code);
+      font-size: 12.5px;
+      line-height: 1.55;
+      overflow-wrap: anywhere;
+      color: var(--ivory);
+    }
+    textarea::placeholder { color: var(--slate); opacity: 1; }
+    #policy-input { min-height: 126px; }
+    button, .file-label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 0 18px;
+      min-height: 38px;
+      border: 1px solid var(--line-strong);
+      border-radius: 2px;
+      cursor: pointer;
+      background: var(--bg-panel);
+      color: var(--ivory);
+      font: 700 12px/1.3 var(--mono);
+      letter-spacing: 0.025em;
+      transition: background-color 120ms, border-color 120ms;
+    }
+    .file-label { position: relative; min-height: 34px; padding-inline: 12px; }
+    .file-label input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+    button:hover, .file-label:hover { background: var(--bg-hover); border-color: var(--cyan); }
+    button.primary {
+      position: relative;
+      isolation: isolate;
+      padding-inline: 24px;
+      border: 0;
+      background: transparent;
+      color: var(--bg);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    button.primary::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: var(--cyan);
+      clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+    }
+    button.primary:hover::before { background: var(--cyan-soft); }
+    button:active { transform: translateY(1px); }
+    .warning-banner {
+      border: 1px solid var(--edge);
+      border-radius: 2px;
+      padding: 10px 12px;
+      color: var(--signal);
+      background: var(--wash);
+      font: 12px/1.5 var(--mono);
+    }
+    .pill, .gate-index, .pipe-node, .kv-val, .telemetry, .verdict-detail {
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 1190px) {
+      .brand-tag { display: none; }
+      .panel-header::after { display: none; }
+      .gate-card { padding-inline: 11px; }
+    }
+    @media (max-width: 1060px) {
+      .topbar-inner { padding-block: 10px; gap: 8px; }
+      .gates-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .pipeline { margin-inline: 8%; }
+      .pipe-node::after { display: none; }
+      .panel-header { align-items: flex-start; flex-direction: column-reverse; gap: 4px; }
+      .zone { margin-left: 0; }
+      .hero-head { gap: 18px; }
+    }
+    @media (max-width: 800px) {
+      .hero-head, .workbench { grid-template-columns: minmax(0, 1fr); }
+      .classification { grid-template-columns: repeat(3, 1fr); padding: 9px; }
+      .classification span { flex-direction: column; gap: 1px; align-items: center; }
+      .classification span + span { border-left: 1px solid var(--line); }
+      .receipt-banner { grid-template-columns: auto 1fr; gap: 14px; padding: 16px; }
+      .seal { width: 64px; height: 64px; }
+      .telemetry { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; }
+      .telemetry > span { justify-content: center; padding: 6px; }
+      #verdict-network-stamp { border-top: 0; border-left: 1px solid var(--line); }
+      .panel { padding: 14px; }
+    }
+    @media (max-width: 620px) {
+      :root { --gap: 12px; }
+      html { scroll-padding-top: 130px; }
+      .topbar-inner, .container { width: calc(100% - 32px); }
+      .brand { font-size: 13px; }
+      .pill-row { width: 100%; gap: 5px; }
+      .pill { font-size: 10.5px; justify-content: center; flex: 1 1 auto; padding: 3px 6px; }
+      .pill-zero-rpc { flex-basis: 100%; }
+      .container { padding-top: 20px; }
+      .hero-head { gap: 14px; margin-bottom: 14px; }
+      .eyebrow, .classification { font-size: 10px; letter-spacing: 0.06em; }
+      .hero-head .eyebrow::before { display: none; }
+      .hero-head p { font-size: 13px; }
+      .receipt-banner { gap: 12px; padding: 14px 12px; }
+      .seal { grid-row: span 2; width: 54px; height: 54px; }
+      .verdict-copy { display: contents; }
+      .verdict-copy .eyebrow, .verdict-title { grid-column: 2; }
+      .verdict-copy .eyebrow { align-self: end; }
+      .verdict-title { align-self: start; margin-top: -7px; }
+      .verdict-detail { grid-column: 1 / -1; font-size: 12px; }
+      .telemetry, #verdict-network-stamp { font-size: 10.5px; letter-spacing: 0; }
+      .telemetry > span { gap: 5px; }
+      .pipeline { height: 44px; margin: 0; }
+      .pipe-link { height: 12px; }
+      .pipe-link path:last-child { d: path("M66 9h57m54 0h57M136 4l21 5-21 5"); }
+      .gates-grid { grid-template-columns: minmax(0, 1fr); }
+      .gate-card { padding: 12px; gap: 5px; }
+      .gate-card[data-gate-state="idle"] .kv-row,
+      .gate-card[data-gate-state="not_run"] .kv-row {
+        grid-template-columns: 1fr auto;
+        gap: 10px;
+      }
+      .workbench { gap: 14px; margin-top: 14px; }
+      .dropzone { padding: 8px; }
+      .dropzone > svg { display: none; }
+      .file-label { font-size: 11px; padding-inline: 8px; }
+      button, .file-label { min-height: 44px; }
+      button.primary { flex: 1; padding-inline: 10px; }
+      textarea { font-size: 16px; }
+      #policy-input { min-height: 204px; }
+    }
+    @media (max-width: 720px) {
+      .topbar { position: relative; }
+    }
+    @media (max-width: 360px) {
+      .brand { font-size: 12px; }
+      .telemetry svg { display: none; }
+      .classification { font-size: 9px; }
+      .dropzone { flex-direction: column; }
+      .file-label { width: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M16 2 28 8v12L16 30 4 20V8Z" fill="#06090E" stroke="#38E0FF" stroke-width="2.5" />
+          <path d="m10 11 6 10 6-10" fill="none" stroke="#38E0FF" stroke-width="3" />
+        </svg>
+        <span>Valun Core v1.2.0 · ERC-8004 Proof Viewer</span>
+        <span class="brand-tag">DOSSIER // OFFLINE</span>
+      </div>
+      <div class="pill-row">
+        <span class="pill pill-zero-rpc">0 RPC · 0 CDN · connect-src 'none'</span>
+        <span class="pill" id="fragment-bytes-pill">Fragment: 0 B</span>
+        <span class="pill">RAW DEFLATE &lt;= 131 KB</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero-head">
+      <div>
+        <div class="eyebrow">OFFLINE CRYPTOGRAPHIC RECEIPT DOSSIER · #proof=v1z.</div>
+        <h1>Zero-RPC Accountability &amp; Slot-4 Credit Verifier</h1>
+        <p>
+          Verifies <code>#proof=&lt;base64url&gt;</code> entirely inside your browser with zero HTTP transmissions:
+          ERC-8004 CAIP-10 identity &amp; evidenceHash, Intel TDX + VALUNPQ1 PeerCard Schnorr binding,
+          proof-of-work header-chain reserve anchors, and Sidecar Slot 4 ZK credit non-revocation.
+        </p>
+      </div>
+      <div class="classification">
+        <span>NETWORK: <b>0 CALLS</b></span>
+        <span>MODE: <b>FAIL-CLOSED</b></span>
+        <span>DECODE: <b>CLIENT-ONLY</b></span>
+      </div>
+    </section>
+
+    <output id="verification-verdict" class="receipt-banner" role="status" data-state="idle">
+      <svg class="seal" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor">
+        <circle cx="32" cy="32" r="29" opacity=".24" />
+        <g class="seal-ring">
+          <circle cx="32" cy="32" r="29" pathLength="360" stroke-dasharray="26 9 46 9" stroke-dashoffset="-4.5" stroke-width="2" />
+          <circle cx="32" cy="32" r="25" pathLength="120" stroke-dasharray=".5 2.5" stroke-width="2.5" opacity=".68" />
+        </g>
+        <path d="M32 0v9m0 46v9M0 32h9m46 0h9" stroke-width="1.5" />
+        <path d="m32 11 18 10.5v21L32 53 14 42.5v-21Z" fill="currentColor" fill-opacity=".06" stroke-width="1.25" />
+        <path d="M26 30v-4a6 6 0 0 1 12 0v4" stroke-width="2.5" />
+        <rect x="22.5" y="29.5" width="19" height="14" rx="2" fill="currentColor" />
+        <path d="M32 35v4" stroke="var(--bg)" stroke-width="2.5" stroke-linecap="round" />
+      </svg>
+      <span class="verdict-copy">
+        <span class="eyebrow">VERDICT // CRYPTOGRAPHIC SEAL</span>
+        <strong class="verdict-title" id="verdict-title">IDLE · AWAITING PROOF</strong>
+        <span class="verdict-detail" id="verdict-detail">Pin your local trust policy, then open a <code>#proof=v1z.</code> URL or load a JSON bundle.</span>
+      </span>
+      <span class="telemetry">
+        <span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h5l4-9 4 18 4-9h5" /></svg>
+          <span id="verdict-latency">Latency: — ms</span>
+        </span>
+        <span id="verdict-network-stamp">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 4l16 16M3 10l2-1m4-2q6-2 12 3M6 14q2-2 5-2m5 1 2 1m-9 4q3-3 6 0M12 20v1" />
+          </svg>
+          0 NETWORK CALLS
+        </span>
+      </span>
+    </output>
+
+    <div class="pipeline" aria-hidden="true">
+      <span class="pipe-node" id="pipe-node-1" data-gate-state="idle">01</span>
+      <svg class="pipe-link" id="pipe-link-1" data-gate-state="idle" viewBox="0 0 300 18" preserveAspectRatio="none" fill="none" stroke="currentColor">
+        <path d="M0 7.5h62l6-6h164l6 6h62M0 10.5h62l6 6h164l6-6h62" opacity=".5" />
+        <path d="M66 9h77m14 0h77m-88-4 4 4-4 4m5-8 4 4-4 4" />
+      </svg>
+      <span class="pipe-node" id="pipe-node-2" data-gate-state="idle">02</span>
+      <svg class="pipe-link" id="pipe-link-2" data-gate-state="idle" viewBox="0 0 300 18" preserveAspectRatio="none" fill="none" stroke="currentColor">
+        <path d="M0 7.5h62l6-6h164l6 6h62M0 10.5h62l6 6h164l6-6h62" opacity=".5" />
+        <path d="M66 9h77m14 0h77m-88-4 4 4-4 4m5-8 4 4-4 4" />
+      </svg>
+      <span class="pipe-node" id="pipe-node-3" data-gate-state="idle">03</span>
+      <svg class="pipe-link" id="pipe-link-3" data-gate-state="idle" viewBox="0 0 300 18" preserveAspectRatio="none" fill="none" stroke="currentColor">
+        <path d="M0 7.5h62l6-6h164l6 6h62M0 10.5h62l6 6h164l6-6h62" opacity=".5" />
+        <path d="M66 9h77m14 0h77m-88-4 4 4-4 4m5-8 4 4-4 4" />
+      </svg>
+      <span class="pipe-node" id="pipe-node-4" data-gate-state="idle">04</span>
+    </div>
+
+    <section class="gates-grid" aria-label="Cryptographic Verification Gates">
+      <article class="gate-card" id="gate-card-1" data-gate-state="idle">
+        <div class="gate-header">
+          <span class="gate-index">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><circle cx="8.5" cy="10" r="2" /><path d="M5 16a3.5 3.5 0 0 1 7 0m2-7h5m-5 5h4" /></svg>
+            GATE 01
+          </span>
+          <span class="gate-chip" id="gate-chip-1">IDLE</span>
+        </div>
+        <h2 class="gate-title">1. ERC-8004 &amp; evidenceHash</h2>
+        <div class="kv-list">
+          <div class="kv-row"><span class="kv-key">CAIP-10 Subject</span><span class="kv-val" id="g1-subject">—</span></div>
+          <div class="kv-row"><span class="kv-key">Validation Score</span><span class="kv-val" id="g1-score">—</span></div>
+          <div class="kv-row"><span class="kv-key">SHA-256 JCS evidenceHash</span><span class="kv-val" id="g1-hash">—</span></div>
+        </div>
+      </article>
+
+      <article class="gate-card" id="gate-card-2" data-gate-state="idle">
+        <div class="gate-header">
+          <span class="gate-index">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5ZM9 9h6v6H9ZM9 1v4m6-4v4m-6 14v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4" /></svg>
+            GATE 02
+          </span>
+          <span class="gate-chip" id="gate-chip-2">IDLE</span>
+        </div>
+        <h2 class="gate-title">2. TEE + PeerCard + VALUNPQ1</h2>
+        <div class="kv-list">
+          <div class="kv-row"><span class="kv-key">Hardware &amp; Binding</span><span class="kv-val" id="g2-hw">—</span></div>
+          <div class="kv-row"><span class="kv-key">PeerCard Schnorr (bind_pq=1)</span><span class="kv-val" id="g2-card">—</span></div>
+          <div class="kv-row"><span class="kv-key">ML-KEM-768 + X25519 SHA-256</span><span class="kv-val" id="g2-pq">—</span></div>
+        </div>
+      </article>
+
+      <article class="gate-card" id="gate-card-3" data-gate-state="idle">
+        <div class="gate-header">
+          <span class="gate-index">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7Zm-10 10 10 5 10-5M2 17l10 5 10-5" /></svg>
+            GATE 03
+          </span>
+          <span class="gate-chip" id="gate-chip-3">IDLE</span>
+        </div>
+        <h2 class="gate-title">3. Reserve Proof Anchor</h2>
+        <div class="kv-list">
+          <div class="kv-row"><span class="kv-key">PoW Headers &amp; Work</span><span class="kv-val" id="g3-work">—</span></div>
+          <div class="kv-row"><span class="kv-key">L1 Reserve Vault ID</span><span class="kv-val" id="g3-nft">—</span></div>
+          <div class="kv-row"><span class="kv-key">State Root &amp; Anchor Digest</span><span class="kv-val" id="g3-r8">—</span></div>
+        </div>
+      </article>
+
+      <article class="gate-card" id="gate-card-4" data-gate-state="idle">
+        <div class="gate-header">
+          <span class="gate-index">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5Zm-4 10 3 3 5-6" /></svg>
+            GATE 04
+          </span>
+          <span class="gate-chip" id="gate-chip-4">IDLE</span>
+        </div>
+        <h2 class="gate-title">4. Slot 4 Credit &amp; Warranty</h2>
+        <div class="kv-list">
+          <div class="kv-row"><span class="kv-key">Slot 4 Tier &amp; Revocation</span><span class="kv-val" id="g4-tier">—</span></div>
+          <div class="kv-row"><span class="kv-key">Clean Cycles &amp; Cohort Ring</span><span class="kv-val" id="g4-ring">—</span></div>
+          <div class="kv-row"><span class="kv-key">X-Valun-Warranty Cap</span><span class="kv-val" id="g4-warranty">—</span></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="workbench" aria-label="Offline verification workbench">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 2h9l5 5v15H5ZM14 2v6h5m-11 5h8m-8 4h5" />
+            </svg>
+            <label for="proof-input">Proof bundle</label>
+          </h2>
+          <span class="zone">ZONE A · UNTRUSTED INPUT</span>
+        </div>
+        <div class="dropzone" id="proof-dropzone">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M3 14v6h18v-6" /></svg>
+          <span>Drop <code>proof_bundle.json</code> here</span>
+          <label class="file-label">
+            Browse JSON
+            <input type="file" id="proof-file-input" accept=".json,application/json,text/plain" />
+          </label>
+        </div>
+        <textarea
+          id="proof-input"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="off"
+          placeholder="Paste a #proof=v1z.&lt;base64url&gt; URL, fragment, or proof bundle JSON…"
+        ></textarea>
+        <div class="btn-row">
+          <button type="button" class="primary" id="btn-verify">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 8V3h5m8 0h5v5m0 8v5h-5M8 21H3v-5m5-4 3 3 6-7" stroke-width="2.3" />
+            </svg>
+            Verify Offline
+          </button>
+          <button type="button" id="btn-clear">Clear</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h2>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="10" width="16" height="12" rx="2" /><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v3" />
+            </svg>
+            <label for="policy-input">Client-pinned trust policy</label>
+          </h2>
+          <span class="zone">ZONE B · LOCAL TRUST ANCHOR</span>
+        </div>
+        <p>Paste policy JSON from a trusted source. All four gates must match your local policy.</p>
+        <textarea
+          id="policy-input"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="off"
+          placeholder='{"expectedBureauPubkeyHex":"...","expectedFrostQuorumPubkeyHex":"...","expectedImageDigest":"sha256:...","jwks":{"keys":[...]},"currentHeight":1950000,"nowTs":1800000000}'
+        ></textarea>
+        <p class="boundary">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 3v18m4-18v18M1 12h6m-3-3 3 3-3 3m13-3h6m-3-3-3 3 3 3" />
+          </svg>
+          Dropped proof files cannot overwrite this policy.
+        </p>
+        <div id="synthetic-policy-warning" class="warning-banner" role="alert" hidden>
+          TEST POLICY NOTICE: allow_synthetic_bundle=true is enabled in the pinned reserve policy. Production policy rejects synthetic bundles fail-closed.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" id="valun-proof-viewer-module">
+    import {
+      EMPTY_AVL_DIGEST_HEX32,
+      NipopowVerificationError,
+      assertSecp256k1Compressed as _assertSecp256k1CompressedRaw,
+      blake2b256,
+      fromHex as _fromHexRaw,
+      toBrowserAttestationLiveVault,
+      toHex,
+      verifyNipopowAndL1BootAnchor,
+    } from "./nipopow_verifier.mjs";
+
+    import {
+      AttestationVerificationError,
+      DEFAULT_AUDIENCE,
+      DEFAULT_HWMODEL,
+      PQ_HYBRID_PUBKEY_BYTES,
+      STATE_RECEIPT_SCHEMA_V2,
+      buildPeerCardSigningDigest,
+      buildStateReceiptMessage,
+      verifyAttestationToken,
+    } from "./verify_attestation_browser.js";
+
+    export const PROOF_BUNDLE_SCHEMA = "valun-erc8004-proof-bundle/1";
+    export const ACCOUNTABILITY_SCHEMA = "valun-erc8004-accountability/1";
+    export const VALIDATION_RESPONSE_SCHEMA = "valun-erc8004-validation-response/1";
+    export const SLOT4_PRESENTATION_SCHEMA = "valun-slot4-zk-presentation/1";
+    export const WARRANTY_DESCRIPTOR_SCHEMA = "valun-slot3-warranty-descriptor/1";
+    export const ERC8004_REGISTRATION_TYPE = "https://eips.ethereum.org/EIPS/eip-8004#registration-v1";
+    export const SUPPORTED_TRUST_MODELS = Object.freeze([
+      "valun-zk-credit-slot4",
+      "valun-tee-surety-slot3",
+      "tee-attestation",
+    ]);
+    export const EVIDENCE_BUNDLE_TAG = "valun/erc8004/evidence-bundle/1";
+    export const BLIND_CREDENTIAL_BYTES = 149;
+    export const MAX_PROOF_FRAGMENT_CHARS = 98_304;
+    export const MAX_PROOF_BUNDLE_BYTES = 131_072;
+    export const MAX_DECOMPRESSED_PROOF_BYTES = 256 * 1024;
+    export const MAX_JSON_DEPTH = 64;
+    const INFLATE_INPUT_CHUNK_BYTES = 1024;
+    export const SCOREX_EMPTY_DIGEST33_HEX = EMPTY_AVL_DIGEST_HEX32 + "00";
+
+    export const SLOT3_PREDICATE_HASHES = Object.freeze({
+      "pred_agent_mandate_breach.es": "7cbe79aab673d73c50a1e5b0d536ab8f491dd648cc6d4d7b1d48b9b3045db0c4",
+      "pred_btc_l2_equivocation.es": "6294945c293244ec36312bdb3f6eb35ceaee4fddf1f3e9879386aa2f7a0ca179",
+      "pred_btc_non_delivery.es": "b89b162b57e9380c78d6e03b8c9501bf5272f491b138d8325f5d94db3ad333dc",
+      "pred_l2_equivocation.es": "0eb9509ea440217f5c84521a3b889bec43b5adbfa36224f290885bcb955d66c8",
+      "pred_unpaid_bill.es": "924c7c20d5812b7f19cc4c1a797333ffc50f83aa91c3882847de978788045fee",
+      "pred_zktls_attested_breach.es": "6d15b0ba6b7bf6616ffc15877dad2a86273162c1413ca7a214dbf8f299708a8f",
+    });
+
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+    export class Erc8004ProofVerificationError extends Error {
+      constructor(code, message) {
+        super(`${code}: ${message}`);
+        this.name = "Erc8004ProofVerificationError";
+        this.code = code;
+      }
+    }
+
+    function fail(code, message) {
+      throw new Erc8004ProofVerificationError(code, message);
+    }
+
+    function fromHex(hexStr, expectedBytes, code = "E_HEX_FORMAT") {
+      try {
+        return _fromHexRaw(hexStr, expectedBytes, code);
+      } catch (err) {
+        if (err instanceof Erc8004ProofVerificationError) throw err;
+        if (err instanceof NipopowVerificationError) fail(err.code || code, err.message);
+        fail(code, err?.message || "Malformed hexadecimal string");
+      }
+    }
+
+    function assertSecp256k1Compressed(bytes, code = "E_PUBKEY") {
+      try {
+        return _assertSecp256k1CompressedRaw(bytes, code);
+      } catch (err) {
+        if (err instanceof Erc8004ProofVerificationError) throw err;
+        if (err instanceof NipopowVerificationError) fail(err.code || code, err.message);
+        fail(code, err?.message || "Invalid compressed secp256k1 public key");
+      }
+    }
+
+    function requireBigUint(val, code, label) {
+      if (typeof val === "number") {
+        if (!Number.isSafeInteger(val) || val < 0) {
+          fail(code, `${label} must be a non-negative safe integer`);
+        }
+        return BigInt(val);
+      }
+      if (typeof val === "string") {
+        if (!/^(?:0|[1-9][0-9]{0,20})$/.test(val)) {
+          fail(code, `${label} must be a canonical non-negative base-10 integer string`);
+        }
+        return BigInt(val);
+      }
+      if (typeof val === "bigint") {
+        if (val < 0n) fail(code, `${label} must be non-negative`);
+        return val;
+      }
+      fail(code, `${label} must be a non-negative integer`);
+    }
+
+    function isPlainObject(v) {
+      return v !== null && typeof v === "object" && !Array.isArray(v);
+    }
+
+    function concatBytes(...chunks) {
+      let total = 0;
+      for (const c of chunks) total += c.length;
+      const out = new Uint8Array(total);
+      let pos = 0;
+      for (const c of chunks) {
+        out.set(c, pos);
+        pos += c.length;
+      }
+      return out;
+    }
+
+    function compareBytesLex(a, b) {
+      const n = Math.min(a.length, b.length);
+      for (let i = 0; i < n; i++) {
+        if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+      }
+      return a.length - b.length;
+    }
+
+    function bytesEqualConstTime(a, b) {
+      if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array) || a.length !== b.length) return false;
+      let diff = 0;
+      for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+      return diff === 0;
+    }
+
+    function uint32Be(n) {
+      const out = new Uint8Array(4);
+      out[0] = (n >>> 24) & 0xff;
+      out[1] = (n >>> 16) & 0xff;
+      out[2] = (n >>> 8) & 0xff;
+      out[3] = n & 0xff;
+      return out;
+    }
+
+    function uint64Be(bigVal) {
+      const out = new Uint8Array(8);
+      let v = BigInt(bigVal);
+      for (let i = 7; i >= 0; i--) {
+        out[i] = Number(v & 0xffn);
+        v >>= 8n;
+      }
+      return out;
+    }
+
+    function bytesToBigIntBe(bytes) {
+      let v = 0n;
+      for (let i = 0; i < bytes.length; i++) v = (v << 8n) | BigInt(bytes[i]);
+      return v;
+    }
+
+    function bigIntToBytes32Be(v) {
+      const out = new Uint8Array(32);
+      let cur = v;
+      for (let i = 31; i >= 0; i--) {
+        out[i] = Number(cur & 0xffn);
+        cur >>= 8n;
+      }
+      return out;
+    }
+
+    function requireSafeInt(val, lo, hi, code, label) {
+      if (typeof val !== "number" || !Number.isSafeInteger(val) || val < lo || val > hi) {
+        fail(code, `${label} must be a safe integer in [${lo}, ${hi}]`);
+      }
+      return val;
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. Canonical Base64URL, Duplicate-Key JSON Guard & RFC 8785 JCS
+    // -------------------------------------------------------------------------
+
+    export function b64urlEncode(bytes) {
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+    }
+
+    export function b64urlDecodeStrict(token, errCode = "E_FRAGMENT_FORMAT") {
+      if (typeof token !== "string" || !token || token.length % 4 === 1 || !/^[A-Za-z0-9_-]+$/.test(token)) {
+        fail(errCode, "Malformed or padded base64url string");
+      }
+      let rawStr;
+      try {
+        rawStr = atob(token.replaceAll("-", "+").replaceAll("_", "/"));
+      } catch {
+        fail(errCode, "Base64url decoding failed");
+      }
+      const out = Uint8Array.from(rawStr, (ch) => ch.charCodeAt(0));
+      if (b64urlEncode(out) !== token) {
+        fail(errCode, "Non-canonical base64url trailing bits");
+      }
+      return out;
+    }
+
+    export function parseJsonNoDupKeys(text, errCode = "E_JSON_FORMAT") {
+      if (typeof text !== "string") fail(errCode, "Expected JSON string");
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch (err) {
+        fail(errCode, `Malformed JSON syntax: ${err?.message || "parse error"}`);
+      }
+      if (!isPlainObject(parsed)) fail(errCode, "Top-level JSON value must be an object");
+
+      const stack = [];
+      for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}[\]]/g)) {
+        if (token === "{") {
+          stack.push(new Set());
+          if (stack.length > MAX_JSON_DEPTH) {
+            fail("E_BUNDLE_FORMAT", `JSON nesting depth exceeds maximum ${MAX_JSON_DEPTH}`);
+          }
+        } else if (token === "[") {
+          stack.push(null);
+          if (stack.length > MAX_JSON_DEPTH) {
+            fail("E_BUNDLE_FORMAT", `JSON nesting depth exceeds maximum ${MAX_JSON_DEPTH}`);
+          }
+        } else if (token === "}" || token === "]") {
+          stack.pop();
+        } else if (token.endsWith(":")) {
+          const top = stack.at(-1);
+          if (top instanceof Set) {
+            const keyLit = token.slice(0, token.lastIndexOf('"') + 1);
+            const keyName = JSON.parse(keyLit);
+            if (top.has(keyName)) {
+              fail("E_DUPLICATE_JSON_KEY", `Duplicate JSON object member ${JSON.stringify(keyName)}`);
+            }
+            top.add(keyName);
+          }
+        }
+      }
+      return parsed;
+    }
+
+    function compareCodePoints(a, b) {
+      const ca = Array.from(a);
+      const cb = Array.from(b);
+      const n = Math.min(ca.length, cb.length);
+      for (let i = 0; i < n; i++) {
+        const pa = ca[i].codePointAt(0);
+        const pb = cb[i].codePointAt(0);
+        if (pa !== pb) return pa - pb;
+      }
+      return ca.length - cb.length;
+    }
+
+    export function jcsStringify(root) {
+      const out = [];
+      const stack = [{ kind: "val", val: root, depth: 0 }];
+      while (stack.length > 0) {
+        const frame = stack.pop();
+        if (frame.kind === "lit") {
+          out.push(frame.text);
+          continue;
+        }
+        const { val, depth } = frame;
+        if (val === null) {
+          out.push("null");
+        } else if (typeof val === "boolean") {
+          out.push(val ? "true" : "false");
+        } else if (typeof val === "number") {
+          if (!Number.isSafeInteger(val)) {
+            fail("E_BUNDLE_FORMAT", "Non-integer or unsafe floating-point number forbidden in Valun JCS");
+          }
+          out.push(String(val));
+        } else if (typeof val === "string") {
+          out.push(JSON.stringify(val));
+        } else if (Array.isArray(val)) {
+          if (depth >= MAX_JSON_DEPTH) {
+            fail("E_BUNDLE_FORMAT", `JSON nesting depth exceeds maximum ${MAX_JSON_DEPTH}`);
+          }
+          out.push("[");
+          stack.push({ kind: "lit", text: "]" });
+          for (let i = val.length - 1; i >= 0; i--) {
+            if (i < val.length - 1) stack.push({ kind: "lit", text: "," });
+            stack.push({ kind: "val", val: val[i], depth: depth + 1 });
+          }
+        } else if (isPlainObject(val)) {
+          if (depth >= MAX_JSON_DEPTH) {
+            fail("E_BUNDLE_FORMAT", `JSON nesting depth exceeds maximum ${MAX_JSON_DEPTH}`);
+          }
+          const keys = Object.keys(val).sort(compareCodePoints);
+          out.push("{");
+          stack.push({ kind: "lit", text: "}" });
+          for (let i = keys.length - 1; i >= 0; i--) {
+            if (i < keys.length - 1) stack.push({ kind: "lit", text: "," });
+            const k = keys[i];
+            stack.push({ kind: "val", val: val[k], depth: depth + 1 });
+            stack.push({ kind: "lit", text: JSON.stringify(k) + ":" });
+          }
+        } else {
+          fail("E_BUNDLE_FORMAT", `Unsupported JCS value type ${typeof val}`);
+        }
+      }
+      return out.join("");
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Bounded `#proof=<base64url>` Fragment Decoder & Encoder
+    // -------------------------------------------------------------------------
+
+    async function inflateRawBounded(compressedBytes, maxBytes) {
+      if (typeof DecompressionStream !== "function") {
+        fail("E_CRYPTO", "DecompressionStream('deflate-raw') unavailable");
+      }
+      const ceiling = Math.min(maxBytes, MAX_DECOMPRESSED_PROOF_BYTES);
+      const ds = new DecompressionStream("deflate-raw");
+      const writer = ds.writable.getWriter();
+      const reader = ds.readable.getReader();
+      let aborted = false;
+
+      const writeOutcome = (async () => {
+        try {
+          for (let off = 0; off < compressedBytes.byteLength; off += INFLATE_INPUT_CHUNK_BYTES) {
+            if (aborted) return null;
+            const slice = compressedBytes.subarray(off, Math.min(off + INFLATE_INPUT_CHUNK_BYTES, compressedBytes.byteLength));
+            await writer.write(slice);
+          }
+          if (!aborted) {
+            await writer.close();
+          }
+          return null;
+        } catch (err) {
+          return aborted ? null : (err || new Error("deflate write error"));
+        }
+      })();
+
+      const chunks = [];
+      let total = 0;
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > ceiling) {
+            aborted = true;
+            const bombErr = new Erc8004ProofVerificationError(
+              "E_BUNDLE_TOO_LARGE",
+              `Decompressed proof bundle exceeds ${ceiling} B ceiling`,
+            );
+            await Promise.allSettled([reader.cancel(bombErr), writer.abort(bombErr)]);
+            throw bombErr;
+          }
+          chunks.push(value);
+        }
+      } catch (err) {
+        aborted = true;
+        await Promise.allSettled([reader.cancel().catch(() => {}), writer.abort().catch(() => {}), writeOutcome]);
+        if (err instanceof Erc8004ProofVerificationError) throw err;
+        fail("E_FRAGMENT_FORMAT", "Corrupt raw-DEFLATE stream in #proof=v1z fragment");
+      }
+      const wErr = await writeOutcome;
+      if (wErr !== null) {
+        fail("E_FRAGMENT_FORMAT", "Trailing or malformed bytes in raw-DEFLATE stream");
+      }
+      return concatBytes(...chunks);
+    }
+
+    export async function encodeProofFragment(proofBundle, { compress = true } = {}) {
+      if (!isPlainObject(proofBundle)) fail("E_BUNDLE_FORMAT", "proofBundle must be a JSON object");
+      const jcsBytes = encoder.encode(jcsStringify(proofBundle));
+      if (jcsBytes.byteLength > MAX_PROOF_BUNDLE_BYTES) {
+        fail("E_BUNDLE_TOO_LARGE", `Canonical proof bundle ${jcsBytes.byteLength} B exceeds ${MAX_PROOF_BUNDLE_BYTES} B limit`);
+      }
+      let fragment;
+      if (compress) {
+        if (typeof CompressionStream !== "function") fail("E_CRYPTO", "CompressionStream('deflate-raw') unavailable");
+        const cs = new CompressionStream("deflate-raw");
+        const writer = cs.writable.getWriter();
+        const reader = cs.readable.getReader();
+        const wp = writer.write(jcsBytes).then(() => writer.close());
+        const chunks = [];
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+        }
+        await wp;
+        fragment = "v1z." + b64urlEncode(concatBytes(...chunks));
+      } else {
+        fragment = "v1j." + b64urlEncode(jcsBytes);
+      }
+      if (fragment.length > MAX_PROOF_FRAGMENT_CHARS) {
+        fail("E_FRAGMENT_TOO_LARGE", `Encoded fragment ${fragment.length} chars exceeds ${MAX_PROOF_FRAGMENT_CHARS} ceiling`);
+      }
+      return fragment;
+    }
+
+    export async function decodeProofFragment(fragmentOrUrl) {
+      if (typeof fragmentOrUrl !== "string" || !fragmentOrUrl.trim()) {
+        fail("E_FRAGMENT_FORMAT", "Empty proof fragment or URL");
+      }
+      let raw = fragmentOrUrl.trim();
+      if (raw.startsWith("{")) {
+        const rawBytes = encoder.encode(raw);
+        if (rawBytes.byteLength > MAX_PROOF_BUNDLE_BYTES) {
+          fail("E_BUNDLE_TOO_LARGE", `Raw JSON bundle exceeds ${MAX_PROOF_BUNDLE_BYTES} B ceiling`);
+        }
+        return parseJsonNoDupKeys(raw, "E_JSON_FORMAT");
+      }
+
+      if (raw.includes("://") || raw.includes(".html") || raw.startsWith("/")) {
+        const qIdx = raw.indexOf("?");
+        const hIdx = raw.indexOf("#");
+        const queryPart = qIdx >= 0 && (hIdx < 0 || qIdx < hIdx) ? raw.slice(qIdx + 1, hIdx >= 0 ? hIdx : undefined) : "";
+        if (queryPart.includes("proof=")) {
+          fail("E_QUERY_LEAK_FORBIDDEN", "Proof found in URL query ('?proof='); must reside strictly in '#proof=' hash fragment");
+        }
+        raw = hIdx >= 0 ? raw.slice(hIdx + 1) : "";
+      } else if (raw.startsWith("?")) {
+        fail("E_QUERY_LEAK_FORBIDDEN", "Query string '?proof=' forbidden; use '#proof=' fragment");
+      }
+
+      if (raw.startsWith("#")) raw = raw.slice(1);
+      if (raw.startsWith("proof=")) raw = raw.slice("proof=".length);
+      if (raw.length > MAX_PROOF_FRAGMENT_CHARS) {
+        fail("E_FRAGMENT_TOO_LARGE", `Proof fragment length ${raw.length} exceeds ${MAX_PROOF_FRAGMENT_CHARS} ceiling`);
+      }
+
+      let jsonBytes;
+      if (raw.startsWith("v1z.")) {
+        const comp = b64urlDecodeStrict(raw.slice(4), "E_FRAGMENT_FORMAT");
+        jsonBytes = await inflateRawBounded(comp, MAX_PROOF_BUNDLE_BYTES);
+      } else if (raw.startsWith("v1j.")) {
+        jsonBytes = b64urlDecodeStrict(raw.slice(4), "E_FRAGMENT_FORMAT");
+        if (jsonBytes.byteLength > MAX_PROOF_BUNDLE_BYTES) {
+          fail("E_BUNDLE_TOO_LARGE", `Decoded proof bundle exceeds ${MAX_PROOF_BUNDLE_BYTES} B ceiling`);
+        }
+      } else {
+        fail("E_FRAGMENT_FORMAT", "Proof fragment must start with 'v1z.' or 'v1j.'");
+      }
+
+      let jsonText;
+      try {
+        jsonText = decoder.decode(jsonBytes);
+      } catch {
+        fail("E_JSON_FORMAT", "Invalid UTF-8 in decoded proof bundle");
+      }
+      return parseJsonNoDupKeys(jsonText, "E_JSON_FORMAT");
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Pure-JS secp256k1 Jacobian Arithmetic, Ergo Schnorr & NUMS Generators
+    // -------------------------------------------------------------------------
+
+    const SECP_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
+    const SECP_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+    const SECP_GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n;
+    const SECP_GY = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8n;
+    const SECP_G = Object.freeze([SECP_GX, SECP_GY]);
+    const SECP_SQRT_EXP = (SECP_P + 1n) >> 2n;
+    const JAC_INF = Object.freeze([0n, 1n, 0n]);
+
+    function modP(x) {
+      const r = x % SECP_P;
+      return r >= 0n ? r : r + SECP_P;
+    }
+
+    function modN(x) {
+      const r = x % SECP_N;
+      return r >= 0n ? r : r + SECP_N;
+    }
+
+    function modPow(base, exp, mod) {
+      let res = 1n;
+      let b = ((base % mod) + mod) % mod;
+      let e = exp;
+      while (e > 0n) {
+        if (e & 1n) res = (res * b) % mod;
+        b = (b * b) % mod;
+        e >>= 1n;
+      }
+      return res;
+    }
+
+    function modInvP(a) {
+      return modPow(a, SECP_P - 2n, SECP_P);
+    }
+
+    function jacDouble(pt) {
+      const [x1, y1, z1] = pt;
+      if (z1 === 0n || y1 === 0n) return JAC_INF;
+      const y1Sq = modP(y1 * y1);
+      const s = modP(4n * x1 * y1Sq);
+      const m = modP(3n * x1 * x1);
+      const x3 = modP(m * m - 2n * s);
+      const y1_4 = modP(y1Sq * y1Sq);
+      const y3 = modP(m * (s - x3) - 8n * y1_4);
+      const z3 = modP(2n * y1 * z1);
+      return [x3, y3, z3];
+    }
+
+    function jacAdd(p1, p2) {
+      const [x1, y1, z1] = p1;
+      const [x2, y2, z2] = p2;
+      if (z1 === 0n) return p2;
+      if (z2 === 0n) return p1;
+      const z1Sq = modP(z1 * z1);
+      const z2Sq = modP(z2 * z2);
+      const u1 = modP(x1 * z2Sq);
+      const u2 = modP(x2 * z1Sq);
+      const s1 = modP(y1 * z2 * z2Sq);
+      const s2 = modP(y2 * z1 * z1Sq);
+      if (u1 === u2) {
+        return s1 !== s2 ? JAC_INF : jacDouble(p1);
+      }
+      const h = modP(u2 - u1);
+      const r = modP(s2 - s1);
+      const hSq = modP(h * h);
+      const hCu = modP(h * hSq);
+      const u1h2 = modP(u1 * hSq);
+      const x3 = modP(r * r - hCu - 2n * u1h2);
+      const y3 = modP(r * (u1h2 - x3) - s1 * hCu);
+      const z3 = modP(h * z1 * z2);
+      return [x3, y3, z3];
+    }
+
+    function fromJac(pt) {
+      const [x, y, z] = pt;
+      if (z === 0n) return null;
+      if (z === 1n) return [x, y];
+      const zInv = modInvP(z);
+      const z2 = modP(zInv * zInv);
+      const z3 = modP(z2 * zInv);
+      return [modP(x * z2), modP(y * z3)];
+    }
+
+    export function encodePoint(pt) {
+      if (pt === null) fail("E_CRYPTO_POINT", "Point at infinity cannot be SEC1-encoded");
+      const [x, y] = pt;
+      const out = new Uint8Array(33);
+      out[0] = (y & 1n) === 1n ? 0x03 : 0x02;
+      out.set(bigIntToBytes32Be(x), 1);
+      return out;
+    }
+
+    export function decodePoint(bytes, errCode = "E_CRYPTO_POINT") {
+      if (!(bytes instanceof Uint8Array) || bytes.length !== 33 || (bytes[0] !== 0x02 && bytes[0] !== 0x03)) {
+        fail(errCode, "Compressed secp256k1 point must be 33 bytes with 0x02/0x03 prefix");
+      }
+      const x = bytesToBigIntBe(bytes.subarray(1, 33));
+      if (x <= 0n || x >= SECP_P) fail(errCode, "secp256k1 x-coordinate out of field range");
+      const ySq = modP(modPow(x, 3n, SECP_P) + 7n);
+      let y = modPow(ySq, SECP_SQRT_EXP, SECP_P);
+      if (modP(y * y) !== ySq) fail(errCode, "Point does not lie on secp256k1 curve");
+      if (Number(y & 1n) !== (bytes[0] & 1)) y = SECP_P - y;
+      return [x, y];
+    }
+
+    function pointNeg(pt) {
+      return pt === null ? null : [pt[0], modP(-pt[1])];
+    }
+
+    function pointAdd(p1, p2) {
+      if (p1 === null) return p2;
+      if (p2 === null) return p1;
+      return fromJac(jacAdd([p1[0], p1[1], 1n], [p2[0], p2[1], 1n]));
+    }
+
+    function pointSub(p1, p2) {
+      return pointAdd(p1, pointNeg(p2));
+    }
+
+    function pointEq(p1, p2) {
+      if (p1 === null || p2 === null) return p1 === p2;
+      return p1[0] === p2[0] && p1[1] === p2[1];
+    }
+
+    function jacAddMixed(p1, p2Aff) {
+      const [x1, y1, z1] = p1;
+      const [x2, y2] = p2Aff;
+      if (z1 === 0n) return [x2, y2, 1n];
+      const z1Sq = modP(z1 * z1);
+      const u2 = modP(x2 * z1Sq);
+      const s2 = modP(y2 * z1 * z1Sq);
+      if (x1 === u2) {
+        return y1 !== s2 ? JAC_INF : jacDouble(p1);
+      }
+      const h = modP(u2 - x1);
+      const r = modP(s2 - y1);
+      const hSq = modP(h * h);
+      const hCu = modP(h * hSq);
+      const x1h2 = modP(x1 * hSq);
+      const x3 = modP(r * r - hCu - 2n * x1h2);
+      const y3 = modP(r * (x1h2 - x3) - y1 * hCu);
+      const z3 = modP(h * z1);
+      return [x3, y3, z3];
+    }
+
+    let _G_FIXED_WINDOWS = null;
+    function getGFixedWindows() {
+      if (_G_FIXED_WINDOWS !== null) return _G_FIXED_WINDOWS;
+      const windows = new Array(64);
+      let winBaseJac = [SECP_GX, SECP_GY, 1n];
+      for (let w = 0; w < 64; w++) {
+        const wAff = fromJac(winBaseJac);
+        const rowJac = new Array(16);
+        rowJac[0] = JAC_INF;
+        rowJac[1] = [wAff[0], wAff[1], 1n];
+        let cur = rowJac[1];
+        for (let m = 2; m < 16; m++) {
+          cur = jacAddMixed(cur, wAff);
+          rowJac[m] = cur;
+        }
+        windows[w] = rowJac.map(fromJac);
+        winBaseJac = jacDouble(jacDouble(jacDouble(jacDouble(rowJac[1]))));
+      }
+      _G_FIXED_WINDOWS = windows;
+      return windows;
+    }
+
+    function pointMul(scalar, pt = SECP_G) {
+      const k = modN(scalar);
+      if (k === 0n || pt === null) return null;
+      if (pt[0] === SECP_GX && pt[1] === SECP_GY) {
+        const tbl = getGFixedWindows();
+        let acc = JAC_INF;
+        let rem = k;
+        let w = 0;
+        while (rem > 0n) {
+          const nib = Number(rem & 0xfn);
+          if (nib !== 0) {
+            acc = jacAddMixed(acc, tbl[w][nib]);
+          }
+          rem >>= 4n;
+          w++;
+        }
+        return fromJac(acc);
+      }
+      const pJac = [pt[0], pt[1], 1n];
+      const tbl = new Array(16);
+      tbl[0] = JAC_INF;
+      tbl[1] = [pt[0], pt[1], 1n];
+      for (let i = 2; i < 16; i++) tbl[i] = jacAddMixed(tbl[i - 1], pt);
+
+      let acc = JAC_INF;
+      let started = false;
+      for (let shift = 252n; shift >= 0n; shift -= 4n) {
+        if (started) {
+          acc = jacDouble(jacDouble(jacDouble(jacDouble(acc))));
+        }
+        const nib = Number((k >> shift) & 0xfn);
+        if (nib !== 0) {
+          acc = started ? jacAdd(acc, tbl[nib]) : tbl[nib];
+          started = true;
+        }
+      }
+      return fromJac(acc);
+    }
+
+    function deriveNumsGenerator(labelAscii) {
+      const prefix = encoder.encode("valun/v20/zk-credit-bureau/nums/1\x00" + labelAscii);
+      for (let ctr = 0; ctr < 10_000; ctr++) {
+        const digest = blake2b256(concatBytes(prefix, uint32Be(ctr)));
+        const x = bytesToBigIntBe(digest);
+        if (x > 0n && x < SECP_P) {
+          const ySq = modP(modPow(x, 3n, SECP_P) + 7n);
+          let y = modPow(ySq, SECP_SQRT_EXP, SECP_P);
+          if (modP(y * y) === ySq) {
+            if ((y & 1n) === 1n) y = SECP_P - y;
+            if (x !== SECP_GX || y !== SECP_GY) return Object.freeze([x, y]);
+          }
+        }
+      }
+      throw new Error("NUMS generator derivation exhausted");
+    }
+
+    const H_REV = deriveNumsGenerator("H_REV_SK_REP");
+    const H_TIER = deriveNumsGenerator("H_TIER_BUCKET");
+    const H_COUNT = deriveNumsGenerator("H_CLEAN_COUNT");
+    const H_EXP = deriveNumsGenerator("H_EXPIRY_HEIGHT");
+    const G_BYTES = encodePoint(SECP_G);
+    const H_REV_BYTES = encodePoint(H_REV);
+
+    export function verifySchnorrErgoJs(sig65, msgBytes, pubkey33) {
+      if (!(sig65 instanceof Uint8Array) || sig65.length !== 65) return false;
+      if (!(pubkey33 instanceof Uint8Array) || pubkey33.length !== 33) return false;
+      if ((sig65[33] & 0x80) !== 0) return false;
+      const z = bytesToBigIntBe(sig65.subarray(33, 65));
+      if (z <= 0n || z >= SECP_N) return false;
+      let aPt, xPt;
+      try {
+        aPt = decodePoint(sig65.subarray(0, 33));
+        xPt = decodePoint(pubkey33);
+      } catch {
+        return false;
+      }
+      const eBytes = blake2b256(concatBytes(sig65.subarray(0, 33), msgBytes, pubkey33));
+      if ((eBytes[0] & 0x80) !== 0) return false;
+      const e = bytesToBigIntBe(eBytes);
+      if (e <= 0n || e >= SECP_N) return false;
+      const lhs = pointMul(z, SECP_G);
+      const rhs = pointAdd(aPt, pointMul(e, xPt));
+      return lhs !== null && pointEq(lhs, rhs);
+    }
+
+    function hashScalarCredit(domainAscii, ...parts) {
+      const dom = encoder.encode(domainAscii);
+      const framed = [dom];
+      for (const p of parts) {
+        framed.push(uint32Be(p.length), p);
+      }
+      const raw = blake2b256(concatBytes(...framed));
+      raw[0] &= 0x7f;
+      const val = bytesToBigIntBe(raw) % SECP_N;
+      return val !== 0n ? val : 1n;
+    }
+
+    export function verifyFrostSchnorrCreditJs(pubkey33, msgBytes, sig65) {
+      if (!(sig65 instanceof Uint8Array) || sig65.length !== 65) return false;
+      const rBytes = sig65.subarray(0, 33);
+      const z = bytesToBigIntBe(sig65.subarray(33, 65));
+      if (z < 0n || z >= SECP_N) return false;
+      let rPt, pkPt;
+      try {
+        rPt = decodePoint(rBytes);
+        pkPt = decodePoint(pubkey33);
+      } catch {
+        return false;
+      }
+      const chal = hashScalarCredit("valun/v20/frost/chal/1", rBytes, msgBytes, pubkey33);
+      const lhs = pointMul(z, SECP_G);
+      const rhs = pointAdd(rPt, pointMul(chal, pkPt));
+      return lhs !== null && pointEq(lhs, rhs);
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Scorex `BatchAVLProver` Binary Proof Verifier & Slot 4 ZK Verifier
+    // -------------------------------------------------------------------------
+
+    export function verifyScorexAvlLookupProofBytesJs(avlRootDigest33, queryKey32, proofBytes) {
+      if (!(avlRootDigest33 instanceof Uint8Array) || avlRootDigest33.length !== 33) {
+        fail("E_SLOT4_AVL_PROOF_INVALID", "AVL+ root digest must be 33 bytes");
+      }
+      if (!(queryKey32 instanceof Uint8Array) || queryKey32.length !== 32) {
+        fail("E_SLOT4_AVL_PROOF_INVALID", "AVL+ query key must be 32 bytes");
+      }
+      if (!(proofBytes instanceof Uint8Array) || proofBytes.length < 2) {
+        fail("E_SLOT4_AVL_PROOF_INVALID", "Truncated Scorex AVL+ binary proof");
+      }
+      const expectedRoot32 = avlRootDigest33.subarray(0, 32);
+      const expectedHeight = avlRootDigest33[32];
+
+      let pos = 0;
+      const n = proofBytes.length;
+      const stack = [];
+      let prevLeafAvail = false;
+      let prevNextKey = null;
+      let hitEnd = false;
+
+      while (pos < n) {
+        const tag = proofBytes[pos++];
+        if (tag === 4) {
+          hitEnd = true;
+          break;
+        }
+        if (tag === 3) {
+          if (pos + 32 > n) fail("E_SLOT4_AVL_PROOF_INVALID", "Truncated 32B label stub in AVL+ proof");
+          const lbl = proofBytes.subarray(pos, pos + 32);
+          pos += 32;
+          stack.push({ kind: "label", label: lbl });
+          prevLeafAvail = false;
+        } else if (tag === 2) {
+          let key;
+          if (!prevLeafAvail) {
+            if (pos + 32 > n) fail("E_SLOT4_AVL_PROOF_INVALID", "Truncated leaf key in AVL+ proof");
+            key = proofBytes.subarray(pos, pos + 32);
+            pos += 32;
+          } else {
+            key = prevNextKey;
+          }
+          if (pos + 32 > n) fail("E_SLOT4_AVL_PROOF_INVALID", "Truncated leaf nextKey in AVL+ proof");
+          const nextKey = proofBytes.subarray(pos, pos + 32);
+          pos += 32;
+          if (compareBytesLex(key, nextKey) >= 0) {
+            fail("E_SLOT4_AVL_PROOF_INVALID", "AVL+ leaf violates key < nextKey invariant");
+          }
+          if (pos + 4 > n) fail("E_SLOT4_AVL_PROOF_INVALID", "Truncated leaf value length");
+          const vlen =
+            ((proofBytes[pos] << 24) |
+              (proofBytes[pos + 1] << 16) |
+              (proofBytes[pos + 2] << 8) |
+              proofBytes[pos + 3]) >>>
+            0;
+          pos += 4;
+          if (vlen > n - pos) fail("E_SLOT4_AVL_PROOF_INVALID", "Truncated leaf value in AVL+ proof");
+          const val = proofBytes.subarray(pos, pos + vlen);
+          pos += vlen;
+          const lbl = blake2b256(concatBytes(Uint8Array.of(0x00), key, val, nextKey));
+          stack.push({ kind: "leaf", key, nextKey, value: val, label: lbl });
+          prevNextKey = nextKey;
+          prevLeafAvail = true;
+        } else if (tag === 0 || tag === 1 || tag === 0xff) {
+          if (stack.length < 2) fail("E_SLOT4_AVL_PROOF_INVALID", "AVL+ internal balance byte underflowed stack");
+          const right = stack.pop();
+          const left = stack.pop();
+          const lbl = blake2b256(concatBytes(Uint8Array.of(0x01, tag), left.label, right.label));
+          stack.push({ kind: "internal", left, right, label: lbl });
+        } else {
+          fail("E_SLOT4_AVL_PROOF_INVALID", `Illegal Scorex AVL+ tag 0x${tag.toString(16)}`);
+        }
+      }
+
+      if (!hitEnd || stack.length !== 1) {
+        fail("E_SLOT4_AVL_PROOF_INVALID", "Malformed Scorex AVL+ proof tree structure");
+      }
+      const rootNode = stack[0];
+      if (!bytesEqualConstTime(rootNode.label, expectedRoot32)) {
+        fail("E_SLOT4_AVL_PROOF_INVALID", "Reconstructed Scorex AVL+ root digest mismatch");
+      }
+
+      const directions = proofBytes.subarray(pos);
+      let cur = rootNode;
+      let bitIdx = 0;
+      const maxDepth = expectedHeight * 2 + 2;
+      while (cur.kind === "internal") {
+        if (bitIdx > maxDepth) fail("E_SLOT4_AVL_PROOF_INVALID", "AVL+ path exceeded max height");
+        const byteIdx = bitIdx >> 3;
+        if (byteIdx >= directions.length) fail("E_SLOT4_AVL_PROOF_INVALID", "Truncated AVL+ direction stream");
+        const wentLeft = ((directions[byteIdx] >> (bitIdx & 7)) & 1) === 1;
+        bitIdx++;
+        cur = wentLeft ? cur.left : cur.right;
+      }
+      if (expectedHeight === 0 && bitIdx !== 0) {
+        fail("E_SLOT4_AVL_PROOF_INVALID", "Height-0 AVL+ tree cannot consume direction bits");
+      }
+      if (directions.length !== ((bitIdx + 7) >> 3)) {
+        fail("E_SLOT4_AVL_PROOF_INVALID", "Trailing bytes after AVL+ direction stream");
+      }
+      if (cur.kind !== "leaf") {
+        fail("E_SLOT4_AVL_PROOF_INVALID", "AVL+ walk ended at pruned label stub");
+      }
+      if (compareBytesLex(cur.key, queryKey32) === 0) {
+        return { found: true, value: cur.value };
+      }
+      if (compareBytesLex(cur.key, queryKey32) < 0 && compareBytesLex(queryKey32, cur.nextKey) < 0) {
+        return { found: false, value: null };
+      }
+      fail("E_SLOT4_AVL_PROOF_INVALID", "Reached AVL+ leaf interval does not cover query key");
+    }
+
+    function parseScalarHex(hexStr, label) {
+      const raw = fromHex(hexStr, 32, "E_SLOT4_PROOF_INVALID");
+      const v = bytesToBigIntBe(raw);
+      if (v < 0n || v >= SECP_N) fail("E_SLOT4_PROOF_INVALID", `${label} >= secp256k1 order N`);
+      return v;
+    }
+
+    function verifyDlogJs(proofObj, targetBytes, contextBytes, basePt = SECP_G, baseBytes = G_BYTES) {
+      if (!isPlainObject(proofObj)) return false;
+      const e = parseScalarHex(proofObj.eHex, "dlog.e");
+      const z = parseScalarHex(proofObj.zHex, "dlog.z");
+      if (e < 1n) return false;
+      const targetPt = decodePoint(targetBytes, "E_SLOT4_PROOF_INVALID");
+      const lhs = pointSub(pointMul(z, basePt), pointMul(e, targetPt));
+      if (lhs === null) return false;
+      const eCheck = hashScalarCredit(
+        "valun/v20/zk-credit/dlog-chal/1",
+        baseBytes,
+        targetBytes,
+        encodePoint(lhs),
+        contextBytes,
+      );
+      return eCheck === e;
+    }
+
+    function verifyDhtTupleJs(proofObj, gPt, gBytes, hPt, hBytes, uBytes, vBytes, contextBytes) {
+      if (!isPlainObject(proofObj)) return false;
+      const e = parseScalarHex(proofObj.eHex, "dht.e");
+      const z = parseScalarHex(proofObj.zHex, "dht.z");
+      if (e < 1n) return false;
+      const uPt = decodePoint(uBytes, "E_SLOT4_PROOF_INVALID");
+      const vPt = decodePoint(vBytes, "E_SLOT4_PROOF_INVALID");
+      const t1 = pointSub(pointMul(z, gPt), pointMul(e, uPt));
+      const t2 = pointSub(pointMul(z, hPt), pointMul(e, vPt));
+      if (t1 === null || t2 === null) return false;
+      const eCheck = hashScalarCredit(
+        "valun/v20/zk-credit/dht-chal/1",
+        gBytes,
+        hBytes,
+        uBytes,
+        vBytes,
+        encodePoint(t1),
+        encodePoint(t2),
+        contextBytes,
+      );
+      return eCheck === e;
+    }
+
+    function verifyCds94OrJs(proofObj, targetBytesList, contextBytes) {
+      if (!isPlainObject(proofObj)) return false;
+      const chals = proofObj.challengesHex;
+      const resps = proofObj.responsesHex;
+      const rLen = targetBytesList.length;
+      if (!Array.isArray(chals) || !Array.isArray(resps) || rLen === 0 || chals.length !== rLen || resps.length !== rLen) {
+        return false;
+      }
+      const commits = [];
+      let sumE = 0n;
+      for (let j = 0; j < rLen; j++) {
+        const ej = parseScalarHex(chals[j], "cds94.e");
+        const zj = parseScalarHex(resps[j], "cds94.z");
+        const tj = decodePoint(targetBytesList[j], "E_SLOT4_PROOF_INVALID");
+        const aj = pointSub(pointMul(zj, SECP_G), pointMul(ej, tj));
+        if (aj === null) return false;
+        commits.push(encodePoint(aj));
+        sumE = (sumE + ej) % SECP_N;
+      }
+      const eMaster = hashScalarCredit(
+        "valun/v20/cds94/master/1",
+        concatBytes(...targetBytesList),
+        concatBytes(...commits),
+        contextBytes,
+      );
+      return sumE === eMaster;
+    }
+
+    function verifyExcessRange8Js(rangeObj, cExcessBytes, contextBytes) {
+      if (!isPlainObject(rangeObj)) return false;
+      const bitCommits = rangeObj.bitCommitmentsHex;
+      const bitProofs = rangeObj.bitOrProofs;
+      if (!Array.isArray(bitCommits) || !Array.isArray(bitProofs) || bitCommits.length !== 8 || bitProofs.length !== 8) {
+        return false;
+      }
+      let acc = null;
+      for (let idx = 0; idx < 8; idx++) {
+        const shift = 7 - idx;
+        const bkBytes = fromHex(bitCommits[idx], 33, "E_SLOT4_PROOF_INVALID");
+        const bkPt = decodePoint(bkBytes, "E_SLOT4_PROOF_INVALID");
+        const bkMinusH = pointSub(bkPt, H_COUNT);
+        if (bkMinusH === null) return false;
+        if (!verifyCds94OrJs(bitProofs[idx], [bkBytes, encodePoint(bkMinusH)], concatBytes(contextBytes, Uint8Array.of(shift)))) {
+          return false;
+        }
+        acc = acc === null ? bkPt : pointAdd(pointAdd(acc, acc), bkPt);
+      }
+      return acc !== null && bytesEqualConstTime(encodePoint(acc), cExcessBytes);
+    }
+
+    export function parseAgentRegistry(agentRegistry) {
+      if (typeof agentRegistry !== "string") fail("E_AGENT_REGISTRY", "agentRegistry must be a string");
+      const m = /^([a-z0-9-]{3,8}):([1-9][0-9]{0,15}):(0x[0-9a-fA-F]{40})$/.exec(agentRegistry.trim());
+      if (!m) {
+        fail("E_AGENT_REGISTRY", "agentRegistry must match '{namespace}:{chainId}:{0x40HexAddress}'");
+      }
+      const [, ns, chainId, addr] = m;
+      if (ns !== "eip155") fail("E_AGENT_REGISTRY", `Unsupported namespace ${ns}`);
+      const lowAddr = addr.toLowerCase();
+      if (lowAddr === "0x" + "0".repeat(40)) {
+        fail("E_AGENT_REGISTRY", "identityRegistry cannot be the zero address");
+      }
+      return { namespace: ns, chainId, address: lowAddr, canonical: `${ns}:${chainId}:${lowAddr}` };
+    }
+
+    export function canonicalCaip10Subject(agentRegistry, agentId) {
+      const reg = parseAgentRegistry(agentRegistry).canonical;
+      const aid = requireSafeInt(agentId, 0, Number.MAX_SAFE_INTEGER, "E_AGENT_ID", "agentId");
+      return `${reg}:${aid}`;
+    }
+
+    export function computeErc8004VerifierContext({
+      agentRegistry,
+      agentId,
+      requestHash,
+      vaultNftIdHex,
+      warrantIdHex,
+      peerPubkeyHex,
+    }) {
+      const subject = canonicalCaip10Subject(agentRegistry, agentId);
+      if (typeof requestHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(requestHash)) {
+        fail("E_BYTES32", "requestHash must be 0x + 64 hex");
+      }
+      const vnft = toHex(fromHex(vaultNftIdHex, 32, "E_WARRANTY"));
+      const wid = toHex(fromHex(warrantIdHex, 32, "E_WARRANTY"));
+      const pkBytes = fromHex(peerPubkeyHex, 33, "E_PUBKEY");
+      assertSecp256k1Compressed(pkBytes, "E_PUBKEY");
+      const preimage = encoder.encode(
+        `valun/erc8004/slot4-bind/1:${subject}:${requestHash.toLowerCase()}:${vnft}:${wid}:${toHex(pkBytes)}`,
+      );
+      return encoder.encode("valun/erc8004/vc/1:" + toHex(blake2b256(preimage)));
+    }
+
+    export function verifySlot4PresentationJs(
+      slot4Obj,
+      {
+        expectedVerifierContext,
+        expectedBureauPubkeyHex,
+        currentHeight,
+        requiredMaxTier = 1,
+        requiredMinCleanCycles = 12,
+        expectedAvlRootDigest33Hex = null,
+        expectedActiveSlashCount = null,
+        ySlashPubkeyHex = null,
+      },
+    ) {
+      if (!isPlainObject(slot4Obj) || slot4Obj.schema !== SLOT4_PRESENTATION_SCHEMA) {
+        fail("E_SLOT4_SCHEMA", "Invalid slot4BlindCredit schema");
+      }
+      const curHeight = requireSafeInt(currentHeight, 0, 0x7fffffff, "E_POLICY_INVALID", "currentHeight");
+      const maxTier = requireSafeInt(requiredMaxTier, 1, 3, "E_POLICY_INVALID", "requiredMaxTier");
+      const minCycles = requireSafeInt(requiredMinCleanCycles, 0, 1_000_000, "E_POLICY_INVALID", "requiredMinCleanCycles");
+      const expSlashes =
+        expectedActiveSlashCount === null || expectedActiveSlashCount === undefined
+          ? null
+          : requireSafeInt(expectedActiveSlashCount, 0, 4096, "E_POLICY_INVALID", "expectedActiveSlashCount");
+      if (slot4Obj.sourceCredentialBytes !== BLIND_CREDENTIAL_BYTES) {
+        fail("E_SLOT4_SCHEMA", `sourceCredentialBytes must equal ${BLIND_CREDENTIAL_BYTES}`);
+      }
+      const bureauPk = fromHex(slot4Obj.bureauPubkeyHex, 33, "E_SLOT4_SCHEMA");
+      const pinnedBureau = fromHex(expectedBureauPubkeyHex, 33, "E_POLICY_INVALID");
+      if (!bytesEqualConstTime(bureauPk, pinnedBureau)) {
+        fail("E_SLOT4_BUREAU_MISMATCH", "slot4BlindCredit bureauPubkeyHex diverges from pinned FROST Credit Bureau key");
+      }
+
+      const vcBytes = fromHex(slot4Obj.verifierContextHex, null, "E_SLOT4_SCHEMA");
+      if (!bytesEqualConstTime(vcBytes, expectedVerifierContext)) {
+        fail("E_ERC8004_CONTEXT_MISMATCH", "Slot 4 ZK proof verifier_context does not match canonical ERC-8004 agentRegistry:agentId");
+      }
+
+      const tier = requireSafeInt(slot4Obj.claimedTierBucket, 1, 3, "E_SLOT4_POLICY", "claimedTierBucket");
+      const provenCycles = requireSafeInt(slot4Obj.provenMinCleanCycles, 0, 1_000_000, "E_SLOT4_POLICY", "provenMinCleanCycles");
+      const expiryH = requireSafeInt(slot4Obj.expiryHeight, 1, 0x7fffffff, "E_SLOT4_POLICY", "expiryHeight");
+
+      const coh = slot4Obj.cohortRing;
+      if (!isPlainObject(coh) || !Array.isArray(coh.leafCommitmentsHex) || !Array.isArray(coh.negLeafCommitmentsHex)) {
+        fail("E_SLOT4_COHORT_SIG", "Malformed cohortRing");
+      }
+      const rLen = coh.leafCommitmentsHex.length;
+      if (rLen === 0 || rLen > 256 || coh.negLeafCommitmentsHex.length !== rLen) {
+        fail("E_SLOT4_COHORT_SIG", "Invalid cohortRing commitment count");
+      }
+      const cohTier = requireSafeInt(coh.tierBucket, 1, 3, "E_SLOT4_POLICY", "cohort.tierBucket");
+      const cohCycles = requireSafeInt(coh.minCleanCycles, 0, 1_000_000, "E_SLOT4_POLICY", "cohort.minCleanCycles");
+      const cohExpiry = requireSafeInt(coh.expiryHeight, 1, 0x7fffffff, "E_SLOT4_POLICY", "cohort.expiryHeight");
+
+      const leafBytes = [];
+      const negLeafPts = [];
+      for (let i = 0; i < rLen; i++) {
+        const lb = fromHex(coh.leafCommitmentsHex[i], 33, "E_SLOT4_COHORT_SIG");
+        const nlb = fromHex(coh.negLeafCommitmentsHex[i], 33, "E_SLOT4_COHORT_SIG");
+        const lPt = decodePoint(lb, "E_SLOT4_COHORT_SIG");
+        const nlPt = decodePoint(nlb, "E_SLOT4_COHORT_SIG");
+        if (!pointEq(pointNeg(lPt), nlPt)) {
+          fail("E_SLOT4_COHORT_SIG", "cohortRing negLeafCommitment != -leafCommitment");
+        }
+        leafBytes.push(lb);
+        negLeafPts.push(nlPt);
+      }
+
+      const cohHdr = new Uint8Array(11);
+      cohHdr[0] = cohTier & 0xff;
+      cohHdr.set(uint32Be(cohCycles), 1);
+      cohHdr.set(uint32Be(cohExpiry), 5);
+      cohHdr[9] = (rLen >>> 8) & 0xff;
+      cohHdr[10] = rLen & 0xff;
+      const cohMsg = concatBytes(encoder.encode("valun/v20/zk-credit/cohort/1"), cohHdr, ...leafBytes);
+      const cohSig = fromHex(coh.frostCohortSig65Hex, 65, "E_SLOT4_COHORT_SIG");
+      if (!verifyFrostSchnorrCreditJs(pinnedBureau, cohMsg, cohSig)) {
+        fail("E_SLOT4_COHORT_SIG", "Invalid 2-of-3 FROST signature on EpochCohortRing");
+      }
+
+      if (tier !== cohTier || expiryH !== cohExpiry) {
+        fail("E_SLOT4_POLICY", "Presentation (tier, expiry) diverges from cohortRing");
+      }
+      if (tier > maxTier) {
+        fail("E_SLOT4_POLICY", `Claimed tier ${tier} exceeds requiredMaxTier=${maxTier}`);
+      }
+      if (curHeight > expiryH) {
+        fail("E_SLOT4_EXPIRED", `Slot 4 credential expired at height ${expiryH}`);
+      }
+      if (cohCycles < minCycles || provenCycles < minCycles) {
+        fail("E_SLOT4_POLICY", `Proven clean settlements below required ${minCycles}`);
+      }
+
+      const rev = slot4Obj.slashRevocation;
+      if (!isPlainObject(rev) || !Array.isArray(rev.slashExclusions)) {
+        fail("E_SLOT4_AVL_PROOF_INVALID", "Malformed slashRevocation block");
+      }
+      const avlRoot33 = fromHex(rev.avlRootDigest33Hex, 33, "E_SLOT4_AVL_PROOF_INVALID");
+      const activeSlashes = requireSafeInt(rev.activeSlashCount, 0, 4096, "E_SLOT4_AVL_PROOF_INVALID", "activeSlashCount");
+      if (rev.slashExclusions.length !== activeSlashes) {
+        fail("E_SLOT4_AVL_PROOF_INVALID", "slashExclusions length mismatch");
+      }
+      if (expectedAvlRootDigest33Hex !== null && expectedAvlRootDigest33Hex !== undefined) {
+        const pinnedRoot = fromHex(expectedAvlRootDigest33Hex, 33, "E_POLICY_INVALID");
+        if (!bytesEqualConstTime(avlRoot33, pinnedRoot)) {
+          fail("E_SLOT4_REVOKED_STALE_ROOT", "Slot 4 Scorex AVL+ slash root is stale vs active revocation registry");
+        }
+      }
+      if (expSlashes !== null && activeSlashes !== expSlashes) {
+        fail("E_SLOT4_REVOKED_STALE_ROOT", "Slot 4 omitted active L1 slash exclusion witnesses");
+      }
+      if (activeSlashes === 0 && toHex(avlRoot33) !== SCOREX_EMPTY_DIGEST33_HEX) {
+        fail("E_SLOT4_AVL_PROOF_INVALID", "activeSlashCount == 0 requires canonical empty Scorex AVL+ digest");
+      }
+
+      const pts = slot4Obj.points;
+      const prfs = slot4Obj.proofs;
+      if (!isPlainObject(pts) || !isPlainObject(prfs)) {
+        fail("E_SLOT4_SCHEMA", "Missing points or proofs object");
+      }
+      const cCredB = fromHex(pts.cCredHex, 33, "E_SLOT4_PROOF_INVALID");
+      const cCountB = fromHex(pts.cCountHex, 33, "E_SLOT4_PROOF_INVALID");
+      const cBmpB = fromHex(pts.cBmpHex, 33, "E_SLOT4_PROOF_INVALID");
+      const dPrimeB = fromHex(pts.dPrimeHex, 33, "E_SLOT4_PROOF_INVALID");
+      const uB = fromHex(pts.uHex, 33, "E_SLOT4_PROOF_INVALID");
+      const vB = fromHex(pts.vHex, 33, "E_SLOT4_PROOF_INVALID");
+      const eB = fromHex(pts.eHex, 33, "E_SLOT4_PROOF_INVALID");
+      const deltaB = fromHex(pts.deltaHex, 33, "E_SLOT4_PROOF_INVALID");
+      const jCtxB = fromHex(pts.jCtxHex, 33, "E_SLOT4_PROOF_INVALID");
+      const wCtxB = fromHex(pts.wCtxHex, 33, "E_SLOT4_PROOF_INVALID");
+
+      const cCredPt = decodePoint(cCredB, "E_SLOT4_PROOF_INVALID");
+      const cCountPt = decodePoint(cCountB, "E_SLOT4_PROOF_INVALID");
+      decodePoint(cBmpB, "E_SLOT4_PROOF_INVALID");
+      const dPrimePt = decodePoint(dPrimeB, "E_SLOT4_PROOF_INVALID");
+      const uPt = decodePoint(uB, "E_SLOT4_PROOF_INVALID");
+      const vPt = decodePoint(vB, "E_SLOT4_PROOF_INVALID");
+      const ePt = decodePoint(eB, "E_SLOT4_PROOF_INVALID");
+      const deltaPt = decodePoint(deltaB, "E_SLOT4_PROOF_INVALID");
+      const jCtxPt = decodePoint(jCtxB, "E_SLOT4_PROOF_INVALID");
+      decodePoint(wCtxB, "E_SLOT4_PROOF_INVALID");
+
+      if (bytesEqualConstTime(uB, jCtxB)) {
+        fail("E_SLOT4_PROOF_INVALID", "Degenerate dynamic DHT base J_ctx == U rejected");
+      }
+
+      // Verify empty/probe Scorex AVL+ proof against committed 33B root
+      const emptyProbeBytes = fromHex(rev.emptySentinelAvlProofHex, null, "E_SLOT4_AVL_PROOF_INVALID");
+      verifyScorexAvlLookupProofBytesJs(avlRoot33, blake2b256(uB), emptyProbeBytes);
+
+      const pubAttrPt = pointAdd(
+        pointAdd(pointMul(BigInt(cohTier), H_TIER), pointMul(BigInt(cohCycles), H_COUNT)),
+        pointMul(BigInt(cohExpiry), H_EXP),
+      );
+      if (!pointEq(pointAdd(dPrimePt, pubAttrPt), cCredPt)) {
+        fail("E_SLOT4_PROOF_INVALID", "Cohort-folded attribute strip D' + cohAttr == C_cred failed");
+      }
+      if (!pointEq(pointAdd(vPt, deltaPt), ePt)) {
+        fail("E_SLOT4_PROOF_INVALID", "Homomorphic binding V + Delta == E failed");
+      }
+
+      const presHdr = new Uint8Array(9);
+      presHdr[0] = tier & 0xff;
+      presHdr.set(uint32Be(provenCycles), 1);
+      presHdr.set(uint32Be(expiryH), 5);
+      const fsCtx = concatBytes(
+        encoder.encode("valun/v20/zk-credit/pres/1"),
+        presHdr,
+        expectedVerifierContext,
+        cCredB,
+        cCountB,
+        cBmpB,
+        uB,
+        vB,
+        eB,
+      );
+
+      const ringTargets = negLeafPts.map((nlPt) => {
+        const diff = pointAdd(cCredPt, nlPt);
+        if (diff === null) fail("E_SLOT4_PROOF_INVALID", "Zero ring difference in CDS94 cohort proof");
+        return encodePoint(diff);
+      });
+      if (!verifyCds94OrJs(prfs.cohortRingProof, ringTargets, concatBytes(fsCtx, encoder.encode("/ring")))) {
+        fail("E_SLOT4_PROOF_INVALID", "1-of-R CDS94 cohort ring proof failed");
+      }
+
+      const cExcessPt =
+        provenCycles === 0 ? cCountPt : pointSub(cCountPt, pointMul(BigInt(provenCycles), H_COUNT));
+      if (
+        cExcessPt === null ||
+        !verifyExcessRange8Js(prfs.countRangeProof, encodePoint(cExcessPt), concatBytes(fsCtx, encoder.encode("/range8")))
+      ) {
+        fail("E_SLOT4_PROOF_INVALID", "8-bit Pedersen clean-settlement excess range proof failed");
+      }
+
+      if (!verifyDlogJs(prfs.zeroBitmapProof, cBmpB, concatBytes(fsCtx, encoder.encode("/bmp0")))) {
+        fail("E_SLOT4_PROOF_INVALID", "Zero-slash trailing bitmap Dlog proof failed");
+      }
+      if (!verifyDhtTupleJs(prfs.skOwnershipDht, uPt, uB, jCtxPt, jCtxB, vB, wCtxB, concatBytes(fsCtx, encoder.encode("/sk_dht")))) {
+        fail("E_SLOT4_PROOF_INVALID", "sk_rep ownership DHTuple proof failed");
+      }
+      if (!verifyDhtTupleJs(prfs.linkageDht, H_REV, H_REV_BYTES, dPrimePt, dPrimeB, uB, eB, concatBytes(fsCtx, encoder.encode("/link_dht")))) {
+        fail("E_SLOT4_PROOF_INVALID", "Homomorphic linkage DHTuple proof failed");
+      }
+      if (!verifyDlogJs(prfs.bindingDeltaDlog, deltaB, concatBytes(fsCtx, encoder.encode("/bind_delta")))) {
+        fail("E_SLOT4_PROOF_INVALID", "Delta binding Dlog proof failed");
+      }
+
+      for (let dIdx = 0; dIdx < activeSlashes; dIdx++) {
+        const ex = rev.slashExclusions[dIdx];
+        if (!isPlainObject(ex) || ex.slashIndex !== dIdx) {
+          fail("E_SLOT4_AVL_PROOF_INVALID", `Malformed slashExclusion at index ${dIdx}`);
+        }
+        const qSlashB = fromHex(ex.qSlashHex, 33, "E_SLOT4_AVL_PROOF_INVALID");
+        const wSlashB = fromHex(ex.wSlashHex, 33, "E_SLOT4_AVL_PROOF_INVALID");
+        const avlPrfB = fromHex(ex.avlLookupProofHex, null, "E_SLOT4_AVL_PROOF_INVALID");
+        const idxKey = blake2b256(uint64Be(dIdx));
+        const lookup = verifyScorexAvlLookupProofBytesJs(avlRoot33, idxKey, avlPrfB);
+        if (!lookup.found || !bytesEqualConstTime(lookup.value, qSlashB)) {
+          fail("E_SLOT4_AVL_PROOF_INVALID", `Scorex AVL+ slash lookup value mismatch at index ${dIdx}`);
+        }
+        if (bytesEqualConstTime(wSlashB, vB)) {
+          fail("E_SLOT4_CREDENTIAL_SLASHED", `Revoked credential detected: W_${dIdx} == V matches L1 slashed tag`);
+        }
+        const qSlashPt = decodePoint(qSlashB, "E_SLOT4_AVL_PROOF_INVALID");
+        const slashCtx = concatBytes(fsCtx, encoder.encode("/slash/"), uint32Be(dIdx));
+        if (!verifyDhtTupleJs(ex.dhtProof, H_REV, H_REV_BYTES, qSlashPt, qSlashB, uB, wSlashB, slashCtx)) {
+          fail("E_SLOT4_PROOF_INVALID", `Forged slash exclusion DHTuple at index ${dIdx}`);
+        }
+      }
+
+      if (ySlashPubkeyHex !== null && ySlashPubkeyHex !== undefined) {
+        const ySlashB = fromHex(ySlashPubkeyHex, 33, "E_POLICY_INVALID");
+        const ySlashPt = decodePoint(ySlashB, "E_POLICY_INVALID");
+        const esc = rev.slashEscrow;
+        if (!isPlainObject(esc)) fail("E_SLOT4_ESCROW_INVALID", "Required VerifiableSlashEscrow missing");
+        const c1B = fromHex(esc.c1Hex, 33, "E_SLOT4_ESCROW_INVALID");
+        const c2B = fromHex(esc.c2Hex, 33, "E_SLOT4_ESCROW_INVALID");
+        const f1B = fromHex(esc.f1Hex, 33, "E_SLOT4_ESCROW_INVALID");
+        const f2B = fromHex(esc.f2Hex, 33, "E_SLOT4_ESCROW_INVALID");
+        const c1Pt = decodePoint(c1B, "E_SLOT4_ESCROW_INVALID");
+        const c2Pt = decodePoint(c2B, "E_SLOT4_ESCROW_INVALID");
+        const f2MinusV = pointSub(decodePoint(f2B, "E_SLOT4_ESCROW_INVALID"), vPt);
+        const escCtx = concatBytes(fsCtx, encoder.encode("/escrow"));
+        if (
+          f2MinusV === null ||
+          !verifyDhtTupleJs(esc.dhtC1, H_REV, H_REV_BYTES, c1Pt, c1B, uB, f1B, concatBytes(escCtx, encoder.encode("/esc1"))) ||
+          !verifyDhtTupleJs(esc.dhtC2, H_REV, H_REV_BYTES, c2Pt, c2B, uB, f2B, concatBytes(escCtx, encoder.encode("/esc2"))) ||
+          !verifyDhtTupleJs(esc.dhtElgamal, SECP_G, G_BYTES, ySlashPt, ySlashB, f1B, encodePoint(f2MinusV), concatBytes(escCtx, encoder.encode("/esc3")))
+        ) {
+          fail("E_SLOT4_ESCROW_INVALID", "L1-gated VerifiableSlashEscrow failed verification");
+        }
+      }
+
+      const feeBps = tier === 1 ? 20 : tier === 2 ? 85 : 220;
+      return {
+        ok: true,
+        tierBucket: tier,
+        feeBps,
+        provenMinCleanCycles: provenCycles,
+        expiryHeight: expiryH,
+        cohortAnonymitySet: rLen,
+        avlRootDigest33Hex: toHex(avlRoot33),
+        activeSlashExclusionsVerified: activeSlashes,
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Sidecar Slot 3 `X-Valun-Warranty` Verifier & Full 4-Gate Engine
+    // -------------------------------------------------------------------------
+
+    export function verifyWarrantyDescriptorJs(
+      warrantyObj,
+      { expectedFrostQuorumPubkeyHex, expectedVaultNftIdHex, currentHeight },
+    ) {
+      if (!isPlainObject(warrantyObj) || warrantyObj.schema !== WARRANTY_DESCRIPTOR_SCHEMA) {
+        fail("E_WARRANTY", "Invalid warrantyDescriptor schema");
+      }
+      const curHeight = requireSafeInt(currentHeight, 0, 0x7fffffff, "E_POLICY_INVALID", "currentHeight");
+      if (warrantyObj.httpHeaderName !== "X-Valun-Warranty") {
+        fail("E_WARRANTY", "httpHeaderName must equal 'X-Valun-Warranty'");
+      }
+      if (typeof warrantyObj.httpHeaderValue !== "string" || warrantyObj.httpHeaderValue.length !== 280) {
+        fail("E_WARRANTY", "X-Valun-Warranty must be 280 canonical Base64URL chars");
+      }
+      const raw210 = b64urlDecodeStrict(warrantyObj.httpHeaderValue, "E_WARRANTY");
+      if (raw210.length !== 210) fail("E_WARRANTY", "Decoded X-Valun-Warranty must be 210 bytes");
+
+      const vaultNft = raw210.subarray(0, 32);
+      const body113 = raw210.subarray(32, 145);
+      const warrantId = raw210.subarray(32, 64);
+      const claimantPk = raw210.subarray(64, 97);
+      const payoutCap = bytesToBigIntBe(raw210.subarray(97, 105));
+      const expiryH = bytesToBigIntBe(raw210.subarray(105, 113));
+      const predHash = raw210.subarray(113, 145);
+      const frostSig65 = raw210.subarray(145, 210);
+
+      assertSecp256k1Compressed(claimantPk, "E_WARRANTY");
+      const pinnedQuorum = fromHex(expectedFrostQuorumPubkeyHex, 33, "E_POLICY_INVALID");
+      assertSecp256k1Compressed(pinnedQuorum, "E_POLICY_INVALID");
+      if (typeof warrantyObj.frostQuorumPubkeyHex !== "string" || warrantyObj.frostQuorumPubkeyHex.toLowerCase() !== toHex(pinnedQuorum)) {
+        fail("E_WARRANTY", "warrantyDescriptor frostQuorumPubkeyHex diverges from pinned FROST quorum key");
+      }
+      const expectedVaultHex = toHex(fromHex(expectedVaultNftIdHex, 32, "E_POLICY_INVALID"));
+      if (toHex(vaultNft) !== expectedVaultHex) {
+        fail("E_WARRANTY", "X-Valun-Warranty vault_nft_id diverges from NiPoPoW-verified L1 Vault NFT");
+      }
+      if (warrantId.every((b) => b === 0) || warrantId.every((b) => b === 0xff)) {
+        fail("E_WARRANTY", "warrant_id cannot equal Scorex AVL+ +/- infinity sentinel");
+      }
+      const claimedPayoutCap = requireBigUint(warrantyObj.payoutCapNanoerg, "E_WARRANTY", "warrantyDescriptor.payoutCapNanoerg");
+      const claimedExpiryH = requireBigUint(warrantyObj.expiryHeight, "E_WARRANTY", "warrantyDescriptor.expiryHeight");
+      if (
+        typeof warrantyObj.vaultNftIdHex !== "string" ||
+        warrantyObj.vaultNftIdHex.toLowerCase() !== toHex(vaultNft) ||
+        typeof warrantyObj.warrantIdHex !== "string" ||
+        warrantyObj.warrantIdHex.toLowerCase() !== toHex(warrantId) ||
+        typeof warrantyObj.claimantPubkeyHex !== "string" ||
+        warrantyObj.claimantPubkeyHex.toLowerCase() !== toHex(claimantPk) ||
+        claimedPayoutCap !== payoutCap ||
+        claimedExpiryH !== expiryH ||
+        typeof warrantyObj.activePredicateHashHex !== "string" ||
+        warrantyObj.activePredicateHashHex.toLowerCase() !== toHex(predHash)
+      ) {
+        fail("E_WARRANTY", "warrantyDescriptor metadata diverges from signed 210 B X-Valun-Warranty payload");
+      }
+
+      const activePred = warrantyObj.activePredicate;
+      if (typeof activePred !== "string" || !(activePred in SLOT3_PREDICATE_HASHES)) {
+        fail("E_WARRANTY", "Unrecognized Sidecar Slot 3 activePredicate");
+      }
+      if (toHex(predHash) !== SLOT3_PREDICATE_HASHES[activePred]) {
+        fail("E_WARRANTY", "Warrant predicate_hash diverges from pinned Ergo 6.0.8 Slot 3 manifest");
+      }
+      const predMap = warrantyObj.slot3Predicates;
+      if (
+        !isPlainObject(predMap) ||
+        Object.keys(predMap).length !== Object.keys(SLOT3_PREDICATE_HASHES).length ||
+        Object.entries(SLOT3_PREDICATE_HASHES).some(([k, v]) => typeof predMap[k] !== "string" || predMap[k].toLowerCase() !== v)
+      ) {
+        fail("E_WARRANTY", "slot3Predicates table diverges from canonical 6-predicate manifest");
+      }
+
+      const blast = warrantyObj.blastRadius;
+      if (
+        !isPlainObject(blast) ||
+        blast.disputeEpochBlocks !== 720 ||
+        blast.graceBlocks !== 2160 ||
+        blast.optionDeferBlocks !== 5040
+      ) {
+        fail("E_WARRANTY", "Invalid Sidecar Slot 3 blastRadius epoch constants");
+      }
+      const maxEpCap = BigInt(requireSafeInt(blast.maxEpochCapNanoerg, 100_000, Number.MAX_SAFE_INTEGER, "E_WARRANTY", "maxEpochCapNanoerg"));
+      const epPaid = BigInt(requireSafeInt(blast.epochPaidNanoerg, 0, Number(maxEpCap), "E_WARRANTY", "epochPaidNanoerg"));
+      if (payoutCap < 100_000n || payoutCap % 100_000n !== 0n || payoutCap > maxEpCap) {
+        fail("E_WARRANTY", "Warrant payout_cap out of bounds or exceeds 720-block maxEpochCapNanoerg");
+      }
+      if (BigInt(curHeight) > expiryH) {
+        fail("E_WARRANTY_SIGNATURE", "X-Valun-Warranty expired at currentHeight");
+      }
+
+      const warrantMsg = blake2b256(concatBytes(encoder.encode("valun-warrant/1"), vaultNft, body113));
+      if (!verifySchnorrErgoJs(frostSig65, warrantMsg, pinnedQuorum)) {
+        fail("E_WARRANTY_SIGNATURE", "Invalid 2-of-3 FROST Schnorr signature on X-Valun-Warranty");
+      }
+
+      return {
+        ok: true,
+        warrantIdHex: toHex(warrantId),
+        vaultNftIdHex: toHex(vaultNft),
+        payoutCapNanoerg: Number(payoutCap),
+        expiryHeight: Number(expiryH),
+        activePredicate: activePred,
+        remainingEpochHeadroomNanoerg: Number(maxEpCap - epPaid),
+      };
+    }
+
+    export async function computeEvidenceHashJs(proofCore) {
+      if (!globalThis.crypto?.subtle) fail("E_CRYPTO", "WebCrypto subtle.digest unavailable");
+      const jcsBytes = encoder.encode(jcsStringify(proofCore));
+      const tagBytes = encoder.encode(EVIDENCE_BUNDLE_TAG + "\x00");
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", concatBytes(tagBytes, jcsBytes)));
+      return "0x" + toHex(digest);
+    }
+
+    function accountabilitySigningDigestJs(evidenceHash) {
+      const raw32 = fromHex(evidenceHash.slice(2), 32, "E_BYTES32");
+      return blake2b256(concatBytes(encoder.encode("valun/erc8004/accountability-sig/1\x00"), raw32));
+    }
+
+    function tierToValidationScore(tier) {
+      return tier === 1 ? 100 : tier === 2 ? 80 : tier === 3 ? 50 : 0;
+    }
+
+    export async function verifyErc8004ProofBundle(bundleOrUrl, policy, extras = {}) {
+      const tStart = performance.now();
+      let completedGate = 0;
+      let currentGate = 0;
+      try {
+      if (!isPlainObject(policy)) {
+        fail("E_POLICY_REQUIRED", "Client-pinned verification policy object required");
+      }
+      if (!isPlainObject(policy.nipopowPolicy)) {
+        fail("E_POLICY_REQUIRED", "Pinned nipopowPolicy object required in client policy");
+      }
+
+      currentGate = 1;
+      const bundle = typeof bundleOrUrl === "string" ? await decodeProofFragment(bundleOrUrl) : bundleOrUrl;
+      if (!isPlainObject(bundle)) fail("E_BUNDLE_FORMAT", "Decoded proof bundle must be a JSON object");
+      const core = bundle.proofCore;
+      if (!isPlainObject(core) || core.schema !== PROOF_BUNDLE_SCHEMA) {
+        fail("E_BUNDLE_FORMAT", "Missing or invalid proofCore schema");
+      }
+
+      // --- GATE 1: ERC-8004 agentRegistry:agentId + JCS SHA-256 evidenceHash ---
+      const parsedReg = parseAgentRegistry(core.agentRegistry);
+      if (core.agentRegistry !== parsedReg.canonical) {
+        fail("E_AGENT_REGISTRY", "proofCore.agentRegistry must be canonical lowercase CAIP-2");
+      }
+      const agentId = requireSafeInt(core.agentId, 0, Number.MAX_SAFE_INTEGER, "E_AGENT_ID", "agentId");
+      const expectedCaip10 = `${parsedReg.canonical}:${agentId}`;
+      if (core.caip10Subject !== expectedCaip10) {
+        fail("E_ERC8004_CONTEXT_MISMATCH", "caip10Subject does not match agentRegistry:agentId");
+      }
+      if (policy.expectedAgentRegistry != null && parsedReg.canonical !== parseAgentRegistry(policy.expectedAgentRegistry).canonical) {
+        fail("E_ERC8004_CONTEXT_MISMATCH", "agentRegistry mismatch against pinned policy target");
+      }
+      if (policy.expectedAgentId !== undefined && policy.expectedAgentId !== null) {
+        const expAgentId = requireSafeInt(policy.expectedAgentId, 0, Number.MAX_SAFE_INTEGER, "E_POLICY_INVALID", "policy.expectedAgentId");
+        if (agentId !== expAgentId) {
+          fail("E_ERC8004_CONTEXT_MISMATCH", "agentId mismatch against pinned policy target");
+        }
+      }
+      if (typeof core.requestHash !== "string" || !/^0x[0-9a-f]{64}$/.test(core.requestHash)) {
+        fail("E_BYTES32", "requestHash must be canonical lowercase 0x + 64 hex");
+      }
+      if (policy.expectedRequestHash !== undefined && policy.expectedRequestHash !== null) {
+        if (typeof policy.expectedRequestHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(policy.expectedRequestHash)) {
+          fail("E_POLICY_INVALID", "policy.expectedRequestHash must be 0x + 64 hex");
+        }
+        if (core.requestHash !== policy.expectedRequestHash.toLowerCase()) {
+          fail("E_ERC8004_CONTEXT_MISMATCH", "requestHash mismatch against expected ValidationRegistry request");
+        }
+      }
+      if (typeof core.validatorAddress !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(core.validatorAddress) || core.validatorAddress.toLowerCase() === "0x" + "0".repeat(40)) {
+        fail("E_EVM_ADDRESS", "Invalid validatorAddress");
+      }
+      if (!Array.isArray(core.supportedTrust) || !SUPPORTED_TRUST_MODELS.every((t) => core.supportedTrust.includes(t))) {
+        fail("E_TRUST_MODELS", "supportedTrust missing required Valun trust identifiers");
+      }
+      const epNames = new Set(Array.isArray(core.endpoints) ? core.endpoints.filter(isPlainObject).map((e) => e.name) : []);
+      if (!epNames.has("MCP") || !epNames.has("A2A") || !epNames.has("valun-warranty")) {
+        fail("E_ENDPOINTS", "endpoints must include MCP, A2A, and valun-warranty");
+      }
+
+      if (typeof bundle.evidenceHash !== "string" || !/^0x[0-9a-f]{64}$/.test(bundle.evidenceHash)) {
+        fail("E_EVIDENCE_HASH_MISMATCH", "evidenceHash must be lowercase 0x + 64 hex");
+      }
+      const recomputedEvHash = await computeEvidenceHashJs(core);
+      if (recomputedEvHash !== bundle.evidenceHash) {
+        fail("E_EVIDENCE_HASH_MISMATCH", "Recomputed SHA-256 JCS evidenceHash does not match claimed evidenceHash");
+      }
+
+      const valSum = bundle.validationSummary;
+      if (
+        !isPlainObject(valSum) ||
+        valSum.requestHash !== core.requestHash ||
+        valSum.agentRegistry !== parsedReg.canonical ||
+        valSum.agentId !== agentId ||
+        valSum.validatorAddress !== core.validatorAddress
+      ) {
+        fail("E_VALIDATION_RESPONSE", "validationSummary diverges from signed proofCore");
+      }
+      const respScore = requireSafeInt(valSum.response, 0, 100, "E_VALIDATION_RESPONSE", "validationSummary.response");
+
+      if (extras.registrationJson != null) {
+        const regJ = extras.registrationJson;
+        const va = isPlainObject(regJ) ? regJ.valunAccountability : null;
+        if (
+          !isPlainObject(va) ||
+          regJ.type !== ERC8004_REGISTRATION_TYPE ||
+          regJ.agentRegistry !== parsedReg.canonical ||
+          regJ.agentId !== agentId ||
+          va.caip10Subject !== expectedCaip10 ||
+          va.evidenceHash !== bundle.evidenceHash ||
+          va.accountabilitySigHex !== bundle.accountabilitySigHex
+        ) {
+          fail("E_REGISTRATION_MISMATCH", "ERC-8004 registration JSON diverges from verified proof bundle");
+        }
+      }
+      if (extras.validationResponse != null) {
+        const vr = extras.validationResponse;
+        if (
+          !isPlainObject(vr) ||
+          vr.requestHash !== core.requestHash ||
+          vr.agentRegistry !== parsedReg.canonical ||
+          vr.agentId !== agentId ||
+          vr.validatorAddress !== core.validatorAddress ||
+          vr.response !== respScore ||
+          vr.evidenceHash !== bundle.evidenceHash ||
+          typeof vr.evidenceURI !== "string" ||
+          !vr.evidenceURI.includes("#proof=")
+        ) {
+          fail("E_VALIDATION_RESPONSE", "ERC-8004 ValidationResponse diverges from verified proof bundle");
+        }
+      }
+
+      // --- GATE 2: Hardware TEE Attestation + PeerCard Schnorr (bind_pq=1) + VALUNPQ1 ---
+      completedGate = 1;
+      currentGate = 2;
+      const card = core.peerCard;
+      const att = core.teeAttestation;
+      if (!isPlainObject(card) || !isPlainObject(att)) {
+        fail("E_CARD", "Missing peerCard or teeAttestation object");
+      }
+      if (typeof card.pq_hybrid_pubkey !== "string" || card.pq_hybrid_pubkey.length !== PQ_HYBRID_PUBKEY_BYTES * 2) {
+        fail("E_PQ_DOWNGRADE", "PeerCard missing 1,216 B VALUNPQ1 pq_hybrid_pubkey (bind_pq=1 required)");
+      }
+      if (typeof card.signature_hex !== "string" || card.signature_hex.length !== 130 || typeof card.card_cbor_hex !== "string") {
+        fail("E_CARD_SIGNATURE", "PeerCard missing 65B Schnorr signature_hex or card_cbor_hex");
+      }
+      if (att.schema !== "valun-tee-attestation/3" || att.enclave_mode !== true || typeof att.pq_hybrid_pubkey_hex !== "string") {
+        fail("E_PQ_DOWNGRADE", "Enclave downgraded below valun-tee-attestation/3 while PQ binding is required");
+      }
+
+      let cardDigestInfo;
+      try {
+        cardDigestInfo = buildPeerCardSigningDigest(card);
+      } catch (err) {
+        fail(err?.code || "E_CARD_SIGNATURE", err?.message || "Invalid PeerCard structure");
+      }
+      const cardSig65 = fromHex(card.signature_hex, 65, "E_CARD_SIGNATURE");
+      const cborMapHeader = Uint8Array.of((5 << 5) | (cardDigestInfo.pqBytes ? 8 : 7));
+      const cborSigLen = Uint8Array.of((2 << 5) | 24, 65);
+      const cborPqLen = Uint8Array.of((2 << 5) | 25, (PQ_HYBRID_PUBKEY_BYTES >> 8) & 0xff, PQ_HYBRID_PUBKEY_BYTES & 0xff);
+      const expectedSignedCbor = concatBytes(
+        cborMapHeader,
+        ...cardDigestInfo.headPairs,
+        Uint8Array.of(0x06),
+        cborSigLen,
+        cardSig65,
+        ...(cardDigestInfo.pqBytes ? [Uint8Array.of(0x07), cborPqLen, cardDigestInfo.pqBytes] : []),
+      );
+      if (card.card_cbor_hex.toLowerCase() !== toHex(expectedSignedCbor)) {
+        fail("E_CARD_SIGNATURE", "PeerCard card_cbor_hex does not match signed JSON fields");
+      }
+      if (!verifySchnorrErgoJs(cardSig65, cardDigestInfo.digest, cardDigestInfo.bankPubkey)) {
+        fail("E_CARD_SIGNATURE", "Invalid PeerCard Schnorr signature over VALUNPQ1 pq_hybrid_pubkey");
+      }
+      const bankPkHex = toHex(cardDigestInfo.bankPubkey);
+      const cardPqHex = toHex(cardDigestInfo.pqBytes);
+      if (policy.expectedBankPubkeyHex !== undefined && policy.expectedBankPubkeyHex !== null) {
+        const pinnedBankHex = toHex(fromHex(policy.expectedBankPubkeyHex, 33, "E_POLICY_INVALID"));
+        if (bankPkHex !== pinnedBankHex) {
+          fail("E_PUBKEY", "PeerCard bank_pubkey diverges from pinned policy key");
+        }
+      }
+      if (typeof att.peer_pubkey_hex !== "string" || att.peer_pubkey_hex.toLowerCase() !== bankPkHex) {
+        fail("E_CARD", "PeerCard bank_pubkey diverges from attested peer_pubkey_hex");
+      }
+      if (att.pq_hybrid_pubkey_hex.toLowerCase() !== cardPqHex) {
+        fail("E_CARD", "PeerCard pq_hybrid_pubkey diverges from attested pq_hybrid_pubkey_hex");
+      }
+
+      if (!isPlainObject(policy.jwks)) {
+        fail("E_JWKS", "Pinned trusted JWKS required in client policy for zero-RPC offline verification");
+      }
+      const clockSkewSec = requireSafeInt(
+        policy.clockSkewSec === undefined ? 60 : policy.clockSkewSec,
+        0,
+        86_400,
+        "E_POLICY_INVALID",
+        "policy.clockSkewSec",
+      );
+      const nowTs = requireSafeInt(policy.nowTs, 0, Number.MAX_SAFE_INTEGER, "E_POLICY_INVALID", "policy.nowTs");
+      let teeVerified;
+      try {
+        teeVerified = await verifyAttestationToken(att.token, {
+          expectedDigest: policy.expectedImageDigest,
+          expectedAudience: policy.expectedAudience ?? DEFAULT_AUDIENCE,
+          expectedHwmodel: policy.expectedHwmodel ?? DEFAULT_HWMODEL,
+          callerNonce: att.caller_nonce_hex,
+          peerPubkey: bankPkHex,
+          ephemeralPubkey: att.ephemeral_pubkey_hex,
+          pqHybridPubkey: cardPqHex,
+          jwks: policy.jwks,
+          clockSkewSec,
+          nowTs,
+        });
+      } catch (err) {
+        if (err instanceof AttestationVerificationError) fail(err.code, err.message);
+        throw err;
+      }
+
+      const sr = att.state_receipt;
+      if (!isPlainObject(sr) || sr.schema !== STATE_RECEIPT_SCHEMA_V2 || sr.l1_anchor_verified !== true) {
+        fail("E_STATE_RECEIPT", "Verified valun-tee-state-receipt/2 required");
+      }
+      let srMsg;
+      try {
+        srMsg = buildStateReceiptMessage(sr);
+      } catch (err) {
+        fail(err?.code || "E_STATE_RECEIPT", err?.message || "Invalid state_receipt/2");
+      }
+      const srSig65 = fromHex(sr.signature_hex, 65, "E_STATE_RECEIPT");
+      const ephBytes = fromHex(sr.ephemeral_pubkey_hex, 33, "E_STATE_RECEIPT");
+      const srIssuedAt = requireSafeInt(sr.issued_at, 0, Number.MAX_SAFE_INTEGER, "E_STATE_RECEIPT", "state_receipt.issued_at");
+      if (
+        srIssuedAt > nowTs + clockSkewSec ||
+        srIssuedAt < nowTs - 300 - clockSkewSec ||
+        typeof sr.caller_nonce_hex !== "string" ||
+        sr.caller_nonce_hex.toLowerCase() !== teeVerified.caller_nonce_hex ||
+        typeof sr.peer_pubkey_hex !== "string" ||
+        sr.peer_pubkey_hex.toLowerCase() !== bankPkHex ||
+        typeof sr.ephemeral_pubkey_hex !== "string" ||
+        sr.ephemeral_pubkey_hex.toLowerCase() !== teeVerified.ephemeral_pubkey_hex ||
+        sr.audience !== teeVerified.audience ||
+        !verifySchnorrErgoJs(srSig65, srMsg, ephBytes)
+      ) {
+        fail("E_STATE_RECEIPT", "Invalid or stale ephemeral Schnorr signature on state_receipt/2");
+      }
+
+      // Verify outer ERC-8004 accountabilitySigHex under verified PeerCard bankPubkey
+      const accSig65 = fromHex(bundle.accountabilitySigHex, 65, "E_ACCOUNTABILITY_SIGNATURE");
+      if (!verifySchnorrErgoJs(accSig65, accountabilitySigningDigestJs(bundle.evidenceHash), cardDigestInfo.bankPubkey)) {
+        fail("E_ACCOUNTABILITY_SIGNATURE", "Invalid PeerCard Schnorr signature on ERC-8004 evidenceHash");
+      }
+
+      // --- GATE 3: Zero-RPC Ergo Autolykos2 NiPoPoW Header-Chain Reserve Proof ---
+      completedGate = 2;
+      currentGate = 3;
+      if (!isPlainObject(policy.nipopowPolicy)) {
+        fail("E_POLICY_REQUIRED", "Pinned nipopowPolicy object required in client policy");
+      }
+      let nipopowReceipt;
+      try {
+        nipopowReceipt = verifyNipopowAndL1BootAnchor(core.nipopowBundle, policy.nipopowPolicy);
+      } catch (err) {
+        if (err instanceof NipopowVerificationError) fail(err.code, err.message);
+        throw err;
+      }
+      const adaptedL1 = toBrowserAttestationLiveVault(nipopowReceipt);
+      const liveVault = adaptedL1.liveVault;
+      if (liveVault.bank_hot_pubkey.toLowerCase() !== bankPkHex) {
+        fail("E_HOTKEY_ROTATED_OR_MISMATCH", "L1 Vault R4 bankHotPk diverges from attested enclave PeerCard key");
+      }
+      if (typeof sr.l1_vault_nft_id !== "string" || liveVault.vault_nft_id.toLowerCase() !== sr.l1_vault_nft_id.toLowerCase()) {
+        fail("E_L1_VAULT_MISMATCH", "L1 Vault NFT ID missing or diverges from TEE state_receipt/2");
+      }
+      if (typeof sr.l1_vault_r8_hex !== "string" || liveVault.avl_digest_r8.toLowerCase() !== sr.l1_vault_r8_hex.toLowerCase()) {
+        fail("E_L1_STATE_ROLLBACK", "L1 Vault R8 digest missing or diverges from TEE state_receipt/2");
+      }
+      if (typeof sr.state_root_hex !== "string") {
+        fail("E_STATE_RECEIPT", "TEE state_receipt/2 missing state_root_hex");
+      }
+      const srRootLow = sr.state_root_hex.toLowerCase();
+      if (liveVault.avl_digest_r8 === "00".repeat(32)) {
+        if (srRootLow.slice(0, 64) !== EMPTY_AVL_DIGEST_HEX32) {
+          fail("E_L1_STATE_ROLLBACK", "Genesis zero R8 requires empty Scorex AVL+ state_root_hex");
+        }
+      } else if (srRootLow.slice(0, 64) !== liveVault.avl_digest_r8.toLowerCase()) {
+        fail("E_L1_STATE_ROLLBACK", "TEE state_root_hex diverges from PoW-verified L1 Vault R8");
+      }
+      if (
+        typeof sr.l1_anchor_height !== "number" ||
+        !Number.isSafeInteger(sr.l1_anchor_height) ||
+        sr.l1_anchor_height !== nipopowReceipt.anchor_height ||
+        typeof sr.l1_anchor_block_hash !== "string" ||
+        sr.l1_anchor_block_hash.toLowerCase() !== nipopowReceipt.anchor_block_hash.toLowerCase()
+      ) {
+        fail("E_L1_BLOCK_HASH_MISMATCH", "TEE state_receipt/2 anchor block height/hash diverges from NiPoPoW anchor");
+      }
+
+      // --- GATE 4: Sidecar Slot 3 X-Valun-Warranty & Sidecar Slot 4 Blind Credit ZK Proof ---
+      completedGate = 3;
+      currentGate = 4;
+      const policyHeight = requireSafeInt(policy.currentHeight, 0, 0x7fffffff, "E_POLICY_INVALID", "policy.currentHeight");
+      const bundleHeight = requireSafeInt(core.currentHeight, 0, 0x7fffffff, "E_BUNDLE_FORMAT", "proofCore.currentHeight");
+      const evalHeight = Math.max(policyHeight, bundleHeight);
+
+      const warrantyReceipt = verifyWarrantyDescriptorJs(core.warrantyDescriptor, {
+        expectedFrostQuorumPubkeyHex: policy.expectedFrostQuorumPubkeyHex,
+        expectedVaultNftIdHex: liveVault.vault_nft_id,
+        currentHeight: evalHeight,
+      });
+
+      const expectedVc = computeErc8004VerifierContext({
+        agentRegistry: parsedReg.canonical,
+        agentId,
+        requestHash: core.requestHash,
+        vaultNftIdHex: warrantyReceipt.vaultNftIdHex,
+        warrantIdHex: warrantyReceipt.warrantIdHex,
+        peerPubkeyHex: bankPkHex,
+      });
+
+      const slot4Receipt = verifySlot4PresentationJs(core.slot4BlindCredit, {
+        expectedVerifierContext: expectedVc,
+        expectedBureauPubkeyHex: policy.expectedBureauPubkeyHex,
+        currentHeight: evalHeight,
+        requiredMaxTier: policy.requiredMaxTier === undefined ? 1 : policy.requiredMaxTier,
+        requiredMinCleanCycles: policy.requiredMinCleanCycles === undefined ? 12 : policy.requiredMinCleanCycles,
+        expectedAvlRootDigest33Hex: policy.expectedAvlRootDigest33Hex ?? null,
+        expectedActiveSlashCount: policy.expectedActiveSlashCount ?? null,
+        ySlashPubkeyHex: policy.ySlashPubkeyHex ?? null,
+      });
+
+      if (respScore !== tierToValidationScore(slot4Receipt.tierBucket)) {
+        fail("E_VALIDATION_RESPONSE", "ValidationResponse score does not match verified Slot 4 tier bucket");
+      }
+
+      const elapsedMs = Math.round((performance.now() - tStart) * 1000) / 1000;
+      return {
+        ok: true,
+        zeroRpc: true,
+        caip10Subject: expectedCaip10,
+        agentRegistry: parsedReg.canonical,
+        agentId,
+        requestHash: core.requestHash,
+        evidenceHash: bundle.evidenceHash,
+        validationScore: respScore,
+        elapsedMs,
+        gates: {
+          erc8004Binding: {
+            ok: true,
+            caip10Subject: expectedCaip10,
+            evidenceHash: bundle.evidenceHash,
+            validationScore: respScore,
+          },
+          teeAndPeercardPq: {
+            ok: true,
+            hwmodel: teeVerified.hwmodel,
+            imageDigest: teeVerified.image_digest,
+            bindingFormula: teeVerified.binding_formula,
+            pqHybridPubkeySha256: teeVerified.pq_hybrid_pubkey_sha256,
+            peerPubkeyHex: bankPkHex,
+            cardSignatureVerified: true,
+          },
+          ergoNipopowReserve: nipopowReceipt,
+          slot4CreditAndWarranty: {
+            ok: true,
+            slot4: slot4Receipt,
+            warranty: warrantyReceipt,
+          },
+        },
+      };
+      } catch (err) {
+        let outErr = err;
+        if (outErr instanceof NipopowVerificationError || outErr instanceof AttestationVerificationError) {
+          outErr = new Erc8004ProofVerificationError(outErr.code || "E_VERIFICATION_FAILED", outErr.message);
+        }
+        if (outErr instanceof Erc8004ProofVerificationError && outErr.failedGate === undefined) {
+          outErr.completedGate = completedGate;
+          outErr.failedGate = currentGate;
+        }
+        throw outErr;
+      }
+    }
+
+    globalThis.ValunProofViewer = Object.freeze({
+      Erc8004ProofVerificationError,
+      decodeProofFragment,
+      encodeProofFragment,
+      verifyErc8004ProofBundle,
+      verifySlot4PresentationJs,
+      verifyWarrantyDescriptorJs,
+      verifySchnorrErgoJs,
+      verifyFrostSchnorrCreditJs,
+      verifyScorexAvlLookupProofBytesJs,
+      jcsStringify,
+    });
+
+    // -------------------------------------------------------------------------
+    // 6. Browser DOM Controller (Zero-RPC Hash Listener & Receipt Renderer)
+    // -------------------------------------------------------------------------
+
+    if (typeof document !== "undefined") {
+      const verdictBanner = document.querySelector("#verification-verdict");
+      const verdictTitle = document.querySelector("#verdict-title");
+      const verdictLatency = document.querySelector("#verdict-latency");
+      const verdictDetail = document.querySelector("#verdict-detail");
+      const fragPill = document.querySelector("#fragment-bytes-pill");
+      const proofInput = document.querySelector("#proof-input");
+      const policyInput = document.querySelector("#policy-input");
+      const synWarn = document.querySelector("#synthetic-policy-warning");
+      const dropzone = document.querySelector("#proof-dropzone");
+      const fileInput = document.querySelector("#proof-file-input");
+
+      // Error codes are part of the verification receipt. Translate only the prose.
+      function sanitizeUiErrorMessage(msg) {
+        return String(msg).split(/(\bE_[A-Z0-9_]+\b)/).map((part, i) => i % 2 ? part : part
+          .replace(/nipopowPolicy(?: object)?/gi, "reserve policy object")
+          .replace(/Autolykos2?(?: PoW)?/gi, "PoW")
+          .replace(/NiPoPoW(?:Bundle)?/gi, "header-chain proof")
+          .replace(/Scorex AVL\+/gi, "authenticated state-root")
+          .replace(/AVL\+|\bAVL\b/gi, "state-root")
+          .replace(/Scorex/gi, "authenticated")
+          .replace(/Ergo_?Tree/gi, "covenant script")
+          .replace(/Ergo ?Box/gi, "vault record")
+          .replace(/Ergo(?: L1)?/gi, "L1")
+          .replace(/nanoerg/gi, "atomic units")
+          .replace(/\bERG\b/gi, "units")
+          .replace(/e?UTXO/gi, "output")
+          .replace(/Sigma/gi, "proof")
+          .replace(/(?:l1_)?vault_r8_hex|\bR8\b/gi, "anchor")
+          .replace(/\bR4\b/gi, "vault key")
+          .replace(/(?:l1_)?vault_nft_id/gi, "vault ID")
+          .replace(/\bNFT\b(?: ID)?/gi, "ID")
+        ).join("");
+      }
+
+      function setGateState(idx, state, chipText) {
+        const card = document.querySelector(`#gate-card-${idx}`);
+        const chip = document.querySelector(`#gate-chip-${idx}`);
+        card.dataset.gateState = state;
+        chip.textContent = chipText;
+
+        const node = document.getElementById("pipe-node-" + idx);
+        if (node && node.dataset) node.dataset.gateState = state;
+        if (idx > 1) {
+          const link = document.getElementById("pipe-link-" + (idx - 1));
+          if (link && link.dataset) link.dataset.gateState = state;
+        }
+      }
+
+      function resetGates() {
+        for (let i = 1; i <= 4; i++) setGateState(i, "idle", "IDLE");
+        for (const id of [
+          "g1-subject", "g1-score", "g1-hash",
+          "g2-hw", "g2-card", "g2-pq",
+          "g3-work", "g3-nft", "g3-r8",
+          "g4-tier", "g4-ring", "g4-warranty",
+        ]) {
+          document.getElementById(id).textContent = "—";
+        }
+      }
+
+      function classifyFailedGate(code) {
+        if (
+          code === "E_POLICY_REQUIRED" ||
+          code === "E_POLICY_INVALID" ||
+          code === "E_UNTRUSTED_POLICY_REJECTED"
+        ) {
+          return 0;
+        }
+        if (
+          code.startsWith("E_AGENT") ||
+          code === "E_EVIDENCE_HASH_MISMATCH" ||
+          code === "E_ACCOUNTABILITY_SIGNATURE" ||
+          code === "E_TRUST_MODELS" ||
+          code === "E_ENDPOINTS" ||
+          code === "E_VALIDATION_RESPONSE" ||
+          code === "E_REGISTRATION_MISMATCH" ||
+          code.startsWith("E_FRAGMENT") ||
+          code === "E_QUERY_LEAK_FORBIDDEN" ||
+          code === "E_BUNDLE_TOO_LARGE" ||
+          code === "E_BUNDLE_FORMAT" ||
+          code === "E_DUPLICATE_JSON_KEY" ||
+          code === "E_JSON_FORMAT"
+        ) {
+          return 1;
+        }
+        if (
+          code.startsWith("E_CARD") ||
+          code === "E_PQ_DOWNGRADE" ||
+          code === "E_JWT" ||
+          code === "E_ALG" ||
+          code === "E_KID" ||
+          code === "E_JWKS" ||
+          code === "E_SIGNATURE" ||
+          code === "E_ISSUER" ||
+          code === "E_AUDIENCE" ||
+          code === "E_TIME" ||
+          code === "E_EXPIRED" ||
+          code === "E_NOT_YET_VALID" ||
+          code === "E_HWMODEL" ||
+          code === "E_SWNAME" ||
+          code === "E_SECBOOT" ||
+          code === "E_DBGSTAT" ||
+          code === "E_DIGEST" ||
+          code.startsWith("E_BINDING") ||
+          code === "E_STATE_RECEIPT"
+        ) {
+          return 2;
+        }
+        if (code.startsWith("E_SLOT4") || code.startsWith("E_WARRANTY") || code === "E_ERC8004_CONTEXT_MISMATCH") {
+          return 4;
+        }
+        return 3;
+      }
+
+      let verificationRunId = 0;
+
+      function setAllGatesNotRun() {
+        for (let i = 1; i <= 4; i++) setGateState(i, "not_run", "NOT_RUN");
+      }
+
+      async function runUiVerification() {
+        const runId = ++verificationRunId;
+        resetGates();
+        const rawProof = proofInput.value.trim() || window.location.hash;
+        synWarn.hidden = true;
+        verdictBanner.dataset.state = "idle";
+        verdictLatency.textContent = "Latency: — ms";
+        if (!rawProof) {
+          fragPill.textContent = "Fragment: 0 B";
+          verdictTitle.textContent = "IDLE · AWAITING PROOF";
+          verdictDetail.textContent = "Open a #proof=v1z. URL or load a JSON bundle in Zone A.";
+          return;
+        }
+        fragPill.textContent = `Fragment: ${encoder.encode(rawProof).byteLength.toLocaleString()} B`;
+        verdictTitle.textContent = "VERIFYING OFFLINE…";
+        verdictDetail.textContent = "Checking the proof against your local trust policy.";
+
+        const t0 = performance.now();
+        let startedVerification = false;
+        try {
+          const policyText = policyInput.value.trim();
+          if (!policyText) fail("E_POLICY_REQUIRED", "Paste your client-pinned trust policy JSON in Zone B.");
+          const policyObj = parseJsonNoDupKeys(policyText, "E_POLICY_INVALID");
+          if (!isPlainObject(policyObj)) fail("E_POLICY_INVALID", "Client-pinned trust policy must be a JSON object");
+          const isSyntheticPolicy = policyObj?.nipopowPolicy?.allow_synthetic_bundle === true;
+          synWarn.hidden = !isSyntheticPolicy;
+
+          startedVerification = true;
+          const res = await verifyErc8004ProofBundle(rawProof, policyObj);
+          if (runId !== verificationRunId) return;
+
+          if (isSyntheticPolicy) {
+            verdictBanner.dataset.state = "warning";
+            verdictTitle.textContent = `SYNTHETIC / OFFLINE FIXTURE VERIFIED (NOT LIVE L1) · ERC-8004 SCORE ${res.validationScore}/100 · TIER-${res.gates.slot4CreditAndWarranty.slot4.tierBucket}`;
+          } else {
+            verdictBanner.dataset.state = "verified";
+            verdictTitle.textContent = `VERIFIED · ERC-8004 SCORE ${res.validationScore}/100 · TIER-${res.gates.slot4CreditAndWarranty.slot4.tierBucket} ACTIVE`;
+          }
+          verdictLatency.textContent = `Latency: ${res.elapsedMs.toFixed(2)} ms`;
+          verdictDetail.textContent =
+            `Subject ${res.caip10Subject} · evidenceHash ${res.evidenceHash.slice(0, 22)}… · 0 RPC calls`;
+
+          for (let i = 1; i <= 4; i++) setGateState(i, "pass", "VERIFIED");
+          document.getElementById("g1-subject").textContent = res.caip10Subject;
+          document.getElementById("g1-score").textContent = `${res.validationScore} / 100 (valun-zk-credit-slot4)`;
+          document.getElementById("g1-hash").textContent = res.evidenceHash;
+
+          const g2 = res.gates.teeAndPeercardPq;
+          document.getElementById("g2-hw").textContent = `${g2.hwmodel} · ${g2.bindingFormula}`;
+          document.getElementById("g2-card").textContent = `Schnorr OK · ${g2.peerPubkeyHex.slice(0, 18)}…`;
+          document.getElementById("g2-pq").textContent = `${g2.pqHybridPubkeySha256.slice(0, 24)}… (1,216 B)`;
+
+          const g3 = res.gates.ergoNipopowReserve;
+          document.getElementById("g3-work").textContent =
+            `${g3.prefix_headers + g3.suffix_headers} hdrs · work=${g3.cumulative_work} · confs=${g3.confirmations}`;
+          document.getElementById("g3-nft").textContent = g3.vault_box.vaultNftIdHex;
+          document.getElementById("g3-r8").textContent =
+            `H#${g3.anchor_height} · Anchor=${g3.vault_box.vaultR8Hex.slice(0, 20)}…`;
+
+          const g4s = res.gates.slot4CreditAndWarranty.slot4;
+          const g4w = res.gates.slot4CreditAndWarranty.warranty;
+          document.getElementById("g4-tier").textContent =
+            `TIER-${g4s.tierBucket} ACTIVE (${g4s.feeBps} bps) · ${g4s.activeSlashExclusionsVerified} slash exclusions`;
+          document.getElementById("g4-ring").textContent =
+            `>= ${g4s.provenMinCleanCycles} clean cycles · 1-of-${g4s.cohortAnonymitySet} CDS94 ring`;
+          document.getElementById("g4-warranty").textContent =
+            `${(g4w.payoutCapNanoerg / 1e9).toFixed(2)} units cap · ${g4w.activePredicate}`;
+        } catch (err) {
+          if (runId !== verificationRunId) return;
+          const dt = Math.round((performance.now() - t0) * 100) / 100;
+          const code = err?.code || "E_VERIFICATION_FAILED";
+          const completedGate = Number.isInteger(err?.completedGate) ? err.completedGate : 0;
+          const failedIdx = Number.isInteger(err?.failedGate)
+            ? err.failedGate
+            : (startedVerification ? classifyFailedGate(code) : 0);
+          for (let i = 1; i <= 4; i++) {
+            if (failedIdx > 0 && i === failedIdx) {
+              setGateState(i, "fail", code);
+            } else if (i <= completedGate && (failedIdx === 0 || i < failedIdx)) {
+              setGateState(i, "pass", "PASS");
+            } else {
+              setGateState(i, "not_run", "NOT_RUN");
+            }
+          }
+          if (code === "E_SLOT4_CREDENTIAL_SLASHED" || code === "E_SLOT4_REVOKED_STALE_ROOT") {
+            document.getElementById("g4-tier").textContent = `SLASHED / REVOKED (${code})`;
+          }
+          verdictBanner.dataset.state = "failed";
+          verdictTitle.textContent = `REJECTED FAIL-CLOSED · ${code}`;
+          verdictLatency.textContent = `Latency: ${dt.toFixed(2)} ms`;
+          verdictDetail.textContent = sanitizeUiErrorMessage(err?.message || String(err));
+        }
+      }
+
+      function loadUntrustedProofText(txt) {
+        // V120-05: Untrusted proof input MUST NEVER overwrite #policy-input or inject pinnedPolicy.
+        try {
+          const maybeObj = JSON.parse(txt);
+          if (isPlainObject(maybeObj) && Object.prototype.hasOwnProperty.call(maybeObj, "pinnedPolicy")) {
+            verificationRunId += 1;
+            const stripped = isPlainObject(maybeObj.proofBundle) ? JSON.stringify(maybeObj.proofBundle) : "";
+            proofInput.value = stripped;
+            fragPill.textContent = `Fragment: ${encoder.encode(stripped).byteLength.toLocaleString()} B`;
+            resetGates();
+            setAllGatesNotRun();
+            verdictBanner.dataset.state = "failed";
+            verdictTitle.textContent = "REJECTED FAIL-CLOSED · E_UNTRUSTED_POLICY_REJECTED";
+            verdictLatency.textContent = "Latency: — ms";
+            verdictDetail.textContent =
+              "Untrusted file contained pinnedPolicy; stripped and rejected without altering Client-Pinned Trust Policy or auto-verifying.";
+            return;
+          }
+          if (isPlainObject(maybeObj) && isPlainObject(maybeObj.proofBundle)) {
+            proofInput.value = JSON.stringify(maybeObj.proofBundle);
+          } else {
+            proofInput.value = txt;
+          }
+        } catch {
+          proofInput.value = txt;
+        }
+        runUiVerification();
+      }
+
+      document.querySelector("#btn-verify").addEventListener("click", runUiVerification);
+      document.querySelector("#btn-clear").addEventListener("click", () => {
+        verificationRunId += 1;
+        proofInput.value = "";
+        fragPill.textContent = "Fragment: 0 B";
+        synWarn.hidden = true;
+        resetGates();
+        verdictBanner.dataset.state = "idle";
+        verdictTitle.textContent = "IDLE · AWAITING PROOF";
+        verdictLatency.textContent = "Latency: — ms";
+        verdictDetail.textContent = "Cleared.";
+      });
+
+      window.addEventListener("hashchange", () => {
+        if (window.location.hash.includes("proof=")) {
+          proofInput.value = window.location.hash;
+          runUiVerification();
+        }
+      });
+
+      dropzone.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        dropzone.classList.add("drag-active");
+      });
+      dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag-active"));
+      dropzone.addEventListener("drop", async (ev) => {
+        ev.preventDefault();
+        dropzone.classList.remove("drag-active");
+        const file = ev.dataTransfer?.files?.[0];
+        if (!file) return;
+        const readGen = ++verificationRunId;
+        const txt = await file.text();
+        if (readGen !== verificationRunId) return;
+        loadUntrustedProofText(txt);
+      });
+
+      fileInput.addEventListener("change", async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        const readGen = ++verificationRunId;
+        const txt = await file.text();
+        if (readGen !== verificationRunId) return;
+        loadUntrustedProofText(txt);
+      });
+
+      if (window.location.hash.includes("proof=")) {
+        proofInput.value = window.location.hash;
+        runUiVerification();
+      }
+    }
+  </script>
+</body>
+</html>

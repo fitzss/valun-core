@@ -697,10 +697,21 @@ def test_v08_risk_1_all_7_mandatory_vectors() -> None:
 
 
 def test_v08_clearing_history_cold_start_and_zero_credit_for_rescue_seizure_late() -> None:
-    """V08 §6.2 cold-start caps (<5 -> 0; 5..19 -> <=8000; <10x den -> <=8000) & zero credit for rescue/seizure/late."""
+    """V08-RISK-2 cold-start & diversity caps (<5 -> 0; <3 counterparties -> 0; 5..19 -> <=8000; <10x den -> <=8000)."""
     iss = KeyPair.from_seed(b"hist-issuer").pubkey
+    cps = tuple(KeyPair.from_seed(f"hist-cp-{k}".encode()).pubkey for k in range(4))
 
-    def _obs(epoch: int, face: int, paid: int, *, net: int = 0, seized: int = 0, guar: int = 0, late: int = 0) -> ClearingObservation:
+    def _obs(
+        epoch: int,
+        face: int,
+        paid: int,
+        *,
+        net: int = 0,
+        seized: int = 0,
+        guar: int = 0,
+        late: int = 0,
+        cp: bytes | None = None,
+    ) -> ClearingObservation:
         return ClearingObservation(
             issuer_pubkey=iss,
             asset_id=USE_ASSET,
@@ -712,25 +723,26 @@ def test_v08_clearing_history_cold_start_and_zero_credit_for_rescue_seizure_late
             reserve_recovered_amount=seized,
             guarantor_paid_amount=guar,
             late_paid_amount=late,
+            counterparty_pubkey=cps[(epoch - 1) % 3] if cp is None else cp,
         )
 
-    # < 5 epochs -> p = 0 even with 100% punctual repayment
+    # < 5 epochs -> p = 0 even with 100% punctual repayment across 3 counterparties
     h4 = compute_effective_clearing_history([_obs(i, 1000, 1000) for i in range(1, 5)], issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=100)
     assert (h4.paid_history, h4.due_history) == (0, 1) and h4.effective_rate_bps == 0
 
-    # 5..19 epochs with 100% repayment -> capped at 8000 bps (4/5)
+    # 5..19 epochs with 100% repayment across 3 counterparties -> capped at 8000 bps (4/5)
     h10 = compute_effective_clearing_history([_obs(i, 1000, 1000) for i in range(1, 11)], issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=100)
-    assert h10.effective_rate_bps == 8_000 and h10.cold_start_capped
+    assert h10.effective_rate_bps == 8_000 and h10.cold_start_capped and h10.distinct_counterparties == 3
 
     # >= 20 epochs but denominator < 10x proposed_unsecured -> capped at 8000 bps
     h20_small = compute_effective_clearing_history([_obs(i, 100, 100) for i in range(1, 21)], issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=500)
     assert h20_small.raw_due == 2000 < 5000 and h20_small.effective_rate_bps == 8_000 and h20_small.denominator_capped
 
-    # >= 20 epochs, sufficient denominator, 100% punctual -> full 10000 bps
+    # >= 20 epochs, >= 3 independent external counterparties, sufficient denominator -> full 10000 bps
     h20_ok = compute_effective_clearing_history([_obs(i, 1000, 1000) for i in range(1, 21)], issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=500)
-    assert h20_ok.effective_rate_bps == 10_000
+    assert h20_ok.effective_rate_bps == 10_000 and not h20_ok.counterparty_diversity_capped
 
-    # Seizure, guarantor rescue, and late payment contribute ZERO punctuality credit!
+    # Seizure, guarantor rescue, late payment, and circular netting contribute ZERO punctuality credit!
     h_rescued = compute_effective_clearing_history(
         [_obs(i, 1000, 0, seized=400, guar=400, late=200) for i in range(1, 25)],
         issuer_pubkey=iss,
@@ -738,6 +750,87 @@ def test_v08_clearing_history_cold_start_and_zero_credit_for_rescue_seizure_late
         proposed_unsecured=100,
     )
     assert h_rescued.raw_paid == 0 and h_rescued.effective_rate_bps == 0
+
+    # B2 regression (V08-RISK-2): circular wash-netting stripped from on_time_punctual_amount & par score
+    assert _obs(1, 1000, 0, net=1000).on_time_punctual_amount == 0
+    assert _obs(1, 1000, 400, net=600).on_time_punctual_amount == 400
+    assert _obs(1, 1000, 1000, cp=iss).on_time_punctual_amount == 0
+    h_wash = compute_effective_clearing_history(
+        [_obs(i, 1000, 0, net=1000, cp=cps[i % 4]) for i in range(1, 26)],
+        issuer_pubkey=iss,
+        asset_id=USE_ASSET,
+        proposed_unsecured=100,
+    )
+    assert h_wash.raw_paid == 0 and h_wash.effective_rate_bps == 0 and h_wash.distinct_counterparties == 0
+
+    # B2 regression: < 3 independent external counterparties (0/None, 1, 2, 2+self, 2+netting-only) -> p = 0
+    unattributed = [
+        ClearingObservation(
+            issuer_pubkey=iss,
+            asset_id=USE_ASSET,
+            epoch_height=i * 720,
+            note_id=blake2b256(f"unattr-{i}".encode()),
+            face_value=1000,
+            issuer_paid_amount=1000,
+        )
+        for i in range(1, 26)
+    ]
+    assert unattributed[0].on_time_punctual_amount == 0
+    h_none = compute_effective_clearing_history(unattributed, issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=100)
+    assert h_none.effective_rate_bps == 0 and h_none.counterparty_diversity_capped
+
+    h_two = compute_effective_clearing_history(
+        [_obs(i, 1000, 1000, cp=cps[i % 2]) for i in range(1, 26)],
+        issuer_pubkey=iss,
+        asset_id=USE_ASSET,
+        proposed_unsecured=100,
+    )
+    assert h_two.effective_rate_bps == 0 and h_two.distinct_counterparties == 2 and h_two.counterparty_diversity_capped
+
+    h_two_plus_self = compute_effective_clearing_history(
+        [_obs(i, 1000, 1000, cp=cps[i % 2]) for i in range(1, 21)] + [_obs(21, 1000, 1000, cp=iss)],
+        issuer_pubkey=iss,
+        asset_id=USE_ASSET,
+        proposed_unsecured=100,
+    )
+    assert h_two_plus_self.effective_rate_bps == 0 and h_two_plus_self.distinct_counterparties == 2
+
+    h_two_plus_net = compute_effective_clearing_history(
+        [_obs(i, 1000, 1000, cp=cps[i % 2]) for i in range(1, 21)] + [_obs(21, 1000, 0, net=1000, cp=cps[2])],
+        issuer_pubkey=iss,
+        asset_id=USE_ASSET,
+        proposed_unsecured=100,
+    )
+    assert h_two_plus_net.effective_rate_bps == 0 and h_two_plus_net.distinct_counterparties == 2
+
+    # Unattributed observations cannot inflate raw_paid even with 3 dust peers
+    dust_plus_unattr = [_obs(i, 1, 1, cp=cps[i - 1]) for i in range(1, 4)] + unattributed
+    h_dust = compute_effective_clearing_history(dust_plus_unattr, issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=100)
+    assert h_dust.raw_paid == 3 and h_dust.effective_rate_bps < 10
+
+    # Blocker #3 regression: 1-atom Sybil dust peers cannot bypass V08-RISK-2 diversity floor
+    sybil_dust = (
+        [_obs(i, 1_000_000, 1_000_000, cp=cps[0]) for i in range(1, 21)]
+        + [_obs(21, 1, 1, cp=cps[1]), _obs(22, 1, 1, cp=cps[2])]
+    )
+    h_sybil = compute_effective_clearing_history(
+        sybil_dust, issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=100
+    )
+    assert h_sybil.distinct_counterparties == 1
+    assert h_sybil.counterparty_diversity_capped is True
+    assert h_sybil.effective_rate_bps == 0
+
+    # Counterparties below proposed_unsecured // min_independent_counterparties floor do not count
+    tiny_vs_proposed = [_obs(i, 10, 10, cp=cps[(i - 1) % 3]) for i in range(1, 22)]
+    h_tiny = compute_effective_clearing_history(
+        tiny_vs_proposed, issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=1_000
+    )
+    assert h_tiny.distinct_counterparties == 0
+    assert h_tiny.counterparty_diversity_capped is True
+    assert h_tiny.effective_rate_bps == 0
+
+    with pytest.raises(DiscountError, match="min_independent_counterparties"):
+        compute_effective_clearing_history([], issuer_pubkey=iss, asset_id=USE_ASSET, proposed_unsecured=0, min_independent_counterparties=2)
 
 
 def test_v08_note_offer_discount_quote_no_market_utxo_dedup_and_wash_trade() -> None:

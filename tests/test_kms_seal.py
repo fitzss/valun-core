@@ -217,26 +217,42 @@ def test_setup_audit_and_removal_of_old_grants(monkeypatch, unexpected):
 
 
 def test_state_restores_then_uses_matching_generation(monkeypatch):
+    from valun_core.pq_hybrid_envelope import derive_hybrid_keypair_from_seed
+
     monkeypatch.setenv("VALUN_SEALED_STATE_GCS_BUCKET", "bucket")
     monkeypatch.setenv("VALUN_SEALED_STATE_OBJECT", "state/db")
+    monkeypatch.delenv("VALUN_ALLOW_LEGACY_VALUNENC1", raising=False)
+    expected_pq_kp = derive_hybrid_keypair_from_seed(SEED)
     db = Mock()
     with patch.object(seal, "access_token", side_effect=["first", "fresh"]), \
             patch.object(seal, "gcs_read", return_value=(b"state", 17)), \
             patch.object(seal, "unseal_or_initialize_master_seed", return_value=SEED), \
+            patch.object(seal, "seal_bytes_pq") as check_pq, \
             patch.object(seal, "seal_bytes_aesgcm"), \
             patch.object(seal, "restore_sqlite_snapshot") as restore, \
-            patch.object(seal, "sqlite_snapshot", return_value=b"sealed"), \
+            patch.object(seal, "sqlite_snapshot", return_value=b"sealed") as snap, \
             patch.object(seal, "gcs_write", return_value=18) as upload:
         state = entry.State(db, URL, WIF, KEY)
-        restore.assert_called_once_with(b"state", db, DEK, b"valun-enclave-sqlite/1:" + URL.encode())
+        assert state.pq_keypair == expected_pq_kp
+        check_pq.assert_called_once_with(b"", DEK, expected_pq_kp, aad=b"valun-enclave-sqlite/1:" + URL.encode())
+        restore.assert_called_once_with(
+            b"state",
+            db,
+            DEK,
+            b"valun-enclave-sqlite/1:" + URL.encode(),
+            pq_keypair=expected_pq_kp,
+            require_pq=True,
+            allow_legacy_valunenc1=False,
+        )
         state.checkpoint()
+        snap.assert_called_once_with(db, DEK, b"valun-enclave-sqlite/1:" + URL.encode(), pq_public_key=expected_pq_kp)
         upload.assert_called_once_with("fresh", "bucket", "state/db", b"sealed", 17)
         assert state.generation == 18
 
 
 @pytest.mark.parametrize("sig", [entry.signal.SIGTERM, entry.signal.SIGINT])
-def test_shutdown_flushes_and_isolates_seed(sig, monkeypatch):
-    state = Mock(seed=SEED)
+def test_shutdown_flushes_and_isolates_seed(sig, monkeypatch, tmp_path):
+    state = Mock(seed=SEED, audience=WIF, bucket="store")
     handlers, children = {}, []
 
     def spawn(command, env, **kwargs):
@@ -248,11 +264,106 @@ def test_shutdown_flushes_and_isolates_seed(sig, monkeypatch):
     monkeypatch.setattr(entry.signal, "signal", handlers.__setitem__)
     monkeypatch.setattr(entry.subprocess, "Popen", spawn)
     monkeypatch.setenv("VALUN_NODE_SEED", "unexpected")
-    assert entry.supervise(state, ["python"], ROOT, "acme") == 0
+    monkeypatch.setenv("VALUN_TLS_DOMAIN", "enclave.valun.tech")
+    monkeypatch.setenv("VALUN_KMS_KEY_RESOURCE", KEY)
+    with patch.object(seal, "access_token", return_value="tok"), \
+            patch.object(seal, "gcs_read", side_effect=[(b"dek-kms", 1), (b"cert-enc", 2), (b"key-enc", 3)]), \
+            patch.object(seal, "kms_decrypt_seed", return_value=DEK), \
+            patch.object(seal, "unseal_bytes_aesgcm", side_effect=[b"CERT-PEM", b"KEY-PEM"]):
+        assert entry.supervise(state, ["python"], tmp_path, "origin") == 0
     assert children[0][0] == ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
     assert "VALUN_NODE_SEED" not in children[0][1]
+    assert children[0][1]["VALUN_ORIGIN_CERT"] == str(tmp_path / "origin.cert")
+    assert children[0][1]["VALUN_ORIGIN_KEY"] == str(tmp_path / "origin.key")
+    assert (tmp_path / "origin.cert").read_bytes() == b"CERT-PEM"
+    assert (tmp_path / "origin.key").read_bytes() == b"KEY-PEM"
     assert children[1][1]["VALUN_NODE_SEED"] == SEED.hex()
     state.checkpoint.assert_called_once()
+
+
+def test_nonroot_origin_tls_and_state_path_guards(monkeypatch, tmp_path):
+    state = Mock(seed=SEED, audience=WIF, bucket="store")
+    with pytest.raises(RuntimeError, match="Origin TLS is required"):
+        entry.supervise(state, ["python"], tmp_path, "acme")
+    with pytest.raises(RuntimeError, match="Origin TLS is required"):
+        entry.supervise(state, ["python"], tmp_path, "off")
+    with pytest.raises(RuntimeError, match="Origin TLS requires sealed storage"):
+        entry.prepare_origin(None, tmp_path, {"VALUN_TLS_DOMAIN": "enclave.valun.tech"})
+    monkeypatch.setenv("VALUN_SEALED_STATE_GCS_BUCKET", "store")
+    monkeypatch.setenv("VALUN_SEALED_STATE_OBJECT", "origin/key.enc")
+    with pytest.raises(ValueError, match="Invalid state location"):
+        entry.State(tmp_path / "valun.db", URL, WIF, KEY)
+
+
+def test_nonprod_entrypoint_defaults_tls_off_and_prod_origin(monkeypatch, tmp_path):
+    """V110-WB-LOW-01: Non-prod boot must default VALUN_TLS_MODE='off' (never crash with 'acme'),
+    and production boot must default VALUN_TLS_MODE='origin'."""
+    for var in (
+        "VALUN_KMS_KEY_RESOURCE",
+        "VALUN_WIF_AUDIENCE",
+        "VALUN_TLS_MODE",
+        "VALUN_OWNER_COLD_PUBKEY_HEX",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("VALUN_PUBLIC_URL", URL)
+    monkeypatch.setenv("VALUN_NODE_NAME", "local-dev-node")
+
+    captured = []
+
+    def fake_supervise(state, command, ram, tls_mode):
+        captured.append((state is not None, tls_mode))
+        return 0
+
+    with patch.object(entry, "ram_directory", return_value=tmp_path), \
+            patch.object(entry, "supervise", side_effect=fake_supervise):
+        assert entry.main() == 0
+    assert captured == [(False, "off")]
+
+    # Production mode defaults VALUN_TLS_MODE='origin'
+    captured.clear()
+    monkeypatch.setenv("VALUN_KMS_KEY_RESOURCE", KEY)
+    monkeypatch.setenv("VALUN_WIF_AUDIENCE", WIF)
+    monkeypatch.setenv("VALUN_OWNER_COLD_PUBKEY_HEX", "02" + "11" * 32)
+    with patch.object(entry, "ram_directory", return_value=tmp_path), \
+            patch.object(entry, "State", return_value=Mock()), \
+            patch.object(entry, "supervise", side_effect=fake_supervise):
+        assert entry.main() == 0
+    assert captured == [(True, "origin")]
+
+
+def test_valunpq1_wal_backup_and_silent_valunenc1_downgrade_rejection_no_cryptography(tmp_path):
+    """Runs unconditionally (zero cryptography pip dep): verifies VALUNPQ1 WAL seal/restore
+    and fail-closed rejection of silent VALUNENC1 downgrade under default require_pq=True."""
+    from valun_core.pq_hybrid_envelope import EnvelopeAuthenticationError, derive_hybrid_keypair_from_seed
+
+    pq_kp = derive_hybrid_keypair_from_seed(SEED)
+    src, enc_pq, dst_pq, dst_downgrade = [
+        tmp_path / name for name in ("live_pq.db", "sealed.pq", "restored_pq.db", "downgraded.db")
+    ]
+    with closing(sqlite3.connect(src)) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE records (value TEXT)")
+        conn.execute("INSERT INTO records VALUES ('pq-protected-blinding')")
+        conn.commit()
+        seal.seal_sqlite_db(src, enc_pq, DEK, AAD, pq_public_key=pq_kp)
+
+    raw_pq = enc_pq.read_bytes()
+    assert raw_pq.startswith(b"VALUNPQ1")
+    assert b"pq-protected-blinding" not in raw_pq
+    seal.unseal_sqlite_db(enc_pq, dst_pq, DEK, AAD, pq_keypair=pq_kp)
+    with closing(sqlite3.connect(dst_pq)) as restored:
+        assert restored.execute("SELECT value FROM records").fetchone() == ("pq-protected-blinding",)
+
+    # Hostile classical VALUNENC1 downgrade blob MUST be rejected fail-closed BEFORE touching AESGCM
+    fake_legacy_blob = b"VALUNENC1" + bytes(12) + b"ciphertext" + bytes(16)
+    with pytest.raises(EnvelopeAuthenticationError, match="VALUNENC1"):
+        seal.restore_sqlite_snapshot(fake_legacy_blob, dst_downgrade, DEK, AAD, pq_keypair=pq_kp)
+    assert not dst_downgrade.exists()
+
+    # Even with pq_keypair=None, default require_pq=True rejects VALUNENC1 fail-closed
+    with pytest.raises(EnvelopeAuthenticationError, match="VALUNENC1"):
+        seal.restore_sqlite_snapshot(fake_legacy_blob, dst_downgrade, DEK, AAD)
+    assert not dst_downgrade.exists()
 
 
 @pytest.fixture
@@ -280,22 +391,45 @@ def test_aesgcm_roundtrip_and_rejections(crypto):
 
 
 def test_sqlite_wal_backup_roundtrip(crypto, tmp_path):
-    src, enc, dst = [tmp_path / name for name in ("live.db", "sealed", "restored.db")]
+    from valun_core.pq_hybrid_envelope import EnvelopeAuthenticationError, derive_hybrid_keypair_from_seed
+
+    pq_kp = derive_hybrid_keypair_from_seed(SEED)
+    src, enc_pq, enc_legacy, dst_pq, dst_legacy = [
+        tmp_path / name for name in ("live.db", "sealed.pq", "sealed.legacy", "restored_pq.db", "restored_legacy.db")
+    ]
     with closing(sqlite3.connect(src)) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("CREATE TABLE records (value TEXT)")
         conn.execute("INSERT INTO records VALUES ('test blinding factor')")
         conn.commit()
-        seal.seal_sqlite_db(src, enc, DEK, AAD)
-    assert b"test blinding factor" not in enc.read_bytes()
-    with pytest.raises(crypto):
-        seal.unseal_sqlite_db(enc, dst, DEK, b"wrong")
-    assert not dst.exists()
-    seal.unseal_sqlite_db(enc, dst, DEK, AAD)
+        seal.seal_sqlite_db(src, enc_pq, DEK, AAD, pq_public_key=pq_kp)
+        seal.seal_sqlite_db(src, enc_legacy, DEK, AAD)
+
+    # Default VALUNPQ1 sealing & fail-closed restore
+    assert enc_pq.read_bytes().startswith(b"VALUNPQ1")
+    assert b"test blinding factor" not in enc_pq.read_bytes()
+    with pytest.raises(EnvelopeAuthenticationError):
+        seal.unseal_sqlite_db(enc_pq, dst_pq, DEK, b"wrong", pq_keypair=pq_kp)
+    assert not dst_pq.exists()
+    seal.unseal_sqlite_db(enc_pq, dst_pq, DEK, AAD, pq_keypair=pq_kp)
     if os.name == "posix":
-        assert dst.stat().st_mode & 0o777 == 0o600
-    with closing(sqlite3.connect(dst)) as restored:
+        assert dst_pq.stat().st_mode & 0o777 == 0o600
+    with closing(sqlite3.connect(dst_pq)) as restored:
         assert restored.execute("SELECT value FROM records").fetchone() == ("test blinding factor",)
+
+    # Silent downgrade to legacy VALUNENC1 MUST fail closed by default (require_pq=True)
+    assert enc_legacy.read_bytes().startswith(b"VALUNENC1")
+    with pytest.raises(EnvelopeAuthenticationError, match="VALUNENC1"):
+        seal.unseal_sqlite_db(enc_legacy, dst_legacy, DEK, AAD, pq_keypair=pq_kp)
+    assert not dst_legacy.exists()
+
+    # Explicit legacy migration opt-in succeeds and still authenticates AAD
+    with pytest.raises(crypto):
+        seal.unseal_sqlite_db(enc_legacy, dst_legacy, DEK, b"wrong", allow_legacy_valunenc1=True)
+    assert not dst_legacy.exists()
+    seal.unseal_sqlite_db(enc_legacy, dst_legacy, DEK, AAD, allow_legacy_valunenc1=True)
+    with closing(sqlite3.connect(dst_legacy)) as restored_legacy:
+        assert restored_legacy.execute("SELECT value FROM records").fetchone() == ("test blinding factor",)
 
 
 @pytest.mark.parametrize("filename", ["setup_gcp_enclave.sh", "main.tf"])
@@ -321,5 +455,7 @@ def test_production_guardrails(filename):
         compile(source.split("<<'PY'\n")[1].split("\nPY\n")[0], filename, "exec")
     else:
         assert "valun-core@${var.pinned_image_digest}" in source
-        assert re.search(r'ports\s*=\s*\["443"\]', source)
+        assert re.search(r'ports\s*=\s*\["8443"\]', source)
+        assert "int(assertion.swversion[0]) >= 261200" in source
+        assert re.search(r'VALUN_TLS_MODE\s*=\s*"origin"', source)
         assert re.search(r"enable_secure_boot\s*=\s*true", source)

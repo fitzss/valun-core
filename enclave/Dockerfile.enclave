@@ -9,10 +9,6 @@ LABEL "tee.launch_policy.allow_env_override"="VALUN_NODE_NAME,VALUN_PUBLIC_URL,V
 LABEL "tee.launch_policy.log_redirect"="never"
 LABEL "tee.launch_policy.allow_cgroups"="false"
 
-# Caddy binds directly to privileged port 443 in the single-tenant Intel TDX
-# VM. Keep root to avoid installing capability tools from a mutable repository.
-# The Confidential Space launcher socket itself is accessible without root.
-USER root
 WORKDIR /app
 COPY --from=caddy --chown=0:0 --chmod=0755 /usr/bin/caddy /usr/bin/caddy
 COPY --chown=0:0 --chmod=0644 enclave/requirements-enclave.lock /app/enclave/requirements-enclave.lock
@@ -29,10 +25,13 @@ COPY --chown=0:0 --chmod=0644 pyproject.toml README.md LICENSE /app/
 COPY --chown=0:0 valun_core/ /app/valun_core/
 COPY --chown=0:0 enclave/ /app/enclave/
 COPY --chown=0:0 --chmod=0644 infra/gcp-enclave/Caddyfile /etc/caddy/Caddyfile
-RUN find /app /etc/caddy -type d -exec chmod 0755 {} + \
+# Keep the application tree immutable, strip file capabilities, and clamp mtimes in one layer.
+RUN python -I -c 'import os; p="/usr/bin/caddy"; k="security.capability"; k in os.listxattr(p) and os.removexattr(p,k)' \
+    && find /app /etc/caddy -type d -exec chmod 0755 {} + \
     && find /app /etc/caddy -type f -exec chmod 0644 {} + \
     && find /app -type f -name '*.sh' -exec chmod 0755 {} + \
     && find /app /etc/caddy /usr/bin/caddy -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
 
-EXPOSE 443
+USER 65532:65532
+EXPOSE 8443
 ENTRYPOINT ["/usr/local/bin/python", "-I", "/app/enclave/enclave_entrypoint.py"]

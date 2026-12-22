@@ -1,23 +1,23 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "valun-core"
-version = "0.9.5"
-description = "State-Independent Digital Free Banking & Anti-Omission Ergo Covenants for AI Agents and Borderless Humans"
+version = "1.2.2"
+description = "Zero-dependency runtime firewall, multilateral x402 netting & verifiable accountability for AI agents"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.12"
 authors = [{ name = "Fitz Doud", email = "108477283+fitzss@users.noreply.github.com" }]
-keywords = ["ergo", "ergoscript", "free-banking", "mcp", "ai-agents", "clearing", "micropayments", "schnorr"]
+keywords = ["free-banking", "mcp", "x402", "ai-agents", "clearing", "micropayments", "schnorr"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Security :: Cryptography",
 ]
 dependencies = []
@@ -35,6 +35,7 @@ dev = ["pytest>=8.0", "networkx>=3.0", "numpy>=1.26"]
 valun = "valun_core.valun_cli:main"
 valun-core = "valun_core.valun_cli:main"
 valun-bank-mcp = "valun_core.mcp_server:main"
+valun-proxy = "valun_core.runtime_proxy:main"
 valun-audit = "valun_core.cli:main"
 
 [tool.setuptools.packages.find]
@@ -43,6 +44,19 @@ namespaces = true
 
 [tool.setuptools.package-data]
 valun_core = ["package_data/*"]
+enclave = [
+    "verify_attestation_browser.js",
+    "nipopow_verifier.mjs",
+    "valun_proof_viewer.html",
+    "valun_owner_cockpit.html",
+    "valun_attack_simulator.html",
+    "RELEASE_MEASUREMENTS.json",
+    "requirements-enclave.lock",
+    "Dockerfile.enclave",
+    "build_reproducible.sh",
+    ".dockerignore",
+    "BROWSER_VERIFIER_SPEC.md",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "sim/tests"]

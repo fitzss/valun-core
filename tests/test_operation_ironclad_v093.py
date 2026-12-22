@@ -105,8 +105,8 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 def test_t1_ironclad_138_vm_proofs_and_all_covenant_fixes_bundled() -> None:
     res = verify_bundled_contracts()
     assert res["ok"] is True
-    assert res["total_ergo6_vm_proofs_passed"] == "696/696"
-    assert res["total_adversarial_rejections"] == 453
+    assert res["total_ergo6_vm_proofs_passed"] == "1287/1287"
+    assert res["total_adversarial_rejections"] == 870
     assert res["v14_btc_spv_vm_proofs_passed"] == "86/86"
     assert res["v15_zk_privacy_vm_proofs_passed"] == "155/155"
     assert res["v16_dark_bank_vm_proofs_passed"] == "122/122"
@@ -527,12 +527,12 @@ def test_t4_01_t4_02_t4_03_t4_04_t3_04_openapi_and_lockdowns(tmp_path: pathlib.P
         assert "12345678" not in json.dumps(solv_http)
         assert solv_http["ftx_off_book_omission_transcript"]["synthetic_understatement_delta_nanoerg"] == 1_000_000
 
-        # Cold-Audit Gate 2: GET /bank/reserves.json has integer ergo6_vm_proofs_passed == 138
+        # Cold-Audit Gate 2: GET /bank/reserves.json reports the bundled VM case count
         with urllib.request.urlopen(f"{base}/bank/reserves.json", timeout=5) as resp:
             por = json.loads(resp.read().decode("utf-8"))
-        assert por["attestation"]["ergo6_vm_proofs_passed"] == 696
-        assert por["attestation"]["ergo6_vm_proofs_total"] == 696
-        assert por["attestation"]["adversarial_rejections"] == 453
+        assert por["attestation"]["ergo6_vm_proofs_passed"] == 1287
+        assert por["attestation"]["ergo6_vm_proofs_total"] == 1287
+        assert por["attestation"]["adversarial_rejections"] == 870
 
         # Lane 5: GET /openapi.json returns valid OpenAPI 3.1.0 JSON
         with urllib.request.urlopen(f"{base}/openapi.json", timeout=5) as resp:
@@ -583,12 +583,13 @@ def test_lane5_mcp_db_cli_flag_and_ecosystem_configs(tmp_path: pathlib.Path) -> 
     assert db_file.exists()
 
     # Verify glama.json, smithery.yaml, server.json & version parity
-    assert __version__ == "0.9.5"
+    assert __version__ == "1.2.2"
     glama = json.loads((REPO_ROOT / "glama.json").read_text(encoding="utf-8"))
     assert "fitzss" in glama["maintainers"]
     assert (REPO_ROOT / "smithery.yaml").exists()
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["name"] == "io.github.fitzss/valun-core"
-    assert srv["version"] == "0.9.5"
-    assert srv["packages"][0]["version"] == "0.9.5"
+    assert srv["name"] == "io.github.fitzss/valun-proxy"
+    assert srv["websiteUrl"] == "https://valun.tech"
+    assert srv["version"] == "1.2.2"
+    assert srv["packages"][0]["version"] == "1.2.2"
     assert len(srv["description"]) <= 100

@@ -497,7 +497,7 @@ ERGO_MAX_BOX_BYTES = 4096
 
 
 def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int:
-    """Compute exact worst-case serialized ErgoBox.bytes length for any of the 19 Valun covenants.
+    """Compute exact worst-case serialized ErgoBox.bytes length for the bundled Valun covenants.
 
     Uses consensus-maximum VLQ encodings (`Long.MaxValue` value/token amounts/R5 longs,
     `Int.MaxValue` creationHeight, `index = 32767`, maximum register byte sizes per covenant ABI)
@@ -666,6 +666,28 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
                 "R8": sigma_coll_byte(b"\xcc" * 64),
             },
         ),
+        "v18_constant_shape_zeroleak_v2.es": (
+            tok1,
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 66),
+                "R5": sigma_group_element(pk33),
+                "R6": sigma_coll_byte(b"\xbb" * 64),
+                "R7": sigma_coll_long([2_147_481_487, max_long, (1 << 62) - 1]),
+                "R8": sigma_coll_byte(b"\xcc" * 64),
+                "R9": sigma_coll_group_element([pk33] * 3),
+            },
+        ),
+        "v100_adaptor_lock.es": (
+            [{"tokenId": blake2b256(bytes([i])).hex(), "amount": max_long} for i in range(31)],
+            {
+                "R4": sigma_coll_byte(b"\xaa" * 66),
+                "R5": sigma_group_element(pk33),
+                "R6": "04" + vlq_encode((1 << 64) - 2).hex(),
+                "R7": sigma_coll_byte(b"\xbb" * 64),
+                "R8": sigma_coll_byte(b"\xcc" * 32),
+                "R9": sigma_coll_byte(b"\xdd" * 32),
+            },
+        ),
         "v19_demo1_backed_redemption.es": (
             tok1,
             {"R4": sigma_coll_byte(b"\xaa" * 33), "R5": sigma_long(max_long)},
@@ -679,12 +701,80 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
             {"R4": sigma_coll_byte(b"\xaa" * 66), "R5": sigma_long(max_long)},
         ),
     }
+    # V20 uses fixed deposits, one-byte auth quantities and bounded clocks.
+    # Use independent maximum widths even when they cannot coexist in a series.
+    value = max_long
+    if contract_name.startswith("v20_") or contract_name.startswith("pred_"):
+        from .v20_microkernel import V20_MAX_FACE_NANOERG, V20_MAX_MATURITY, V20_VAULT_LIMIT
+
+        high = V20_MAX_MATURITY
+        limit = V20_VAULT_LIMIT
+        two = [*tok1, {"tokenId": "bb" * 32, "amount": 33}]
+        point = sigma_group_element(pk33)
+        digest = sigma_coll_byte(bytes(32))
+        value = 2_000_000
+        if contract_name == "v20_microkernel_vault.es":
+            value = limit
+            profiles[contract_name] = (two, {
+                "R4": sigma_coll_group_element([pk33] * 3),
+                "R5": sigma_coll_long([limit, high, 31, high - 1, 31, 31]),
+                "R6": point, "R7": sigma_coll_byte(bytes(160)), "R8": digest, "R9": digest,
+            })
+        elif contract_name in ("v20_mod_underwrite_quota.es", "v20_mod_freeze_option.es", "v20_pair_clear.es"):
+            profiles[contract_name] = ([], {})
+        elif contract_name == "v20_mod_predicate_claim.es":
+            profiles[contract_name] = (tok1, {
+                "R4": digest,
+                "R5": sigma_avl_tree(bytes(33), tree_flags=0x01, key_length=32, value_length_opt=1),
+                "R6": sigma_coll_long([high, limit, limit]),
+                "R7": point,
+            })
+        elif contract_name == "v20_credit_tier_verifier.es":
+            value = max_long
+            # Max positive 5-byte ZigZag SInt in sigmastate (2^30 - 1; >=2^30 sign-extends to 10B in Scala);
+            # protocol bounds are maxTier<=3, minCycles<=1e6, slashCnt<=127.
+            max_cfg_int = (1 << 30) - 1
+            profiles[contract_name] = (tok1, {
+                "R4": sigma_avl_tree(bytes(33), tree_flags=0x07, key_length=32, value_length_opt=None),
+                "R5": sigma_coll_int([max_cfg_int, max_cfg_int, max_cfg_int]),
+                "R6": point,
+            })
+        elif contract_name == "v20_prorata_liquidation_pool.es":
+            value = 10**17 + 32_000_000
+            faces = [limit] * 32
+            profiles[contract_name] = (two, {
+                "R4": point, "R5": sigma_coll_long([high + 7200, 32, sum(faces), limit, 1]),
+                "R6": sigma_coll_group_element([pk33] * 32), "R7": sigma_coll_byte(bytes(64)),
+                "R8": sigma_coll_long(faces),
+            })
+        elif contract_name == "v20_dark_bill.es":
+            profiles[contract_name] = (tok1, {
+                "R4": sigma_long(high), "R5": point, "R6": point, "R7": point,
+                "R8": digest, "R9": sigma_coll_byte(bytes(72)),
+            })
+        elif contract_name.startswith("pred_"):
+            pred_r6_lens = {
+                "pred_agent_mandate_breach.es": 57,
+                "pred_btc_non_delivery.es": 88,
+                "pred_unpaid_bill.es": 105,
+                "pred_l2_equivocation.es": 73,
+                "pred_zktls_attested_breach.es": 106,
+                "pred_btc_l2_equivocation.es": 82,
+            }
+            if contract_name in pred_r6_lens:
+                value = limit
+                profiles[contract_name] = ([], {
+                    "R4": digest,
+                    "R5": digest,
+                    "R6": sigma_coll_byte(bytes(pred_r6_lens[contract_name])),
+                    "R7": sigma_long(limit),
+                })
     if contract_name not in profiles:
         raise KeyError(f"missing worst-case ErgoBox ABI profile for covenant {contract_name!r}")
     assets, regs = profiles[contract_name]
     return len(
         serialize_ergo_box(
-            value=max_long,
+            value=value,
             ergo_tree_hex=ergo_tree_hex,
             creation_height=max_int,
             assets=assets,

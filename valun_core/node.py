@@ -8,11 +8,13 @@ manually exchanged Schnorr-signed `PeerCard`s.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import sqlite3
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -35,6 +37,17 @@ from .ergo_sigma_prover import (
     verify_dlog_sigma,
 )
 from .keeper import AutonomousBankKeeper
+from .nipopow_builder import (
+    DEFAULT_ERGO_TREE_HASH_HEX,
+    DEFAULT_VAULT_NFT_HEX,
+    EMPTY_AVL_DIGEST_HEX32,
+    build_synthetic_nipopow_fixture,
+)
+from .pq_hybrid_envelope import (
+    HybridKeyPair,
+    derive_hybrid_keypair_from_seed,
+    open_ingress_payload,
+)
 from .cbor import (
     CborError,
     blake2b256,
@@ -112,7 +125,8 @@ CREATE TABLE IF NOT EXISTS node_clearing_history (
     netting_amount INTEGER NOT NULL,
     reserve_recovered_amount INTEGER NOT NULL,
     guarantor_paid_amount INTEGER NOT NULL,
-    late_paid_amount INTEGER NOT NULL
+    late_paid_amount INTEGER NOT NULL,
+    counterparty_pubkey TEXT
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS node_bill_meta (
@@ -338,6 +352,7 @@ class ValunNode:
         l1_anchor_mode: str | None = None,
         l1_min_confirmations: int | None = None,
         l1_anchor_refresh_sec: float = 600.0,
+        pq_keypair: HybridKeyPair | None = None,
         cold_key_isolated: bool = False,
         auto_start: bool = True,
     ) -> None:
@@ -397,6 +412,13 @@ class ValunNode:
             resolved_mainnet = ErgoMainnetClient(primary_url=mp, secondary_url=ms, explorer_api_url=me)
 
         self._tee_ephemeral_pubkey33, self._tee_ephemeral_sign = _make_ephemeral_tee_signer()
+        self._pq_keypair: HybridKeyPair = (
+            pq_keypair
+            if pq_keypair is not None
+            else derive_hybrid_keypair_from_seed(bank_keypair.secret_bytes)
+        )
+        self._nipopow_cache_lock = threading.Lock()
+        self._nipopow_cache: tuple[tuple[Any, ...], dict[str, Any]] | None = None
         self._l1_mainnet_client = resolved_mainnet
         self._l1_vault_nft_id = l1_vault_nft_id
         self._l1_anchor_mode = l1_anchor_mode
@@ -464,6 +486,7 @@ class ValunNode:
             get_batch_pool_status=self.bank_engine.batch_pool_status,
             get_bounty_status=self.bank_engine.bounty_status,
             get_attestation=self.get_tee_attestation,
+            get_l1_nipopow_bundle=self.get_l1_nipopow_bundle,
             on_bank_post=self._on_http_bank_post,
         )
         if auto_start:
@@ -476,6 +499,12 @@ class ValunNode:
     def _init_node_schema(self) -> None:
         with self.ledger._lock:
             self.ledger._conn.executescript(NODE_SCHEMA_SQL)
+            cols = {
+                str(r[1])
+                for r in self.ledger._conn.execute("PRAGMA table_info(node_clearing_history)").fetchall()
+            }
+            if "counterparty_pubkey" not in cols:
+                self.ledger._conn.execute("ALTER TABLE node_clearing_history ADD COLUMN counterparty_pubkey TEXT")
             self.ledger._conn.execute("PRAGMA foreign_keys=ON;")
 
     def _get_kv(self, key: str, default: str | None = None) -> str | None:
@@ -531,6 +560,96 @@ class ValunNode:
     @property
     def avl_digest_hex(self) -> str:
         return self.avl_tree.digest_hex()
+
+    @property
+    def pq_hybrid_pubkey_bytes(self) -> bytes:
+        """Canonical 1,216-byte composite `X25519 + ML-KEM-768` public key."""
+        return self._pq_keypair.composite_pubkey_bytes
+
+    @property
+    def pq_hybrid_pubkey_hex(self) -> str:
+        """Canonical 2,432-char lowercase hex composite `X25519 + ML-KEM-768` public key."""
+        return self._pq_keypair.composite_pubkey_hex
+
+    def open_pq_ingress_payload(self, envelope: bytes, *, route: str = "/p2p/clear") -> bytes:
+        """Decrypt and authenticate a `VALUNPQ1` ingress envelope addressed to this node."""
+        return open_ingress_payload(envelope, self._pq_keypair, route=route)
+
+    def get_l1_nipopow_bundle(self) -> dict[str, Any]:
+        """Return a zero-network NiPoPoW + Scorex AVL+ Vault bundle (refuses synthetic fixtures in production/strict mode)."""
+        anchor = self.l1_boot_anchor if isinstance(self.l1_boot_anchor, dict) else {}
+        l1_verified = bool(anchor.get("verified", False))
+        is_production = (
+            os.environ.get("VALUN_ENCLAVE_MODE", "").strip() == "1"
+            or str(anchor.get("mode") or "").strip().lower() == "strict"
+        )
+        allow_synthetic = os.environ.get("VALUN_ALLOW_SYNTHETIC_NIPOPOW", "").strip() == "1"
+        if is_production and not allow_synthetic:
+            return {
+                "ok": False,
+                "error": "E_LIVE_L1_NIPOPOW_UNAVAILABLE",
+                "schema": "valun-ergo-nipopow-bundle/1",
+                "mode": "unavailable",
+                "live_l1_chain_backed": False,
+                "l1_boot_anchor_verified": l1_verified,
+                "zero_rpc_verifiable": False,
+                "production_verifiable": False,
+                "notice": (
+                    "Live Ergo Mainnet NiPoPoW header prover is not configured on this enclave; "
+                    "synthetic self-contained bundles are refused fail-closed in production/strict mode."
+                ),
+            }
+
+        vault_nft_id = str(anchor.get("vault_nft_id") or DEFAULT_VAULT_NFT_HEX).lower()
+        vault_r8_hex = str(anchor.get("vault_r8_hex") or self.avl_digest_hex[:64]).lower()
+        bank_pk_hex = self.bank_pubkey33.hex()
+        eph_pk_hex = self._tee_ephemeral_pubkey33.hex()
+        audience = (
+            self._public_url
+            or os.environ.get("VALUN_ATTESTATION_AUDIENCE", "").strip()
+            or (self.transport.endpoint_url if self.transport.is_running else f"http://{self.host}:{self._requested_port}")
+        )
+        cache_key = (vault_nft_id, vault_r8_hex, bank_pk_hex, eph_pk_hex, self.avl_digest_hex, l1_verified, audience)
+
+        with self._nipopow_cache_lock:
+            if self._nipopow_cache is not None and self._nipopow_cache[0] == cache_key:
+                return copy.deepcopy(self._nipopow_cache[1])
+
+        bundle = build_synthetic_nipopow_fixture(
+            chain_length=96,
+            m=6,
+            k=6,
+            anchor_offset_from_tip=2,
+            vault_nft_id_hex=vault_nft_id,
+            bank_hot_pubkey_hex=bank_pk_hex,
+            vault_r8_hex=vault_r8_hex,
+            ephemeral_pubkey_hex=eph_pk_hex,
+            audience=audience,
+        )
+        bundle["policy"]["expected_ergo_tree_hash"] = DEFAULT_ERGO_TREE_HASH_HEX
+        bundle["policy"]["max_target_nbits_hex"] = bundle["proof"]["prefix"][0]["nbits_hex"]
+        sr_root = (
+            (EMPTY_AVL_DIGEST_HEX32 + "00")
+            if vault_r8_hex == ("00" * 32)
+            else (self.avl_digest_hex if self.avl_digest_hex[:64].lower() == vault_r8_hex else vault_r8_hex + "00")
+        )
+        bundle["state_receipt"]["state_root_hex"] = sr_root
+        result: dict[str, Any] = {
+            "ok": True,
+            **bundle,
+            "mode": "synthetic_self_contained",
+            "live_l1_chain_backed": False,
+            "l1_boot_anchor_verified": l1_verified,
+            "zero_rpc_verifiable": True,
+            "production_verifiable": False,
+            "notice": (
+                "Offline synthetic Autolykos2 NiPoPoW + Scorex AVL+ fixture (NOT live Ergo mainnet headers; "
+                "rejected fail-closed in production verification unless allow_synthetic_bundle is explicitly set)."
+            ),
+        }
+        with self._nipopow_cache_lock:
+            self._nipopow_cache = (cache_key, result)
+        return copy.deepcopy(result)
 
     def _verify_l1_boot_anchor(
         self,
@@ -747,6 +866,9 @@ class ValunNode:
         from enclave.tee_attestation import handle_bank_attestation_query
 
         anchor = self.refresh_l1_boot_anchor(force=False)
+        qs = urllib.parse.parse_qs(query_string.lstrip("?"), keep_blank_values=True)
+        bind_pq_vals = qs.get("bind_pq", [])
+        bind_pq = len(bind_pq_vals) == 1 and bind_pq_vals[0].strip().lower() in ("1", "true", "yes")
         return handle_bank_attestation_query(
             query_string,
             self.bank_pubkey33,
@@ -754,6 +876,7 @@ class ValunNode:
             ephemeral_sign_fn=self._tee_ephemeral_sign,
             state_root_hex=self.avl_digest_hex,
             l1_boot_anchor=anchor,
+            pq_hybrid_pubkey=self.pq_hybrid_pubkey_bytes if bind_pq else None,
         )
 
     def get_public_status(self) -> dict[str, Any]:
@@ -778,6 +901,8 @@ class ValunNode:
             "cold_key_isolated": bool(self.cold_key_isolated),
             "l1_boot_anchor": dict(self.l1_boot_anchor),
             "tee_ephemeral_pubkey": self._tee_ephemeral_pubkey33.hex(),
+            "pq_hybrid_pubkey": self.pq_hybrid_pubkey_hex,
+            "pq_hybrid_alg": "X25519+ML-KEM-768",
             "use_enabled": False,
             "registered_peers": int(peer_row["c"]) if peer_row else 0,
             "inbound_envelopes": int(in_row["total"]) if in_row else 0,
@@ -817,6 +942,9 @@ class ValunNode:
                 "bank_mainnet_relay_advance": "/bank/mainnet/relay/advance",
                 "bank_mainnet_bounty": "/bank/mainnet/bounty",
                 "bank_attestation": "/bank/attestation",
+                "bank_l1_nipopow_bundle": "/bank/l1-nipopow-bundle",
+                "asset_verify_attestation_browser_js": "/assets/verify_attestation_browser.js",
+                "asset_nipopow_verifier_mjs": "/assets/nipopow_verifier.mjs",
                 "bank_mainnet_bounty_claim": "/bank/mainnet/bounty/claim",
                 "bank_mainnet_spv_catchup_plan": "/bank/mainnet/spv-catchup-plan",
                 "bank_mainnet_spv_clear": "/bank/mainnet/spv-clear",
@@ -965,6 +1093,7 @@ class ValunNode:
             endpoint_url=advertised_url,
             capabilities=self._capabilities,
             created_at=_now_sec(),
+            pq_hybrid_pubkey=self.pq_hybrid_pubkey_bytes,
         ).sign_with(self._transport_sign)
         self._peer_card = card
         self.keeper.start()
@@ -1012,6 +1141,7 @@ class ValunNode:
         l1_anchor_mode: str | None = None,
         l1_min_confirmations: int | None = None,
         l1_anchor_refresh_sec: float = 600.0,
+        pq_keypair: HybridKeyPair | None = None,
         cold_key_isolated: bool = False,
         auto_start: bool = True,
     ) -> ValunNode:
@@ -1161,8 +1291,9 @@ class ValunNode:
                     INSERT OR REPLACE INTO node_clearing_history (
                         obs_id, issuer_pubkey, asset_id, epoch_height, note_id,
                         face_value, issuer_paid_amount, netting_amount,
-                        reserve_recovered_amount, guarantor_paid_amount, late_paid_amount
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        reserve_recovered_amount, guarantor_paid_amount, late_paid_amount,
+                        counterparty_pubkey
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         obs_id,
@@ -1176,6 +1307,7 @@ class ValunNode:
                         obs.reserve_recovered_amount,
                         obs.guarantor_paid_amount,
                         obs.late_paid_amount,
+                        obs.counterparty_pubkey.hex() if obs.counterparty_pubkey is not None else None,
                     ),
                 )
                 self.ledger._commit()
@@ -1205,6 +1337,9 @@ class ValunNode:
                 reserve_recovered_amount=int(r["reserve_recovered_amount"]),
                 guarantor_paid_amount=int(r["guarantor_paid_amount"]),
                 late_paid_amount=int(r["late_paid_amount"]),
+                counterparty_pubkey=(
+                    bytes.fromhex(r["counterparty_pubkey"]) if r["counterparty_pubkey"] is not None else None
+                ),
             )
             for r in rows
         ]

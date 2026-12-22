@@ -63,6 +63,22 @@ def logical_lines(path):
     require(not pending, f"Unfinished continuation in {path}")
 
 
+def _split_shell_commands(script):
+    """Split a RUN shell string on unquoted ;, &, &&, |, || operators."""
+    lexer = shlex.shlex(script, posix=True, punctuation_chars=";&|")
+    lexer.whitespace_split = True
+    current = []
+    for token in lexer:
+        if set(token) <= set(";&|"):
+            if current:
+                yield current
+                current = []
+        else:
+            current.append(token)
+    if current:
+        yield current
+
+
 def audit_reproducibility_static(repo_root):
     """Check the supported Dockerfile instruction forms and wheel lock offline."""
     root = Path(repo_root)
@@ -99,10 +115,7 @@ def audit_reproducibility_static(repo_root):
         elif instruction == "RUN":
             require(not re.search(r"\b(?:apt-get|apt|apk)\b", line, re.I),
                     "Unpinned system package manager in RUN")
-            for command in re.split(r"[;&|]+", line.split(None, 1)[1]):
-                words = shlex.split(command)
-                if not words:
-                    continue
+            for words in _split_shell_commands(line.split(None, 1)[1]):
                 if words[:2] == ["pip", "install"]:
                     flags = {"--require-hashes", "--only-binary=:all:", "--no-deps",
                              "--no-compile", "--no-cache-dir"}
@@ -110,7 +123,7 @@ def audit_reproducibility_static(repo_root):
                             "Expected hash-locked binary-only pip install")
                     installed = True
                 else:
-                    require(not re.search(r"\bpip[0-9.]*\b.*\binstall\b", command),
+                    require(not re.search(r"\bpip[0-9.]*\b.*\binstall\b", " ".join(words)),
                             "Unsupported pip install command")
 
     require(bases, "Missing FROM")
@@ -127,11 +140,57 @@ def audit_reproducibility_static(repo_root):
     return {"bases": bases, "packages": sorted(pins)}
 
 
-def stage_context(root, stage, allow_stub_core):
+STAGED_IGNORED_PATTERNS = (
+    ".git", ".venv", "__pycache__", "*.py[cod]", ".DS_Store",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".env", ".env.*",
+    "*.key", "*.pem", "*.tar", "*.digest", ".valun-build.*",
+)
+
+
+def list_staged_source_files(root, *, exclude=("enclave/RELEASE_MEASUREMENTS.json",)):
+    """Return sorted POSIX relative paths of every file staged into the enclave OCI context."""
+    root = Path(root).resolve()
+    excluded = set(exclude)
+    collected = []
+
+    def walk(source):
+        require(not source.is_symlink() and not source.is_junction(),
+                f"Linked build input: {source}")
+        if source.is_dir():
+            for child in sorted(source.iterdir()):
+                if not any(fnmatch.fnmatchcase(child.name, pat) for pat in STAGED_IGNORED_PATTERNS):
+                    walk(child)
+        else:
+            require(source.is_file(), f"Missing or invalid build input: {source}")
+            rel = source.relative_to(root).as_posix()
+            if rel not in excluded:
+                collected.append(rel)
+
+    core = root / "valun_core"
+    require(core.is_dir(), "Missing valun_core/. Use a merged valun-core checkout.")
+    walk(core)
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        walk(root / name)
+    enclave_dir = root / "enclave"
+    require(enclave_dir.is_dir(), "Missing enclave/ directory.")
+    walk(enclave_dir)
+    require((root / "enclave/enclave_entrypoint.py").is_file(),
+            "Missing enclave/enclave_entrypoint.py")
+    require((root / "enclave/valun_proof_viewer.html").is_file(),
+            "Missing enclave/valun_proof_viewer.html")
+    require((root / "enclave/valun_owner_cockpit.html").is_file(),
+            "Missing enclave/valun_owner_cockpit.html")
+    caddy = Path("infra/gcp-enclave/Caddyfile")
+    require((root / caddy).resolve().is_relative_to(root), "Caddyfile outside context")
+    walk(root / caddy)
+    return sorted(collected)
+
+
+def stage_context(root, stage, allow_stub_core, *, exclude=("enclave/RELEASE_MEASUREMENTS.json",)):
     """Copy a fixed input set without inheriting checkout metadata."""
-    ignored = (".git", ".venv", "__pycache__", "*.py[cod]", ".DS_Store",
-               ".pytest_cache", ".mypy_cache", ".ruff_cache", ".env", ".env.*",
-               "*.key", "*.pem", "*.tar", "*.digest", ".valun-build.*")
+    root = Path(root).resolve()
+    ignored = STAGED_IGNORED_PATTERNS
+    excluded = set(exclude)
 
     def copy_input(source, destination):
         require(not source.is_symlink() and not source.is_junction(),
@@ -143,7 +202,8 @@ def stage_context(root, stage, allow_stub_core):
                     copy_input(child, destination / child.name)
         else:
             require(source.is_file(), f"Missing or invalid build input: {source}")
-            shutil.copyfile(source, destination)
+            if source.relative_to(root).as_posix() not in excluded:
+                shutil.copyfile(source, destination)
 
     stage.mkdir()
     core = root / "valun_core"
@@ -164,6 +224,10 @@ def stage_context(root, stage, allow_stub_core):
     copy_input(root / "enclave", stage / "enclave")
     require((stage / "enclave/enclave_entrypoint.py").is_file(),
             "Missing enclave/enclave_entrypoint.py")
+    require((stage / "enclave/valun_proof_viewer.html").is_file(),
+            "Missing enclave/valun_proof_viewer.html")
+    require((stage / "enclave/valun_owner_cockpit.html").is_file(),
+            "Missing enclave/valun_owner_cockpit.html")
     caddy = Path("infra/gcp-enclave/Caddyfile")
     require((root / caddy).resolve().is_relative_to(root), "Caddyfile outside context")
     (stage / caddy).parent.mkdir(parents=True)

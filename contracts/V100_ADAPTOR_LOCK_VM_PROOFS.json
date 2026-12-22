@@ -1,0 +1,719 @@
+{
+  "engine": "ergo-6.0.8 offline /script/executeWithContext",
+  "jar_sha256": "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346",
+  "compiled": {
+    "source_sha256": "0224e84fa4d6061e8c45d3bef10344c367b9f54b59f6cbad321d027d3ac8980d",
+    "p2s_address": "6i6n7W5i2rwEoeDEGU6g1hpKh7Tguh8uVFBmjUwTYnZ8gMmqhuskhtLjTj88Mb6zkLFqdPg5M5GCNcnY3P3AgQMqJLn4cfL3qWxqmbek7tVsnSpe52dgCQHqeqp2ScvAcKLMn8kC3ntRQUBN3buziaUTWgLsf2g3h5BwpagXVYKaKQrfKbdSEe9gX8kwaocwD8ZYiUPCwBtkPVqjba4v3Rw4rZG2Bc8faHdFRSPWGrpNguLmiRJpLqbMnZBiXZecxPwNnxQYjiqQ97g94fgAdLCknmyn3KYTaFhsBUsY1fyhWjwFbJBt8qry3eL3FBSKKH3wdmPU61qX9kAeQx2SQsCf2tGH6QZqVRwWguv5tPAzWCUXZzVbPHbh1rGxoxHVitWmAqfXTXzz6zeKtDDNAFt8Lf1ry6F81nLjLZjZwgMWRoVYhbUrjskUk4CYB5cEKuqPP5GgfkH46QP4KDdo9uevEApitbGyZo6mao1htjcr6Ryzyn1E2VnRuMrKcK91zQNXtyY9epRvtK5dJFazWTscF8kk7CvxJ4EU96CdbRRd2kJ8i23RGufBsJ4vFRaFBVN1GhaCgFZn8S89xsJg7fDUp1A6DXQzysBUpEJikzRrcwxTVYd3uCD3Po67GZFkFDZB3uvZw5z23UT",
+    "ergo_tree_hex": "19d8032402ff04040404048401048001040004400440040004020402040004000448040004060e030008cd0580897a0e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375020004000442044204840104000440040002000442020002010400020004400480010100d805d601e4c6a7040ed602e4c6a7070ed603e4c6a70604d604e5e300027300d605e4c6a7050795edededededed93b1a4730193b1a5730293b17201730393b172027304917203730593b1e4c6a7080e730693b1e4c6a7090e7307d805d606b2a5730800d607cbc27206d608b2a4730900d609b2a5730a00d60aedededededededed93c5b2a4730b00c5a7939a9ab1db6501feb1db63087208b1db63087209730c93b1c27208730d93b4c27208730e730f731093c17208731193c17209c1720893cbc27209731293c17206c1a793db63087206db6308a795ed93720473138fa37203d802d60beeb4720173147315d60ceeb4720173167317ea02ea02d1ededededed720a937207b472027318731994720b720c93b3db0702720bdb0702720c720194b27201731a00731b94b27201731c00731dcd720bcd720cea02d1edededed720a937204731e92a3720394b2db07027205731f007320937207b4720273217322cd7205d17323",
+    "ergo_tree_bytes": 475,
+    "ergo_tree_blake2b256": "3dd272d93833a64a8254b930a5650299a9b4161883a5b25bce5ca15ee96250c7"
+  },
+  "stress": [
+    {
+      "tokens": 0,
+      "full_box_bytes": 773,
+      "check_script": "{ sigmaProp(SELF.bytes.size == 773 && SELF.propositionBytes.size == 475) }",
+      "result": {
+        "value": {
+          "op": -45,
+          "condition": true
+        },
+        "cost": 11
+      },
+      "box_id": "01bf352175a8a84e22b23be6291fb919020425b46a9344e8fcf4f44ab4665d20",
+      "within_budget": true
+    },
+    {
+      "tokens": 31,
+      "full_box_bytes": 2044,
+      "check_script": "{ sigmaProp(SELF.bytes.size == 2044 && SELF.propositionBytes.size == 475) }",
+      "result": {
+        "value": {
+          "op": -45,
+          "condition": true
+        },
+        "cost": 11
+      },
+      "box_id": "e125082d21b4eb3f1f856d5c762ed120649a45f81f29cb5e087dcc17fda7dc19",
+      "within_budget": true
+    },
+    {
+      "tokens": 32,
+      "full_box_bytes": 2085,
+      "check_script": "{ sigmaProp(SELF.bytes.size == 2085 && SELF.propositionBytes.size == 475) }",
+      "result": {
+        "value": {
+          "op": -45,
+          "condition": true
+        },
+        "cost": 11
+      },
+      "box_id": "93b83ad823f7029f938b15c88b9682658fd54254ed00150830ea2b1b626553ff",
+      "within_budget": false
+    }
+  ],
+  "cases_total": 40,
+  "cases_passed": 40,
+  "positive_cases": 5,
+  "adversarial_rejections": 35,
+  "cases": [
+    {
+      "name": "claim_before",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "accept",
+      "result": {
+        "op": -106,
+        "args": [
+          {
+            "op": -51,
+            "h": "03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb"
+          },
+          {
+            "op": -51,
+            "h": "03d01115d548e7561b15c38f004d734633687cf4419620095bc5b0f47070afe85a"
+          }
+        ]
+      },
+      "cost": 346,
+      "context_sha256": "46fc108648a3c01b5ced002b91259d29f2da23d00875a8ba4941072816cfa0de",
+      "verification": {
+        "verified_costs": [
+          1143,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          88,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 379,
+        "stateful_cost": 15746,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          1
+        ],
+        "reduction_costs": [
+          346,
+          5
+        ]
+      }
+    },
+    {
+      "name": "refund_at",
+      "height": 1944300,
+      "action": 1,
+      "tokens": 0,
+      "expected": "accept",
+      "result": {
+        "op": -51,
+        "h": "03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8"
+      },
+      "cost": 224,
+      "context_sha256": "b40e525508b85bb41eb2c92bf2b484f413d46852530805dab36a572fe71b5942",
+      "verification": {
+        "verified_costs": [
+          622,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          56,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 347,
+        "stateful_cost": 15225,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          1
+        ],
+        "reduction_costs": [
+          224,
+          5
+        ]
+      }
+    },
+    {
+      "name": "refund_after",
+      "height": 1944301,
+      "action": 1,
+      "tokens": 0,
+      "expected": "accept",
+      "result": {
+        "op": -51,
+        "h": "03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8"
+      },
+      "cost": 224,
+      "context_sha256": "3d23233ca3b1d93129122aebd7ea447576c1696e8306c75d2e040e6918b5a34d",
+      "verification": {
+        "verified_costs": [
+          622,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          56,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 347,
+        "stateful_cost": 15225,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          1
+        ],
+        "reduction_costs": [
+          224,
+          5
+        ]
+      }
+    },
+    {
+      "name": "claim_31",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 31,
+      "expected": "accept",
+      "result": {
+        "op": -106,
+        "args": [
+          {
+            "op": -51,
+            "h": "03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb"
+          },
+          {
+            "op": -51,
+            "h": "03d01115d548e7561b15c38f004d734633687cf4419620095bc5b0f47070afe85a"
+          }
+        ]
+      },
+      "cost": 429,
+      "context_sha256": "243a933c6d506e07ad516e650cd947beba3ee13b38532fd9a4a5dc48872c3dc4",
+      "verification": {
+        "verified_costs": [
+          1226,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          88,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 1433,
+        "stateful_cost": 28229,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          1
+        ],
+        "reduction_costs": [
+          429,
+          5
+        ]
+      }
+    },
+    {
+      "name": "refund_31",
+      "height": 1944300,
+      "action": 1,
+      "tokens": 31,
+      "expected": "accept",
+      "result": {
+        "op": -51,
+        "h": "03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8"
+      },
+      "cost": 307,
+      "context_sha256": "1623dea08cd5fae84a845c685ca3cdaa45320f8c8d70287a34e1bfbd42662079",
+      "verification": {
+        "verified_costs": [
+          705,
+          403
+        ],
+        "max_tx_bytes": 98304,
+        "max_block_cost": 1000000,
+        "proof_bytes": [
+          56,
+          56
+        ],
+        "max_tx_cost": 4900000,
+        "transaction_bytes": 1401,
+        "stateful_cost": 27708,
+        "max_block_bytes": 524288,
+        "extension_bytes": [
+          4,
+          1
+        ],
+        "reduction_costs": [
+          307,
+          5
+        ]
+      }
+    },
+    {
+      "name": "claim_at",
+      "height": 1944300,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 190,
+      "context_sha256": "20e81a8c0a9e232bbb366caa2e57d9f4f19b31a68371ef8c296fc20463bf655d"
+    },
+    {
+      "name": "claim_after",
+      "height": 1944301,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 190,
+      "context_sha256": "9c7a4326d243cfcc69234c36779d880d9bda14f72c918c5b8711da270d04eeff"
+    },
+    {
+      "name": "refund_before",
+      "height": 1944299,
+      "action": 1,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 190,
+      "context_sha256": "0c7b3d2bbfea5169dea965795c95c62bebb6945a6b3646cd9692d8c22064f197"
+    },
+    {
+      "name": "wrong_claim_destination",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 263,
+      "context_sha256": "3e83e600a0b0b6955b210e080693734114bd700b63336b318dd62f76b144556e"
+    },
+    {
+      "name": "wrong_refund_destination",
+      "height": 1944300,
+      "action": 1,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 224,
+      "context_sha256": "d64aaeb6162d509c9c960f13d4253eba705544abcb6f04273026d6054abd5055"
+    },
+    {
+      "name": "equal_keys",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 281,
+      "context_sha256": "f714814f3965dce6f8d9492e53b4c1c273d10597f6b6e6c9096fbc0552948941"
+    },
+    {
+      "name": "zero_first",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 342,
+      "context_sha256": "1e3f9a599d70003b17ef51503596f337d25edcea806284cc350a84a11603ed61"
+    },
+    {
+      "name": "zero_second",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 346,
+      "context_sha256": "6c4e6f994bc56d9a10c9ea899b313684282ca08fbc795ef78621b5e37188a43d"
+    },
+    {
+      "name": "identity_refund",
+      "height": 1944300,
+      "action": 1,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 219,
+      "context_sha256": "8fae8193b566a330aaa34d77a619b292063e11099f02dc4c8d90c33127d3c4c9"
+    },
+    {
+      "name": "noncanonical_point",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 338,
+      "context_sha256": "7311b633def0f69c3d8f3a0730f763590cabd84d433fbeb8817d813dadd6e1a6"
+    },
+    {
+      "name": "short_keys",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 58,
+      "context_sha256": "18902a2efb8acc26be9c657cc0d7662a7de6b777eed4dd0c58256c3deb8b3fb6"
+    },
+    {
+      "name": "bad_targets",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 60,
+      "context_sha256": "524145852e22dffd0416bc1344428eddf112114c71a8af34bb4bf9d39a9914f4"
+    },
+    {
+      "name": "zero_deadline",
+      "height": 1944300,
+      "action": 1,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 63,
+      "context_sha256": "47d4f290ad0825656c44a267a6e44f5bdcfdebed3a166ba041a836f8feed5e97"
+    },
+    {
+      "name": "R8_31",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 72,
+      "context_sha256": "5d942caa555b7c41bf23e1e135958cca9793c721e63e39621cdf7f15a57a3fcc"
+    },
+    {
+      "name": "R8_33",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 72,
+      "context_sha256": "3455909fac8a53cd07453c456d0fa5bfc9fa6bc247ff736eb79d103f7e9073e1"
+    },
+    {
+      "name": "R9_31",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 81,
+      "context_sha256": "0637e763c34ac97ffa240c849784faf8936188c3eaa94ed207c3404f9af45d27"
+    },
+    {
+      "name": "R9_33",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 81,
+      "context_sha256": "333b9ce184c84debd23f6a5bbc2be5c9dd07d5785c9f4c36644c269d3bda386e"
+    },
+    {
+      "name": "drop_token",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 31,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 258,
+      "context_sha256": "1c03a731cca5f08e7a82078ef96f432035fe6e2eae57b2365f73554ee1c4118e"
+    },
+    {
+      "name": "skim_token",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 31,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 262,
+      "context_sha256": "da56d40fd841c3fe844746ac7e90d2a1e0619c789235d055070fbafca3de8bda"
+    },
+    {
+      "name": "reorder_tokens",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 31,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 261,
+      "context_sha256": "2af7cae2e28a998e8719edfab44267efb4997f617b8fd78a6dd9dad9944d59a2"
+    },
+    {
+      "name": "refund_token_theft",
+      "height": 1944300,
+      "action": 1,
+      "tokens": 31,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 183,
+      "context_sha256": "e6ed983af2048118535535229026a38ab40fe6bc6fa1dbd01c913716e7df7f2e"
+    },
+    {
+      "name": "skim_value",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 253,
+      "context_sha256": "db3bf32fe764813208b14d6ac4e408e4cc311cf5eed4b8a5b2ba8522c586e735"
+    },
+    {
+      "name": "refund_skim",
+      "height": 1944300,
+      "action": 1,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 178,
+      "context_sha256": "3811d6e1ac4933d2f6406105c30a7f922e2376a3c254644aa37a7edce65791d8"
+    },
+    {
+      "name": "wrong_fee_tree",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 249,
+      "context_sha256": "ed45df611ca339266d841c9e3c2f1a82cee710ea499ba8b56897f0a3c875279c"
+    },
+    {
+      "name": "wrong_fee_amount",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 243,
+      "context_sha256": "fadb02093ade6ffea8d90ee6117a6159c2cc3b42977a38348dd63ffc0c297ed3"
+    },
+    {
+      "name": "wrong_funding",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 240,
+      "context_sha256": "01a90cb0522de218e388cceca45e13bdb4270ff624f153452fb2c6cea70fafd1"
+    },
+    {
+      "name": "token_fee",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 230,
+      "context_sha256": "8e1a071a03f40f897d32809e62dfce57a80c540ae35fd8202df2bc6b6272d1ed"
+    },
+    {
+      "name": "token_sponsor",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 230,
+      "context_sha256": "99e10ea00ab6557af74043cc84131a577bd4b47232ee5dbd644d5d2502c42f94"
+    },
+    {
+      "name": "wrong_sponsor",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 234,
+      "context_sha256": "a154662bce369056115deb5e52ab7834a4f436a1aeb9dcab49215a952395a941"
+    },
+    {
+      "name": "wrong_input_slot",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 216,
+      "context_sha256": "0c47c16e9543f41f34824f5e2824ebc6c7a8bda0db924880b0ce2c56edc926ab"
+    },
+    {
+      "name": "extra_input",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 53,
+      "context_sha256": "53d4e9571802b05432ca6a3829c7a88e4835fae5ad6978fb92899836c8459dd8"
+    },
+    {
+      "name": "extra_output",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 56,
+      "context_sha256": "f417ef2d000a96b32b5992b7aaa583b8aa1093ee023e99b2370e0786249430b9"
+    },
+    {
+      "name": "data_input",
+      "height": 1944299,
+      "action": 0,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 230,
+      "context_sha256": "589ed2c71f0d7dc27173438abfb9311ba25c9e850ef8d8c275177e5ebf3274c9"
+    },
+    {
+      "name": "missing_action",
+      "height": 1944299,
+      "action": null,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 185,
+      "context_sha256": "e96eeaf0c8df9680b380864be9961897684eb2a858467d60e2f584a958790187"
+    },
+    {
+      "name": "unknown_action",
+      "height": 1944300,
+      "action": 2,
+      "tokens": 0,
+      "expected": "reject",
+      "result": {
+        "op": -46,
+        "condition": false
+      },
+      "cost": 185,
+      "context_sha256": "b28e73724176b97e00602bc29b8cdcba7a10dce3542ef57ca0bfbabcadfffaeb"
+    }
+  ]
+}

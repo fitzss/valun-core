@@ -26,6 +26,15 @@ EPHEMERAL_BINDING_FORMULA = (
     'sha256(b"valun-tee-bind/2:" + caller_nonce_bytes + peer_pubkey_compressed_bytes '
     '+ sha256(ephemeral_pubkey_compressed_bytes).digest()).hexdigest()'
 )
+PQ_HYBRID_PUBKEY_BYTES = 1216
+PQ_HYBRID_KEY_ALG = "X25519+ML-KEM-768"
+PQ_BINDING_DOMAIN_PREFIX = b"valun-tee-bind/3:"
+PQ_BINDING_FORMULA = (
+    'sha256(b"valun-tee-bind/3:" + caller_nonce_bytes + peer_pubkey_compressed_bytes '
+    '+ sha256(ephemeral_pubkey_compressed_bytes).digest() '
+    '+ sha256(pq_hybrid_pubkey_bytes).digest()).hexdigest()'
+)
+_MLKEM768_Q = 3329
 STATE_RECEIPT_SCHEMA = "valun-tee-state-receipt/1"
 STATE_RECEIPT_DOMAIN_PREFIX = b"valun-tee-state-receipt/1:"
 STATE_RECEIPT_SCHEMA_V2 = "valun-tee-state-receipt/2"
@@ -115,6 +124,59 @@ def compute_ephemeral_binding_hash(
     """Bind caller nonce, persistent bank key, and TDX-RAM-only ephemeral key fingerprint (v2)."""
     return hashlib.sha256(
         compute_bound_nonce_preimage(caller_nonce, peer_pubkey_compressed, ephemeral_pubkey_compressed)
+    ).hexdigest()
+
+
+def _pq_hybrid_pubkey_bytes(value: bytes | str) -> bytes:
+    """Validate canonical 1,216-byte (`2,432`-hex) composite `X25519 || ML-KEM-768` public key with FIPS 203 §7.2 check."""
+    if isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{2432}", value):
+        raw = bytes.fromhex(value)
+    elif isinstance(value, (bytes, bytearray)) and len(value) == PQ_HYBRID_PUBKEY_BYTES:
+        raw = bytes(value)
+    else:
+        raise ValueError(
+            f"pq_hybrid_pubkey must be {PQ_HYBRID_PUBKEY_BYTES} bytes ({PQ_HYBRID_PUBKEY_BYTES * 2} hex chars)"
+        )
+    ek_poly = raw[32 : 32 + 1152]
+    acc = int.from_bytes(ek_poly, "little")
+    for idx in range(768):
+        if ((acc >> (12 * idx)) & 0xFFF) >= _MLKEM768_Q:
+            raise ValueError("FIPS 203 modulus check failed: non-canonical ML-KEM-768 coefficient >= 3329")
+    return raw
+
+
+def compute_pq_hybrid_pubkey_hash(pq_hybrid_pubkey: bytes | str) -> bytes:
+    """Return the 32-byte SHA-256 fingerprint of the 1,216-byte composite `X25519 + ML-KEM-768` public key."""
+    return hashlib.sha256(_pq_hybrid_pubkey_bytes(pq_hybrid_pubkey)).digest()
+
+
+def compute_pq_bound_nonce_preimage(
+    caller_nonce: bytes | str,
+    peer_pubkey_compressed: bytes | str,
+    ephemeral_pubkey_compressed: bytes | str,
+    pq_hybrid_pubkey: bytes | str,
+) -> bytes:
+    """Build exact v3 bound-nonce preimage combining challenge, bank key, ephemeral key hash, and PQ hybrid pubkey hash."""
+    return (
+        PQ_BINDING_DOMAIN_PREFIX
+        + _nonce_bytes(caller_nonce)
+        + _peer_bytes(peer_pubkey_compressed)
+        + compute_ephemeral_pubkey_hash(ephemeral_pubkey_compressed)
+        + compute_pq_hybrid_pubkey_hash(pq_hybrid_pubkey)
+    )
+
+
+def compute_pq_binding_hash(
+    caller_nonce: bytes | str,
+    peer_pubkey_compressed: bytes | str,
+    ephemeral_pubkey_compressed: bytes | str,
+    pq_hybrid_pubkey: bytes | str,
+) -> str:
+    """Bind caller nonce, persistent bank key, ephemeral key fingerprint, and SHA-256(pq_hybrid_pubkey) (v3)."""
+    return hashlib.sha256(
+        compute_pq_bound_nonce_preimage(
+            caller_nonce, peer_pubkey_compressed, ephemeral_pubkey_compressed, pq_hybrid_pubkey
+        )
     ).hexdigest()
 
 
@@ -300,6 +362,7 @@ def build_attestation_payload(
     ephemeral_sign_fn: Callable[[bytes], bytes] | None = None,
     state_root_hex: str | None = None,
     l1_boot_anchor: dict[str, Any] | None = None,
+    pq_hybrid_pubkey: bytes | str | None = None,
     token_type: str = "OIDC",
     include_pki: bool = False,
 ) -> tuple[int, dict[str, Any]]:
@@ -311,14 +374,41 @@ def build_attestation_payload(
     if mode not in ("OIDC", "PKI", "BOTH"):
         return 400, {"ok": False, "error": "E_INVALID_TOKEN_TYPE", "message": "token_type must be OIDC, PKI, or BOTH"}
     key = _peer_bytes(peer_pubkey)
+    if pq_hybrid_pubkey is not None and ephemeral_pubkey is None:
+        raise ValueError("pq_hybrid_pubkey binding (valun-tee-bind/3) requires ephemeral_pubkey")
     aud = audience or os.environ.get("VALUN_ATTESTATION_AUDIENCE") or DEFAULT_ATTESTATION_AUDIENCE
     available = is_confidential_space_socket_available(socket_path)
 
     if ephemeral_pubkey is not None:
         eph_key = _peer_bytes(ephemeral_pubkey)
         eph_fp = compute_ephemeral_pubkey_hash(eph_key)
-        preimage = compute_bound_nonce_preimage(nonce, key, eph_key)
-        binding = hashlib.sha256(preimage).hexdigest()
+        pq_key: bytes | None = None
+        pq_fp: bytes | None = None
+        if pq_hybrid_pubkey is not None:
+            pq_key = _pq_hybrid_pubkey_bytes(pq_hybrid_pubkey)
+            pq_fp = hashlib.sha256(pq_key).digest()
+            preimage = compute_pq_bound_nonce_preimage(nonce, key, eph_key, pq_key)
+            binding = hashlib.sha256(preimage).hexdigest()
+            binding_formula = PQ_BINDING_FORMULA
+            schema_name = "valun-tee-attestation/3"
+            preimage_meta: dict[str, Any] = {
+                "domain": PQ_BINDING_DOMAIN_PREFIX.decode("ascii"),
+                "caller_nonce_hex": nonce.hex(),
+                "peer_pubkey_hex": key.hex(),
+                "ephemeral_pubkey_sha256": eph_fp.hex(),
+                "pq_hybrid_pubkey_sha256": pq_fp.hex(),
+            }
+        else:
+            preimage = compute_bound_nonce_preimage(nonce, key, eph_key)
+            binding = hashlib.sha256(preimage).hexdigest()
+            binding_formula = EPHEMERAL_BINDING_FORMULA
+            schema_name = "valun-tee-attestation/2"
+            preimage_meta = {
+                "domain": EPHEMERAL_BINDING_DOMAIN_PREFIX.decode("ascii"),
+                "caller_nonce_hex": nonce.hex(),
+                "peer_pubkey_hex": key.hex(),
+                "ephemeral_pubkey_sha256": eph_fp.hex(),
+            }
         state_receipt = None
         if ephemeral_sign_fn is not None and state_root_hex is not None:
             norm_root = _state_root_hex(state_root_hex)
@@ -383,7 +473,7 @@ def build_attestation_payload(
                 }
         payload: dict[str, Any] = {
             "ok": True,
-            "schema": "valun-tee-attestation/2",
+            "schema": schema_name,
             "hwmodel_expected": EXPECTED_HWMODEL,
             "enclave_mode": available,
             "attestation_available": available,
@@ -393,14 +483,9 @@ def build_attestation_payload(
             "ephemeral_key_alg": EPHEMERAL_KEY_ALG,
             "caller_nonce_hex": nonce.hex(),
             "binding_hash": binding,
-            "binding_formula": EPHEMERAL_BINDING_FORMULA,
+            "binding_formula": binding_formula,
             "bound_nonce_preimage_hex": preimage.hex(),
-            "bound_nonce_preimage": {
-                "domain": EPHEMERAL_BINDING_DOMAIN_PREFIX.decode("ascii"),
-                "caller_nonce_hex": nonce.hex(),
-                "peer_pubkey_hex": key.hex(),
-                "ephemeral_pubkey_sha256": eph_fp.hex(),
-            },
+            "bound_nonce_preimage": preimage_meta,
             "state_receipt": state_receipt,
             "l1_boot_anchor": dict(l1_boot_anchor) if l1_boot_anchor is not None else None,
             "audience": aud,
@@ -411,6 +496,10 @@ def build_attestation_payload(
             "pki_claims": None,
             "pki_available": False,
         }
+        if pq_key is not None and pq_fp is not None:
+            payload["pq_hybrid_pubkey_hex"] = pq_key.hex()
+            payload["pq_hybrid_pubkey_sha256"] = pq_fp.hex()
+            payload["pq_hybrid_key_alg"] = PQ_HYBRID_KEY_ALG
     else:
         binding = compute_binding_hash(nonce, key)
         payload = {
@@ -470,6 +559,7 @@ def handle_bank_attestation_query(
     ephemeral_sign_fn: Callable[[bytes], bytes] | None = None,
     state_root_hex: str | None = None,
     l1_boot_anchor: dict[str, Any] | None = None,
+    pq_hybrid_pubkey: bytes | str | None = None,
     default_include_pki: bool | None = None,
 ) -> tuple[int, dict[str, Any]]:
     qs = parse_qs(query_string.lstrip("?"), keep_blank_values=True)
@@ -492,6 +582,7 @@ def handle_bank_attestation_query(
         ephemeral_sign_fn=ephemeral_sign_fn,
         state_root_hex=state_root_hex,
         l1_boot_anchor=l1_boot_anchor,
+        pq_hybrid_pubkey=pq_hybrid_pubkey,
         token_type=token_type,
         include_pki=include_pki,
     )
@@ -504,6 +595,7 @@ def create_fastapi_attestation_router(
     ephemeral_sign_fn: Callable[[bytes], bytes] | None = None,
     get_state_root_hex: Callable[[], str] | None = None,
     get_l1_boot_anchor: Callable[[], dict[str, Any] | None] | None = None,
+    get_pq_hybrid_pubkey: Callable[[], bytes | str | None] | None = None,
 ):
     """Optional adapter. Importing the module itself needs only the standard library."""
     from fastapi import APIRouter, Request
@@ -518,6 +610,7 @@ def create_fastapi_attestation_router(
         eph_pub = get_ephemeral_pubkey() if get_ephemeral_pubkey is not None else None
         root_hex = get_state_root_hex() if get_state_root_hex is not None else None
         l1_anchor = get_l1_boot_anchor() if get_l1_boot_anchor is not None else None
+        pq_pub = get_pq_hybrid_pubkey() if get_pq_hybrid_pubkey is not None else None
         mode = token_type.strip().upper() if token_type else ("BOTH" if eph_pub is not None else "OIDC")
         status, payload = build_attestation_payload(
             nonce,
@@ -528,6 +621,7 @@ def create_fastapi_attestation_router(
             ephemeral_sign_fn=ephemeral_sign_fn,
             state_root_hex=root_hex,
             l1_boot_anchor=l1_anchor,
+            pq_hybrid_pubkey=pq_pub,
             token_type=mode,
             include_pki=mode in ("PKI", "BOTH"),
         )

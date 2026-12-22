@@ -10,6 +10,7 @@ import threading
 
 sys.path.insert(0, "/app")
 from enclave import kms_seal as seal  # noqa: E402
+from valun_core.pq_hybrid_envelope import derive_hybrid_keypair_from_seed  # noqa: E402
 
 
 def ram_directory(production):
@@ -37,7 +38,7 @@ class State:
         self.audience = audience
         self.bucket = os.environ["VALUN_SEALED_STATE_GCS_BUCKET"]
         self.name = os.getenv("VALUN_SEALED_STATE_OBJECT", "valun.db.enc")
-        if not self.name or self.name == seal.SEED_OBJECT or not self.bucket:
+        if not self.name or self.name == seal.SEED_OBJECT or self.name.startswith("origin/") or not self.bucket:
             raise ValueError("Invalid state location")
         self.aad = ("valun-enclave-sqlite/1:" + url).encode()
         token = seal.access_token(audience)
@@ -45,19 +46,58 @@ class State:
         self.seed = seal.unseal_or_initialize_master_seed(
             token, key, url, bucket=self.bucket, allow_create=blob is None)
         self.dek = seal.derive_state_dek(self.seed)
-        # Check the dependency before accepting traffic, including on first boot.
+        self.pq_keypair = derive_hybrid_keypair_from_seed(self.seed)
+        # Check dependencies before accepting traffic, including on first boot.
+        seal.seal_bytes_pq(b"", self.dek, self.pq_keypair, aad=self.aad)
         seal.seal_bytes_aesgcm(b"", self.dek, aad=self.aad)
         if blob is not None:
-            seal.restore_sqlite_snapshot(blob, db, self.dek, self.aad)
+            allow_legacy = os.getenv("VALUN_ALLOW_LEGACY_VALUNENC1", "").strip().lower() in ("1", "true", "yes")
+            seal.restore_sqlite_snapshot(
+                blob,
+                db,
+                self.dek,
+                self.aad,
+                pq_keypair=self.pq_keypair,
+                require_pq=not allow_legacy,
+                allow_legacy_valunenc1=allow_legacy,
+            )
 
     def checkpoint(self):
         if self.db.is_file():
-            blob = seal.sqlite_snapshot(self.db, self.dek, self.aad)
+            blob = seal.sqlite_snapshot(
+                self.db,
+                self.dek,
+                self.aad,
+                pq_public_key=self.pq_keypair,
+            )
             self.generation = seal.gcs_write(
                 seal.access_token(self.audience), self.bucket, self.name, blob, self.generation)
 
 
+def prepare_origin(state, ram, env):
+    """Retrieve the separate origin envelope only in the approved workload."""
+    if state is None:
+        raise RuntimeError("Origin TLS requires sealed storage")
+    token = seal.access_token(state.audience)
+    aad = b"valun-origin/1:" + env["VALUN_TLS_DOMAIN"].encode("ascii")
+
+    def read(name):
+        blob, _ = seal.gcs_read(token, state.bucket, "origin/" + name)
+        if not blob:
+            raise RuntimeError("Missing origin material")
+        return blob
+
+    dek = seal.kms_decrypt_seed(token, env["VALUN_KMS_KEY_RESOURCE"], read("dek.kms"), aad)
+    for name, field in (("cert", "VALUN_ORIGIN_CERT"), ("key", "VALUN_ORIGIN_KEY")):
+        data = seal.unseal_bytes_aesgcm(read(name + ".enc"), dek, aad=aad + b"/" + name.encode())
+        path = ram / ("origin." + name)
+        seal._write_private(path, data)
+        env[field] = str(path)
+
+
 def supervise(state, command, ram, tls_mode):
+    if state is not None and tls_mode != "origin":
+        raise RuntimeError("Origin TLS is required")
     stop = threading.Event()
     failed = threading.Event()
     children = []
@@ -86,6 +126,7 @@ def supervise(state, command, ram, tls_mode):
                 raise ValueError("Invalid TLS hostname")
             caddy_env = dict(child_env, XDG_DATA_HOME=str(ram / "data"),
                              XDG_CONFIG_HOME=str(ram / "config"), HOME=str(ram))
+            prepare_origin(state, ram, caddy_env)
             children.append(subprocess.Popen(
                 ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"],
                 env=caddy_env))
@@ -148,7 +189,9 @@ def main():
                "--port", "8080", "--public-url", url, "--acceptance-house", "--db", str(db)]
     if owner_cold_pk:
         command.extend(["--owner-pubkey", owner_cold_pk])
-    return supervise(state, command, ram, os.getenv("VALUN_TLS_MODE", "acme"))
+    default_tls_mode = "origin" if production else "off"
+    tls_mode = os.getenv("VALUN_TLS_MODE") or default_tls_mode
+    return supervise(state, command, ram, tls_mode)
 
 
 if __name__ == "__main__":

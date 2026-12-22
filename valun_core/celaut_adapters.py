@@ -23,7 +23,10 @@ with monotonic cumulative MU, cumulative charge, and session epoch enforcement.
 
 from __future__ import annotations
 
+import sqlite3
+import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from .cbor import RefKind, TypedRef33, check_atomic_u64, domain_hash_cbor
@@ -438,6 +441,7 @@ class ErgoPrepaidChannelAdapter:
         expiry_height: int,
         schedule: MuMeterSchedule,
         session_epoch: int = 0,
+        state_db: Path | str | None = None,
     ) -> None:
         if not network_id:
             raise CelautAdapterError("network_id must be non-empty")
@@ -476,6 +480,111 @@ class ErgoPrepaidChannelAdapter:
         self.close_mode: str | None = None  # "PAYEE_REDEEMED" | "PAYER_REFUNDED"
         self.settled_payee_amount: int = 0
         self.refunded_payer_amount: int = 0
+        self._lock = threading.RLock()
+        self._state_db_path = str(state_db) if state_db is not None else None
+        self._db: sqlite3.Connection | None = None
+        if self._state_db_path is not None:
+            self._open_wal_store()
+            self._load_persisted_counters()
+
+    def close(self) -> None:
+        with self._lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+
+    def _channel_key(self) -> str:
+        return self.channel_ref.to_bytes().hex()
+
+    def _open_wal_store(self) -> None:
+        assert self._state_db_path is not None
+        if self._state_db_path != ":memory:":
+            Path(self._state_db_path).parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(
+            self._state_db_path,
+            isolation_level=None,
+            check_same_thread=False,
+            timeout=30.0,
+        )
+        mode = db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+        if str(mode).lower() != "wal" and self._state_db_path != ":memory:":
+            db.close()
+            raise CelautAdapterError(f"SQLite WAL mode unavailable (got {mode!r})")
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute("PRAGMA busy_timeout=30000")
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS prepaid_channel_hwm (
+                channel_ref TEXT PRIMARY KEY,
+                session_epoch INTEGER NOT NULL,
+                cumulative_mu INTEGER NOT NULL,
+                cumulative_amount INTEGER NOT NULL,
+                closed INTEGER NOT NULL,
+                close_mode TEXT,
+                settled_payee_amount INTEGER NOT NULL,
+                refunded_payer_amount INTEGER NOT NULL
+            )
+            """
+        )
+        self._db = db
+
+    def _load_persisted_counters(self) -> None:
+        if self._db is None:
+            return
+        row = self._db.execute(
+            """
+            SELECT session_epoch, cumulative_mu, cumulative_amount, closed, close_mode,
+                   settled_payee_amount, refunded_payer_amount
+            FROM prepaid_channel_hwm WHERE channel_ref = ?
+            """,
+            (self._channel_key(),),
+        ).fetchone()
+        if row is None:
+            return
+        self.session_epoch = int(row[0])
+        self.cumulative_mu = int(row[1])
+        self.cumulative_amount = int(row[2])
+        self.closed = bool(row[3])
+        self.close_mode = row[4]
+        self.settled_payee_amount = int(row[5])
+        self.refunded_payer_amount = int(row[6])
+
+    def _persist_counters_locked(self) -> None:
+        if self._db is None:
+            return
+        db = self._db
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            db.execute(
+                """
+                INSERT INTO prepaid_channel_hwm (
+                    channel_ref, session_epoch, cumulative_mu, cumulative_amount,
+                    closed, close_mode, settled_payee_amount, refunded_payer_amount
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(channel_ref) DO UPDATE SET
+                    session_epoch = excluded.session_epoch,
+                    cumulative_mu = excluded.cumulative_mu,
+                    cumulative_amount = excluded.cumulative_amount,
+                    closed = excluded.closed,
+                    close_mode = excluded.close_mode,
+                    settled_payee_amount = excluded.settled_payee_amount,
+                    refunded_payer_amount = excluded.refunded_payer_amount
+                """,
+                (
+                    self._channel_key(),
+                    int(self.session_epoch),
+                    int(self.cumulative_mu),
+                    int(self.cumulative_amount),
+                    1 if self.closed else 0,
+                    self.close_mode,
+                    int(self.settled_payee_amount),
+                    int(self.refunded_payer_amount),
+                ),
+            )
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
 
     def create_signed_voucher(
         self,
@@ -487,31 +596,32 @@ class ErgoPrepaidChannelAdapter:
         """Create and sign a cumulative `PrepaidChannelVoucher` matching rational MU metering."""
         if payer_keypair.pubkey != self.payer_pubkey:
             raise CelautAdapterError("payer_keypair pubkey mismatch")
-        epoch = self.session_epoch if session_epoch is None else session_epoch
-        amount = self.schedule.charge(cumulative_mu)
-        unsigned = PrepaidChannelVoucher(
-            network_id=self.network_id,
-            channel_ref=self.channel_ref,
-            payer_pubkey=self.payer_pubkey,
-            payee_pubkey=self.payee_pubkey,
-            asset_id=self.asset_id,
-            session_epoch=epoch,
-            cumulative_mu=cumulative_mu,
-            cumulative_amount=amount,
-            expiry_height=self.expiry_height,
-        )
-        return PrepaidChannelVoucher(
-            network_id=unsigned.network_id,
-            channel_ref=unsigned.channel_ref,
-            payer_pubkey=unsigned.payer_pubkey,
-            payee_pubkey=unsigned.payee_pubkey,
-            asset_id=unsigned.asset_id,
-            session_epoch=unsigned.session_epoch,
-            cumulative_mu=unsigned.cumulative_mu,
-            cumulative_amount=unsigned.cumulative_amount,
-            expiry_height=unsigned.expiry_height,
-            payer_signature=payer_keypair.sign(unsigned.signing_digest()),
-        )
+        with self._lock:
+            epoch = self.session_epoch if session_epoch is None else session_epoch
+            amount = self.schedule.charge(cumulative_mu)
+            unsigned = PrepaidChannelVoucher(
+                network_id=self.network_id,
+                channel_ref=self.channel_ref,
+                payer_pubkey=self.payer_pubkey,
+                payee_pubkey=self.payee_pubkey,
+                asset_id=self.asset_id,
+                session_epoch=epoch,
+                cumulative_mu=cumulative_mu,
+                cumulative_amount=amount,
+                expiry_height=self.expiry_height,
+            )
+            return PrepaidChannelVoucher(
+                network_id=unsigned.network_id,
+                channel_ref=unsigned.channel_ref,
+                payer_pubkey=unsigned.payer_pubkey,
+                payee_pubkey=unsigned.payee_pubkey,
+                asset_id=unsigned.asset_id,
+                session_epoch=unsigned.session_epoch,
+                cumulative_mu=unsigned.cumulative_mu,
+                cumulative_amount=unsigned.cumulative_amount,
+                expiry_height=unsigned.expiry_height,
+                payer_signature=payer_keypair.sign(unsigned.signing_digest()),
+            )
 
     def create_redemption_claim(
         self,
@@ -532,6 +642,10 @@ class ErgoPrepaidChannelAdapter:
 
     def verify_instrument(self, instrument: Any, *, current_height: int) -> int:
         """Validate a `PrepaidChannelVoucher`, strictly rejecting Basis credit notes & boundary breaches."""
+        with self._lock:
+            return self._verify_instrument_locked(instrument, current_height=current_height)
+
+    def _verify_instrument_locked(self, instrument: Any, *, current_height: int) -> int:
         if self.closed:
             raise CelautAdapterError("prepaid channel is already terminally closed")
         if not isinstance(instrument, PrepaidChannelVoucher):
@@ -584,62 +698,100 @@ class ErgoPrepaidChannelAdapter:
 
     def accept_instrument(self, instrument: Any, *, current_height: int) -> int:
         """Accept cumulative prepaid channel voucher and return incremental amount (>= 0)."""
-        delta = self.verify_instrument(instrument, current_height=current_height)
-        assert isinstance(instrument, PrepaidChannelVoucher)
-        self.session_epoch = instrument.session_epoch
-        self.cumulative_mu = instrument.cumulative_mu
-        self.cumulative_amount = instrument.cumulative_amount
-        self.highest_voucher = instrument
-        return delta
+        with self._lock:
+            delta = self._verify_instrument_locked(instrument, current_height=current_height)
+            assert isinstance(instrument, PrepaidChannelVoucher)
+            prev = (
+                self.session_epoch,
+                self.cumulative_mu,
+                self.cumulative_amount,
+                self.highest_voucher,
+            )
+            self.session_epoch = instrument.session_epoch
+            self.cumulative_mu = instrument.cumulative_mu
+            self.cumulative_amount = instrument.cumulative_amount
+            self.highest_voucher = instrument
+            try:
+                self._persist_counters_locked()
+            except BaseException:
+                (
+                    self.session_epoch,
+                    self.cumulative_mu,
+                    self.cumulative_amount,
+                    self.highest_voucher,
+                ) = prev
+                raise
+            return delta
+
+    def increment_cumulative_mu(
+        self,
+        payer_keypair: KeyPair,
+        *,
+        delta_mu: int = 1,
+        current_height: int,
+    ) -> PrepaidChannelVoucher:
+        """Atomically advance the cumulative MU counter and accept the signed voucher."""
+        if delta_mu <= 0:
+            raise CelautAdapterError("delta_mu must be positive")
+        with self._lock:
+            voucher = self.create_signed_voucher(
+                payer_keypair, cumulative_mu=self.cumulative_mu + int(delta_mu)
+            )
+            self.accept_instrument(voucher, current_height=current_height)
+            return voucher
 
     def redeem_channel(self, claim: Any, *, current_height: int) -> tuple[int, int]:
         """Execute terminal single-spend channel redemption requiring valid `payee_signature` (V03C).
 
         Stops third-party / payer stale-voucher griefing: returns `(payee_payout, payer_change)`.
         """
-        if self.closed:
-            raise CelautAdapterError("channel already closed (single-spend invariant)")
-        if not isinstance(claim, ChannelRedemptionClaim):
-            raise CelautAdapterError("redeem_channel requires signed ChannelRedemptionClaim (payee sig mandatory)")
-        if claim.claim_height != current_height:
-            raise CelautAdapterError("claim_height mismatch with current_height")
-        if current_height >= self.expiry_height:
-            raise CelautAdapterError(
-                f"voucher redemption forbidden at/after expiry_height ({current_height} >= {self.expiry_height})"
-            )
-        # Validate voucher against channel bounds, monotonicity, and payer signature
-        self.verify_instrument(claim.voucher, current_height=current_height)
-        # Mandatory payee signature (`proveDlog(payee)`) blocks third-party stale-voucher griefing!
-        if not claim.payee_signature or not claim.verify_payee_signature():
-            raise CelautAdapterError(
-                "missing or invalid payee signature (V03C blocks third-party stale-voucher griefing)"
-            )
+        with self._lock:
+            if self.closed:
+                raise CelautAdapterError("channel already closed (single-spend invariant)")
+            if not isinstance(claim, ChannelRedemptionClaim):
+                raise CelautAdapterError("redeem_channel requires signed ChannelRedemptionClaim (payee sig mandatory)")
+            if claim.claim_height != current_height:
+                raise CelautAdapterError("claim_height mismatch with current_height")
+            if current_height >= self.expiry_height:
+                raise CelautAdapterError(
+                    f"voucher redemption forbidden at/after expiry_height ({current_height} >= {self.expiry_height})"
+                )
+            # Validate voucher against channel bounds, monotonicity, and payer signature
+            self._verify_instrument_locked(claim.voucher, current_height=current_height)
+            # Mandatory payee signature (`proveDlog(payee)`) blocks third-party stale-voucher griefing!
+            if not claim.payee_signature or not claim.verify_payee_signature():
+                raise CelautAdapterError(
+                    "missing or invalid payee signature (V03C blocks third-party stale-voucher griefing)"
+                )
 
-        payout = claim.voucher.cumulative_amount
-        change = self.capacity - payout
-        assert payout + change == self.capacity
-        self.closed = True
-        self.close_mode = "PAYEE_REDEEMED"
-        self.settled_payee_amount = payout
-        self.refunded_payer_amount = change
-        return payout, change
+            payout = claim.voucher.cumulative_amount
+            change = self.capacity - payout
+            assert payout + change == self.capacity
+            self.closed = True
+            self.close_mode = "PAYEE_REDEEMED"
+            self.settled_payee_amount = payout
+            self.refunded_payer_amount = change
+            self._persist_counters_locked()
+            return payout, change
 
     def refund_expired_channel(self, *, current_height: int, payer_refund_signature: bytes) -> int:
         """Execute post-expiry payer collateral recovery (`current_height >= expiry_height`)."""
-        if self.closed:
-            raise CelautAdapterError("channel already closed")
-        if current_height < self.expiry_height:
-            raise CelautAdapterError(
-                f"payer refund forbidden before expiry_height ({current_height} < {self.expiry_height})"
+        with self._lock:
+            if self.closed:
+                raise CelautAdapterError("channel already closed")
+            if current_height < self.expiry_height:
+                raise CelautAdapterError(
+                    f"payer refund forbidden before expiry_height ({current_height} < {self.expiry_height})"
+                )
+            digest = domain_hash_cbor(
+                "valun/celaut/ergo-prepaid-refund/v1",
+                [self.network_id, self.channel_ref.to_bytes(), self.expiry_height, current_height],
             )
-        digest = domain_hash_cbor(
-            "valun/celaut/ergo-prepaid-refund/v1",
-            [self.network_id, self.channel_ref.to_bytes(), self.expiry_height, current_height],
-        )
-        if not schnorr_verify(payer_refund_signature, digest, self.payer_pubkey):
-            raise CelautAdapterError("invalid payer Schnorr signature for post-expiry channel refund")
-        self.closed = True
-        self.close_mode = "PAYER_REFUNDED"
-        self.settled_payee_amount = 0
-        self.refunded_payer_amount = self.capacity
-        return self.capacity
+            if not schnorr_verify(payer_refund_signature, digest, self.payer_pubkey):
+                raise CelautAdapterError("invalid payer Schnorr signature for post-expiry channel refund")
+            self.closed = True
+            self.close_mode = "PAYER_REFUNDED"
+            self.settled_payee_amount = 0
+            self.refunded_payer_amount = self.capacity
+            self._persist_counters_locked()
+            return self.capacity
