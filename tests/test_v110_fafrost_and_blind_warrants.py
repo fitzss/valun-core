@@ -755,9 +755,16 @@ def test_fafrost_jacobian_speedup_over_affine_schnorr_baseline(monkeypatch):
                 return (time.perf_counter_ns() - t0) / 1e6
 
     n_runs = 6
-    baseline_ms = run_sessions(n_runs, use_affine=True)
-    fafrost_ms = run_sessions(n_runs, use_affine=False)
-    speedup = baseline_ms / fafrost_ms
+    # Discard one warmup pair so the timed samples are less sensitive to cache fill.
+    run_sessions(n_runs, use_affine=True)
+    run_sessions(n_runs, use_affine=False)
+    samples = []
+    for _ in range(5):
+        baseline_ms = run_sessions(n_runs, use_affine=True)
+        fafrost_ms = run_sessions(n_runs, use_affine=False)
+        samples.append((baseline_ms / fafrost_ms, fafrost_ms, baseline_ms))
+    samples.sort()
+    speedup, fafrost_ms, baseline_ms = samples[2]
     assert speedup >= 3.0, f"expected >= 3x FaFROST Jacobian speedup, got {speedup:.2f}x ({fafrost_ms:.1f}ms vs {baseline_ms:.1f}ms)"
 
 

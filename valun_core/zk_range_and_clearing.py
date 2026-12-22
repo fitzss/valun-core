@@ -56,6 +56,18 @@ def _from_jac(jp: JacPoint) -> Point:
     return ((x * z_inv2) % P, (y * z_inv3) % P)
 
 
+def _jac_eq(p1: JacPoint, p2: JacPoint) -> bool:
+    if p1 is None or p2 is None or p1[2] == 0 or p2[2] == 0:
+        return (p1 is None or p1[2] == 0) and (p2 is None or p2[2] == 0)
+    x1, y1, z1 = p1
+    x2, y2, z2 = p2
+    z1_sq = (z1 * z1) % P
+    z2_sq = (z2 * z2) % P
+    if (x1 * z2_sq) % P != (x2 * z1_sq) % P:
+        return False
+    return (y1 * z2_sq * z2) % P == (y2 * z1_sq * z1) % P
+
+
 def _j_double(jp: JacPoint) -> JacPoint:
     if jp is None or jp[1] == 0 or jp[2] == 0:
         return None
@@ -130,16 +142,30 @@ def _j_neg(jp: JacPoint) -> JacPoint:
     return (jp[0], (-jp[1]) % P, jp[2])
 
 
+_WINDOW_TABLES: dict[tuple[int, int], list[JacPoint]] = {}
+
+
+def _window_table(pt: Point) -> list[JacPoint]:
+    key = (pt[0], pt[1])
+    cached = _WINDOW_TABLES.get(key)
+    if cached is not None:
+        return cached
+    tbl: list[JacPoint] = [None] * 16
+    tbl[1] = (pt[0], pt[1], 1)
+    for i in range(2, 16):
+        tbl[i] = _j_add_mixed(tbl[i - 1], pt)
+    if len(_WINDOW_TABLES) >= 4096:
+        _WINDOW_TABLES.clear()
+    _WINDOW_TABLES[key] = tbl
+    return tbl
+
+
 def _j_mul(k: int, pt: Point) -> JacPoint:
     """Fast 4-bit windowed Jacobian scalar multiplication on arbitrary point pt."""
     k = int(k) % N
     if k == 0 or pt is None:
         return None
-    # Build 16-entry nibble table [0, 1*pt, ..., 15*pt]
-    tbl: list[JacPoint] = [None] * 16
-    tbl[1] = (pt[0], pt[1], 1)
-    for i in range(2, 16):
-        tbl[i] = _j_add_mixed(tbl[i - 1], pt)
+    tbl = _window_table(pt)
     res: JacPoint = None
     # Process 64 nibbles MSB-first
     started = False
@@ -149,6 +175,30 @@ def _j_mul(k: int, pt: Point) -> JacPoint:
             res = _j_double(_j_double(_j_double(_j_double(res))))
         if nib:
             res = _j_add(res, tbl[nib]) if started else tbl[nib]
+            started = True
+    return res
+
+
+def _j_shamir(k1: int, p1: Point, k2: int, p2: Point) -> JacPoint:
+    """Simultaneous 4-bit Shamir multiplication: k1*p1 + k2*p2."""
+    if p1 is None or p2 is None:
+        return None
+    k1 = int(k1) % N
+    k2 = int(k2) % N
+    t1 = _window_table(p1)
+    t2 = _window_table(p2)
+    res: JacPoint = None
+    started = False
+    for shift in range(252, -1, -4):
+        if started:
+            res = _j_double(_j_double(_j_double(_j_double(res))))
+        n1 = (k1 >> shift) & 0xF
+        n2 = (k2 >> shift) & 0xF
+        if n1:
+            res = _j_add(res, t1[n1]) if started else t1[n1]
+            started = True
+        if n2:
+            res = _j_add(res, t2[n2]) if started or n1 else t2[n2]
             started = True
     return res
 

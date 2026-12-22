@@ -26,7 +26,14 @@ variable "tls_domain" {
 
 variable "cloudflare_only" {
   type    = bool
-  default = false
+  default = true
+}
+
+check "cloudflare_only_origin" {
+  assert {
+    condition     = var.cloudflare_only
+    error_message = "Production origin TLS requires Cloudflare-only ingress."
+  }
 }
 
 variable "bucket_name" {
@@ -52,7 +59,8 @@ variable "public_env" {
   validation {
     condition = (
       lookup(var.public_env, "VALUN_SEALED_STATE_OBJECT", "") != "seed.kms.bin" &&
-      contains(["acme", "origin", "off"], lookup(var.public_env, "VALUN_TLS_MODE", "acme"))
+      contains(["acme", "origin", "off"], lookup(var.public_env, "VALUN_TLS_MODE", "origin"))
+      && lookup(var.public_env, "VALUN_TLS_MODE", "origin") == "origin"
     )
     error_message = "Use a separate SQLite object and a valid TLS mode."
   }

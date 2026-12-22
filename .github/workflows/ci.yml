@@ -26,10 +26,30 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Install uv
+        run: python -m pip install --upgrade uv
+
+      - name: Install unmodified Ergo 6.0.8 jar
+        run: |
+          mkdir -p "$HOME/ergo-mainnet"
+          curl -fsSL -o "$HOME/ergo-mainnet/ergo-6.0.8.jar" \
+            https://github.com/ergoplatform/ergo/releases/download/v6.0.8/ergo-6.0.8.jar
+          echo "e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346  $HOME/ergo-mainnet/ergo-6.0.8.jar" | sha256sum -c
+          echo "ERGO_JAR=$HOME/ergo-mainnet/ergo-6.0.8.jar" >> "$GITHUB_ENV"
+
+      - name: Install Bitcoin Core 28.1
+        run: |
+          curl -fsSL -o /tmp/bitcoin-28.1.tar.gz \
+            https://bitcoincore.org/bin/bitcoin-core-28.1/bitcoin-28.1-x86_64-linux-gnu.tar.gz
+          tar -xzf /tmp/bitcoin-28.1.tar.gz -C /tmp
+          sudo install -m 0755 /tmp/bitcoin-28.1/bin/bitcoind /usr/local/bin/bitcoind
+          sudo install -m 0755 /tmp/bitcoin-28.1/bin/bitcoin-cli /usr/local/bin/bitcoin-cli
+          bitcoind --version | head -n 1
+
       - name: Install dev dependencies and run full test suite
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          python -m pip install --upgrade pip setuptools wheel
+          pip install -e ".[dev]" z3-solver
           pytest -q
 
       - name: Build zero-dependency wheel and verify cold-start isolated venv

@@ -65,6 +65,8 @@ from .zk_range_and_clearing import (
     _j_add,
     _j_add_mixed,
     _j_mul,
+    _j_shamir,
+    _jac_eq,
 )
 
 DOMAINS = {1: "GCP_INTEL_TDX", 2: "GCP_AMD_SEV_SNP", 3: "AWS_NITRO"}
@@ -213,9 +215,9 @@ def schnorr_verify(signature: bytes, message: bytes, pubkey: bytes) -> bool:
     e = _num(e_bytes)
     if e == 0 or e >= N:
         return False
-    lhs = _mul(z)
-    rhs = _from_jac(_j_add_mixed(_j_mul(e, x_pt), a_pt))
-    return lhs is not None and lhs == rhs
+    lhs = _fast_mul_g_jac(z)
+    rhs = _j_shamir(1, a_pt, e, x_pt)
+    return _jac_eq(lhs, rhs)
 
 
 def verify_bip340(pubkey_x32: bytes, msg32: bytes, sig64: bytes) -> bool:
@@ -261,9 +263,14 @@ class Domain:
     channel_key: bytes
 
     def wire(self) -> bytes:
+        cached = getattr(self, "_wire_cache", None)
+        if cached is not None:
+            return cached
         decode(_fixed(self.identity_key, 33))
         decode(_fixed(self.channel_key, 33))
-        return _id(self.id) + self.identity_key + _fixed(self.evidence_digest) + self.channel_key
+        encoded = _id(self.id) + self.identity_key + _fixed(self.evidence_digest) + self.channel_key
+        object.__setattr__(self, "_wire_cache", encoded)
+        return encoded
 
 
 @dataclass(frozen=True)
@@ -286,7 +293,10 @@ class DKGContext:
         _check(len(keys) == 6, "reused domain key")
 
     def wire(self) -> bytes:
-        return (
+        cached = getattr(self, "_wire_cache", None)
+        if cached is not None:
+            return cached
+        encoded = (
             _fixed(self.network)
             + _fixed(self.vault_nft)
             + _fixed(self.policy_digest)
@@ -295,10 +305,17 @@ class DKGContext:
             + _fixed(self.ceremony_nonce)
             + b"".join(d.wire() for d in self.roster)
         )
+        object.__setattr__(self, "_wire_cache", encoded)
+        return encoded
 
     @property
     def digest(self) -> bytes:
-        return H(self.wire())
+        cached = getattr(self, "_digest_cache", None)
+        if cached is not None:
+            return cached
+        digest = H(self.wire())
+        object.__setattr__(self, "_digest_cache", digest)
+        return digest
 
     def domain(self, i: int) -> Domain:
         _id(i)

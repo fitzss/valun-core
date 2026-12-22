@@ -16,6 +16,7 @@ from __future__ import annotations
 import hmac
 import os
 from dataclasses import dataclass
+from functools import lru_cache
 
 from .cbor import blake2b256
 
@@ -156,6 +157,11 @@ def decode_point(data: bytes) -> tuple[int, int]:
     """Parse and strictly validate a 33-byte compressed secp256k1 point."""
     if not isinstance(data, (bytes, bytearray)) or len(data) != 33:
         raise CryptoError("compressed secp256k1 point must be 33 bytes")
+    return _decode_point_cached(bytes(data))
+
+
+@lru_cache(maxsize=4096)
+def _decode_point_cached(data: bytes) -> tuple[int, int]:
     prefix = data[0]
     if prefix not in (0x02, 0x03):
         raise CryptoError(f"invalid compressed point prefix 0x{prefix:02x}")

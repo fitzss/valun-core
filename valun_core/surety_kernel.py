@@ -53,6 +53,9 @@ def resolve_ergo_jar(ergo_jar: Path | str | None = None) -> Path:
     for candidate in (
         Path(r"C:\Users\fitzd\ergo-mainnet\ergo-6.0.8.jar"),
         Path("/home/fitzd/ergo-mainnet/ergo-6.0.8.jar"),
+        Path.home() / "ergo-mainnet" / "ergo-6.0.8.jar",
+        Path("/opt/ergo/ergo-6.0.8.jar"),
+        Path("/usr/local/lib/ergo-6.0.8.jar"),
     ):
         if candidate.exists():
             return candidate
