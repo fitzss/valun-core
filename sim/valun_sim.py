@@ -982,6 +982,17 @@ class SimRunResult:
     initial_total_reserves_micro: int
 
 
+def _issuer_inventory_by_holder(
+    active_notes: list[CommercialNote], issuer_id: str,
+) -> dict[str, int]:
+    """Sum current face for one issuer across all holders in one pass."""
+    inventory: dict[str, int] = defaultdict(int)
+    for note in active_notes:
+        if note.status == "ACTIVE" and note.debtor_id == issuer_id:
+            inventory[note.creditor_id] += note.face
+    return inventory
+
+
 def _compute_public_graph_wash_stats(
     all_notes_history: list[CommercialNote],
     agent_ids: list[str],
@@ -1216,13 +1227,6 @@ def run_simulation(config: SimConfig) -> SimRunResult:
                 by_cluster[agents[n.debtor_id].observable_cluster_id] += n.guaranteed_lock
         return by_issuer, by_cluster
 
-    def _dealer_inventories(did: str) -> dict[str, int]:
-        inv: dict[str, int] = defaultdict(int)
-        for n in active_notes:
-            if n.status == "ACTIVE" and n.creditor_id == did:
-                inv[n.debtor_id] += n.face
-        return inv
-
     def _build_observable_views(
         day: int,
         tracker_blackout: bool,
@@ -1279,10 +1283,13 @@ def run_simulation(config: SimConfig) -> SimRunResult:
         depth_scale_bps: int,
     ) -> DepthProbeResult:
         nonlocal thin_book_failures, implied_par_violations
+        # Recompute per probe because a fill can change the holder.
+        inventory_by_holder = _issuer_inventory_by_holder(active_notes, issuer_view.agent_id)
+
         quotes: list[DealerQuote] = []
         for did in dealer_ids:
             d_agent = agents[did]
-            inv = _dealer_inventories(did).get(issuer_view.agent_id, 0)
+            inv = inventory_by_holder.get(did, 0)
             q = dealer_quote_v08_risk1(
                 dealer_id=did,
                 dealer_liquid_reserves=d_agent.reserves,
