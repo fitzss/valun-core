@@ -7,7 +7,6 @@ from __future__ import annotations
 import random
 from fractions import Fraction
 
-import networkx as nx
 import pytest
 
 from valun_core.acceptance_house import (
@@ -116,6 +115,8 @@ def _mk_edge(
 
 def _nx_primary_optimum(edges: list[ClearingEdge]) -> int:
     """Independent reference optimum via NetworkX network_simplex (v07 §6.3)."""
+    import networkx as nx
+
     g = nx.DiGraph()
     for e in edges:
         if not e.cycle_clearing_allowed:
@@ -136,6 +137,8 @@ def _nx_primary_optimum(edges: list[ClearingEdge]) -> int:
 
 def _nx_lexicographic_oracle(edges: list[ClearingEdge]) -> dict[bytes, int]:
     """V07 §6.5 reference lexicographic circulation oracle using NetworkX + big-M weight B = 1 + sum(F)."""
+    import networkx as nx
+
     ordered = canonical_sort_edges(edges)
     eligible = [e for e in ordered if e.cycle_clearing_allowed]
     fixed: dict[bytes, int] = {e.slice_id: 0 for e in ordered if not e.cycle_clearing_allowed}
