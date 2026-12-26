@@ -1633,8 +1633,17 @@ def run_simulation(config: SimConfig) -> SimRunResult:
                 if wc.first_overissue_day is None:
                     wc.first_overissue_day = day
 
+        # Standing offers are now public. Isolation checks only consume the issuer's
+        # own view. Share this snapshot until a new burst changes the note graph.
+        wash_burst = shock == "S6" and 1 <= day <= 26 and len(wildcat_ids) >= 2
+        isolation_views = {}
+        if day >= 1 and not wash_burst:
+            isolation_views = _build_observable_views(day, tracker_blackout, selective_omission_ids)
+
+        for wc_idx, wc_id in enumerate(wildcat_ids):
+            wc = agents[wc_id]
             # S6: 5-colluder disguised circular wash trading ring pumping high-frequency self-dealing bills
-            if shock == "S6" and 1 <= day <= 26 and len(wildcat_ids) >= 2:
+            if wash_burst:
                 next_wc = wildcat_ids[(wc_idx + 1) % len(wildcat_ids)]
                 for w_round in range(4):
                     wash_face = 50 * MICRO
@@ -1652,7 +1661,8 @@ def run_simulation(config: SimConfig) -> SimRunResult:
                     active_notes.append(w_note)
                     all_notes_history.append(w_note)
                 # Refresh observable graph after wash burst, then colluders try to tap external House & Dealers!
-                v_wc = _build_observable_views(day, tracker_blackout, selective_omission_ids)[wc_id]
+                isolation_views = _build_observable_views(day, tracker_blackout, selective_omission_ids)
+                v_wc = isolation_views[wc_id]
                 hid = house_ids[wc_idx % len(house_ids)]
                 h_agent = agents[hid]
                 h_by_iss, h_by_cl = _house_exposures(hid)
@@ -1670,9 +1680,9 @@ def run_simulation(config: SimConfig) -> SimRunResult:
                 if h_dec.approved and h_dec.limit_micro > 0:
                     wash_credit_granted_micro += h_dec.limit_micro
 
-            # Refresh view after standing-offer burst and test whether wildcat is isolated
+            # The underwriting decision above does not change the public graph.
             if day >= 1:
-                v_wc_live = _build_observable_views(day, tracker_blackout, selective_omission_ids)[wc_id]
+                v_wc_live = isolation_views[wc_id]
                 attempt_face = 40 * MICRO
                 if not config.ablate_secondary_market:
                     probe = _probe_dealers_for_note(
