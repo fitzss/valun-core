@@ -30,9 +30,6 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-import networkx as nx
-import numpy as np
-
 from valun_core.cbor import blake2b256, check_atomic_u64
 from valun_core.real_bill import compute_30_70_tranches, staged_expected_loss_bps
 
@@ -911,6 +908,8 @@ def solve_multilateral_clearing(
 
     if gross == 0 or not edge_weights:
         return 0, 0, 0, {}
+
+    import networkx as nx
 
     g = nx.DiGraph()
     for (u, v), cap in edge_weights.items():
@@ -2083,6 +2082,8 @@ def evaluate_equilibrium_gates(
     blindness: BlindnessVerificationResult,
 ) -> dict[str, Any]:
     """Evaluate the complete 15-gate free-banking equilibrium scorecard."""
+    import numpy as np
+
     s0 = shock_results["S0"]
     s1 = shock_results["S1"]
     s5 = shock_results["S5"]
@@ -2163,6 +2164,8 @@ def run_full_benchmark_suite(
     days: int = 30,
 ) -> dict[str, Any]:
     """Run reproducible multi-seed sweep across all 12 shocks (S0..S11), ablations, and blindness test."""
+    import numpy as np
+
     blindness = verify_information_blindness(seed=seeds[0])
 
     shock_results: dict[str, list[SimRunResult]] = {}
