@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 import tempfile
@@ -188,28 +189,38 @@ def verify_ledger_readonly(db_path: Path) -> dict[str, Any]:
         conn.close()
 
 
+def _strict_hex_bytes(val: Any, name: str, *, exact_hex_len: int | None = None) -> bytes:
+    if not isinstance(val, str):
+        raise ValueError(f"{name} must be a hex string")
+    if exact_hex_len is not None and len(val) != exact_hex_len:
+        raise ValueError(f"{name} must be {exact_hex_len} hex chars")
+    if len(val) % 2 != 0 or not re.fullmatch(r"[0-9a-fA-F]*", val):
+        raise ValueError(f"{name} contains non-hex characters or odd length")
+    return bytes.fromhex(val)
+
+
 def verify_avl_file(json_path: Path) -> dict[str, Any]:
     """Statelessly verify a Scorex AVL+ tree replay and/or Merkle lookup proof JSON file."""
-    if not json_path.exists():
+    if not json_path.exists() or not json_path.is_file():
         return {"ok": False, "path": str(json_path), "errors": [f"file not found: {json_path}"]}
 
     try:
         data = json.loads(json_path.read_text(encoding="utf-8"))
-    except Exception as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError) as exc:
         return {"ok": False, "path": str(json_path), "errors": [f"JSON parse error: {exc}"]}
+
+    if not isinstance(data, dict):
+        return {"ok": False, "path": str(json_path), "errors": ["AVL+ JSON root must be an object"]}
 
     errors: list[str] = []
     expected_hex = data.get("expected_digest33")
-    if not isinstance(expected_hex, str) or len(expected_hex) != 66:
+    if not isinstance(expected_hex, str) or not re.fullmatch(r"[0-9a-fA-F]{66}", expected_hex):
         return {
             "ok": False,
             "path": str(json_path),
             "errors": ["missing or invalid 66-hex 'expected_digest33'"],
         }
-    try:
-        expected_digest = bytes.fromhex(expected_hex)
-    except ValueError:
-        return {"ok": False, "path": str(json_path), "errors": ["expected_digest33 is not valid hex"]}
+    expected_digest = bytes.fromhex(expected_hex)
 
     checked_any = False
     replayed_digest: str | None = None
@@ -218,14 +229,19 @@ def verify_avl_file(json_path: Path) -> dict[str, Any]:
     if "entries" in data:
         checked_any = True
         try:
+            entries = data["entries"]
+            if not isinstance(entries, list):
+                raise ValueError("'entries' must be a JSON array")
             tree = ScorexAvlTree()
-            for item in data["entries"]:
+            for idx, item in enumerate(entries):
                 if isinstance(item, dict):
-                    k = bytes.fromhex(item["key"])
-                    v = bytes.fromhex(item["value"])
+                    k = _strict_hex_bytes(item["key"], f"entries[{idx}].key")
+                    v = _strict_hex_bytes(item["value"], f"entries[{idx}].value")
+                elif isinstance(item, list) and len(item) == 2:
+                    k = _strict_hex_bytes(item[0], f"entries[{idx}][0]")
+                    v = _strict_hex_bytes(item[1], f"entries[{idx}][1]")
                 else:
-                    k = bytes.fromhex(item[0])
-                    v = bytes.fromhex(item[1])
+                    raise ValueError(f"entries[{idx}] must be {{key, value}} or [key, value]")
                 tree.insert_or_update(k, v)
             replayed_digest = tree.digest_hex()
             if replayed_digest != expected_hex.lower():
@@ -239,18 +255,30 @@ def verify_avl_file(json_path: Path) -> dict[str, Any]:
         checked_any = True
         try:
             p = data["proof"]
-            path_steps = tuple(
-                (str(step[0]), int(step[1]), bytes.fromhex(step[2]))
-                for step in p["path"]
-            )
+            if not isinstance(p, dict):
+                raise ValueError("'proof' must be a JSON object")
+            if not isinstance(p.get("path"), list):
+                raise ValueError("proof.path must be a JSON array")
+            if not isinstance(p.get("found"), bool):
+                raise ValueError("proof.found must be a boolean")
+            if type(p.get("tree_height")) is not int:
+                raise ValueError("proof.tree_height must be an integer")
+            path_steps_list: list[tuple[str, int, bytes]] = []
+            for s_idx, step in enumerate(p["path"]):
+                if not isinstance(step, list) or len(step) != 3:
+                    raise ValueError(f"proof.path[{s_idx}] must be [side, balance, sibling_hex]")
+                if not isinstance(step[0], str) or type(step[1]) is not int:
+                    raise ValueError(f"proof.path[{s_idx}] has invalid side or balance type")
+                sib = _strict_hex_bytes(step[2], f"proof.path[{s_idx}][2]", exact_hex_len=64)
+                path_steps_list.append((step[0], step[1], sib))
             proof = AvlLookupProof(
-                query_key=bytes.fromhex(p["query_key"]),
-                found=bool(p["found"]),
-                leaf_key=bytes.fromhex(p["leaf_key"]),
-                leaf_value=bytes.fromhex(p["leaf_value"]),
-                leaf_next_key=bytes.fromhex(p["leaf_next_key"]),
-                path=path_steps,
-                tree_height=int(p["tree_height"]),
+                query_key=_strict_hex_bytes(p["query_key"], "proof.query_key", exact_hex_len=64),
+                found=p["found"],
+                leaf_key=_strict_hex_bytes(p["leaf_key"], "proof.leaf_key", exact_hex_len=64),
+                leaf_value=_strict_hex_bytes(p["leaf_value"], "proof.leaf_value"),
+                leaf_next_key=_strict_hex_bytes(p["leaf_next_key"], "proof.leaf_next_key", exact_hex_len=64),
+                path=tuple(path_steps_list),
+                tree_height=p["tree_height"],
             )
             proof_verified = proof.verify(expected_digest)
             if not proof_verified:

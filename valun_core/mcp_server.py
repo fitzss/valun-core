@@ -109,18 +109,66 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def _validate_json_tree(root: Any, *, max_depth: int = 64) -> None:
+    """Iteratively enforce bounded JSON nesting depth and reject unpaired UTF-16 surrogates."""
+    stack: list[tuple[Any, int]] = [(root, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > max_depth:
+            raise McpValidationError(
+                f"JSON nesting depth exceeds maximum {max_depth}",
+                error_code="E_PARSE_ERROR",
+            )
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise McpValidationError(
+                    "unpaired UTF-16 surrogate is forbidden in UTF-8 JSON",
+                    error_code="E_PARSE_ERROR",
+                ) from exc
+        elif isinstance(node, dict):
+            next_depth = depth + 1
+            if next_depth > max_depth and node:
+                raise McpValidationError(
+                    f"JSON nesting depth exceeds maximum {max_depth}",
+                    error_code="E_PARSE_ERROR",
+                )
+            for k, v in node.items():
+                if isinstance(k, str):
+                    try:
+                        k.encode("utf-8")
+                    except UnicodeEncodeError as exc:
+                        raise McpValidationError(
+                            "unpaired UTF-16 surrogate is forbidden in UTF-8 JSON key",
+                            error_code="E_PARSE_ERROR",
+                        ) from exc
+                stack.append((v, next_depth))
+        elif isinstance(node, list):
+            next_depth = depth + 1
+            if next_depth > max_depth and node:
+                raise McpValidationError(
+                    f"JSON nesting depth exceeds maximum {max_depth}",
+                    error_code="E_PARSE_ERROR",
+                )
+            for item in node:
+                stack.append((item, next_depth))
+
+
 def strict_json_loads(raw_bytes: bytes) -> Any:
+    if not isinstance(raw_bytes, (bytes, bytearray)):
+        raise McpValidationError("request must be UTF-8 bytes", error_code="E_PARSE_ERROR")
     if len(raw_bytes) > MAX_REQUEST_BYTES:
         raise McpValidationError(
             f"request size {len(raw_bytes)} exceeds hard 64 KiB ({MAX_REQUEST_BYTES}B) ceiling",
             error_code="E_REQUEST_TOO_LARGE",
         )
     try:
-        text = raw_bytes.decode("utf-8")
+        text = bytes(raw_bytes).decode("utf-8")
     except UnicodeDecodeError as exc:
         raise McpValidationError("request is not valid UTF-8", error_code="E_PARSE_ERROR") from exc
     try:
-        return json.loads(
+        parsed = json.loads(
             text,
             parse_float=_reject_float,
             parse_constant=_reject_constant,
@@ -128,8 +176,12 @@ def strict_json_loads(raw_bytes: bytes) -> Any:
         )
     except McpValidationError:
         raise
+    except RecursionError as exc:
+        raise McpValidationError("JSON nesting depth limit exceeded", error_code="E_PARSE_ERROR") from exc
     except json.JSONDecodeError as exc:
         raise McpValidationError(f"malformed JSON: {exc}", error_code="E_PARSE_ERROR") from exc
+    _validate_json_tree(parsed, max_depth=64)
+    return parsed
 
 
 def parse_atomic_str(value: Any, *, allow_zero: bool = True, name: str = "amount") -> int:
@@ -241,12 +293,9 @@ def _parse_owner_mandate_dict(raw: Any) -> OwnerMandate:
     effective_at = _require_int(m["effective_at"], name="effective_at", lo=0, hi=(1 << 63) - 1)
 
     sig_hex = _require_str(m["owner_signature"], name="owner_signature", min_len=130, max_len=130)
-    if sig_hex != sig_hex.lower():
+    if not re.fullmatch(r"[0-9a-f]{130}", sig_hex):
         raise McpValidationError("owner_signature must be lowercase 130-char hex", error_code="E_MANDATE_SIG")
-    try:
-        owner_sig = bytes.fromhex(sig_hex)
-    except ValueError as exc:
-        raise McpValidationError("owner_signature is not valid hex", error_code="E_MANDATE_SIG") from exc
+    owner_sig = bytes.fromhex(sig_hex)
 
     if not isinstance(m["allowed_ops"], list) or len(m["allowed_ops"]) > 64:
         raise McpValidationError("allowed_ops must be a list of strings", error_code="E_INVALID_PARAMS")

@@ -12,12 +12,25 @@ and complete unsigned Ergo transactions & `ErgoLikeContext` payloads for:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
-
 from .avl import SCOREX_EMPTY_DIGEST_HEX
 from .cbor import RefKind, TypedRef33, blake2b256
-from .schnorr import validate_pubkey
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Any
+
+_validate_pubkey_fn: Any = None
+
+
+def validate_pubkey(pubkey33: bytes) -> None:
+    global _validate_pubkey_fn
+    fn = _validate_pubkey_fn
+    if fn is None:
+        from .schnorr import validate_pubkey as _vp
+
+        fn = _vp
+        _validate_pubkey_fn = fn
+    fn(pubkey33)
 
 # Standard Ergo mainnet validationSettings hex (from Ergo 6.0.8 OpenAPI)
 ERGO_VALIDATION_SETTINGS_HEX = (
@@ -40,8 +53,8 @@ ASSET_REF_ERG = b"\x00" + (b"\x00" * 32)  # 33-byte AssetRef33 for native ERG
 
 def vlq_encode(n: int) -> bytes:
     """Unsigned 7-bit little-endian variable-length quantity (Ergo Sigma VLQ)."""
-    if n < 0:
-        raise ValueError("vlq_encode requires non-negative integer")
+    if type(n) is not int or n < 0:
+        raise ValueError("vlq_encode requires non-negative non-bool integer")
     out = bytearray()
     while n >= 0x80:
         out.append((n & 0x7F) | 0x80)
@@ -52,38 +65,95 @@ def vlq_encode(n: int) -> bytes:
 
 def zigzag_encode(n: int) -> int:
     """Signed integer ZigZag transform matching Ergo sigmastate DataSerializer."""
+    if type(n) is not int:
+        raise ValueError("zigzag_encode requires non-bool integer")
     return (n << 1) if n >= 0 else ((-n << 1) - 1)
+
+
+_HEX_U8: tuple[str, ...] = tuple(f"{i:02x}" for i in range(256))
+_HEX_VLQ_CONT: tuple[str, ...] = tuple(f"{i | 0x80:02x}" for i in range(128))
+_SIGMA_BYTE_HEX: tuple[str, ...] = tuple(f"02{i:02x}" for i in range(256))
+_SIGMA_INT_SMALL: tuple[str, ...] = tuple(f"04{i:02x}" for i in range(128))
+_SIGMA_LONG_SMALL: tuple[str, ...] = tuple(f"05{i:02x}" for i in range(128))
 
 
 def sigma_byte(val: int) -> str:
     """Serialize Ergo SByte constant (type code 0x02)."""
-    if not (-128 <= val <= 127):
+    if type(val) is int:
+        if -128 <= val <= 127:
+            return _SIGMA_BYTE_HEX[val & 0xFF]
         raise ValueError(f"SByte out of range: {val}")
-    return (bytes([0x02, val & 0xFF])).hex()
+    raise TypeError(f"SByte requires non-bool int, got {type(val).__name__}")
 
 
 def sigma_int(val: int) -> str:
     """Serialize Ergo SInt constant (type code 0x04 + ZigZag VLQ)."""
-    if not (-(1 << 31) <= val < (1 << 31)):
-        raise ValueError(f"SInt out of range: {val}")
-    return (bytes([0x04]) + vlq_encode(zigzag_encode(val))).hex()
+    if type(val) is int:
+        if 0 <= val < 64:
+            return _SIGMA_INT_SMALL[val << 1]
+        if 0 <= val < 0x80000000:
+            zz = val << 1
+        elif -64 <= val < 0:
+            return _SIGMA_INT_SMALL[(-val << 1) - 1]
+        elif -0x80000000 <= val < 0:
+            zz = (-val << 1) - 1
+        else:
+            raise ValueError(f"SInt out of range: {val}")
+        hc = _HEX_VLQ_CONT
+        hu = _HEX_U8
+        if zz < 0x4000:
+            return f"04{hc[zz & 0x7F]}{hu[zz >> 7]}"
+        if zz < 0x200000:
+            return f"04{hc[zz & 0x7F]}{hc[(zz >> 7) & 0x7F]}{hu[zz >> 14]}"
+        if zz < 0x10000000:
+            return f"04{hc[zz & 0x7F]}{hc[(zz >> 7) & 0x7F]}{hc[(zz >> 14) & 0x7F]}{hu[zz >> 21]}"
+        return f"04{hc[zz & 0x7F]}{hc[(zz >> 7) & 0x7F]}{hc[(zz >> 14) & 0x7F]}{hc[(zz >> 21) & 0x7F]}{hu[zz >> 28]}"
+    raise TypeError(f"SInt requires non-bool int, got {type(val).__name__}")
 
 
 def sigma_long(val: int) -> str:
     """Serialize Ergo SLong constant (type code 0x05 + ZigZag VLQ)."""
-    if not (-(1 << 63) <= val < (1 << 63)):
-        raise ValueError(f"SLong out of range: {val}")
-    return (bytes([0x05]) + vlq_encode(zigzag_encode(val))).hex()
+    if type(val) is int:
+        if 0 <= val < 64:
+            return _SIGMA_LONG_SMALL[val << 1]
+        if 0 <= val < 0x8000000000000000:
+            zz = val << 1
+        elif -64 <= val < 0:
+            return _SIGMA_LONG_SMALL[(-val << 1) - 1]
+        elif -0x8000000000000000 <= val < 0:
+            zz = (-val << 1) - 1
+        else:
+            raise ValueError(f"SLong out of range: {val}")
+        hc = _HEX_VLQ_CONT
+        hu = _HEX_U8
+        if zz < 0x4000:
+            return f"05{hc[zz & 0x7F]}{hu[zz >> 7]}"
+        if zz < 0x200000:
+            return f"05{hc[zz & 0x7F]}{hc[(zz >> 7) & 0x7F]}{hu[zz >> 14]}"
+        if zz < 0x10000000:
+            return f"05{hc[zz & 0x7F]}{hc[(zz >> 7) & 0x7F]}{hc[(zz >> 14) & 0x7F]}{hu[zz >> 21]}"
+        if zz < 0x800000000:
+            return f"05{hc[zz & 0x7F]}{hc[(zz >> 7) & 0x7F]}{hc[(zz >> 14) & 0x7F]}{hc[(zz >> 21) & 0x7F]}{hu[zz >> 28]}"
+        parts = ["05"]
+        while zz >= 0x80:
+            parts.append(hc[zz & 0x7F])
+            zz >>= 7
+        parts.append(hu[zz])
+        return "".join(parts)
+    raise TypeError(f"SLong requires non-bool int, got {type(val).__name__}")
 
 
 def sigma_big_int(val: int) -> str:
     """Serialize Ergo SBigInt constant (type code 0x06 + VLQ(len) + minimal signed two's-complement BE bytes)."""
-    v = int(val)
-    if v == 0:
+    if type(val) is not int:
+        raise TypeError(f"SBigInt requires non-bool int, got {type(val).__name__}")
+    if not (-(1 << 255) <= val < (1 << 255)):
+        raise ValueError(f"SBigInt out of 256-bit signed Ergo consensus range: {val}")
+    if val == 0:
         raw = b"\x00"
     else:
-        nbytes = (v.bit_length() + 8) // 8
-        raw = v.to_bytes(nbytes, "big", signed=True)
+        nbytes = (val.bit_length() + 8) // 8
+        raw = val.to_bytes(nbytes, "big", signed=True)
         # Strip redundant leading sign-extension bytes (minimal BigInteger.toByteArray() encoding)
         while len(raw) > 1 and (
             (raw[0] == 0x00 and (raw[1] & 0x80) == 0)
@@ -101,33 +171,41 @@ def sigma_group_element(pubkey33: bytes) -> str:
 
 def sigma_coll_byte(data: bytes) -> str:
     """Serialize Ergo Coll[Byte] constant (type code 0x0e + VLQ length + bytes)."""
-    return (bytes([0x0E]) + vlq_encode(len(data)) + data).hex()
+    if type(data) is not bytes and not isinstance(data, (bytes, bytearray)):
+        raise TypeError(f"Coll[Byte] requires bytes or bytearray, got {type(data).__name__}")
+    return (bytes([0x0E]) + vlq_encode(len(data)) + bytes(data)).hex()
 
 
 def sigma_coll_int(values: list[int] | tuple[int, ...]) -> str:
     """Serialize Ergo Coll[Int] constant (type code 0x10 + VLQ length + ZigZag VLQ ints)."""
+    if not isinstance(values, (list, tuple)):
+        raise TypeError("Coll[Int] requires list or tuple")
     out = bytearray([0x10])
     out.extend(vlq_encode(len(values)))
     for v in values:
-        if not (-(1 << 31) <= v < (1 << 31)):
-            raise ValueError(f"Coll[Int] item out of range: {v}")
+        if type(v) is not int or not (-(1 << 31) <= v < (1 << 31)):
+            raise ValueError(f"Coll[Int] item out of range or non-int: {v!r}")
         out.extend(vlq_encode(zigzag_encode(v)))
     return out.hex()
 
 
 def sigma_coll_long(values: list[int] | tuple[int, ...]) -> str:
     """Serialize Ergo Coll[Long] constant (type code 0x11 + VLQ length + ZigZag VLQ longs)."""
+    if not isinstance(values, (list, tuple)):
+        raise TypeError("Coll[Long] requires list or tuple")
     out = bytearray([0x11])
     out.extend(vlq_encode(len(values)))
     for v in values:
-        if not (-(1 << 63) <= v < (1 << 63)):
-            raise ValueError(f"Coll[Long] item out of range: {v}")
+        if type(v) is not int or not (-(1 << 63) <= v < (1 << 63)):
+            raise ValueError(f"Coll[Long] item out of range or non-int: {v!r}")
         out.extend(vlq_encode(zigzag_encode(v)))
     return out.hex()
 
 
 def sigma_coll_group_element(pubkeys33: list[bytes] | tuple[bytes, ...]) -> str:
     """Serialize Ergo Coll[GroupElement] constant (type code 0x13 = 0x0c + 0x07 + VLQ length + 33B points)."""
+    if not isinstance(pubkeys33, (list, tuple)):
+        raise TypeError("Coll[GroupElement] requires list or tuple")
     out = bytearray([0x13])
     out.extend(vlq_encode(len(pubkeys33)))
     for pk in pubkeys33:
@@ -144,15 +222,21 @@ def sigma_avl_tree(
     value_length_opt: int | None = None,
 ) -> str:
     """Serialize Ergo AvlTree constant (type code 0x64)."""
-    if len(digest33) != 33:
+    if not isinstance(digest33, (bytes, bytearray)) or len(digest33) != 33:
         raise ValueError("AvlTree digest must be 33 bytes")
+    if type(tree_flags) is not int or not (0 <= tree_flags <= 0xFF):
+        raise ValueError("AvlTree tree_flags must be uint8")
+    if type(key_length) is not int or key_length < 1:
+        raise ValueError("AvlTree key_length must be positive integer")
     out = bytearray([0x64])
     out.extend(digest33)
-    out.append(tree_flags & 0xFF)
+    out.append(tree_flags)
     out.extend(vlq_encode(key_length))
     if value_length_opt is None:
         out.append(0x00)
     else:
+        if type(value_length_opt) is not int or value_length_opt < 0:
+            raise ValueError("AvlTree value_length_opt must be non-negative non-bool integer")
         out.append(0x01)
         out.extend(vlq_encode(value_length_opt))
     return out.hex()
@@ -177,14 +261,23 @@ def v03c_voucher_message(
     expiry_height: int,
 ) -> bytes:
     """Exact signing message verified by `contracts/v03c_prepaid_channel.es`."""
-    if len(channel_box_id) != 32 or len(asset_ref33) != 33:
+    if (
+        not isinstance(channel_box_id, (bytes, bytearray))
+        or len(channel_box_id) != 32
+        or not isinstance(asset_ref33, (bytes, bytearray))
+        or len(asset_ref33) != 33
+    ):
         raise ValueError("channel_box_id must be 32B and asset_ref33 must be 33B")
+    if type(amount) is not int or not (0 <= amount < (1 << 63)):
+        raise ValueError(f"V03C voucher amount must be in [0, 2^63 - 1], got {amount!r}")
+    if type(expiry_height) is not int or not (0 <= expiry_height < (1 << 63)):
+        raise ValueError(f"V03C voucher expiry_height must be in [0, 2^63 - 1], got {expiry_height!r}")
     validate_pubkey(payer_pubkey33)
     validate_pubkey(payee_pubkey33)
-    channel_ref = TypedRef33(RefKind.CHANNEL, channel_box_id).to_bytes()
+    channel_ref = TypedRef33(RefKind.CHANNEL, bytes(channel_box_id)).to_bytes()
     return blake2b256(
         channel_ref
-        + asset_ref33
+        + bytes(asset_ref33)
         + payer_pubkey33
         + payee_pubkey33
         + amount.to_bytes(8, "big")
@@ -200,12 +293,13 @@ def pack_v03r_roster(slots: list[tuple[bytes, int]]) -> bytes:
     out = bytearray()
     for pk, limit in slots:
         validate_pubkey(pk)
-        if pk in seen:
+        pk_b = bytes(pk)
+        if pk_b in seen:
             raise ValueError("duplicate creditor pubkey in V03R roster")
-        seen.add(pk)
-        if limit < 0 or limit >= (1 << 63):
-            raise ValueError(f"invalid credit limit {limit}")
-        out.extend(pk)
+        seen.add(pk_b)
+        if type(limit) is not int or limit < 0 or limit >= (1 << 63):
+            raise ValueError(f"invalid credit limit {limit!r}")
+        out.extend(pk_b)
         out.extend(limit.to_bytes(8, "big"))
     return bytes(out)
 
@@ -216,9 +310,16 @@ def build_v03r_descriptor(
     cohort_id32: bytes,
 ) -> bytes:
     """Build 99-byte V03R R7 descriptor: 0x03 || AssetRef33(33B) || TrackerRef33(33B) || cohortId32(32B)."""
-    if len(asset_ref33) != 33 or len(tracker_ref33) != 33 or len(cohort_id32) != 32:
+    if (
+        not isinstance(asset_ref33, (bytes, bytearray))
+        or len(asset_ref33) != 33
+        or not isinstance(tracker_ref33, (bytes, bytearray))
+        or len(tracker_ref33) != 33
+        or not isinstance(cohort_id32, (bytes, bytearray))
+        or len(cohort_id32) != 32
+    ):
         raise ValueError("descriptor fields must be 33B, 33B, 32B")
-    desc = bytes([int(RefKind.RESERVE)]) + asset_ref33 + tracker_ref33 + cohort_id32
+    desc = bytes([int(RefKind.RESERVE)]) + bytes(asset_ref33) + bytes(tracker_ref33) + bytes(cohort_id32)
     assert len(desc) == 99
     return desc
 
@@ -234,16 +335,29 @@ def v03r_claim_message(
     timestamp_ms: int,
 ) -> bytes:
     """Exact signing message verified by `contracts/v03r_anti_omission_reserve.es`."""
-    if len(reserve_nft_id32) != 32 or len(asset_ref33) != 33 or len(tracker_ref33) != 33 or len(cohort_id32) != 32:
+    if (
+        not isinstance(reserve_nft_id32, (bytes, bytearray))
+        or len(reserve_nft_id32) != 32
+        or not isinstance(asset_ref33, (bytes, bytearray))
+        or len(asset_ref33) != 33
+        or not isinstance(tracker_ref33, (bytes, bytearray))
+        or len(tracker_ref33) != 33
+        or not isinstance(cohort_id32, (bytes, bytearray))
+        or len(cohort_id32) != 32
+    ):
         raise ValueError("invalid V03R claim message field lengths")
+    if type(total_debt) is not int or not (0 <= total_debt < (1 << 63)):
+        raise ValueError(f"V03R total_debt must be in [0, 2^63 - 1], got {total_debt!r}")
+    if type(timestamp_ms) is not int or not (0 <= timestamp_ms < (1 << 63)):
+        raise ValueError(f"V03R timestamp_ms must be in [0, 2^63 - 1], got {timestamp_ms!r}")
     validate_pubkey(issuer_pubkey33)
     validate_pubkey(creditor_pubkey33)
-    reserve_ref = TypedRef33(RefKind.RESERVE, reserve_nft_id32).to_bytes()
+    reserve_ref = TypedRef33(RefKind.RESERVE, bytes(reserve_nft_id32)).to_bytes()
     return blake2b256(
         reserve_ref
-        + asset_ref33
-        + tracker_ref33
-        + cohort_id32
+        + bytes(asset_ref33)
+        + bytes(tracker_ref33)
+        + bytes(cohort_id32)
         + issuer_pubkey33
         + creditor_pubkey33
         + total_debt.to_bytes(8, "big")
@@ -254,6 +368,9 @@ def v03r_claim_message(
 # ---------------------------------------------------------------------------
 # Ergo Box & ErgoLikeContext / Unsigned Transaction Builders
 # ---------------------------------------------------------------------------
+
+_EXPECTED_REGISTER_KEYS: tuple[str, ...] = ("R4", "R5", "R6", "R7", "R8", "R9")
+
 
 def serialize_ergo_box(
     *,
@@ -266,28 +383,71 @@ def serialize_ergo_box(
     index: int = 0,
 ) -> bytes:
     """Serialize an ErgoBox to exact Ergo consensus bytes (`ErgoBox.bytes`, bounded by MaxBoxSize = 4,096 B)."""
-    out = bytearray()
-    out.extend(vlq_encode(int(value)))
-    out.extend(bytes.fromhex(ergo_tree_hex))
-    out.extend(vlq_encode(int(creation_height)))
-    toks = list(assets or [])
-    out.extend(vlq_encode(len(toks)))
-    for tok in toks:
-        tid = bytes.fromhex(tok["tokenId"])
-        if len(tid) != 32:
-            raise ValueError("tokenId must be 32 bytes")
-        out.extend(tid)
-        out.extend(vlq_encode(int(tok["amount"])))
-    regs = dict(registers or {})
-    ordered_keys = sorted(regs.keys(), key=lambda k: int(k[1:]))
-    out.extend(vlq_encode(len(ordered_keys)))
-    for k in ordered_keys:
-        out.extend(bytes.fromhex(regs[k]))
+    if type(value) is not int or not (1 <= value < (1 << 63)):
+        raise ValueError(f"ErgoBox value must be in [1, 2^63 - 1], got {value!r}")
+    if not isinstance(ergo_tree_hex, str):
+        raise TypeError("ergo_tree_hex must be str")
+    tree_bytes = bytes.fromhex(ergo_tree_hex)
+    if not tree_bytes:
+        raise ValueError("ergo_tree_hex must not be empty")
+    if type(creation_height) is not int or not (0 <= creation_height < (1 << 31)):
+        raise ValueError(f"ErgoBox creation_height must be in [0, 2^31 - 1], got {creation_height!r}")
+    if type(index) is not int or not (0 <= index <= 32767):
+        raise ValueError(f"ErgoBox output index must be in [0, 32767], got {index!r}")
+    if not isinstance(tx_id_hex, str):
+        raise TypeError("tx_id_hex must be str")
     tx_bytes = bytes.fromhex(tx_id_hex)
     if len(tx_bytes) != 32:
         raise ValueError("transactionId must be 32 bytes")
+
+    out = bytearray()
+    out.extend(vlq_encode(value))
+    out.extend(tree_bytes)
+    out.extend(vlq_encode(creation_height))
+    toks = list(assets or [])
+    if len(toks) > 255:
+        raise ValueError("ErgoBox cannot contain more than 255 distinct tokens")
+    out.extend(vlq_encode(len(toks)))
+    seen_tids: set[bytes] = set()
+    for tok in toks:
+        if not isinstance(tok, dict):
+            raise TypeError("ErgoBox asset entry must be dict")
+        raw_tid = tok.get("tokenId")
+        if not isinstance(raw_tid, str) or any(ch.isspace() for ch in raw_tid):
+            raise ValueError("tokenId must be clean hex string")
+        tid = bytes.fromhex(raw_tid)
+        if len(tid) != 32:
+            raise ValueError("tokenId must be 32 bytes")
+        if tid in seen_tids:
+            raise ValueError("duplicate tokenId in ErgoBox assets")
+        seen_tids.add(tid)
+        t_amt = tok.get("amount")
+        if type(t_amt) is not int or not (1 <= t_amt < (1 << 63)):
+            raise ValueError(f"ErgoBox token amount must be in [1, 2^63 - 1], got {t_amt!r}")
+        out.extend(tid)
+        out.extend(vlq_encode(t_amt))
+
+    regs = dict(registers or {})
+    n_regs = len(regs)
+    if n_regs > 6:
+        raise ValueError("ErgoBox supports at most 6 additional registers (R4..R9)")
+    expected_keys = _EXPECTED_REGISTER_KEYS[:n_regs]
+    for k in expected_keys:
+        if k not in regs:
+            raise ValueError(
+                f"ErgoBox additionalRegisters must be dense contiguous R4..R{3 + n_regs}, got {sorted(regs.keys())!r}"
+            )
+    out.extend(vlq_encode(n_regs))
+    for k in expected_keys:
+        reg_hex = regs[k]
+        if not isinstance(reg_hex, str):
+            raise TypeError(f"register {k} hex value must be str")
+        reg_bytes = bytes.fromhex(reg_hex)
+        if not reg_bytes:
+            raise ValueError(f"register {k} serialized constant must not be empty")
+        out.extend(reg_bytes)
     out.extend(tx_bytes)
-    out.extend(vlq_encode(int(index)))
+    out.extend(vlq_encode(index))
     return bytes(out)
 
 
@@ -432,13 +592,24 @@ def build_v19_demo2_avl_anchor_output(
     creation_height: int = 1_500_000,
 ) -> dict[str, Any]:
     """Build the 0.001 ERG (1,000,000 nanoERG) Scorex AVL+ anchor box output for V19 Demo 2."""
-    if len(avl_digest33) != 33 or len(unsigned_round_hash32) != 32 or len(evidence_manifest_hash32) != 32:
+    if (
+        not isinstance(avl_digest33, (bytes, bytearray))
+        or len(avl_digest33) != 33
+        or not isinstance(unsigned_round_hash32, (bytes, bytearray))
+        or len(unsigned_round_hash32) != 32
+        or not isinstance(evidence_manifest_hash32, (bytes, bytearray))
+        or len(evidence_manifest_hash32) != 32
+        or not isinstance(prev_anchor_id32, (bytes, bytearray))
+        or len(prev_anchor_id32) != 32
+    ):
         raise ValueError("invalid V19 Demo 2 anchor digest sizes")
+    if type(creation_height) is not int or not (0 <= creation_height < (1 << 31)):
+        raise ValueError(f"creation_height out of Int32 bounds: {creation_height!r}")
     return {
         "value": 1_000_000,
         "ergoTree": p2pk_ergo_tree_hex(anchor_pubkey33),
         "assets": [],
-        "creationHeight": int(creation_height),
+        "creationHeight": creation_height,
         "additionalRegisters": {
             "R4": sigma_coll_byte(avl_digest33),
             "R5": sigma_coll_byte(unsigned_round_hash32),
@@ -461,6 +632,16 @@ def build_v19_demo3_atomic_settlement_outputs(
     fee_nanoerg: int = DEFAULT_TX_FEE_NANOERG,
 ) -> list[dict[str, Any]]:
     """Build outputs for V19 Demo 3 single atomic 4-signer tx: 8q Supplier + 9q House + 7q $0-cap Borrower + fee."""
+    if type(q_nanoerg) is not int or q_nanoerg < 1:
+        raise ValueError(f"q_nanoerg must be positive non-bool integer, got {q_nanoerg!r}")
+    if type(fee_nanoerg) is not int or fee_nanoerg < 1:
+        raise ValueError(f"fee_nanoerg must be positive non-bool integer, got {fee_nanoerg!r}")
+    if 24 * q_nanoerg + fee_nanoerg >= (1 << 63):
+        raise ValueError("V19 Demo 3 total output nanoERG exceeds signed 64-bit Long bounds")
+    if type(creation_height) is not int or not (0 <= creation_height < (1 << 31)):
+        raise ValueError(f"creation_height out of Int32 bounds: {creation_height!r}")
+    if not isinstance(delivery_commitment32, (bytes, bytearray)) or len(delivery_commitment32) != 32:
+        raise ValueError("delivery_commitment32 must be 32 bytes")
     return [
         {
             "value": 8 * q_nanoerg,
@@ -494,40 +675,38 @@ def build_v19_demo3_atomic_settlement_outputs(
 
 
 ERGO_MAX_BOX_BYTES = 4096
+_WORST_CASE_NON_TREE_LEN: dict[str, int] | None = None
 
 
-def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int:
-    """Compute exact worst-case serialized ErgoBox.bytes length for any of the 19 Valun covenants.
-
-    Uses consensus-maximum VLQ encodings (`Long.MaxValue` value/token amounts/R5 longs,
-    `Int.MaxValue` creationHeight, `index = 32767`, maximum register byte sizes per covenant ABI)
-    so passing `<= 4096` guarantees the covenant can NEVER hit Ergo's `MaxBoxSize` consensus wall.
-    """
+def _build_worst_case_non_tree_lens() -> dict[str, int]:
     max_long = (1 << 63) - 1
     max_int = (1 << 31) - 1
     pk33 = bytes.fromhex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+    pk_ge = sigma_group_element(pk33)
+    pk_ge4 = sigma_coll_group_element([pk33] * 4)
     tok1 = [{"tokenId": "aa" * 32, "amount": 1}]
     tok2 = [{"tokenId": "aa" * 32, "amount": 1}, {"tokenId": "bb" * 32, "amount": max_long}]
     sigma_bigint_32 = "06" + vlq_encode(32).hex() + ("7f" + "ff" * 31)
     # AvlTree constant: type 0x64 + 33B digest + 1B flags + 4B keyLen + 1B optValLen(Some(96))
     sigma_avl_relay = "64" + ("aa" * 33) + "07" + vlq_encode(8).hex() + "01" + vlq_encode(96).hex()
+    slong_max = sigma_long(max_long)
 
     profiles: dict[str, tuple[list[dict[str, Any]], dict[str, str]]] = {
         "v03c_prepaid_channel.es": (
             tok1,
             {
-                "R4": sigma_group_element(pk33),
-                "R5": sigma_group_element(pk33),
+                "R4": pk_ge,
+                "R5": pk_ge,
                 "R6": sigma_coll_byte(b"\xaa" * 32),
-                "R7": sigma_long(max_long),
-                "R8": sigma_long(max_long),
+                "R7": slong_max,
+                "R8": slong_max,
             },
         ),
         "v03r_anti_omission_reserve.es": (
             tok1,
             {
-                "R4": sigma_group_element(pk33),
-                "R5": sigma_group_element(pk33),
+                "R4": pk_ge,
+                "R5": pk_ge,
                 "R6": sigma_coll_byte(b"\xaa" * 32),
                 "R7": sigma_coll_byte(b"\xbb" * (16 * 32)),
                 "R8": sigma_coll_long([max_long] * 16),
@@ -609,9 +788,9 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
             tok1,
             {
                 "R4": sigma_coll_byte(pk33),
-                "R5": sigma_group_element(pk33),
-                "R6": sigma_group_element(pk33),
-                "R7": sigma_coll_group_element([pk33] * 4),
+                "R5": pk_ge,
+                "R6": pk_ge,
+                "R7": pk_ge4,
                 "R8": sigma_coll_byte(b"\xaa" * 32),
                 "R9": sigma_coll_byte(b"\xbb" * 96),
             },
@@ -621,7 +800,7 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
             {
                 "R4": sigma_coll_byte(b"\xaa" * 66),
                 "R5": sigma_coll_long([max_long] * 4),
-                "R6": sigma_group_element(pk33),
+                "R6": pk_ge,
                 "R7": sigma_coll_byte(b"\xbb" * 32),
             },
         ),
@@ -630,7 +809,7 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
             {
                 "R4": sigma_coll_byte(b"\xaa" * 99),
                 "R5": sigma_coll_long([max_long] * 6),
-                "R6": sigma_group_element(pk33),
+                "R6": pk_ge,
                 "R7": sigma_coll_byte(b"\xbb" * 32),
                 "R8": sigma_coll_byte(b"\xcc" * 32),
             },
@@ -639,9 +818,9 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
             tok1,
             {
                 "R4": sigma_coll_byte(pk33),
-                "R5": sigma_group_element(pk33),
-                "R6": sigma_group_element(pk33),
-                "R7": sigma_coll_group_element([pk33] * 4),
+                "R5": pk_ge,
+                "R6": pk_ge,
+                "R7": pk_ge4,
                 "R8": sigma_coll_byte(b"\xaa" * 32),
                 "R9": sigma_coll_byte(b"\xbb" * 96),
             },
@@ -651,7 +830,7 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
             {
                 "R4": sigma_coll_byte(b"\xaa" * 99),
                 "R5": sigma_coll_long([max_long] * 7),
-                "R6": sigma_group_element(pk33),
+                "R6": pk_ge,
                 "R7": sigma_coll_byte(b"\xbb" * 96),
                 "R8": sigma_coll_byte(b"\xcc" * 32),
             },
@@ -660,7 +839,7 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
             tok1,
             {
                 "R4": sigma_coll_byte(b"\xaa" * 66),
-                "R5": sigma_group_element(pk33),
+                "R5": pk_ge,
                 "R6": sigma_coll_byte(b"\xbb" * 64),
                 "R7": sigma_coll_long([max_long] * 4),
                 "R8": sigma_coll_byte(b"\xcc" * 64),
@@ -668,28 +847,47 @@ def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int
         ),
         "v19_demo1_backed_redemption.es": (
             tok1,
-            {"R4": sigma_coll_byte(b"\xaa" * 33), "R5": sigma_long(max_long)},
+            {"R4": sigma_coll_byte(b"\xaa" * 33), "R5": slong_max},
         ),
         "v19_demo3_customer_order.es": (
             tok1,
-            {"R4": sigma_coll_byte(b"\xaa" * 33), "R5": sigma_long(max_long)},
+            {"R4": sigma_coll_byte(b"\xaa" * 33), "R5": slong_max},
         ),
         "v19_demo3_house_guarantee.es": (
             tok1,
-            {"R4": sigma_coll_byte(b"\xaa" * 66), "R5": sigma_long(max_long)},
+            {"R4": sigma_coll_byte(b"\xaa" * 66), "R5": slong_max},
         ),
     }
-    if contract_name not in profiles:
-        raise KeyError(f"missing worst-case ErgoBox ABI profile for covenant {contract_name!r}")
-    assets, regs = profiles[contract_name]
-    return len(
-        serialize_ergo_box(
-            value=max_long,
-            ergo_tree_hex=ergo_tree_hex,
-            creation_height=max_int,
-            assets=assets,
-            registers=regs,
-            tx_id_hex="ff" * 32,
-            index=32767,
+    ref_tree_len = len(bytes.fromhex(ERGO_MINER_FEE_TREE_HEX))
+    return {
+        name: len(
+            serialize_ergo_box(
+                value=max_long,
+                ergo_tree_hex=ERGO_MINER_FEE_TREE_HEX,
+                creation_height=max_int,
+                assets=assets,
+                registers=regs,
+                tx_id_hex="ff" * 32,
+                index=32767,
+            )
         )
-    )
+        - ref_tree_len
+        for name, (assets, regs) in profiles.items()
+    }
+
+
+def worst_case_covenant_box_bytes(contract_name: str, ergo_tree_hex: str) -> int:
+    """Compute exact worst-case serialized ErgoBox.bytes length for any of the 19 Valun covenants.
+
+    Uses consensus-maximum VLQ encodings (`Long.MaxValue` value/token amounts/R5 longs,
+    `Int.MaxValue` creationHeight, `index = 32767`, maximum register byte sizes per covenant ABI)
+    so passing `<= 4096` guarantees the covenant can NEVER hit Ergo's `MaxBoxSize` consensus wall.
+    """
+    global _WORST_CASE_NON_TREE_LEN
+    table = _WORST_CASE_NON_TREE_LEN
+    if table is None:
+        table = _build_worst_case_non_tree_lens()
+        _WORST_CASE_NON_TREE_LEN = table
+    if contract_name not in table:
+        raise KeyError(f"missing worst-case ErgoBox ABI profile for covenant {contract_name!r}")
+    return table[contract_name] + len(bytes.fromhex(ergo_tree_hex))

@@ -265,7 +265,11 @@ class BabelFeeForbiddenError(SwapSecurityError):
 
 
 def _now_ts(override: int | None = None) -> int:
-    return int(time.time()) if override is None else int(override)
+    if override is None:
+        return int(time.time())
+    if isinstance(override, bool) or not isinstance(override, int) or override < 0 or override > (1 << 63) - 1:
+        raise LightningError(f"invalid timestamp {override!r}")
+    return override
 
 
 def _check_bytes32(value: bytes, name: str) -> bytes:
@@ -543,8 +547,8 @@ def _parse_bolt11_hrp(hrp: str) -> tuple[str, int | None]:
     else:
         raise Bolt11Error(f"unknown BOLT11 multiplier {mult!r}")
 
-    if amount_msat <= 0:
-        raise Bolt11Error("BOLT11 amount_msat must be strictly positive")
+    if amount_msat <= 0 or amount_msat > (1 << 63) - 1:
+        raise Bolt11Error("BOLT11 amount_msat must be in [1, 2^63-1]")
     return network, amount_msat
 
 
@@ -631,6 +635,7 @@ def parse_bolt11(invoice_str: str, *, allow_zero_amount: bool = False) -> Bolt11
     feature_bits: set[int] = set()
     seen_features = False
     min_final_cltv = DEFAULT_BOLT11_MIN_FINAL_CLTV
+    seen_cltv = False
     payee_pubkey: bytes | None = None
 
     while pos < len(tagged):
@@ -695,10 +700,15 @@ def parse_bolt11(invoice_str: str, *, allow_zero_amount: bool = False) -> Bolt11
                 mask >>= 1
                 bit_idx += 1
         elif tag_code == TAG_MIN_FINAL_CLTV:
+            if seen_cltv:
+                raise Bolt11Error("duplicate BOLT11 min_final_cltv_expiry ('c') tag")
             if field_len == 0:
                 raise Bolt11Error("empty BOLT11 min_final_cltv_expiry ('c') tag")
             min_final_cltv = _words_to_uint(field_words)
+            seen_cltv = True
         elif tag_code == TAG_PAYEE_PUBKEY:
+            if payee_pubkey is not None:
+                raise Bolt11Error("duplicate BOLT11 payee_pubkey ('n') tag")
             if field_len != 53:
                 raise Bolt11Error(f"BOLT11 payee_pubkey ('n') must be 53 words, got {field_len}")
             payee_pubkey = bytes(convertbits(field_words, 5, 8, pad=False))
@@ -970,8 +980,12 @@ class AcceptedHtlc:
     state: str = "ACCEPTED"
 
     def __post_init__(self) -> None:
-        if isinstance(self.amt_msat, bool) or not isinstance(self.amt_msat, int) or self.amt_msat <= 0:
-            raise LightningError(f"HTLC amt_msat must be positive int, got {self.amt_msat!r}")
+        if isinstance(self.htlc_index, bool) or not isinstance(self.htlc_index, int) or self.htlc_index < 0:
+            raise LightningError(f"HTLC htlc_index must be non-negative int, got {self.htlc_index!r}")
+        if isinstance(self.amt_msat, bool) or not isinstance(self.amt_msat, int) or self.amt_msat <= 0 or self.amt_msat > (1 << 63) - 1:
+            raise LightningError(f"HTLC amt_msat must be positive int64, got {self.amt_msat!r}")
+        if isinstance(self.accept_height, bool) or not isinstance(self.accept_height, int) or self.accept_height < 0:
+            raise LightningError(f"HTLC accept_height must be non-negative int, got {self.accept_height!r}")
         if isinstance(self.expiry_height, bool) or not isinstance(self.expiry_height, int):
             raise LightningCapabilityError("HTLC expiry_height must be an integer")
 
@@ -992,8 +1006,10 @@ class HoldInvoiceSnapshot:
         _check_bytes32(self.payment_hash, "payment_hash")
         norm = _normalize_invoice_state(self.state)
         object.__setattr__(self, "state", norm)
-        if isinstance(self.expected_msat, bool) or not isinstance(self.expected_msat, int) or self.expected_msat <= 0:
-            raise LightningError("expected_msat must be a positive integer")
+        if isinstance(self.expected_msat, bool) or not isinstance(self.expected_msat, int) or self.expected_msat <= 0 or self.expected_msat > (1 << 63) - 1:
+            raise LightningError("expected_msat must be a positive int64")
+        if isinstance(self.expiry_ts, bool) or not isinstance(self.expiry_ts, int) or self.expiry_ts < 0:
+            raise LightningError("expiry_ts must be a non-negative integer")
 
     @property
     def accepted_htlcs(self) -> tuple[AcceptedHtlc, ...]:
@@ -1072,11 +1088,25 @@ def check_hold_invoice_action(
       `now_ts >= settlement_deadline`, or `early_release` is signalled.
     - Triggers `HoldInvoiceAction.CANCEL` when `cancel_requested` (e.g., Ergo refund before settlement).
     """
-    if accepted_at is not None and (settlement_deadline - accepted_at) > max_hold_duration_sec:
-        raise HoldInvoiceDurationError(
-            f"hold invoice lock duration {settlement_deadline - accepted_at}s exceeds "
-            f"maximum safe LN channel hold duration {max_hold_duration_sec}s (never lock 6–24h)"
-        )
+    for h_name, h_val in (
+        ("btc_height", btc_height),
+        ("now_ts", now_ts),
+        ("settlement_deadline", settlement_deadline),
+    ):
+        if isinstance(h_val, bool) or not isinstance(h_val, int) or h_val < 0:
+            raise LightningError(f"{h_name} must be a non-negative integer")
+    if isinstance(max_hold_duration_sec, bool) or not isinstance(max_hold_duration_sec, int) or max_hold_duration_sec <= 0:
+        raise HoldInvoiceDurationError("max_hold_duration_sec must be a positive integer")
+    if not isinstance(early_release, bool) or not isinstance(cancel_requested, bool):
+        raise LightningError("early_release and cancel_requested must be booleans")
+    if accepted_at is not None:
+        if isinstance(accepted_at, bool) or not isinstance(accepted_at, int) or accepted_at < 0:
+            raise LightningError("accepted_at must be a non-negative integer")
+        if (settlement_deadline - accepted_at) > max_hold_duration_sec:
+            raise HoldInvoiceDurationError(
+                f"hold invoice lock duration {settlement_deadline - accepted_at}s exceeds "
+                f"maximum safe LN channel hold duration {max_hold_duration_sec}s (never lock 6–24h)"
+            )
 
     if snapshot.state in ("SETTLED", "CANCELLED"):
         return HoldInvoiceDecision(
@@ -1238,7 +1268,7 @@ CREATE TABLE IF NOT EXISTS ln_outbound_payments (
     state TEXT NOT NULL CHECK(state IN ('IN_FLIGHT','UNKNOWN','SUCCEEDED','FAILED')),
     obligation_id TEXT,
     preimage_hex TEXT,
-    fee_msat INTEGER,
+    fee_msat INTEGER CHECK(fee_msat IS NULL OR fee_msat >= 0),
     failure_reason TEXT,
     attempts INTEGER NOT NULL DEFAULT 1 CHECK(attempts >= 1),
     created_at INTEGER NOT NULL,
@@ -1351,10 +1381,10 @@ class LightningPaymentStore:
         `obligation_id` is currently `IN_FLIGHT`, `UNKNOWN`, or already `SUCCEEDED`.
         """
         ph_hex = _check_bytes32(payment_hash, "payment_hash").hex()
-        if isinstance(amount_msat, bool) or not isinstance(amount_msat, int) or amount_msat <= 0:
-            raise LightningError("amount_msat must be a positive integer")
-        if isinstance(max_fee_msat, bool) or not isinstance(max_fee_msat, int) or max_fee_msat < 0:
-            raise LightningError("max_fee_msat must be a non-negative integer")
+        if isinstance(amount_msat, bool) or not isinstance(amount_msat, int) or amount_msat <= 0 or amount_msat > (1 << 63) - 1:
+            raise LightningError("amount_msat must be a positive int64")
+        if isinstance(max_fee_msat, bool) or not isinstance(max_fee_msat, int) or max_fee_msat < 0 or max_fee_msat > (1 << 63) - 1:
+            raise LightningError("max_fee_msat must be a non-negative int64")
         ts = _now_ts(now_ts)
 
         with self._lock:
@@ -1475,6 +1505,8 @@ class LightningPaymentStore:
         ph = _check_bytes32(payment_hash, "payment_hash")
         if not verify_preimage(preimage, ph):
             raise LightningError("refusing to mark payment SUCCEEDED: preimage does not match payment_hash")
+        if isinstance(fee_msat, bool) or not isinstance(fee_msat, int) or fee_msat < 0 or fee_msat > (1 << 63) - 1:
+            raise LightningError("fee_msat must be a non-negative int64")
         ts = _now_ts(now_ts)
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -2097,6 +2129,13 @@ class LndRestAdapter:
                     payment_hash=payment_hash,
                 )
             fee_msat = int(resp.get("fee_msat", int(resp.get("fee_sat", 0)) * 1000))
+            if fee_msat < 0 or fee_msat > (1 << 63) - 1:
+                self.store.mark_unknown(payment_hash, reason=f"invalid_fee_msat:{fee_msat}", now_ts=now_ts)
+                self._sync_ledger_settlement_state(payment_hash=payment_hash, new_state="UNKNOWN", now_ts=now_ts)
+                raise PaymentOutcomeUnknownError(
+                    f"LND reported invalid fee_msat={fee_msat}; failing closed to UNKNOWN",
+                    payment_hash=payment_hash,
+                )
             rec = self.store.mark_succeeded(payment_hash, preimage=preimage, fee_msat=fee_msat, now_ts=now_ts)
             self._sync_ledger_settlement_state(
                 payment_hash=payment_hash,
@@ -2413,10 +2452,10 @@ class SwapQuote:
         if isinstance(self.btc_timeout_blocks, bool) or not isinstance(self.btc_timeout_blocks, int) or self.btc_timeout_blocks <= 0:
             raise SwapQuoteError("btc_timeout_blocks must be a positive integer")
         check_atomic_u64(self.quoted_at, allow_zero=True, name="quoted_at")
-        if not (1 <= self.accept_ttl_sec <= SWAP_ACCEPT_TTL_SEC):
-            raise SwapQuoteError(f"accept_ttl_sec must be in [1, {SWAP_ACCEPT_TTL_SEC}]")
-        if not (1 <= self.fund_ttl_sec <= SWAP_FUND_TTL_SEC):
-            raise SwapQuoteError(f"fund_ttl_sec must be in [1, {SWAP_FUND_TTL_SEC}]")
+        if isinstance(self.accept_ttl_sec, bool) or not isinstance(self.accept_ttl_sec, int) or not (1 <= self.accept_ttl_sec <= SWAP_ACCEPT_TTL_SEC):
+            raise SwapQuoteError(f"accept_ttl_sec must be integer in [1, {SWAP_ACCEPT_TTL_SEC}]")
+        if isinstance(self.fund_ttl_sec, bool) or not isinstance(self.fund_ttl_sec, int) or not (1 <= self.fund_ttl_sec <= SWAP_FUND_TTL_SEC):
+            raise SwapQuoteError(f"fund_ttl_sec must be integer in [1, {SWAP_FUND_TTL_SEC}]")
 
     @property
     def accept_deadline(self) -> int:
@@ -2518,6 +2557,7 @@ class SubmarineSwapStateMachine:
         self.ledger = ledger
         self.lnd = lnd
         self.book_role = book_role
+        self._lock = threading.RLock()
         self._swaps: dict[bytes, SwapRecord] = {}
         self._ensure_fx_bridge_accounts()
 
@@ -2542,10 +2582,11 @@ class SubmarineSwapStateMachine:
 
     def get_swap(self, swap_id: bytes) -> SwapRecord:
         sid = _check_bytes32(swap_id, "swap_id")
-        rec = self._swaps.get(sid)
-        if rec is None:
-            raise SwapError(f"swap {sid.hex()[:16]} not found")
-        return rec
+        with self._lock:
+            rec = self._swaps.get(sid)
+            if rec is None:
+                raise SwapError(f"swap {sid.hex()[:16]} not found")
+            return rec
 
     def register_quote(self, quote: SwapQuote) -> SwapRecord:
         """Verify provider Schnorr signature (and `list_accepted_htlcs` for reverse swaps) and open QUOTED swap."""
@@ -2554,11 +2595,12 @@ class SubmarineSwapStateMachine:
         if quote.direction == SwapDirection.REVERSE:
             self.lnd.require_list_accepted_htlcs()
         sid = quote.quote_id()
-        if sid in self._swaps:
-            raise SwapQuoteError(f"swap quote {sid.hex()[:16]} already registered")
-        rec = SwapRecord(swap_id=sid, quote=quote, state=SwapState.QUOTED)
-        self._swaps[sid] = rec
-        return rec
+        with self._lock:
+            if sid in self._swaps:
+                raise SwapQuoteError(f"swap quote {sid.hex()[:16]} already registered")
+            rec = SwapRecord(swap_id=sid, quote=quote, state=SwapState.QUOTED)
+            self._swaps[sid] = rec
+            return rec
 
     def _post_segregated_fx_settlement(
         self,
@@ -2637,59 +2679,63 @@ class SubmarineSwapStateMachine:
         expected_network: str | None = None,
     ) -> SwapRecord:
         """Accept a Forward (`ERG -> LN`) quote within 30s, verifying timelocks, BOLT11, & discharge guard."""
-        rec = self.get_swap(swap_id)
-        if rec.quote.direction != SwapDirection.FORWARD:
-            raise SwapError("swap is not a FORWARD (ERG -> LN) swap")
-        if rec.state != SwapState.QUOTED:
-            raise SwapError(f"cannot accept forward swap in state {rec.state.value}")
-        if now_ts > rec.quote.accept_deadline:
-            raise SwapQuoteError(
-                f"30s quote accept window expired (now={now_ts} > accept_deadline={rec.quote.accept_deadline})"
-            )
-
-        if not verify_forward_timelocks(q_e_001_sec, q_b_999_sec, f_e_sec, grace_sec=grace_sec):
-            raise SwapTimelockError(
-                f"forward timelock unsafe: Q_E(0.001)={q_e_001_sec} <= "
-                f"Q_B(0.999)={q_b_999_sec} + F_E={f_e_sec} + G={grace_sec}"
-            )
-
-        parsed = validate_valun_bolt11(
-            invoice,
-            expected_amount_sats=rec.quote.btc_amount_sats,
-            expected_description_hash=expected_description_hash,
-            now_ts=now_ts,
-            min_remaining_sec=min_remaining_sec,
-            expected_network=expected_network,
-        )
-        if parsed.payment_hash != rec.quote.payment_hash:
-            raise Bolt11ValidationError("BOLT11 payment_hash does not match SwapQuote.payment_hash")
-
-        if direct_to_creditor:
-            if discharge_agreement is None:
-                raise DirectToCreditorBlockedError(
-                    "direct-to-creditor forward swap blocked: creditor must sign an irrevocable "
-                    "preimage=discharge agreement before locking funds"
-                )
-            if discharge_agreement.swap_id != swap_id:
-                raise DirectToCreditorBlockedError("CreditorDischargeAgreement swap_id mismatch")
-            if discharge_agreement.payment_hash != rec.quote.payment_hash:
-                raise DirectToCreditorBlockedError("CreditorDischargeAgreement payment_hash mismatch")
-            if discharge_agreement.amount_sats != rec.quote.btc_amount_sats:
-                raise DirectToCreditorBlockedError("CreditorDischargeAgreement amount_sats mismatch")
-            if discharge_agreement.debtor_pubkey != rec.quote.user_pubkey:
-                raise DirectToCreditorBlockedError("CreditorDischargeAgreement debtor_pubkey mismatch")
-            if not discharge_agreement.verify():
-                raise DirectToCreditorBlockedError(
-                    "CreditorDischargeAgreement must be irrevocable=True with valid creditor Schnorr signature"
+        ts = _now_ts(now_ts)
+        if not isinstance(direct_to_creditor, bool):
+            raise DirectToCreditorBlockedError("direct_to_creditor must be a boolean")
+        with self._lock:
+            rec = self.get_swap(swap_id)
+            if rec.quote.direction != SwapDirection.FORWARD:
+                raise SwapError("swap is not a FORWARD (ERG -> LN) swap")
+            if rec.state != SwapState.QUOTED:
+                raise SwapError(f"cannot accept forward swap in state {rec.state.value}")
+            if ts > rec.quote.accept_deadline:
+                raise SwapQuoteError(
+                    f"30s quote accept window expired (now={ts} > accept_deadline={rec.quote.accept_deadline})"
                 )
 
-        rec.state = SwapState.ACCEPTED
-        rec.accepted_at = now_ts
-        rec.fund_deadline = now_ts + rec.quote.fund_ttl_sec
-        rec.bolt11_invoice = parsed
-        rec.direct_to_creditor = direct_to_creditor
-        rec.discharge_agreement = discharge_agreement
-        return rec
+            if not verify_forward_timelocks(q_e_001_sec, q_b_999_sec, f_e_sec, grace_sec=grace_sec):
+                raise SwapTimelockError(
+                    f"forward timelock unsafe: Q_E(0.001)={q_e_001_sec} <= "
+                    f"Q_B(0.999)={q_b_999_sec} + F_E={f_e_sec} + G={grace_sec}"
+                )
+
+            parsed = validate_valun_bolt11(
+                invoice,
+                expected_amount_sats=rec.quote.btc_amount_sats,
+                expected_description_hash=expected_description_hash,
+                now_ts=ts,
+                min_remaining_sec=min_remaining_sec,
+                expected_network=expected_network,
+            )
+            if parsed.payment_hash != rec.quote.payment_hash:
+                raise Bolt11ValidationError("BOLT11 payment_hash does not match SwapQuote.payment_hash")
+
+            if direct_to_creditor:
+                if discharge_agreement is None:
+                    raise DirectToCreditorBlockedError(
+                        "direct-to-creditor forward swap blocked: creditor must sign an irrevocable "
+                        "preimage=discharge agreement before locking funds"
+                    )
+                if discharge_agreement.swap_id != swap_id:
+                    raise DirectToCreditorBlockedError("CreditorDischargeAgreement swap_id mismatch")
+                if discharge_agreement.payment_hash != rec.quote.payment_hash:
+                    raise DirectToCreditorBlockedError("CreditorDischargeAgreement payment_hash mismatch")
+                if discharge_agreement.amount_sats != rec.quote.btc_amount_sats:
+                    raise DirectToCreditorBlockedError("CreditorDischargeAgreement amount_sats mismatch")
+                if discharge_agreement.debtor_pubkey != rec.quote.user_pubkey:
+                    raise DirectToCreditorBlockedError("CreditorDischargeAgreement debtor_pubkey mismatch")
+                if not discharge_agreement.verify():
+                    raise DirectToCreditorBlockedError(
+                        "CreditorDischargeAgreement must be irrevocable=True with valid creditor Schnorr signature"
+                    )
+
+            rec.state = SwapState.ACCEPTED
+            rec.accepted_at = ts
+            rec.fund_deadline = ts + rec.quote.fund_ttl_sec
+            rec.bolt11_invoice = parsed
+            rec.direct_to_creditor = direct_to_creditor
+            rec.discharge_agreement = discharge_agreement
+            return rec
 
     def lock_forward_ergo_htlc(
         self,
@@ -2701,24 +2747,26 @@ class SubmarineSwapStateMachine:
         now_ts: int,
     ) -> SwapRecord:
         """Lock the Ergo HTLC within the 120s fund window using independent ERG fee inputs."""
-        rec = self.get_swap(swap_id)
-        if rec.quote.direction != SwapDirection.FORWARD or rec.state != SwapState.ACCEPTED:
-            raise SwapError(f"cannot lock forward Ergo HTLC from state {rec.state.value}")
-        assert rec.fund_deadline is not None
-        if now_ts > rec.fund_deadline:
-            raise SwapQuoteError(
-                f"120s quote fund window expired (now={now_ts} > fund_deadline={rec.fund_deadline})"
-            )
+        ts = _now_ts(now_ts)
         _check_hex32(ergo_htlc_box_id, "ergo_htlc_box_id")
-        if ergo_timeout_height <= 0:
-            raise SwapError("ergo_timeout_height must be positive")
+        if isinstance(ergo_timeout_height, bool) or not isinstance(ergo_timeout_height, int) or ergo_timeout_height <= 0:
+            raise SwapError("ergo_timeout_height must be a positive integer")
         fee_inputs.validate()
+        with self._lock:
+            rec = self.get_swap(swap_id)
+            if rec.quote.direction != SwapDirection.FORWARD or rec.state != SwapState.ACCEPTED:
+                raise SwapError(f"cannot lock forward Ergo HTLC from state {rec.state.value}")
+            assert rec.fund_deadline is not None
+            if ts > rec.fund_deadline:
+                raise SwapQuoteError(
+                    f"120s quote fund window expired (now={ts} > fund_deadline={rec.fund_deadline})"
+                )
 
-        rec.ergo_htlc_box_id = ergo_htlc_box_id
-        rec.ergo_timeout_height = ergo_timeout_height
-        rec.funded_at = now_ts
-        rec.state = SwapState.ERGO_HTLC_LOCKED
-        return rec
+            rec.ergo_htlc_box_id = ergo_htlc_box_id
+            rec.ergo_timeout_height = ergo_timeout_height
+            rec.funded_at = ts
+            rec.state = SwapState.ERGO_HTLC_LOCKED
+            return rec
 
     def execute_forward_ln_payment(
         self,
@@ -2729,27 +2777,28 @@ class SubmarineSwapStateMachine:
         now_ts: int | None = None,
     ) -> tuple[SwapRecord, OutboundPaymentRecord]:
         """Pay the BOLT11 invoice via crash-safe `LndRestAdapter.send_payment`."""
-        rec = self.get_swap(swap_id)
-        if rec.quote.direction != SwapDirection.FORWARD or rec.state != SwapState.ERGO_HTLC_LOCKED:
-            raise SwapError(f"cannot execute forward LN payment from state {rec.state.value}")
-        assert rec.bolt11_invoice is not None
-        try:
-            pay_rec = self.lnd.send_payment(
-                rec.bolt11_invoice,
-                max_fee_msat=max_fee_msat,
-                timeout_seconds=timeout_seconds,
-                obligation_id=f"swap:{swap_id.hex()}",
-                now_ts=now_ts,
-            )
-        except PaymentOutcomeUnknownError:
-            rec.state = SwapState.LN_PAYING
-            raise
+        with self._lock:
+            rec = self.get_swap(swap_id)
+            if rec.quote.direction != SwapDirection.FORWARD or rec.state != SwapState.ERGO_HTLC_LOCKED:
+                raise SwapError(f"cannot execute forward LN payment from state {rec.state.value}")
+            assert rec.bolt11_invoice is not None
+            try:
+                pay_rec = self.lnd.send_payment(
+                    rec.bolt11_invoice,
+                    max_fee_msat=max_fee_msat,
+                    timeout_seconds=timeout_seconds,
+                    obligation_id=f"swap:{swap_id.hex()}",
+                    now_ts=now_ts,
+                )
+            except PaymentOutcomeUnknownError:
+                rec.state = SwapState.LN_PAYING
+                raise
 
-        if pay_rec.state == PaymentState.SUCCEEDED:
-            assert pay_rec.preimage is not None
-            rec.preimage = pay_rec.preimage
-            rec.state = SwapState.LN_PAID
-        return rec, pay_rec
+            if pay_rec.state == PaymentState.SUCCEEDED:
+                assert pay_rec.preimage is not None
+                rec.preimage = pay_rec.preimage
+                rec.state = SwapState.LN_PAID
+            return rec, pay_rec
 
     def reconcile_forward_ln_payment(
         self,
@@ -2758,17 +2807,18 @@ class SubmarineSwapStateMachine:
         now_ts: int | None = None,
     ) -> tuple[SwapRecord, OutboundPaymentRecord]:
         """Reconcile an ambiguous `LN_PAYING` forward swap via `TrackPaymentV2`."""
-        rec = self.get_swap(swap_id)
-        if rec.quote.direction != SwapDirection.FORWARD or rec.state != SwapState.LN_PAYING:
-            raise SwapError(f"cannot reconcile forward LN payment from state {rec.state.value}")
-        pay_rec = self.lnd.track_payment(rec.quote.payment_hash, now_ts=now_ts)
-        if pay_rec.state == PaymentState.SUCCEEDED:
-            assert pay_rec.preimage is not None
-            rec.preimage = pay_rec.preimage
-            rec.state = SwapState.LN_PAID
-        elif pay_rec.state == PaymentState.FAILED:
-            rec.state = SwapState.ERGO_HTLC_LOCKED
-        return rec, pay_rec
+        with self._lock:
+            rec = self.get_swap(swap_id)
+            if rec.quote.direction != SwapDirection.FORWARD or rec.state != SwapState.LN_PAYING:
+                raise SwapError(f"cannot reconcile forward LN payment from state {rec.state.value}")
+            pay_rec = self.lnd.track_payment(rec.quote.payment_hash, now_ts=now_ts)
+            if pay_rec.state == PaymentState.SUCCEEDED:
+                assert pay_rec.preimage is not None
+                rec.preimage = pay_rec.preimage
+                rec.state = SwapState.LN_PAID
+            elif pay_rec.state == PaymentState.FAILED:
+                rec.state = SwapState.ERGO_HTLC_LOCKED
+            return rec, pay_rec
 
     def claim_forward_ergo_htlc(
         self,
@@ -2779,27 +2829,29 @@ class SubmarineSwapStateMachine:
         now_ts: int,
     ) -> SwapRecord:
         """Claim Ergo HTLC using revealed preimage + independent ERG fee inputs -> segregated ledger posts."""
-        rec = self.get_swap(swap_id)
-        if rec.quote.direction != SwapDirection.FORWARD or rec.state not in (
-            SwapState.LN_PAID,
-            SwapState.ERGO_HTLC_LOCKED,
-        ):
-            raise SwapError(f"cannot claim forward Ergo HTLC from state {rec.state.value}")
-        if not verify_preimage(preimage, rec.quote.payment_hash):
-            raise SwapSecurityError("invalid preimage for forward Ergo HTLC claim")
+        ts = _now_ts(now_ts)
         fee_inputs.validate()
+        with self._lock:
+            rec = self.get_swap(swap_id)
+            if rec.quote.direction != SwapDirection.FORWARD or rec.state not in (
+                SwapState.LN_PAID,
+                SwapState.ERGO_HTLC_LOCKED,
+            ):
+                raise SwapError(f"cannot claim forward Ergo HTLC from state {rec.state.value}")
+            if not verify_preimage(preimage, rec.quote.payment_hash):
+                raise SwapSecurityError("invalid preimage for forward Ergo HTLC claim")
 
-        jids = self._post_segregated_fx_settlement(
-            swap_id,
-            direction=SwapDirection.FORWARD,
-            erg_amount_nanoerg=rec.quote.erg_amount_nanoerg,
-            btc_amount_sats=rec.quote.btc_amount_sats,
-            now_ts=now_ts,
-        )
-        rec.preimage = bytes(preimage)
-        rec.ledger_journal_ids = jids
-        rec.state = SwapState.COMPLETED
-        return rec
+            jids = self._post_segregated_fx_settlement(
+                swap_id,
+                direction=SwapDirection.FORWARD,
+                erg_amount_nanoerg=rec.quote.erg_amount_nanoerg,
+                btc_amount_sats=rec.quote.btc_amount_sats,
+                now_ts=ts,
+            )
+            rec.preimage = bytes(preimage)
+            rec.ledger_journal_ids = jids
+            rec.state = SwapState.COMPLETED
+            return rec
 
     def refund_forward_ergo_htlc(
         self,
@@ -2809,17 +2861,20 @@ class SubmarineSwapStateMachine:
         fee_inputs: ErgoFeeInputs,
     ) -> SwapRecord:
         """Refund expired Forward Ergo HTLC using independent ERG fee inputs (rejects Babel Fees)."""
-        rec = self.get_swap(swap_id)
-        if rec.quote.direction != SwapDirection.FORWARD or rec.state != SwapState.ERGO_HTLC_LOCKED:
-            raise SwapError(f"cannot refund forward Ergo HTLC from state {rec.state.value}")
-        assert rec.ergo_timeout_height is not None
-        if ergo_height < rec.ergo_timeout_height:
-            raise SwapTimelockError(
-                f"Ergo HTLC timeout not yet reached (ergo_height={ergo_height} < {rec.ergo_timeout_height})"
-            )
+        if isinstance(ergo_height, bool) or not isinstance(ergo_height, int) or ergo_height < 0:
+            raise SwapError("ergo_height must be a non-negative integer")
         fee_inputs.validate()
-        rec.state = SwapState.REFUNDED
-        return rec
+        with self._lock:
+            rec = self.get_swap(swap_id)
+            if rec.quote.direction != SwapDirection.FORWARD or rec.state != SwapState.ERGO_HTLC_LOCKED:
+                raise SwapError(f"cannot refund forward Ergo HTLC from state {rec.state.value}")
+            assert rec.ergo_timeout_height is not None
+            if ergo_height < rec.ergo_timeout_height:
+                raise SwapTimelockError(
+                    f"Ergo HTLC timeout not yet reached (ergo_height={ergo_height} < {rec.ergo_timeout_height})"
+                )
+            rec.state = SwapState.REFUNDED
+            return rec
 
     # --- Reverse Submarine Swap (`LN -> ERG` via Hold Invoice) ---
 
@@ -2839,38 +2894,40 @@ class SubmarineSwapStateMachine:
         cltv_expiry: int = 80,
     ) -> SwapRecord:
         """Accept a Reverse (`LN -> ERG`) quote within 30s, verifying reverse timelocks & creating hold invoice."""
+        ts = _now_ts(now_ts)
         self.lnd.require_list_accepted_htlcs()
-        rec = self.get_swap(swap_id)
-        if rec.quote.direction != SwapDirection.REVERSE:
-            raise SwapError("swap is not a REVERSE (LN -> ERG) swap")
-        if rec.state != SwapState.QUOTED:
-            raise SwapError(f"cannot accept reverse swap in state {rec.state.value}")
-        if now_ts > rec.quote.accept_deadline:
-            raise SwapQuoteError(
-                f"30s quote accept window expired (now={now_ts} > accept_deadline={rec.quote.accept_deadline})"
-            )
+        with self._lock:
+            rec = self.get_swap(swap_id)
+            if rec.quote.direction != SwapDirection.REVERSE:
+                raise SwapError("swap is not a REVERSE (LN -> ERG) swap")
+            if rec.state != SwapState.QUOTED:
+                raise SwapError(f"cannot accept reverse swap in state {rec.state.value}")
+            if ts > rec.quote.accept_deadline:
+                raise SwapQuoteError(
+                    f"30s quote accept window expired (now={ts} > accept_deadline={rec.quote.accept_deadline})"
+                )
 
-        if not verify_reverse_timelocks(
-            q_b_001_sec, q_e_999_sec, q_e_001_sec, f_b_sec, f_e_sec, grace_sec=grace_sec
-        ):
-            raise SwapTimelockError(
-                f"reverse timelock unsafe: Q_B(0.001)={q_b_001_sec}, Q_E(0.999)={q_e_999_sec}, "
-                f"Q_E(0.001)={q_e_001_sec}, F_B={f_b_sec}, F_E={f_e_sec}, G={grace_sec}"
-            )
+            if not verify_reverse_timelocks(
+                q_b_001_sec, q_e_999_sec, q_e_001_sec, f_b_sec, f_e_sec, grace_sec=grace_sec
+            ):
+                raise SwapTimelockError(
+                    f"reverse timelock unsafe: Q_B(0.001)={q_b_001_sec}, Q_E(0.999)={q_e_999_sec}, "
+                    f"Q_E(0.001)={q_e_001_sec}, F_B={f_b_sec}, F_E={f_e_sec}, G={grace_sec}"
+                )
 
-        hold = self.lnd.add_hold_invoice(
-            rec.quote.payment_hash,
-            amount_msat=rec.quote.btc_amount_sats * 1000,
-            description_hash=description_hash,
-            memo=f"valun-reverse-swap:{swap_id.hex()[:16]}",
-            expiry_sec=hold_expiry_sec,
-            cltv_expiry=cltv_expiry,
-        )
-        rec.hold_invoice = hold
-        rec.accepted_at = now_ts
-        rec.fund_deadline = now_ts + rec.quote.fund_ttl_sec
-        rec.state = SwapState.ACCEPTED
-        return rec
+            hold = self.lnd.add_hold_invoice(
+                rec.quote.payment_hash,
+                amount_msat=rec.quote.btc_amount_sats * 1000,
+                description_hash=description_hash,
+                memo=f"valun-reverse-swap:{swap_id.hex()[:16]}",
+                expiry_sec=hold_expiry_sec,
+                cltv_expiry=cltv_expiry,
+            )
+            rec.hold_invoice = hold
+            rec.accepted_at = ts
+            rec.fund_deadline = ts + rec.quote.fund_ttl_sec
+            rec.state = SwapState.ACCEPTED
+            return rec
 
     def confirm_reverse_hold_accepted(
         self,
@@ -2883,37 +2940,39 @@ class SubmarineSwapStateMachine:
         delta_safety: int = DEFAULT_DELTA_SAFETY,
     ) -> tuple[SwapRecord, HoldInvoiceDecision]:
         """Verify LN hold invoice reached ACCEPTED with 100% exact HTLC coverage within 120s fund window."""
-        rec = self.get_swap(swap_id)
-        if rec.quote.direction != SwapDirection.REVERSE or rec.state != SwapState.ACCEPTED:
-            raise SwapError(f"cannot confirm reverse hold invoice from state {rec.state.value}")
-        assert rec.fund_deadline is not None
-        if now_ts > rec.fund_deadline:
-            raise SwapQuoteError(
-                f"120s quote fund window expired (now={now_ts} > fund_deadline={rec.fund_deadline})"
-            )
+        ts = _now_ts(now_ts)
+        with self._lock:
+            rec = self.get_swap(swap_id)
+            if rec.quote.direction != SwapDirection.REVERSE or rec.state != SwapState.ACCEPTED:
+                raise SwapError(f"cannot confirm reverse hold invoice from state {rec.state.value}")
+            assert rec.fund_deadline is not None
+            if ts > rec.fund_deadline:
+                raise SwapQuoteError(
+                    f"120s quote fund window expired (now={ts} > fund_deadline={rec.fund_deadline})"
+                )
 
-        expected_msat = rec.quote.btc_amount_sats * 1000
-        snap = self.lnd.lookup_hold_invoice(rec.quote.payment_hash, expected_msat=expected_msat)
-        decision = check_hold_invoice_action(
-            snap,
-            btc_height=btc_height,
-            now_ts=now_ts,
-            settlement_deadline=settlement_deadline,
-            delta_node=delta_node,
-            delta_safety=delta_safety,
-            accepted_at=now_ts,
-            max_hold_duration_sec=self.lnd.max_hold_duration_sec,
-        )
-        if decision.coverage_msat != expected_msat:
-            raise SwapSecurityError(
-                f"reverse hold invoice has zero effective coverage (state={snap.state}, "
-                f"coverage_msat={decision.coverage_msat} != expected {expected_msat})"
+            expected_msat = rec.quote.btc_amount_sats * 1000
+            snap = self.lnd.lookup_hold_invoice(rec.quote.payment_hash, expected_msat=expected_msat)
+            decision = check_hold_invoice_action(
+                snap,
+                btc_height=btc_height,
+                now_ts=ts,
+                settlement_deadline=settlement_deadline,
+                delta_node=delta_node,
+                delta_safety=delta_safety,
+                accepted_at=ts,
+                max_hold_duration_sec=self.lnd.max_hold_duration_sec,
             )
-        rec.hold_invoice = snap
-        rec.force_settle_height = decision.force_settle_height
-        rec.funded_at = now_ts
-        rec.state = SwapState.LN_HOLD_ACCEPTED
-        return rec, decision
+            if decision.coverage_msat != expected_msat:
+                raise SwapSecurityError(
+                    f"reverse hold invoice has zero effective coverage (state={snap.state}, "
+                    f"coverage_msat={decision.coverage_msat} != expected {expected_msat})"
+                )
+            rec.hold_invoice = snap
+            rec.force_settle_height = decision.force_settle_height
+            rec.funded_at = ts
+            rec.state = SwapState.LN_HOLD_ACCEPTED
+            return rec, decision
 
     def lock_reverse_ergo_htlc(
         self,
@@ -2925,23 +2984,26 @@ class SubmarineSwapStateMachine:
         btc_height: int,
     ) -> SwapRecord:
         """Lock Ergo HTLC for Reverse swap after LN hold invoice is ACCEPTED with safe CLTV margin."""
-        rec = self.get_swap(swap_id)
-        if rec.quote.direction != SwapDirection.REVERSE or rec.state != SwapState.LN_HOLD_ACCEPTED:
-            raise SwapError(f"cannot lock reverse Ergo HTLC from state {rec.state.value}")
-        assert rec.force_settle_height is not None
-        if btc_height >= rec.force_settle_height:
-            raise SwapTimelockError(
-                f"cannot lock Ergo HTLC: btc_height={btc_height} already at/past H_force={rec.force_settle_height}"
-            )
+        if isinstance(btc_height, bool) or not isinstance(btc_height, int) or btc_height < 0:
+            raise SwapError("btc_height must be a non-negative integer")
         _check_hex32(ergo_htlc_box_id, "ergo_htlc_box_id")
-        if ergo_timeout_height <= 0:
-            raise SwapError("ergo_timeout_height must be positive")
+        if isinstance(ergo_timeout_height, bool) or not isinstance(ergo_timeout_height, int) or ergo_timeout_height <= 0:
+            raise SwapError("ergo_timeout_height must be a positive integer")
         fee_inputs.validate()
+        with self._lock:
+            rec = self.get_swap(swap_id)
+            if rec.quote.direction != SwapDirection.REVERSE or rec.state != SwapState.LN_HOLD_ACCEPTED:
+                raise SwapError(f"cannot lock reverse Ergo HTLC from state {rec.state.value}")
+            assert rec.force_settle_height is not None
+            if btc_height >= rec.force_settle_height:
+                raise SwapTimelockError(
+                    f"cannot lock Ergo HTLC: btc_height={btc_height} already at/past H_force={rec.force_settle_height}"
+                )
 
-        rec.ergo_htlc_box_id = ergo_htlc_box_id
-        rec.ergo_timeout_height = ergo_timeout_height
-        rec.state = SwapState.ERGO_HTLC_LOCKED
-        return rec
+            rec.ergo_htlc_box_id = ergo_htlc_box_id
+            rec.ergo_timeout_height = ergo_timeout_height
+            rec.state = SwapState.ERGO_HTLC_LOCKED
+            return rec
 
     def claim_reverse_ergo_and_settle_hold(
         self,
@@ -2957,40 +3019,42 @@ class SubmarineSwapStateMachine:
         delta_safety: int = DEFAULT_DELTA_SAFETY,
     ) -> tuple[SwapRecord, HoldInvoiceDecision]:
         """Claim Reverse Ergo HTLC (non-Babel ERG fee inputs) and settle LN hold invoice -> segregated books."""
-        rec = self.get_swap(swap_id)
-        if rec.quote.direction != SwapDirection.REVERSE or rec.state != SwapState.ERGO_HTLC_LOCKED:
-            raise SwapError(f"cannot claim reverse swap from state {rec.state.value}")
-        if not verify_preimage(preimage, rec.quote.payment_hash):
-            raise SwapSecurityError("invalid preimage for reverse Ergo HTLC claim / hold settle")
+        ts = _now_ts(now_ts)
         fee_inputs.validate()
+        with self._lock:
+            rec = self.get_swap(swap_id)
+            if rec.quote.direction != SwapDirection.REVERSE or rec.state != SwapState.ERGO_HTLC_LOCKED:
+                raise SwapError(f"cannot claim reverse swap from state {rec.state.value}")
+            if not verify_preimage(preimage, rec.quote.payment_hash):
+                raise SwapSecurityError("invalid preimage for reverse Ergo HTLC claim / hold settle")
 
-        decision, updated_snap = self.lnd.process_hold_invoice(
-            rec.quote.payment_hash,
-            preimage=preimage,
-            btc_height=btc_height,
-            now_ts=now_ts,
-            settlement_deadline=settlement_deadline,
-            expected_msat=rec.quote.btc_amount_sats * 1000,
-            early_release=early_release,
-            delta_node=delta_node,
-            delta_safety=delta_safety,
-            accepted_at=rec.funded_at,
-        )
-        if updated_snap.state != "SETTLED":
-            raise SwapError(f"expected hold invoice SETTLED, got {updated_snap.state}")
+            decision, updated_snap = self.lnd.process_hold_invoice(
+                rec.quote.payment_hash,
+                preimage=preimage,
+                btc_height=btc_height,
+                now_ts=ts,
+                settlement_deadline=settlement_deadline,
+                expected_msat=rec.quote.btc_amount_sats * 1000,
+                early_release=early_release,
+                delta_node=delta_node,
+                delta_safety=delta_safety,
+                accepted_at=rec.funded_at,
+            )
+            if updated_snap.state != "SETTLED":
+                raise SwapError(f"expected hold invoice SETTLED, got {updated_snap.state}")
 
-        jids = self._post_segregated_fx_settlement(
-            swap_id,
-            direction=SwapDirection.REVERSE,
-            erg_amount_nanoerg=rec.quote.erg_amount_nanoerg,
-            btc_amount_sats=rec.quote.btc_amount_sats,
-            now_ts=now_ts,
-        )
-        rec.hold_invoice = updated_snap
-        rec.preimage = bytes(preimage)
-        rec.ledger_journal_ids = jids
-        rec.state = SwapState.COMPLETED
-        return rec, decision
+            jids = self._post_segregated_fx_settlement(
+                swap_id,
+                direction=SwapDirection.REVERSE,
+                erg_amount_nanoerg=rec.quote.erg_amount_nanoerg,
+                btc_amount_sats=rec.quote.btc_amount_sats,
+                now_ts=ts,
+            )
+            rec.hold_invoice = updated_snap
+            rec.preimage = bytes(preimage)
+            rec.ledger_journal_ids = jids
+            rec.state = SwapState.COMPLETED
+            return rec, decision
 
     def refund_reverse_ergo_and_cancel_hold(
         self,
@@ -3003,31 +3067,35 @@ class SubmarineSwapStateMachine:
         settlement_deadline: int,
     ) -> tuple[SwapRecord, HoldInvoiceDecision]:
         """Refund expired Reverse Ergo HTLC (independent ERG fee inputs) and cancel LN hold invoice."""
-        rec = self.get_swap(swap_id)
-        if rec.quote.direction != SwapDirection.REVERSE or rec.state != SwapState.ERGO_HTLC_LOCKED:
-            raise SwapError(f"cannot refund/cancel reverse swap from state {rec.state.value}")
-        assert rec.ergo_timeout_height is not None
-        if ergo_height < rec.ergo_timeout_height:
-            raise SwapTimelockError(
-                f"Ergo HTLC timeout not yet reached (ergo_height={ergo_height} < {rec.ergo_timeout_height})"
-            )
+        if isinstance(ergo_height, bool) or not isinstance(ergo_height, int) or ergo_height < 0:
+            raise SwapError("ergo_height must be a non-negative integer")
+        ts = _now_ts(now_ts)
         fee_inputs.validate()
+        with self._lock:
+            rec = self.get_swap(swap_id)
+            if rec.quote.direction != SwapDirection.REVERSE or rec.state != SwapState.ERGO_HTLC_LOCKED:
+                raise SwapError(f"cannot refund/cancel reverse swap from state {rec.state.value}")
+            assert rec.ergo_timeout_height is not None
+            if ergo_height < rec.ergo_timeout_height:
+                raise SwapTimelockError(
+                    f"Ergo HTLC timeout not yet reached (ergo_height={ergo_height} < {rec.ergo_timeout_height})"
+                )
 
-        decision, updated_snap = self.lnd.process_hold_invoice(
-            rec.quote.payment_hash,
-            preimage=None,
-            btc_height=btc_height,
-            now_ts=now_ts,
-            settlement_deadline=settlement_deadline,
-            expected_msat=rec.quote.btc_amount_sats * 1000,
-            cancel_requested=True,
-            accepted_at=rec.funded_at,
-        )
-        if updated_snap.state != "CANCELLED":
-            raise SwapError(f"expected hold invoice CANCELLED, got {updated_snap.state}")
-        rec.hold_invoice = updated_snap
-        rec.state = SwapState.CANCELLED
-        return rec, decision
+            decision, updated_snap = self.lnd.process_hold_invoice(
+                rec.quote.payment_hash,
+                preimage=None,
+                btc_height=btc_height,
+                now_ts=ts,
+                settlement_deadline=settlement_deadline,
+                expected_msat=rec.quote.btc_amount_sats * 1000,
+                cancel_requested=True,
+                accepted_at=rec.funded_at,
+            )
+            if updated_snap.state != "CANCELLED":
+                raise SwapError(f"expected hold invoice CANCELLED, got {updated_snap.state}")
+            rec.hold_invoice = updated_snap
+            rec.state = SwapState.CANCELLED
+            return rec, decision
 
 
 # ---------------------------------------------------------------------------
@@ -3152,8 +3220,8 @@ def compare_external_vs_own_liquidity(
         raise ValueError("avg_ticket_usd must be strictly positive")
     if days < 0:
         raise ValueError("inventory_days must be non-negative")
-    if days_per_month <= 0:
-        raise ValueError("days_per_month must be strictly positive")
+    if isinstance(days_per_month, bool) or not isinstance(days_per_month, int) or days_per_month <= 0:
+        raise ValueError("days_per_month must be a strictly positive integer")
 
     ext_pct_bps = _to_fraction(external_pct_bps, "external_pct_bps")
     ext_fixed_ticket = _to_fraction(external_fixed_per_ticket_usd, "external_fixed_per_ticket_usd")
@@ -3162,6 +3230,8 @@ def compare_external_vs_own_liquidity(
     own_fixed_ticket = _to_fraction(own_fixed_per_ticket_usd, "own_fixed_per_ticket_usd")
     cap_apr_pct = _to_fraction(annual_capital_cost_pct, "annual_capital_cost_pct")
 
+    if ext_pct_bps < 0 or ext_fixed_ticket < 0 or own_fixed_mo < 0 or own_reb_bps < 0 or own_fixed_ticket < 0:
+        raise ValueError("liquidity cost parameters must be non-negative")
     if cap_apr_pct <= 0:
         raise ValueError("annual_capital_cost_pct must be strictly positive")
 

@@ -28,6 +28,7 @@ Implements per Valun V07 & ADR-001:
 from __future__ import annotations
 
 import heapq
+import threading
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
@@ -39,6 +40,19 @@ from .schnorr import schnorr_verify, validate_pubkey
 
 class ClearingError(ValueError):
     """Raised when a clearing book, proposal, consent, or dishonor record violates V07 rules."""
+
+
+def _check_cl_bytes32(val: Any, name: str) -> bytes:
+    if not isinstance(val, (bytes, bytearray)) or len(val) != 32:
+        raise ClearingError(f"{name} must be 32 bytes")
+    return bytes(val)
+
+
+def _check_cl_u64(val: Any, *, allow_zero: bool, name: str) -> int:
+    try:
+        return check_atomic_u64(val, allow_zero=allow_zero, name=name)
+    except ValueError as exc:
+        raise ClearingError(str(exc)) from exc
 
 
 class EnforcementClass(str, Enum):
@@ -68,22 +82,27 @@ class ClearingEdge:
     counterparty_novation_allowed: bool = False
 
     def __post_init__(self) -> None:
-        if len(self.obligation_id) != 32:
-            raise ClearingError("obligation_id must be 32 bytes")
-        if len(self.slice_id) != 32:
-            raise ClearingError("slice_id must be 32 bytes")
-        if len(self.asset_id) != 32:
-            raise ClearingError("asset_id must be 32 bytes")
+        _check_cl_bytes32(self.obligation_id, "obligation_id")
+        _check_cl_bytes32(self.slice_id, "slice_id")
+        _check_cl_bytes32(self.asset_id, "asset_id")
+        if not isinstance(self.issuer, (bytes, bytearray)) or not isinstance(self.holder, (bytes, bytearray)):
+            raise ClearingError("issuer and holder identifiers must be bytes")
         if not self.issuer or not self.holder:
             raise ClearingError("issuer and holder identifiers must be non-empty")
         if self.issuer == self.holder:
             raise ClearingError("self-owed obligations (issuer == holder) are forbidden in clearing")
-        check_atomic_u64(self.face_atoms, allow_zero=False, name="face_atoms")
-        check_atomic_u64(self.coverage_atoms, allow_zero=True, name="coverage_atoms")
+        _check_cl_u64(self.face_atoms, allow_zero=False, name="face_atoms")
+        _check_cl_u64(self.coverage_atoms, allow_zero=True, name="coverage_atoms")
         if self.coverage_atoms > self.face_atoms:
             raise ClearingError("coverage_atoms cannot exceed face_atoms")
-        check_atomic_u64(self.maturity_ms, allow_zero=True, name="maturity_ms")
-        check_atomic_u64(self.registry_seq, allow_zero=True, name="registry_seq")
+        _check_cl_u64(self.maturity_ms, allow_zero=True, name="maturity_ms")
+        _check_cl_u64(self.registry_seq, allow_zero=True, name="registry_seq")
+        if not isinstance(self.enforcement_class, EnforcementClass):
+            raise ClearingError("enforcement_class must be an EnforcementClass")
+        if not isinstance(self.cycle_clearing_allowed, bool):
+            raise ClearingError("cycle_clearing_allowed must be a boolean")
+        if not isinstance(self.counterparty_novation_allowed, bool):
+            raise ClearingError("counterparty_novation_allowed must be a boolean")
 
     @property
     def canonical_key(self) -> tuple[int, int, bytes, bytes]:
@@ -565,14 +584,19 @@ class ResidualObligation:
     is_novated: bool = False
 
     def __post_init__(self) -> None:
-        if len(self.asset_id) != 32:
-            raise ClearingError("asset_id must be 32 bytes")
+        _check_cl_bytes32(self.asset_id, "asset_id")
+        if not isinstance(self.debtor, (bytes, bytearray)) or not isinstance(self.creditor, (bytes, bytearray)):
+            raise ClearingError("debtor and creditor identifiers must be bytes")
+        if not self.debtor or not self.creditor:
+            raise ClearingError("debtor and creditor identifiers must be non-empty")
         if self.debtor == self.creditor:
             raise ClearingError("residual obligation cannot be self-owed")
-        check_atomic_u64(self.face_atoms, allow_zero=False, name="face_atoms")
-        check_atomic_u64(self.coverage_atoms, allow_zero=True, name="coverage_atoms")
+        _check_cl_u64(self.face_atoms, allow_zero=False, name="face_atoms")
+        _check_cl_u64(self.coverage_atoms, allow_zero=True, name="coverage_atoms")
         if self.coverage_atoms > self.face_atoms:
             raise ClearingError("coverage_atoms cannot exceed face_atoms")
+        if not isinstance(self.is_novated, bool):
+            raise ClearingError("is_novated must be a boolean")
 
     def to_cbor_obj(self) -> list[Any]:
         return [
@@ -673,6 +697,8 @@ def optimize_novated_residuals(
       exposure cap `L_ij`), solves exact integer min-cost flow minimizing total settlement principal first
       and preferring original residual edges over new novation edges on ties.
     """
+    if not isinstance(allow_all_pairs, bool):
+        raise ClearingError("allow_all_pairs must be a boolean")
     if not residuals:
         return []
     asset_id = residuals[0].asset_id
@@ -687,12 +713,38 @@ def optimize_novated_residuals(
     if not approved_pairs:
         return list(residuals)
 
-    # Normalize approved_pairs into dict[(u, v) -> cap]
+    # Normalize approved_pairs into dict[(u, v) -> cap] with strict integer validation
+    pair_caps: dict[tuple[bytes, bytes], int] = {}
     if isinstance(approved_pairs, Mapping):
-        pair_caps = {pair: int(cap) for pair, cap in approved_pairs.items() if int(cap) > 0}
+        for pair, cap in approved_pairs.items():
+            if (
+                not isinstance(pair, tuple)
+                or len(pair) != 2
+                or not isinstance(pair[0], (bytes, bytearray))
+                or not isinstance(pair[1], (bytes, bytearray))
+                or not pair[0]
+                or not pair[1]
+            ):
+                raise ClearingError("approved_pairs keys must be (debtor_bytes, creditor_bytes) tuples")
+            _check_cl_u64(cap, allow_zero=True, name="approved_pair_cap")
+            if cap > 0:
+                pair_caps[(bytes(pair[0]), bytes(pair[1]))] = cap
     else:
         total_res = sum(r.face_atoms for r in residuals)
-        pair_caps = {pair: total_res for pair in approved_pairs}
+        for pair in approved_pairs:
+            if (
+                not isinstance(pair, tuple)
+                or len(pair) != 2
+                or not isinstance(pair[0], (bytes, bytearray))
+                or not isinstance(pair[1], (bytes, bytearray))
+                or not pair[0]
+                or not pair[1]
+            ):
+                raise ClearingError("approved_pairs items must be (debtor_bytes, creditor_bytes) tuples")
+            pair_caps[(bytes(pair[0]), bytes(pair[1]))] = total_res
+
+    if not pair_caps:
+        return list(residuals)
 
     nodes = sorted(set(net.keys()) | {u for u, _ in pair_caps} | {v for _, v in pair_caps})
     node_idx = {node: i for i, node in enumerate(nodes)}
@@ -704,8 +756,10 @@ def optimize_novated_residuals(
     # Primary objective: minimize sum(y_ij) -> weight 1000 per unit of principal.
     # Secondary objective: preserve original edges (cost 1000) vs novated pairs (cost 1001).
     orig_agg: dict[tuple[bytes, bytes], int] = {}
+    orig_cov: dict[tuple[bytes, bytes], int] = {}
     for r in residuals:
         orig_agg[(r.debtor, r.creditor)] = orig_agg.get((r.debtor, r.creditor), 0) + r.face_atoms
+        orig_cov[(r.debtor, r.creditor)] = orig_cov.get((r.debtor, r.creditor), 0) + r.coverage_atoms
 
     arc_meta: list[tuple[bytes, bytes, bool, int, int, int]] = []
     for (u_b, v_b), cap in sorted(orig_agg.items()):
@@ -729,12 +783,13 @@ def optimize_novated_residuals(
     if pushed != req:
         raise ClearingError("residual flow optimization failed feasibility")
 
-    out_agg: dict[tuple[bytes, bytes], tuple[int, bool]] = {}
+    out_agg: dict[tuple[bytes, bytes], tuple[int, int, bool]] = {}
     for u_b, v_b, is_nov, init_cap, u_h, idx_h in arc_meta:
         used = init_cap - flow_net.graph[u_h][idx_h].cap
         if used > 0:
-            prev_amt, prev_nov = out_agg.get((u_b, v_b), (0, False))
-            out_agg[(u_b, v_b)] = (prev_amt + used, prev_nov or is_nov)
+            prev_amt, prev_orig_used, prev_nov = out_agg.get((u_b, v_b), (0, 0, False))
+            add_orig = 0 if is_nov else used
+            out_agg[(u_b, v_b)] = (prev_amt + used, prev_orig_used + add_orig, prev_nov or is_nov)
 
     result = [
         ResidualObligation(
@@ -742,11 +797,11 @@ def optimize_novated_residuals(
             creditor=v_b,
             asset_id=asset_id,
             face_atoms=amt,
-            coverage_atoms=0,
+            coverage_atoms=min(orig_cov.get((u_b, v_b), 0), orig_used),
             source_slice_ids=(),
             is_novated=is_nov,
         )
-        for (u_b, v_b), (amt, is_nov) in sorted(out_agg.items())
+        for (u_b, v_b), (amt, orig_used, is_nov) in sorted(out_agg.items())
     ]
     assert compute_net_positions(result) == {k: v for k, v in net.items() if v != 0} or all(
         compute_net_positions(result).get(k, 0) == v for k, v in net.items()
@@ -767,12 +822,13 @@ class NovationConsent:
     signature: bytes = b""
 
     def __post_init__(self) -> None:
-        if len(self.proposal_id) != 32:
-            raise ClearingError("proposal_id must be 32 bytes")
+        _check_cl_bytes32(self.proposal_id, "proposal_id")
         validate_pubkey(self.signer)
-        if len(self.accepted_replacement_root) != 32 or len(self.accepted_collateral_root) != 32:
-            raise ClearingError("replacement and collateral roots must be 32 bytes")
-        check_atomic_u64(self.expiry_ms, allow_zero=True, name="expiry_ms")
+        _check_cl_bytes32(self.accepted_replacement_root, "accepted_replacement_root")
+        _check_cl_bytes32(self.accepted_collateral_root, "accepted_collateral_root")
+        for sid in self.authorized_input_slices:
+            _check_cl_bytes32(sid, "authorized_input_slice")
+        _check_cl_u64(self.expiry_ms, allow_zero=True, name="expiry_ms")
 
     def signing_digest(self) -> bytes:
         return domain_hash_cbor(
@@ -788,6 +844,7 @@ class NovationConsent:
         )
 
     def verify(self, *, now_ms: int) -> bool:
+        _check_cl_u64(now_ms, allow_zero=True, name="now_ms")
         if now_ms > self.expiry_ms:
             return False
         return schnorr_verify(self.signature, self.signing_digest(), self.signer)
@@ -867,17 +924,19 @@ def _affected_novation_signers(
     post_cycle_residuals: Sequence[ResidualObligation],
     replacements: Sequence[ResidualObligation],
 ) -> tuple[bytes, ...]:
-    """Return every party affected by novation, INCLUDING zero-net intermediates whose edges disappear."""
-    before_map: dict[tuple[bytes, bytes], int] = {}
+    """Return every party affected by novation (principal OR collateral change), INCLUDING zero-net intermediates."""
+    before_map: dict[tuple[bytes, bytes], tuple[int, int]] = {}
     for r in post_cycle_residuals:
-        before_map[(r.debtor, r.creditor)] = before_map.get((r.debtor, r.creditor), 0) + r.face_atoms
-    after_map: dict[tuple[bytes, bytes], int] = {}
+        pf, pc = before_map.get((r.debtor, r.creditor), (0, 0))
+        before_map[(r.debtor, r.creditor)] = (pf + r.face_atoms, pc + r.coverage_atoms)
+    after_map: dict[tuple[bytes, bytes], tuple[int, int]] = {}
     for r in replacements:
-        after_map[(r.debtor, r.creditor)] = after_map.get((r.debtor, r.creditor), 0) + r.face_atoms
+        af, ac = after_map.get((r.debtor, r.creditor), (0, 0))
+        after_map[(r.debtor, r.creditor)] = (af + r.face_atoms, ac + r.coverage_atoms)
 
     affected: set[bytes] = set()
     for pair in set(before_map.keys()) | set(after_map.keys()):
-        if before_map.get(pair, 0) != after_map.get(pair, 0):
+        if before_map.get(pair, (0, 0)) != after_map.get(pair, (0, 0)):
             affected.add(pair[0])
             affected.add(pair[1])
     return tuple(sorted(affected))
@@ -893,8 +952,11 @@ def build_clearing_proposal(
     approved_novation_pairs: Iterable[tuple[bytes, bytes]] | Mapping[tuple[bytes, bytes], int] | None = None,
 ) -> ClearingProposal:
     """Build a canonical deterministic clearing proposal separating cycle cancellation from opt-in novation."""
-    if len(domain_id) != 32 or len(epoch_id) != 32:
-        raise ClearingError("domain_id and epoch_id must be 32 bytes")
+    _check_cl_bytes32(domain_id, "domain_id")
+    _check_cl_bytes32(epoch_id, "epoch_id")
+    _check_cl_u64(consent_deadline_ms, allow_zero=True, name="consent_deadline_ms")
+    if not isinstance(allow_all_novation, bool):
+        raise ClearingError("allow_all_novation must be a boolean")
     ordered = canonical_sort_edges(edges)
     if not ordered:
         raise ClearingError("cannot build clearing proposal from empty edge set")
@@ -911,10 +973,12 @@ def build_clearing_proposal(
     )
     affected_signers = _affected_novation_signers(post_cycle, replacements)
     requires_novation = len(affected_signers) > 0
+    if not requires_novation:
+        replacements = list(post_cycle)
 
     return ClearingProposal(
-        domain_id=domain_id,
-        epoch_id=epoch_id,
+        domain_id=bytes(domain_id),
+        epoch_id=bytes(epoch_id),
         asset_id=asset_id,
         input_edges=tuple(ordered),
         cancellations=cancellations,
@@ -948,6 +1012,7 @@ def commit_clearing_proposal(
     A partially signed novation proposal NEVER has monetary effect (v07 §9.4 & §9.6).
     Cycle cancellation preserves counterparties and stays valid without counterparty-substitution consent.
     """
+    _check_cl_u64(now_ms, allow_zero=True, name="now_ms")
     if not proposal.requires_novation_consent:
         return ClearingCommitResult(
             committed_novation=False,
@@ -1130,25 +1195,30 @@ class DishonorReceipt:
     chain_height: int | None = None
 
     def __post_init__(self) -> None:
-        if self.previous_receipt_id is not None and len(self.previous_receipt_id) != 32:
-            raise ClearingError("previous_receipt_id must be 32 bytes or None")
+        if self.previous_receipt_id is not None:
+            _check_cl_bytes32(self.previous_receipt_id, "previous_receipt_id")
         for field_name in ("domain_id", "epoch_id", "invoice_id", "obligation_root", "asset_id", "evidence_root"):
-            if len(getattr(self, field_name)) != 32:
-                raise ClearingError(f"{field_name} must be 32 bytes")
-        if self.enforcement_reference_hash is not None and len(self.enforcement_reference_hash) != 32:
-            raise ClearingError("enforcement_reference_hash must be 32 bytes or None")
+            _check_cl_bytes32(getattr(self, field_name), field_name)
+        if self.enforcement_reference_hash is not None:
+            _check_cl_bytes32(self.enforcement_reference_hash, "enforcement_reference_hash")
         validate_pubkey(self.issuer)
         validate_pubkey(self.reporting_creditor)
-        check_atomic_u64(self.principal_atoms, allow_zero=False, name="principal_atoms")
-        check_atomic_u64(self.settled_atoms, allow_zero=True, name="settled_atoms")
-        check_atomic_u64(self.recovered_atoms, allow_zero=True, name="recovered_atoms")
-        check_atomic_u64(self.outstanding_atoms, allow_zero=True, name="outstanding_atoms")
+        _check_cl_u64(self.principal_atoms, allow_zero=False, name="principal_atoms")
+        _check_cl_u64(self.settled_atoms, allow_zero=True, name="settled_atoms")
+        _check_cl_u64(self.recovered_atoms, allow_zero=True, name="recovered_atoms")
+        _check_cl_u64(self.outstanding_atoms, allow_zero=True, name="outstanding_atoms")
         if self.principal_atoms != self.settled_atoms + self.recovered_atoms + self.outstanding_atoms:
             raise ClearingError(
                 "DishonorReceipt conservation violated: principal != settled + recovered + outstanding"
             )
-        check_atomic_u64(self.deadline_ms, allow_zero=True, name="deadline_ms")
-        check_atomic_u64(self.observation_time_ms, allow_zero=True, name="observation_time_ms")
+        _check_cl_u64(self.deadline_ms, allow_zero=True, name="deadline_ms")
+        _check_cl_u64(self.observation_time_ms, allow_zero=True, name="observation_time_ms")
+        if not isinstance(self.classification, DishonorClassification):
+            raise ClearingError("classification must be a DishonorClassification")
+        if not isinstance(self.reason_code, DishonorReasonCode):
+            raise ClearingError("reason_code must be a DishonorReasonCode")
+        if self.chain_height is not None:
+            _check_cl_u64(self.chain_height, allow_zero=True, name="chain_height")
 
     def signing_digest(self) -> bytes:
         return domain_hash_cbor(
@@ -1188,29 +1258,33 @@ class DishonorLog:
     """Append-only hash-chained DishonorReceipt store (never deletes historical evidence)."""
 
     def __init__(self) -> None:
+        self._lock = threading.RLock()
         self._by_invoice: dict[bytes, list[DishonorReceipt]] = {}
         self._all: list[DishonorReceipt] = []
 
     def append(self, receipt: DishonorReceipt) -> bytes:
         if not receipt.verify_signature():
             raise ClearingError("DishonorReceipt lacks valid reporting_creditor Schnorr signature")
-        chain = self._by_invoice.setdefault(receipt.invoice_id, [])
-        if not chain:
-            if receipt.previous_receipt_id is not None:
-                raise ClearingError("initial DishonorReceipt for invoice must have previous_receipt_id=None")
-        else:
-            expected_prev = chain[-1].receipt_id()
-            if receipt.previous_receipt_id != expected_prev:
-                raise ClearingError("append-only chain broken: previous_receipt_id mismatch")
-        chain.append(receipt)
-        self._all.append(receipt)
-        return receipt.receipt_id()
+        with self._lock:
+            chain = self._by_invoice.setdefault(receipt.invoice_id, [])
+            if not chain:
+                if receipt.previous_receipt_id is not None:
+                    raise ClearingError("initial DishonorReceipt for invoice must have previous_receipt_id=None")
+            else:
+                expected_prev = chain[-1].receipt_id()
+                if receipt.previous_receipt_id != expected_prev:
+                    raise ClearingError("append-only chain broken: previous_receipt_id mismatch")
+            chain.append(receipt)
+            self._all.append(receipt)
+            return receipt.receipt_id()
 
     def history_for_invoice(self, invoice_id: bytes) -> tuple[DishonorReceipt, ...]:
-        return tuple(self._by_invoice.get(invoice_id, ()))
+        with self._lock:
+            return tuple(self._by_invoice.get(invoice_id, ()))
 
     def all_receipts(self) -> tuple[DishonorReceipt, ...]:
-        return tuple(self._all)
+        with self._lock:
+            return tuple(self._all)
 
 
 def rehabilitation_cap_bps(
@@ -1229,6 +1303,11 @@ def rehabilitation_cap_bps(
     - >= 60 clean secured epochs without fresh underwriting: 7500 bps (75%, PROBATION cap)
     - >= 60 clean secured epochs WITH fresh underwriting: 10000 bps (100%, HEALTHY)
     """
+    if isinstance(clean_secured_epochs, bool) or not isinstance(clean_secured_epochs, int) or clean_secured_epochs < 0:
+        raise ClearingError("clean_secured_epochs must be a non-negative integer")
+    _check_cl_u64(unpaid_arrears, allow_zero=True, name="unpaid_arrears")
+    if not isinstance(fresh_underwriting, bool):
+        raise ClearingError("fresh_underwriting must be a boolean")
     if unpaid_arrears > 0 or clean_secured_epochs < 5:
         return 0
     if clean_secured_epochs < 15:
@@ -1251,6 +1330,17 @@ def available_unsecured_credit(
     outstanding_unsecured: int,
 ) -> int:
     """Exact V07 §13.5 integer unsecured credit limit calculation."""
+    for name, val in (
+        ("policy_cap", policy_cap),
+        ("concentration_cap", concentration_cap),
+        ("delivery_cap", delivery_cap),
+        ("liquidity_cap", liquidity_cap),
+        ("outstanding_unsecured", outstanding_unsecured),
+    ):
+        _check_cl_u64(val, allow_zero=True, name=name)
+    for name, bps in (("state_bps", state_bps), ("performance_bps", performance_bps)):
+        if isinstance(bps, bool) or not isinstance(bps, int) or not (0 <= bps <= 10_000):
+            raise ClearingError(f"{name} must be an integer in [0, 10000]")
     base = min(policy_cap, concentration_cap, delivery_cap, liquidity_cap)
     effective = (base * state_bps * performance_bps) // 100_000_000
     return max(0, effective - outstanding_unsecured)
@@ -1266,80 +1356,87 @@ class IssuerCreditStateMachine:
     clean_secured_epochs: int = 0
     fresh_underwriting_approved: bool = False
     dishonor_log: DishonorLog = field(default_factory=DishonorLog)
+    _lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False, compare=False)
 
     @property
     def state_bps(self) -> int:
-        if self.state == IssuerCreditState.HEALTHY:
-            return 10_000
-        if self.state == IssuerCreditState.WATCH:
-            return 5_000
-        if self.state in (
-            IssuerCreditState.FROZEN,
-            IssuerCreditState.DISHONORED,
-            IssuerCreditState.RECOVERY,
-        ):
-            return 0
-        # PROBATION: 1000..7500 bps
-        return rehabilitation_cap_bps(
-            self.clean_secured_epochs,
-            unpaid_arrears=self.unpaid_arrears,
-            fresh_underwriting=False,
-        )
+        with self._lock:
+            if self.state == IssuerCreditState.HEALTHY:
+                return 10_000
+            if self.state == IssuerCreditState.WATCH:
+                return 5_000
+            if self.state in (
+                IssuerCreditState.FROZEN,
+                IssuerCreditState.DISHONORED,
+                IssuerCreditState.RECOVERY,
+            ):
+                return 0
+            # PROBATION: 1000..7500 bps
+            return rehabilitation_cap_bps(
+                self.clean_secured_epochs,
+                unpaid_arrears=self.unpaid_arrears,
+                fresh_underwriting=False,
+            )
 
     def flag_reserve_pressure(self) -> None:
         """HEALTHY -> WATCH (5000 bps) under adverse-clearing liquidity pressure."""
-        if self.state == IssuerCreditState.HEALTHY:
-            self.state = IssuerCreditState.WATCH
+        with self._lock:
+            if self.state == IssuerCreditState.HEALTHY:
+                self.state = IssuerCreditState.WATCH
 
     def clear_reserve_pressure(self) -> None:
         """WATCH -> HEALTHY when liquidity pressure subsides without any missed cutoff."""
-        if self.state == IssuerCreditState.WATCH and self.unpaid_arrears == 0:
-            self.state = IssuerCreditState.HEALTHY
+        with self._lock:
+            if self.state == IssuerCreditState.WATCH and self.unpaid_arrears == 0:
+                self.state = IssuerCreditState.HEALTHY
 
     def record_missed_cutoff(self, receipt: DishonorReceipt) -> bytes:
         """Immediate contraction on missed cutoff: -> FROZEN (0 bps), reset probation progress."""
-        if receipt.issuer != self.issuer:
-            raise ClearingError("DishonorReceipt issuer mismatch")
-        if receipt.classification != DishonorClassification.MISSED_CUTOFF:
-            raise ClearingError("expected MISSED_CUTOFF DishonorReceipt")
-        rid = self.dishonor_log.append(receipt)
-        self.state = IssuerCreditState.FROZEN
-        self.unpaid_arrears += receipt.outstanding_atoms
-        self.clean_secured_epochs = 0
-        self.fresh_underwriting_approved = False
-        return rid
+        with self._lock:
+            if receipt.issuer != self.issuer:
+                raise ClearingError("DishonorReceipt issuer mismatch")
+            if receipt.classification != DishonorClassification.MISSED_CUTOFF:
+                raise ClearingError("expected MISSED_CUTOFF DishonorReceipt")
+            rid = self.dishonor_log.append(receipt)
+            self.state = IssuerCreditState.FROZEN
+            self.unpaid_arrears += receipt.outstanding_atoms
+            self.clean_secured_epochs = 0
+            self.fresh_underwriting_approved = False
+            return rid
 
     def confirm_dishonor(self, receipt: DishonorReceipt) -> bytes:
         """FROZEN -> DISHONORED (0 bps) once failure is validated."""
-        if receipt.issuer != self.issuer:
-            raise ClearingError("DishonorReceipt issuer mismatch")
-        if receipt.classification != DishonorClassification.CONFIRMED_DISHONOR:
-            raise ClearingError("expected CONFIRMED_DISHONOR DishonorReceipt")
-        if self.state not in (IssuerCreditState.FROZEN, IssuerCreditState.DISHONORED):
-            raise ClearingError(f"cannot confirm dishonor from state {self.state.value}")
-        rid = self.dishonor_log.append(receipt)
-        self.state = IssuerCreditState.DISHONORED
-        self.clean_secured_epochs = 0
-        self.fresh_underwriting_approved = False
-        return rid
+        with self._lock:
+            if receipt.issuer != self.issuer:
+                raise ClearingError("DishonorReceipt issuer mismatch")
+            if receipt.classification != DishonorClassification.CONFIRMED_DISHONOR:
+                raise ClearingError("expected CONFIRMED_DISHONOR DishonorReceipt")
+            if self.state not in (IssuerCreditState.FROZEN, IssuerCreditState.DISHONORED):
+                raise ClearingError(f"cannot confirm dishonor from state {self.state.value}")
+            rid = self.dishonor_log.append(receipt)
+            self.state = IssuerCreditState.DISHONORED
+            self.clean_secured_epochs = 0
+            self.fresh_underwriting_approved = False
+            return rid
 
     def record_recovery(self, receipt: DishonorReceipt, *, newly_recovered_atoms: int) -> bytes:
         """DISHONORED/RECOVERY -> RECOVERY (0 bps), reducing arrears by confirmed recovery."""
-        if receipt.issuer != self.issuer:
-            raise ClearingError("DishonorReceipt issuer mismatch")
-        if receipt.classification not in (
-            DishonorClassification.RESERVE_CALLED,
-            DishonorClassification.PARTIALLY_RECOVERED,
-            DishonorClassification.RECOVERED,
-        ):
-            raise ClearingError("expected recovery DishonorReceipt classification")
-        check_atomic_u64(newly_recovered_atoms, allow_zero=True, name="newly_recovered_atoms")
-        if newly_recovered_atoms > self.unpaid_arrears:
-            raise ClearingError("newly_recovered_atoms exceeds unpaid_arrears")
-        rid = self.dishonor_log.append(receipt)
-        self.unpaid_arrears -= newly_recovered_atoms
-        self.state = IssuerCreditState.RECOVERY
-        return rid
+        with self._lock:
+            if receipt.issuer != self.issuer:
+                raise ClearingError("DishonorReceipt issuer mismatch")
+            if receipt.classification not in (
+                DishonorClassification.RESERVE_CALLED,
+                DishonorClassification.PARTIALLY_RECOVERED,
+                DishonorClassification.RECOVERED,
+            ):
+                raise ClearingError("expected recovery DishonorReceipt classification")
+            _check_cl_u64(newly_recovered_atoms, allow_zero=True, name="newly_recovered_atoms")
+            if newly_recovered_atoms > self.unpaid_arrears:
+                raise ClearingError("newly_recovered_atoms exceeds unpaid_arrears")
+            rid = self.dishonor_log.append(receipt)
+            self.unpaid_arrears -= newly_recovered_atoms
+            self.state = IssuerCreditState.RECOVERY
+            return rid
 
     def record_clean_secured_epoch(self, *, count: int = 1, fresh_underwriting: bool = False) -> None:
         """Advance rehabilitation after full arrears cure (unpaid_arrears == 0).
@@ -1350,27 +1447,31 @@ class IssuerCreditStateMachine:
         - 60 clean secured epochs -> PROBATION at 7500 bps (75%), or HEALTHY at 10000 bps (100%)
           once `fresh_underwriting=True`.
         """
-        if count < 1:
-            raise ClearingError("count must be >= 1")
-        if self.unpaid_arrears > 0:
-            raise ClearingError("cannot rehabilitate while unpaid_arrears > 0")
-        if self.state not in (IssuerCreditState.RECOVERY, IssuerCreditState.PROBATION):
-            raise ClearingError(f"rehabilitation applies only in RECOVERY/PROBATION, not {self.state.value}")
+        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+            raise ClearingError("count must be an integer >= 1")
+        if not isinstance(fresh_underwriting, bool):
+            raise ClearingError("fresh_underwriting must be a boolean")
+        with self._lock:
+            if self.unpaid_arrears > 0:
+                raise ClearingError("cannot rehabilitate while unpaid_arrears > 0")
+            if self.state not in (IssuerCreditState.RECOVERY, IssuerCreditState.PROBATION):
+                raise ClearingError(f"rehabilitation applies only in RECOVERY/PROBATION, not {self.state.value}")
 
-        self.clean_secured_epochs += count
-        if fresh_underwriting:
-            self.fresh_underwriting_approved = True
+            self.clean_secured_epochs += count
+            if fresh_underwriting:
+                self.fresh_underwriting_approved = True
 
-        if self.clean_secured_epochs >= 60 and self.fresh_underwriting_approved:
-            self.state = IssuerCreditState.HEALTHY
-        elif self.clean_secured_epochs >= 5:
-            self.state = IssuerCreditState.PROBATION
+            if self.clean_secured_epochs >= 60 and self.fresh_underwriting_approved:
+                self.state = IssuerCreditState.HEALTHY
+            elif self.clean_secured_epochs >= 5:
+                self.state = IssuerCreditState.PROBATION
 
     def grant_fresh_underwriting(self) -> None:
         """Promote a 60+ clean-epoch PROBATION issuer back to HEALTHY (10000 bps)."""
-        if self.unpaid_arrears > 0:
-            raise ClearingError("cannot approve fresh underwriting with unpaid arrears")
-        if self.clean_secured_epochs < 60:
-            raise ClearingError("fresh underwriting promotion requires >= 60 clean secured epochs")
-        self.fresh_underwriting_approved = True
-        self.state = IssuerCreditState.HEALTHY
+        with self._lock:
+            if self.unpaid_arrears > 0:
+                raise ClearingError("cannot approve fresh underwriting with unpaid arrears")
+            if self.clean_secured_epochs < 60:
+                raise ClearingError("fresh underwriting promotion requires >= 60 clean secured epochs")
+            self.fresh_underwriting_approved = True
+            self.state = IssuerCreditState.HEALTHY

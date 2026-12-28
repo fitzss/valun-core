@@ -13,71 +13,205 @@ generation & stateless verification (for Basis tracker commitments, V14/V19 AVL+
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+try:
+    from _blake2 import blake2b as _blake2b
+except ImportError:  # pragma: no cover
+    from hashlib import blake2b as _blake2b
 
-from .cbor import blake2b256
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Any
 
 KEY_LENGTH = 32
 NEG_INF_KEY = b"\x00" * KEY_LENGTH
 POS_INF_KEY = b"\xff" * KEY_LENGTH
 SCOREX_EMPTY_DIGEST_HEX = "4ec61f485b98eb87153f7c57db4f5ecd75556fddbc403b41acf8441fde8e160900"
 
+_U8_BYTES: tuple[bytes, ...] = tuple(bytes((i,)) for i in range(256))
+_BAL_PFX: tuple[bytes, bytes, bytes] = (b"\x01\xff", b"\x01\x00", b"\x01\x01")
 
-@dataclass
+
+def _normalize_key(key: bytes) -> bytes:
+    if type(key) is bytes:
+        if len(key) != KEY_LENGTH:
+            raise ValueError(f"AVL key must be exactly {KEY_LENGTH} bytes")
+        k = key
+    elif isinstance(key, (bytes, bytearray)):
+        if len(key) != KEY_LENGTH:
+            raise ValueError(f"AVL key must be exactly {KEY_LENGTH} bytes")
+        k = bytes(key)
+    else:
+        raise ValueError(f"AVL key must be exactly {KEY_LENGTH} bytes")
+    if k == NEG_INF_KEY or k == POS_INF_KEY:
+        raise ValueError("AVL key cannot equal sentinel 0x00*32 or 0xFF*32")
+    return k
+
+
 class _Leaf:
-    key: bytes
-    value: bytes
-    next_key: bytes
-    _label: bytes | None = None
+    __slots__ = ("key", "value", "next_key", "_label")
+
+    def __init__(self, key: bytes, value: bytes, next_key: bytes, _label: bytes | None = None) -> None:
+        self.key = key
+        self.value = value
+        self.next_key = next_key
+        self._label = _label
 
     def invalidate(self) -> None:
         self._label = None
 
     def label(self) -> bytes:
-        if self._label is None:
-            self._label = blake2b256(b"\x00" + self.key + self.value + self.next_key)
-        return self._label
+        lbl = self._label
+        if lbl is None:
+            lbl = _blake2b(b"\x00" + self.key + self.value + self.next_key, digest_size=32).digest()
+            self._label = lbl
+        return lbl
 
 
-@dataclass
 class _Internal:
-    key: bytes  # separator key (minimum key in right subtree)
-    left: _Node
-    right: _Node
-    balance: int = 0  # -1, 0, +1 (right_height - left_height)
-    _label: bytes | None = None
+    __slots__ = ("key", "left", "right", "balance", "_label")
+
+    def __init__(
+        self,
+        key: bytes,
+        left: _Node,
+        right: _Node,
+        balance: int = 0,
+        _label: bytes | None = None,
+    ) -> None:
+        self.key = key
+        self.left = left
+        self.right = right
+        self.balance = balance
+        self._label = _label
 
     def invalidate(self) -> None:
         self._label = None
 
     def label(self) -> bytes:
-        if self._label is None:
-            bal_u8 = self.balance & 0xFF
-            self._label = blake2b256(b"\x01" + bytes([bal_u8]) + self.left.label() + self.right.label())
-        return self._label
+        lbl = self._label
+        if lbl is None:
+            ll = self.left._label
+            if ll is None:
+                ll = self.left.label()
+            rl = self.right._label
+            if rl is None:
+                rl = self.right.label()
+            lbl = _blake2b(_BAL_PFX[self.balance + 1] + ll + rl, digest_size=32).digest()
+            self._label = lbl
+        return lbl
 
 
 _Node = _Leaf | _Internal
 
 
-@dataclass(frozen=True)
 class AvlLookupProof:
     """Stateless verifiable inclusion or non-membership proof against a 33-byte Scorex AVL+ digest."""
+
+    __slots__ = (
+        "query_key",
+        "found",
+        "leaf_key",
+        "leaf_value",
+        "leaf_next_key",
+        "path",
+        "tree_height",
+    )
+    __match_args__ = (
+        "query_key",
+        "found",
+        "leaf_key",
+        "leaf_value",
+        "leaf_next_key",
+        "path",
+        "tree_height",
+    )
 
     query_key: bytes
     found: bool
     leaf_key: bytes
     leaf_value: bytes
     leaf_next_key: bytes
-    # Bottom-up path of (direction: 'L'|'R' of THIS node in parent, balance: int, sibling_label: bytes)
     path: tuple[tuple[str, int, bytes], ...]
     tree_height: int
+
+    def __init__(
+        self,
+        query_key: bytes,
+        found: bool,
+        leaf_key: bytes,
+        leaf_value: bytes,
+        leaf_next_key: bytes,
+        path: tuple[tuple[str, int, bytes], ...],
+        tree_height: int,
+    ) -> None:
+        object.__setattr__(self, "query_key", query_key)
+        object.__setattr__(self, "found", found)
+        object.__setattr__(self, "leaf_key", leaf_key)
+        object.__setattr__(self, "leaf_value", leaf_value)
+        object.__setattr__(self, "leaf_next_key", leaf_next_key)
+        object.__setattr__(self, "path", path)
+        object.__setattr__(self, "tree_height", tree_height)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AttributeError(f"cannot assign to field {name!r}")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError(f"cannot delete field {name!r}")
+
+    def __eq__(self, other: object) -> bool:
+        if type(other) is AvlLookupProof or isinstance(other, AvlLookupProof):
+            return (
+                self.query_key == other.query_key
+                and self.found == other.found
+                and self.leaf_key == other.leaf_key
+                and self.leaf_value == other.leaf_value
+                and self.leaf_next_key == other.leaf_next_key
+                and self.path == other.path
+                and self.tree_height == other.tree_height
+            )
+        return NotImplemented
+
+    def __hash__(self) -> int:
+        return hash(
+            (
+                self.query_key,
+                self.found,
+                self.leaf_key,
+                self.leaf_value,
+                self.leaf_next_key,
+                self.path,
+                self.tree_height,
+            )
+        )
+
+    def __repr__(self) -> str:
+        return (
+            f"AvlLookupProof(query_key={self.query_key!r}, found={self.found!r}, "
+            f"leaf_key={self.leaf_key!r}, leaf_value={self.leaf_value!r}, "
+            f"leaf_next_key={self.leaf_next_key!r}, path={self.path!r}, "
+            f"tree_height={self.tree_height!r})"
+        )
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (
+            self.__class__,
+            (
+                self.query_key,
+                self.found,
+                self.leaf_key,
+                self.leaf_value,
+                self.leaf_next_key,
+                self.path,
+                self.tree_height,
+            ),
+        )
 
     def verify(self, expected_digest33: bytes) -> bool:
         """Verify proof against a 33-byte Scorex AVL+ digest (root_label || height)."""
         if len(expected_digest33) != 33 or len(self.query_key) != KEY_LENGTH:
             return False
-        if not (0 <= int(self.tree_height) < 256):
+        th = int(self.tree_height)
+        if not (0 <= th < 256):
             return False
         if len(self.leaf_key) != KEY_LENGTH or len(self.leaf_next_key) != KEY_LENGTH:
             return False
@@ -94,27 +228,33 @@ class AvlLookupProof:
             # Non-membership in Scorex AVL+ linked-leaf order: leaf_key < query_key < leaf_next_key
             if not (self.leaf_key < self.query_key < self.leaf_next_key):
                 return False
-        cur = blake2b256(b"\x00" + self.leaf_key + self.leaf_value + self.leaf_next_key)
+        cur = _blake2b(
+            b"\x00" + self.leaf_key + self.leaf_value + self.leaf_next_key,
+            digest_size=32,
+        ).digest()
         for side, bal, sib in self.path:
             if bal not in (-1, 0, 1) or len(sib) != 32:
                 return False
-            bal_u8 = bal & 0xFF
+            pfx = _BAL_PFX[bal + 1]
             if side == "L":
-                cur = blake2b256(b"\x01" + bytes([bal_u8]) + cur + sib)
+                cur = _blake2b(pfx + cur + sib, digest_size=32).digest()
             elif side == "R":
-                cur = blake2b256(b"\x01" + bytes([bal_u8]) + sib + cur)
+                cur = _blake2b(pfx + sib + cur, digest_size=32).digest()
             else:
                 return False
-        return cur + bytes([int(self.tree_height)]) == expected_digest33
+        return cur + _U8_BYTES[th] == expected_digest33
 
 
 class ScorexAvlTree:
     """Authenticated AVL+ tree producing Ergo/Scorex byte-identical 33-byte root digests."""
 
+    __slots__ = ("_root", "_height", "_count", "_leaves")
+
     def __init__(self) -> None:
         self._root: _Node = _Leaf(key=NEG_INF_KEY, value=b"", next_key=POS_INF_KEY)
         self._height: int = 0
         self._count: int = 0
+        self._leaves: dict[bytes, _Leaf] = {}
 
     @property
     def height(self) -> int:
@@ -125,49 +265,51 @@ class ScorexAvlTree:
 
     def digest(self) -> bytes:
         """Return 33-byte Scorex AVL+ root digest (32B root label || 1B height)."""
-        return self._root.label() + bytes([self._height & 0xFF])
+        return self._root.label() + _U8_BYTES[self._height & 0xFF]
 
     def digest_hex(self) -> str:
         return self.digest().hex()
 
     def _validate_key(self, key: bytes) -> None:
-        if not isinstance(key, (bytes, bytearray)) or len(key) != KEY_LENGTH:
-            raise ValueError(f"AVL key must be exactly {KEY_LENGTH} bytes")
-        if key == NEG_INF_KEY or key == POS_INF_KEY:
-            raise ValueError("AVL key cannot equal sentinel 0x00*32 or 0xFF*32")
+        _normalize_key(key)
 
     def get(self, key: bytes) -> bytes | None:
-        self._validate_key(key)
-        node = self._root
-        while isinstance(node, _Internal):
-            if key < node.key:
-                node = node.left
-            else:
-                node = node.right
-        return node.value if node.key == key else None
+        k = _normalize_key(key)
+        leaf = self._leaves.get(k)
+        return leaf.value if leaf is not None else None
 
     def lookup_with_proof(self, key: bytes) -> AvlLookupProof:
         """Return a stateless inclusion or non-membership proof verifiable against `digest()`."""
-        self._validate_key(key)
+        k = _normalize_key(key)
         steps: list[tuple[str, int, bytes]] = []
+        steps_append = steps.append
         node = self._root
-        while isinstance(node, _Internal):
-            if key < node.key:
-                steps.append(("L", node.balance, node.right.label()))
+        while type(node) is _Internal:
+            if k < node.key:
+                sib = node.right
+                lbl = sib._label
+                if lbl is None:
+                    lbl = sib.label()
+                steps_append(("L", node.balance, lbl))
                 node = node.left
             else:
-                steps.append(("R", node.balance, node.left.label()))
+                sib = node.left
+                lbl = sib._label
+                if lbl is None:
+                    lbl = sib.label()
+                steps_append(("R", node.balance, lbl))
                 node = node.right
         steps.reverse()
-        return AvlLookupProof(
-            query_key=bytes(key),
-            found=(node.key == key),
-            leaf_key=node.key,
-            leaf_value=node.value,
-            leaf_next_key=node.next_key,
-            path=tuple(steps),
-            tree_height=self._height,
-        )
+        assert type(node) is _Leaf
+        proof = object.__new__(AvlLookupProof)
+        object.__setattr__(proof, "query_key", k)
+        object.__setattr__(proof, "found", node.key == k)
+        object.__setattr__(proof, "leaf_key", node.key)
+        object.__setattr__(proof, "leaf_value", node.value)
+        object.__setattr__(proof, "leaf_next_key", node.next_key)
+        object.__setattr__(proof, "path", tuple(steps))
+        object.__setattr__(proof, "tree_height", self._height)
+        return proof
 
     def serialize_ergo_lookup_proof(
         self,
@@ -254,100 +396,90 @@ class ScorexAvlTree:
         packed.extend(directions)
         return bytes(packed)
 
+    def _invalidate_path_to(self, k: bytes) -> None:
+        node = self._root
+        while type(node) is _Internal:
+            node._label = None
+            node = node.left if k < node.key else node.right
+        node._label = None
+
     def insert(self, key: bytes, value: bytes) -> None:
         """Insert a new key -> value; raises KeyError if key already exists."""
-        self._validate_key(key)
-        new_root, grew, inserted = self._insert_rec(self._root, bytes(key), bytes(value), allow_update=False)
+        k = _normalize_key(key)
+        if k in self._leaves:
+            raise KeyError(f"key {k.hex()} already exists")
+        v = value if type(value) is bytes else bytes(value)
+        new_root, grew = self._insert_new_rec(self._root, k, v)
         self._root = new_root
         if grew:
             self._height += 1
-        if inserted:
-            self._count += 1
+        self._count += 1
 
     def update(self, key: bytes, value: bytes) -> None:
         """Update an existing key -> value; raises KeyError if key does not exist."""
-        self._validate_key(key)
-        self._update_rec(self._root, bytes(key), bytes(value))
+        k = _normalize_key(key)
+        leaf = self._leaves.get(k)
+        if leaf is None:
+            raise KeyError(f"key {k.hex()} not found")
+        leaf.value = value if type(value) is bytes else bytes(value)
+        self._invalidate_path_to(k)
 
     def insert_or_update(self, key: bytes, value: bytes) -> None:
         """JVM/Basis-compatible insert-or-update semantics."""
-        self._validate_key(key)
-        new_root, grew, inserted = self._insert_rec(self._root, bytes(key), bytes(value), allow_update=True)
+        k = _normalize_key(key)
+        v = value if type(value) is bytes else bytes(value)
+        leaf = self._leaves.get(k)
+        if leaf is not None:
+            leaf.value = v
+            self._invalidate_path_to(k)
+            return
+        new_root, grew = self._insert_new_rec(self._root, k, v)
         self._root = new_root
         if grew:
             self._height += 1
-        if inserted:
-            self._count += 1
+        self._count += 1
 
-    def _update_rec(self, node: _Node, key: bytes, value: bytes) -> None:
-        if isinstance(node, _Leaf):
-            if node.key != key:
-                raise KeyError(f"key {key.hex()} not found")
-            node.value = value
-            node.invalidate()
-            return
-        if key < node.key:
-            self._update_rec(node.left, key, value)
-        else:
-            self._update_rec(node.right, key, value)
-        node.invalidate()
-
-    def _insert_rec(
-        self,
-        node: _Node,
-        key: bytes,
-        value: bytes,
-        *,
-        allow_update: bool,
-    ) -> tuple[_Node, bool, bool]:
-        if isinstance(node, _Leaf):
-            if node.key == key:
-                if not allow_update:
-                    raise KeyError(f"key {key.hex()} already exists")
-                node.value = value
-                node.invalidate()
-                return node, False, False
+    def _insert_new_rec(self, node: _Node, key: bytes, value: bytes) -> tuple[_Node, bool]:
+        if type(node) is _Leaf:
             # Scorex linked-leaf invariant: key > node.key and key < node.next_key
             old_next = node.next_key
             node.next_key = key
-            node.invalidate()
+            node._label = None
             new_leaf = _Leaf(key=key, value=value, next_key=old_next)
-            return _Internal(key=key, left=node, right=new_leaf, balance=0), True, True
+            self._leaves[key] = new_leaf
+            return _Internal(key=key, left=node, right=new_leaf, balance=0), True
 
-        # Internal node
+        assert type(node) is _Internal
+        node._label = None
         if key < node.key:
-            new_left, grew, inserted = self._insert_rec(node.left, key, value, allow_update=allow_update)
+            new_left, grew = self._insert_new_rec(node.left, key, value)
             node.left = new_left
-            node.invalidate()
             if not grew:
-                return node, False, inserted
-            if node.balance == 1:
+                return node, False
+            bal = node.balance
+            if bal == 1:
                 node.balance = 0
-                return node, False, inserted
-            if node.balance == 0:
+                return node, False
+            if bal == 0:
                 node.balance = -1
-                return node, True, inserted
+                return node, True
             # balance == -1 and left grew -> rebalance left (matches Scorex BatchAVLProver)
-            assert isinstance(node.left, _Internal)
-            left = node.left
+            left = new_left
+            assert type(left) is _Internal
             if left.balance <= 0:
-                # Single right rotation
                 node.left = left.right
                 left.right = node
+                node._label = None
+                left._label = None
                 if left.balance == 0:
                     node.balance = -1
                     left.balance = 1
-                    node.invalidate()
-                    left.invalidate()
-                    return left, True, inserted
+                    return left, True
                 node.balance = 0
                 left.balance = 0
-                node.invalidate()
-                left.invalidate()
-                return left, False, inserted
-            # Double rotation (left-right)
-            assert isinstance(left.right, _Internal)
+                return left, False
             lr = left.right
+            assert type(lr) is _Internal
             left.right = lr.left
             node.left = lr.right
             lr.left = left
@@ -362,71 +494,69 @@ class ScorexAvlTree:
                 left.balance = 0
                 node.balance = 0
             lr.balance = 0
-            left.invalidate()
-            node.invalidate()
-            lr.invalidate()
-            return lr, False, inserted
-        else:
-            new_right, grew, inserted = self._insert_rec(node.right, key, value, allow_update=allow_update)
-            node.right = new_right
-            node.invalidate()
-            if not grew:
-                return node, False, inserted
-            if node.balance == -1:
-                node.balance = 0
-                return node, False, inserted
-            if node.balance == 0:
+            left._label = None
+            node._label = None
+            lr._label = None
+            return lr, False
+
+        new_right, grew = self._insert_new_rec(node.right, key, value)
+        node.right = new_right
+        if not grew:
+            return node, False
+        bal = node.balance
+        if bal == -1:
+            node.balance = 0
+            return node, False
+        if bal == 0:
+            node.balance = 1
+            return node, True
+        # balance == +1 and right grew -> rebalance right
+        right = new_right
+        assert type(right) is _Internal
+        if right.balance >= 0:
+            node.right = right.left
+            right.left = node
+            node._label = None
+            right._label = None
+            if right.balance == 0:
                 node.balance = 1
-                return node, True, inserted
-            # balance == +1 and right grew -> rebalance right
-            assert isinstance(node.right, _Internal)
-            right = node.right
-            if right.balance >= 0:
-                # Single left rotation
-                node.right = right.left
-                right.left = node
-                if right.balance == 0:
-                    node.balance = 1
-                    right.balance = -1
-                    node.invalidate()
-                    right.invalidate()
-                    return right, True, inserted
-                node.balance = 0
-                right.balance = 0
-                node.invalidate()
-                right.invalidate()
-                return right, False, inserted
-            # Double rotation (right-left)
-            assert isinstance(right.left, _Internal)
-            rl = right.left
-            node.right = rl.left
-            right.left = rl.right
-            rl.left = node
-            rl.right = right
-            if rl.balance == 1:
-                node.balance = -1
-                right.balance = 0
-            elif rl.balance == -1:
-                node.balance = 0
-                right.balance = 1
-            else:
-                node.balance = 0
-                right.balance = 0
-            rl.balance = 0
-            node.invalidate()
-            right.invalidate()
-            rl.invalidate()
-            return rl, False, inserted
+                right.balance = -1
+                return right, True
+            node.balance = 0
+            right.balance = 0
+            return right, False
+        rl = right.left
+        assert type(rl) is _Internal
+        node.right = rl.left
+        right.left = rl.right
+        rl.left = node
+        rl.right = right
+        if rl.balance == 1:
+            node.balance = -1
+            right.balance = 0
+        elif rl.balance == -1:
+            node.balance = 0
+            right.balance = 1
+        else:
+            node.balance = 0
+            right.balance = 0
+        rl.balance = 0
+        node._label = None
+        right._label = None
+        rl._label = None
+        return rl, False
 
     def items(self) -> list[tuple[bytes, bytes]]:
         """Return all real (non-sentinel) entries in ascending lexicographic key order."""
         out: list[tuple[bytes, bytes]] = []
+        out_append = out.append
 
         def _walk(n: _Node) -> None:
-            if isinstance(n, _Leaf):
+            if type(n) is _Leaf:
                 if n.key != NEG_INF_KEY:
-                    out.append((n.key, n.value))
+                    out_append((n.key, n.value))
             else:
+                assert type(n) is _Internal
                 _walk(n.left)
                 _walk(n.right)
 

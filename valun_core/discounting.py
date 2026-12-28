@@ -30,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
-from typing import Sequence
+from typing import Any, Sequence
 
 from .cbor import check_atomic_u64, domain_hash_cbor
 from .schnorr import schnorr_verify, validate_pubkey
@@ -53,6 +53,27 @@ DUTCH_AUCTION_MAX_STEPS = 240
 
 class DiscountError(ValueError):
     """Raised when a V08 offer, quote, pricing input, or V11 collateral parameter is invalid."""
+
+
+def _check_disc_bytes32(val: Any, name: str) -> bytes:
+    if not isinstance(val, (bytes, bytearray)) or len(val) != 32:
+        raise DiscountError(f"{name} must be 32 bytes")
+    return bytes(val)
+
+
+def _check_disc_u64(val: Any, *, allow_zero: bool, name: str) -> int:
+    try:
+        return check_atomic_u64(val, allow_zero=allow_zero, name=name)
+    except ValueError as exc:
+        raise DiscountError(str(exc)) from exc
+
+
+def _require_exact_fraction(val: Any, name: str) -> Fraction:
+    if isinstance(val, Fraction):
+        return val
+    if not isinstance(val, bool) and isinstance(val, int):
+        return Fraction(val, 1)
+    raise DiscountError(f"{name} must be an exact Fraction (floats/booleans forbidden)")
 
 
 def _ceil_div(num: int, den: int) -> int:
@@ -97,11 +118,10 @@ class ClearingObservation:
 
     def __post_init__(self) -> None:
         validate_pubkey(self.issuer_pubkey)
-        if len(self.asset_id) != 32 or len(self.note_id) != 32:
-            raise DiscountError("asset_id and note_id must be 32 bytes")
-        if self.epoch_height < 0:
-            raise DiscountError("epoch_height must be non-negative")
-        check_atomic_u64(self.face_value, allow_zero=False, name="face_value")
+        _check_disc_bytes32(self.asset_id, "asset_id")
+        _check_disc_bytes32(self.note_id, "note_id")
+        _check_disc_u64(self.epoch_height, allow_zero=True, name="epoch_height")
+        _check_disc_u64(self.face_value, allow_zero=False, name="face_value")
         for field_name in (
             "issuer_paid_amount",
             "netting_amount",
@@ -109,7 +129,7 @@ class ClearingObservation:
             "guarantor_paid_amount",
             "late_paid_amount",
         ):
-            check_atomic_u64(getattr(self, field_name), allow_zero=True, name=field_name)
+            _check_disc_u64(getattr(self, field_name), allow_zero=True, name=field_name)
 
     @property
     def on_time_punctual_amount(self) -> int:
@@ -290,21 +310,23 @@ class NoteOffer:
     owner_signature: bytes = b""
 
     def __post_init__(self) -> None:
-        if not self.network_id:
+        if not isinstance(self.network_id, str) or not self.network_id:
             raise DiscountError("network_id must be non-empty")
         for field_name in ("nonce", "note_id", "note_terms_hash", "state_box_id", "asset_id"):
-            if len(getattr(self, field_name)) != 32:
-                raise DiscountError(f"{field_name} must be 32 bytes")
+            _check_disc_bytes32(getattr(self, field_name), field_name)
         validate_pubkey(self.owner_pubkey)
         validate_pubkey(self.issuer_pubkey)
-        check_atomic_u64(self.assignment_seq, allow_zero=True, name="assignment_seq")
-        check_atomic_u64(self.face_value, allow_zero=False, name="face_value")
-        check_atomic_u64(self.reserve_amount, allow_zero=True, name="reserve_amount")
-        check_atomic_u64(self.funded_guarantees, allow_zero=True, name="funded_guarantees")
+        _check_disc_u64(self.assignment_seq, allow_zero=True, name="assignment_seq")
+        _check_disc_u64(self.face_value, allow_zero=False, name="face_value")
+        _check_disc_u64(self.reserve_amount, allow_zero=True, name="reserve_amount")
+        _check_disc_u64(self.funded_guarantees, allow_zero=True, name="funded_guarantees")
         if self.reserve_amount + self.funded_guarantees > self.face_value:
             raise DiscountError("reserve_amount + funded_guarantees exceeds face_value")
-        if not (1 <= self.ask_price_bps <= 10_000):
-            raise DiscountError("ask_price_bps must be in [1, 10000]")
+        if isinstance(self.ask_price_bps, bool) or not isinstance(self.ask_price_bps, int) or not (1 <= self.ask_price_bps <= 10_000):
+            raise DiscountError("ask_price_bps must be integer in [1, 10000]")
+        _check_disc_u64(self.valid_from_height, allow_zero=True, name="valid_from_height")
+        _check_disc_u64(self.expires_height, allow_zero=True, name="expires_height")
+        _check_disc_u64(self.maturity_height, allow_zero=True, name="maturity_height")
         if not (0 <= self.valid_from_height <= self.expires_height < self.maturity_height):
             raise DiscountError("must satisfy 0 <= valid_from_height <= expires_height < maturity_height")
 
@@ -360,27 +382,30 @@ class DiscountQuote:
     bidder_signature: bytes = b""
 
     def __post_init__(self) -> None:
-        if not self.network_id:
+        if not isinstance(self.network_id, str) or not self.network_id:
             raise DiscountError("network_id must be non-empty")
         for field_name in ("nonce", "offer_id", "note_id", "state_box_id", "asset_id"):
-            if len(getattr(self, field_name)) != 32:
-                raise DiscountError(f"{field_name} must be 32 bytes")
+            _check_disc_bytes32(getattr(self, field_name), field_name)
         validate_pubkey(self.bidder_pubkey)
-        check_atomic_u64(self.face_value, allow_zero=False, name="face_value")
-        if not (1 <= self.bid_price_bps <= 10_000):
-            raise DiscountError("bid_price_bps must be in [1, 10000]")
+        _check_disc_u64(self.face_value, allow_zero=False, name="face_value")
+        if isinstance(self.bid_price_bps, bool) or not isinstance(self.bid_price_bps, int) or not (1 <= self.bid_price_bps <= 10_000):
+            raise DiscountError("bid_price_bps must be integer in [1, 10000]")
+        _check_disc_u64(self.purchase_amount, allow_zero=False, name="purchase_amount")
         expected_p = v08_purchase_amount(self.face_value, self.bid_price_bps)
         if expected_p <= 0 or self.purchase_amount != expected_p:
             raise DiscountError(
                 f"inconsistent purchase_amount {self.purchase_amount}, expected {expected_p} (>0)"
             )
-        if self.snapshot_height < 0 or self.expires_height < self.snapshot_height:
+        _check_disc_u64(self.snapshot_height, allow_zero=True, name="snapshot_height")
+        _check_disc_u64(self.expires_height, allow_zero=True, name="expires_height")
+        if self.expires_height < self.snapshot_height:
             raise DiscountError("invalid snapshot_height / expires_height")
+        if not isinstance(self.quote_kind, QuoteKind):
+            raise DiscountError("quote_kind must be a QuoteKind")
+        for bid in self.funding_box_ids:
+            _check_disc_bytes32(bid, "funding_box_id")
         if len(set(self.funding_box_ids)) != len(self.funding_box_ids):
             raise DiscountError("duplicate funding_box_id inside single DiscountQuote")
-        for bid in self.funding_box_ids:
-            if len(bid) != 32:
-                raise DiscountError("each funding_box_id must be 32 bytes")
         if self.quote_kind in (QuoteKind.FUNDED, QuoteKind.FIRM) and not self.funding_box_ids:
             raise DiscountError(f"{self.quote_kind.value} quote requires >= 1 funding_box_id")
 
@@ -443,6 +468,8 @@ def evaluate_note_market(
       funding UTXO is counted AT MOST ONCE.
     - Returns `status="NO_MARKET"` with `best_bid_bps=None` when no executable bid exists.
     """
+    _check_disc_u64(current_height, allow_zero=True, name="current_height")
+    _check_disc_u64(max_snapshot_lag, allow_zero=True, name="max_snapshot_lag")
     if not offer.verify_signature():
         raise DiscountError("NoteOffer lacks valid owner Schnorr signature")
     if current_height < offer.valid_from_height or current_height > offer.expires_height:
@@ -557,12 +584,16 @@ def v08_limit_1_contraction(
       - `B_eff < 7000` -> require 100% secured new exposure (`require_full_security = True`).
       - Any unresolved matured default -> suspend new unsecured purchases (`effective = 0`).
     """
-    check_atomic_u64(c_base, allow_zero=True, name="c_base")
-    check_atomic_u64(outstanding_unsecured, allow_zero=True, name="outstanding_unsecured")
-    if not (0 <= b_local <= 10_000):
-        raise DiscountError("b_local must be in [0, 10000]")
-    if b_observed is not None and not (0 <= b_observed <= 10_000):
-        raise DiscountError("b_observed must be in [0, 10000]")
+    _check_disc_u64(c_base, allow_zero=True, name="c_base")
+    _check_disc_u64(outstanding_unsecured, allow_zero=True, name="outstanding_unsecured")
+    if not isinstance(has_unresolved_default, bool):
+        raise DiscountError("has_unresolved_default must be a boolean")
+    if isinstance(b_local, bool) or not isinstance(b_local, int) or not (0 <= b_local <= 10_000):
+        raise DiscountError("b_local must be integer in [0, 10000]")
+    if b_observed is not None and (
+        isinstance(b_observed, bool) or not isinstance(b_observed, int) or not (0 <= b_observed <= 10_000)
+    ):
+        raise DiscountError("b_observed must be integer in [0, 10000]")
 
     b_eff = b_local if b_observed is None else min(b_local, b_observed)
     quartic = (c_base * (b_eff**4)) // (10_000**4)
@@ -615,13 +646,24 @@ def v11_effective_use_per_erg(
     """
     candidates: list[Fraction] = []
     if direct_use_per_erg_bid is not None:
-        if direct_use_per_erg_bid <= 0:
+        d_bid = _require_exact_fraction(direct_use_per_erg_bid, "direct_use_per_erg_bid")
+        if d_bid <= 0:
             raise DiscountError("direct_use_per_erg_bid must be strictly positive")
-        candidates.append(direct_use_per_erg_bid)
+        candidates.append(d_bid)
     if usd_per_erg_bid is not None and usd_per_use_ask is not None:
-        if usd_per_erg_bid <= 0 or usd_per_use_ask <= 0:
+        e_bid = _require_exact_fraction(usd_per_erg_bid, "usd_per_erg_bid")
+        u_ask = _require_exact_fraction(usd_per_use_ask, "usd_per_use_ask")
+        if e_bid <= 0 or u_ask <= 0:
             raise DiscountError("USD/ERG bid and USD/USE ask must be strictly positive")
-        candidates.append(usd_per_erg_bid / usd_per_use_ask)
+        candidates.append(e_bid / u_ask)
+    elif usd_per_erg_bid is not None:
+        e_bid = _require_exact_fraction(usd_per_erg_bid, "usd_per_erg_bid")
+        if e_bid <= 0:
+            raise DiscountError("USD/ERG bid must be strictly positive")
+    elif usd_per_use_ask is not None:
+        u_ask = _require_exact_fraction(usd_per_use_ask, "usd_per_use_ask")
+        if u_ask <= 0:
+            raise DiscountError("USD/USE ask must be strictly positive")
     if not candidates:
         return None
     return min(candidates)
@@ -636,15 +678,18 @@ def v11_min_erg_collateral_nanoerg(
     stress_k: Fraction = V11_STRESS_K,
 ) -> int:
     """Exact V11 §7.2-7.3 minimum ERG collateral in nanoERG: Q_min = ceil(target_coverage * D / (P_eff * k))."""
-    check_atomic_u64(debt_use_atoms, allow_zero=True, name="debt_use_atoms")
-    if use_decimals < 0 or use_decimals > 18:
-        raise DiscountError("use_decimals out of range [0, 18]")
-    if p_eff_use_per_erg <= 0 or stress_k <= 0 or target_coverage <= 0:
+    _check_disc_u64(debt_use_atoms, allow_zero=True, name="debt_use_atoms")
+    if isinstance(use_decimals, bool) or not isinstance(use_decimals, int) or use_decimals < 0 or use_decimals > 18:
+        raise DiscountError("use_decimals must be integer in [0, 18]")
+    p_eff = _require_exact_fraction(p_eff_use_per_erg, "p_eff_use_per_erg")
+    t_cov = _require_exact_fraction(target_coverage, "target_coverage")
+    s_k = _require_exact_fraction(stress_k, "stress_k")
+    if p_eff <= 0 or s_k <= 0 or t_cov <= 0:
         raise DiscountError("p_eff_use_per_erg, stress_k, and target_coverage must be > 0")
     if debt_use_atoms == 0:
         return 0
     debt_use = Fraction(debt_use_atoms, 10**use_decimals)
-    q_erg = (target_coverage * debt_use) / (p_eff_use_per_erg * stress_k)
+    q_erg = (t_cov * debt_use) / (p_eff * s_k)
     return _ceil_fraction(q_erg * NANOERG_PER_ERG)
 
 
@@ -652,11 +697,14 @@ def v11_margin_state(coverage_ratio: Fraction | None) -> MarginState:
     """Classify V11 §7.4 margin state from exact stress coverage ratio M = Q * P_eff * k / D."""
     if coverage_ratio is None:
         return MarginState.VALUATION_UNAVAILABLE
-    if coverage_ratio >= Fraction(11, 10):
+    cov = _require_exact_fraction(coverage_ratio, "coverage_ratio")
+    if cov < 0:
+        raise DiscountError("coverage_ratio cannot be negative")
+    if cov >= Fraction(11, 10):
         return MarginState.ELIGIBLE
-    if coverage_ratio >= Fraction(21, 20):
+    if cov >= Fraction(21, 20):
         return MarginState.FREEZE_RELEASES
-    if coverage_ratio >= Fraction(1, 1):
+    if cov >= Fraction(1, 1):
         return MarginState.MARGIN_CALL
     return MarginState.LIQUIDATION_ELIGIBLE
 
@@ -688,14 +736,19 @@ def evaluate_v11_collateral(
     stress_k: Fraction = V11_STRESS_K,
 ) -> CollateralAssessment:
     """Evaluate raw value, stress value, margin state, and 110% top-up requirement for ERG-backing-USE."""
-    check_atomic_u64(debt_use_atoms, allow_zero=False, name="debt_use_atoms")
-    check_atomic_u64(posted_nanoerg, allow_zero=True, name="posted_nanoerg")
+    _check_disc_u64(debt_use_atoms, allow_zero=False, name="debt_use_atoms")
+    _check_disc_u64(posted_nanoerg, allow_zero=True, name="posted_nanoerg")
+    if isinstance(use_decimals, bool) or not isinstance(use_decimals, int) or not (0 <= use_decimals <= 18):
+        raise DiscountError("use_decimals must be integer in [0, 18]")
+    s_k = _require_exact_fraction(stress_k, "stress_k")
+    if s_k <= 0:
+        raise DiscountError("stress_k must be strictly positive")
     if p_eff_use_per_erg is None:
         return CollateralAssessment(
             debt_use_atoms=debt_use_atoms,
             posted_nanoerg=posted_nanoerg,
             p_eff_use_per_erg=None,
-            stress_k=stress_k,
+            stress_k=s_k,
             raw_value_use=None,
             stress_value_use=None,
             stress_deficiency_use=None,
@@ -705,38 +758,39 @@ def evaluate_v11_collateral(
             q_target_110_nanoerg=None,
             topup_to_110_nanoerg=None,
         )
-    if p_eff_use_per_erg <= 0:
+    p_eff = _require_exact_fraction(p_eff_use_per_erg, "p_eff_use_per_erg")
+    if p_eff <= 0:
         raise DiscountError("p_eff_use_per_erg must be strictly positive")
 
     debt_use = Fraction(debt_use_atoms, 10**use_decimals)
     q_erg = Fraction(posted_nanoerg, NANOERG_PER_ERG)
-    raw_val = q_erg * p_eff_use_per_erg
-    stress_val = raw_val * stress_k
+    raw_val = q_erg * p_eff
+    stress_val = raw_val * s_k
     deficiency = max(Fraction(0, 1), debt_use - stress_val)
     cov = stress_val / debt_use
     state = v11_margin_state(cov)
 
     q_min = v11_min_erg_collateral_nanoerg(
         debt_use_atoms,
-        p_eff_use_per_erg,
+        p_eff,
         use_decimals=use_decimals,
         target_coverage=Fraction(1, 1),
-        stress_k=stress_k,
+        stress_k=s_k,
     )
     q_target_110 = v11_min_erg_collateral_nanoerg(
         debt_use_atoms,
-        p_eff_use_per_erg,
+        p_eff,
         use_decimals=use_decimals,
         target_coverage=Fraction(11, 10),
-        stress_k=stress_k,
+        stress_k=s_k,
     )
     topup = max(0, q_target_110 - posted_nanoerg)
 
     return CollateralAssessment(
         debt_use_atoms=debt_use_atoms,
         posted_nanoerg=posted_nanoerg,
-        p_eff_use_per_erg=p_eff_use_per_erg,
-        stress_k=stress_k,
+        p_eff_use_per_erg=p_eff,
+        stress_k=s_k,
         raw_value_use=raw_val,
         stress_value_use=stress_val,
         stress_deficiency_use=deficiency,
@@ -755,6 +809,15 @@ def dutch_auction_step(
     max_steps: int = DUTCH_AUCTION_MAX_STEPS,
 ) -> int:
     """Compute auction step index j = min(max_steps, blocks_elapsed // step_blocks) (v11 §8)."""
+    if (
+        isinstance(blocks_elapsed, bool)
+        or isinstance(step_blocks, bool)
+        or isinstance(max_steps, bool)
+        or not isinstance(blocks_elapsed, int)
+        or not isinstance(step_blocks, int)
+        or not isinstance(max_steps, int)
+    ):
+        raise DiscountError("Dutch auction step parameters must be integers")
     if blocks_elapsed < 0 or step_blocks <= 0 or max_steps < 0:
         raise DiscountError("invalid Dutch auction step parameters")
     return min(max_steps, blocks_elapsed // step_blocks)
@@ -767,20 +830,23 @@ def dutch_auction_starting_price(
     use_decimals: int = 6,
 ) -> int:
     """Exact V11 §8 starting ask price A_0 = ceil(1.05 * Q * P_auction) in USE atomic units."""
-    check_atomic_u64(posted_nanoerg, allow_zero=False, name="posted_nanoerg")
-    if p_auction_use_per_erg <= 0:
+    _check_disc_u64(posted_nanoerg, allow_zero=False, name="posted_nanoerg")
+    if isinstance(use_decimals, bool) or not isinstance(use_decimals, int) or not (0 <= use_decimals <= 18):
+        raise DiscountError("use_decimals must be integer in [0, 18]")
+    p_auc = _require_exact_fraction(p_auction_use_per_erg, "p_auction_use_per_erg")
+    if p_auc <= 0:
         raise DiscountError("p_auction_use_per_erg must be strictly positive")
     q_erg = Fraction(posted_nanoerg, NANOERG_PER_ERG)
-    a0_use = Fraction(105, 100) * q_erg * p_auction_use_per_erg
+    a0_use = Fraction(105, 100) * q_erg * p_auc
     return _ceil_fraction(a0_use * (10**use_decimals))
 
 
 def dutch_auction_price(a0_atoms: int, a_min_atoms: int, step_j: int) -> int:
     """Exact integer V11 §8 declining-price step: A_j = max(A_min, ceil(A_0 * (98/100)^j))."""
-    check_atomic_u64(a0_atoms, allow_zero=False, name="a0_atoms")
-    check_atomic_u64(a_min_atoms, allow_zero=True, name="a_min_atoms")
-    if step_j < 0 or step_j > DUTCH_AUCTION_MAX_STEPS:
-        raise DiscountError(f"step_j must be in [0, {DUTCH_AUCTION_MAX_STEPS}]")
+    _check_disc_u64(a0_atoms, allow_zero=False, name="a0_atoms")
+    _check_disc_u64(a_min_atoms, allow_zero=True, name="a_min_atoms")
+    if isinstance(step_j, bool) or not isinstance(step_j, int) or step_j < 0 or step_j > DUTCH_AUCTION_MAX_STEPS:
+        raise DiscountError(f"step_j must be integer in [0, {DUTCH_AUCTION_MAX_STEPS}]")
     # (98/100)^j == (49/50)^j exact integer ceiling
     num = a0_atoms * (49**step_j)
     den = 50**step_j
@@ -790,8 +856,8 @@ def dutch_auction_price(a0_atoms: int, a_min_atoms: int, step_j: int) -> int:
 
 def dutch_auction_settlement(clearing_price_atoms: int, debt_due_atoms: int) -> tuple[int, int, int]:
     """Allocate permissionless Dutch auction proceeds: (creditor_payout, debtor_surplus, residual_deficiency)."""
-    check_atomic_u64(clearing_price_atoms, allow_zero=True, name="clearing_price_atoms")
-    check_atomic_u64(debt_due_atoms, allow_zero=False, name="debt_due_atoms")
+    _check_disc_u64(clearing_price_atoms, allow_zero=True, name="clearing_price_atoms")
+    _check_disc_u64(debt_due_atoms, allow_zero=False, name="debt_due_atoms")
     creditor = min(clearing_price_atoms, debt_due_atoms)
     surplus = max(0, clearing_price_atoms - debt_due_atoms)
     deficiency = max(0, debt_due_atoms - clearing_price_atoms)
@@ -805,13 +871,15 @@ def productivity_norm_real_output_rate(
     output_price_change: Fraction,
 ) -> Fraction:
     """Exact Selgin productivity-norm output-denominated real interest rate: (1 + i)/(1 + pi) - 1 (v11 §2.1)."""
-    if output_price_change <= Fraction(-1, 1):
+    nom = _require_exact_fraction(nominal_interest, "nominal_interest")
+    pi = _require_exact_fraction(output_price_change, "output_price_change")
+    if pi <= Fraction(-1, 1):
         raise DiscountError("output_price_change must be > -1")
-    return (Fraction(1, 1) + nominal_interest) / (Fraction(1, 1) + output_price_change) - Fraction(1, 1)
+    return (Fraction(1, 1) + nom) / (Fraction(1, 1) + pi) - Fraction(1, 1)
 
 
 def mu_forward_capacity_ceiling(n_verified_devices: int, duration_seconds: int) -> int:
     """Exact V11 §5.3 MU forward capacity solvency bound: floor(0.80 * N_b * delta_t)."""
-    if n_verified_devices < 0 or duration_seconds < 0:
-        raise DiscountError("n_verified_devices and duration_seconds must be non-negative")
+    _check_disc_u64(n_verified_devices, allow_zero=True, name="n_verified_devices")
+    _check_disc_u64(duration_seconds, allow_zero=True, name="duration_seconds")
     return (80 * n_verified_devices * duration_seconds) // 100

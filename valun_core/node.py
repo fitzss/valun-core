@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -199,15 +200,40 @@ def _make_blinding_deriver(secret_bytes: bytes) -> Callable[[bytes, bytes], int]
     return _derive
 
 
+_HEX64_RE = re.compile(r"\A[0-9a-fA-F]{64}\Z")
+
+
+def _require_cbor_bytes(
+    val: Any,
+    name: str = "field",
+    *,
+    expected_len: int | None = None,
+    max_len: int = 256 * 1024,
+) -> bytes:
+    if not isinstance(val, (bytes, bytearray)):
+        raise P2PError(f"{name} must be bytes", error_code="E_INVALID_PAYLOAD")
+    if len(val) > max_len:
+        raise P2PError(f"{name} exceeds max length {max_len}", error_code="E_INVALID_PAYLOAD")
+    if expected_len is not None and len(val) != expected_len:
+        raise P2PError(f"{name} must be {expected_len} bytes", error_code="E_INVALID_PAYLOAD")
+    return bytes(val)
+
+
+def _require_cbor_int(val: Any, name: str = "field", *, min_val: int | None = None) -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise P2PError(f"{name} must be an integer", error_code="E_INVALID_PAYLOAD")
+    if min_val is not None and val < min_val:
+        raise P2PError(f"{name} must be >= {min_val}", error_code="E_INVALID_PAYLOAD")
+    return val
+
+
 def _normalize_asset_hex(asset_id: str | bytes) -> str:
     if isinstance(asset_id, (bytes, bytearray)):
         if len(asset_id) != 32:
             raise P2PError("asset_id bytes must be 32 bytes", error_code="E_INVALID_ASSET")
         return bytes(asset_id).hex()
-    if isinstance(asset_id, str) and len(asset_id) == 64:
-        raw = bytes.fromhex(asset_id)
-        if len(raw) == 32:
-            return raw.hex()
+    if isinstance(asset_id, str) and _HEX64_RE.match(asset_id):
+        return asset_id.lower()
     raise P2PError("asset_id must be 32 bytes or 64-char hex", error_code="E_INVALID_ASSET")
 
 
@@ -219,9 +245,8 @@ def _normalize_hex32_opt(val: str | bytes | None) -> str | None:
             raise P2PError("32-byte identifier expected", error_code="E_INVALID_HEX")
         return bytes(val).hex()
     if isinstance(val, str):
-        if len(val) != 64:
+        if not _HEX64_RE.match(val):
             raise P2PError("64-char hex identifier expected", error_code="E_INVALID_HEX")
-        bytes.fromhex(val)
         return val.lower()
     raise P2PError("expected 32-byte or 64-char hex identifier", error_code="E_INVALID_HEX")
 
@@ -251,59 +276,82 @@ def _endorsement_quote_to_dict(q: EndorsementQuote) -> dict[str, Any]:
 
 
 def _endorsement_quote_from_dict(d: dict[str, Any]) -> EndorsementQuote:
+    if not isinstance(d, dict):
+        raise P2PError("endorsement_quote must be a map", error_code="E_INVALID_PAYLOAD")
+    house_name = d.get("house_name")
+    if not isinstance(house_name, str) or not house_name:
+        raise P2PError("house_name must be a non-empty string", error_code="E_INVALID_PAYLOAD")
     return EndorsementQuote(
-        house_name=str(d["house_name"]),
-        house_pubkey=bytes(d["house_pubkey"]),
-        bill_id=bytes(d["bill_id"]),
-        circuit_id=bytes(d["circuit_id"]),
-        asset_id=bytes(d["asset_id"]),
-        bill_face=int(d["bill_face"]),
-        cap=int(d["cap"]),
-        spread_bps=int(d["spread_bps"]),
-        premium_atoms=int(d["premium_atoms"]),
-        quote_expiry_height=int(d["quote_expiry_height"]),
-        house_signature=bytes(d["house_signature"]),
+        house_name=house_name,
+        house_pubkey=_require_cbor_bytes(d["house_pubkey"], "house_pubkey", expected_len=33),
+        bill_id=_require_cbor_bytes(d["bill_id"], "bill_id", expected_len=32),
+        circuit_id=_require_cbor_bytes(d["circuit_id"], "circuit_id", expected_len=32),
+        asset_id=_require_cbor_bytes(d["asset_id"], "asset_id", expected_len=32),
+        bill_face=_require_cbor_int(d["bill_face"], "bill_face", min_val=1),
+        cap=_require_cbor_int(d["cap"], "cap", min_val=1),
+        spread_bps=_require_cbor_int(d["spread_bps"], "spread_bps", min_val=0),
+        premium_atoms=_require_cbor_int(d["premium_atoms"], "premium_atoms", min_val=1),
+        quote_expiry_height=_require_cbor_int(d["quote_expiry_height"], "quote_expiry_height", min_val=0),
+        house_signature=_require_cbor_bytes(d["house_signature"], "house_signature"),
     )
 
 
 def _decode_signed_receipt_envelope(raw: bytes) -> SignedReceiptEnvelope:
     """Decode canonical CBOR produced by `SignedReceiptEnvelope.encode()`."""
-    obj = cbor_decode(raw)
-    if not isinstance(obj, dict) or set(obj.keys()) != {0, 1, 2}:
+    raw_b = _require_cbor_bytes(raw, "receipt_envelope_cbor")
+    obj = cbor_decode(raw_b)
+    if (
+        not isinstance(obj, dict)
+        or not all(type(k) is int for k in obj.keys())
+        or set(obj.keys()) != {0, 1, 2}
+    ):
         raise P2PError("SignedReceiptEnvelope CBOR schema mismatch", error_code="E_INVALID_DELIVERY")
     rmap = obj[0]
-    if not isinstance(rmap, dict) or rmap.get(0) != 1:
+    expected_rkeys = set(range(17))
+    if (
+        not isinstance(rmap, dict)
+        or not all(type(k) is int for k in rmap.keys())
+        or set(rmap.keys()) != expected_rkeys
+        or type(rmap.get(0)) is not int
+        or rmap[0] != 1
+    ):
         raise P2PError("DeliveryReceipt CBOR schema mismatch", error_code="E_INVALID_DELIVERY")
+    if not isinstance(rmap[16], bool):
+        raise P2PError("DeliveryReceipt passed field must be a boolean", error_code="E_INVALID_DELIVERY")
+    pred_raw = rmap[14]
+    pred_bytes = _require_cbor_bytes(pred_raw, "predecessor_receipt", expected_len=32) if pred_raw is not None else None
     receipt = DeliveryReceipt(
-        facility_id=bytes(rmap[1]),
-        tranche=int(rmap[2]),
-        delivery_class=DeliveryClass(int(rmap[3])),
-        predicate_root=bytes(rmap[4]),
-        input_root=bytes(rmap[5]),
-        environment_root=bytes(rmap[6]),
-        output_root=bytes(rmap[7]),
-        execution_trace_root=bytes(rmap[8]),
-        evidence_manifest_root=bytes(rmap[9]),
-        started_at=int(rmap[10]),
-        completed_at=int(rmap[11]),
-        evidence_expiry=int(rmap[12]),
-        contract_nonce=int(rmap[13]),
-        predecessor_receipt=bytes(rmap[14]) if rmap[14] is not None else None,
-        verification_profile=VerificationProfile(int(rmap[15])),
-        passed=bool(rmap[16]),
+        facility_id=_require_cbor_bytes(rmap[1], "facility_id", expected_len=32),
+        tranche=_require_cbor_int(rmap[2], "tranche"),
+        delivery_class=DeliveryClass(_require_cbor_int(rmap[3], "delivery_class")),
+        predicate_root=_require_cbor_bytes(rmap[4], "predicate_root", expected_len=32),
+        input_root=_require_cbor_bytes(rmap[5], "input_root", expected_len=32),
+        environment_root=_require_cbor_bytes(rmap[6], "environment_root", expected_len=32),
+        output_root=_require_cbor_bytes(rmap[7], "output_root", expected_len=32),
+        execution_trace_root=_require_cbor_bytes(rmap[8], "execution_trace_root", expected_len=32),
+        evidence_manifest_root=_require_cbor_bytes(rmap[9], "evidence_manifest_root", expected_len=32),
+        started_at=_require_cbor_int(rmap[10], "started_at", min_val=0),
+        completed_at=_require_cbor_int(rmap[11], "completed_at", min_val=0),
+        evidence_expiry=_require_cbor_int(rmap[12], "evidence_expiry", min_val=0),
+        contract_nonce=_require_cbor_int(rmap[13], "contract_nonce", min_val=0),
+        predecessor_receipt=pred_bytes,
+        verification_profile=VerificationProfile(_require_cbor_int(rmap[15], "verification_profile")),
+        passed=rmap[16],
     )
+    if not isinstance(obj[1], list):
+        raise P2PError("SignedReceiptEnvelope attestations must be a list", error_code="E_INVALID_DELIVERY")
     atts: list[WitnessAttestation] = []
     for item in obj[1]:
         if not isinstance(item, list) or len(item) != 3:
             raise P2PError("invalid WitnessAttestation entry", error_code="E_INVALID_DELIVERY")
         atts.append(
             WitnessAttestation(
-                witness_pubkey=bytes(item[0]),
-                attested_at=int(item[1]),
-                signature=bytes(item[2]),
+                witness_pubkey=_require_cbor_bytes(item[0], "witness_pubkey", expected_len=33),
+                attested_at=_require_cbor_int(item[1], "attested_at", min_val=0),
+                signature=_require_cbor_bytes(item[2], "witness_signature"),
             )
         )
-    buyer_sig = bytes(obj[2]) if obj[2] is not None else None
+    buyer_sig = _require_cbor_bytes(obj[2], "buyer_acceptance_sig") if obj[2] is not None else None
     return SignedReceiptEnvelope(receipt=receipt, attestations=tuple(atts), buyer_acceptance_sig=buyer_sig)
 
 
@@ -383,6 +431,10 @@ class ValunNode:
 
         # Serialization lock for inbound envelope handling (never held across outbound HTTP)
         self._inbound_lock = threading.RLock()
+        self._inbound_seq_cond = threading.Condition(self._inbound_lock)
+        self._peer_locks_guard = threading.Lock()
+        self._peer_outbound_locks: dict[bytes, threading.RLock] = {}
+        self._inflight_inline_rpcs: dict[bytes, int] = {}
         self._peer_card: PeerCard | None = None
         # Local Ergo L1 Sigma input signers for zero-coordinator P2P CBOR V17 batch co-signing
         self._v17_local_signers: dict[str, dict[str, Any]] = {}
@@ -1127,6 +1179,50 @@ class ValunNode:
             raise P2PError("cannot register self as remote peer", error_code="E_SELF_PEER")
         return self.p2p_store.register_peer(card)
 
+    def _peer_outbound_lock(self, peer_pubkey33: bytes) -> threading.RLock:
+        pk = bytes(peer_pubkey33)
+        with self._peer_locks_guard:
+            lk = self._peer_outbound_locks.get(pk)
+            if lk is None:
+                lk = threading.RLock()
+                self._peer_outbound_locks[pk] = lk
+            return lk
+
+    def _get_inflight_inline_rpcs(self, peer_pubkey33: bytes) -> int:
+        with self._peer_locks_guard:
+            return self._inflight_inline_rpcs.get(bytes(peer_pubkey33), 0)
+
+    def _begin_inline_rpc(self, peer_pubkey33: bytes) -> None:
+        pk = bytes(peer_pubkey33)
+        with self._peer_locks_guard:
+            self._inflight_inline_rpcs[pk] = self._inflight_inline_rpcs.get(pk, 0) + 1
+
+    def _end_inline_rpc(self, peer_pubkey33: bytes) -> None:
+        pk = bytes(peer_pubkey33)
+        with self._peer_locks_guard:
+            rem = self._inflight_inline_rpcs.get(pk, 0) - 1
+            if rem <= 0:
+                self._inflight_inline_rpcs.pop(pk, None)
+            else:
+                self._inflight_inline_rpcs[pk] = rem
+        with self._inbound_seq_cond:
+            self._inbound_seq_cond.notify_all()
+
+    def _ingest_inline_response_cbor(self, resp_cbor: bytes, *, timeout_sec: float = 15.0) -> tuple[int, bytes]:
+        """Ingest an inline `response_envelope_cbor` returned on an outbound RPC, waiting briefly
+        if an earlier concurrent POST from that same peer (`seq < resp_env.seq`) is still in flight.
+        """
+        resp_env = SignedEnvelope.from_cbor(resp_cbor)
+        if resp_env.seq > 1:
+            deadline = time.monotonic() + timeout_sec
+            with self._inbound_seq_cond:
+                while self.p2p_store.inbound_count(resp_env.sender_pubkey33) + 1 < resp_env.seq:
+                    rem = deadline - time.monotonic()
+                    if rem <= 0:
+                        break
+                    self._inbound_seq_cond.wait(timeout=min(0.05, rem))
+        return self.receive_envelope_bytes(resp_cbor)
+
     def discover_and_register_peer(self, endpoint_url: str) -> PeerCard:
         """Fetch a peer's signed PeerCard directly from its manually supplied endpoint URL and register it."""
         card = DirectPeerTransport.fetch_peer_card(endpoint_url)
@@ -1135,13 +1231,14 @@ class ValunNode:
     def exchange_hello(self, peer_pubkey: bytes | str) -> PeerCard:
         """Send a signed `HELLO` envelope carrying our PeerCard and verify the peer's card in ACK."""
         peer_card = self.p2p_store.get_peer(peer_pubkey)
-        env = self.p2p_store.create_next_outbound(
-            recipient_pubkey33=peer_card.bank_pubkey33,
-            verb=EnvelopeVerb.HELLO,
-            payload={"action": "PEER_HELLO", "peer_card_cbor": self.get_peer_card().to_cbor()},
-            sign_fn=self._transport_sign,
-        )
-        ack = DirectPeerTransport.send_envelope(peer_card.endpoint_url, env)
+        with self._peer_outbound_lock(peer_card.bank_pubkey33):
+            env = self.p2p_store.create_next_outbound(
+                recipient_pubkey33=peer_card.bank_pubkey33,
+                verb=EnvelopeVerb.HELLO,
+                payload={"action": "PEER_HELLO", "peer_card_cbor": self.get_peer_card().to_cbor()},
+                sign_fn=self._transport_sign,
+            )
+            ack = DirectPeerTransport.send_envelope(peer_card.endpoint_url, env)
         remote_card = PeerCard.from_cbor(bytes(ack.payload["peer_card_cbor"]))
         if not remote_card.verify() or remote_card.bank_pubkey33 != peer_card.bank_pubkey33:
             raise InvalidSignatureError("HELLO ACK PeerCard signature or pubkey mismatch")
@@ -1481,18 +1578,23 @@ class ValunNode:
         if endorsement_quote is not None:
             offer_payload["endorsement_quote"] = _endorsement_quote_to_dict(endorsement_quote)
 
-        offer_env = self.p2p_store.create_next_outbound(
-            recipient_pubkey33=recip_pk,
-            verb=EnvelopeVerb.OFFER,
-            payload=offer_payload,
-            sign_fn=self._transport_sign,
-        )
-        ack = DirectPeerTransport.send_envelope(peer.endpoint_url, offer_env)
+        with self._peer_outbound_lock(recip_pk):
+            self._begin_inline_rpc(recip_pk)
+            try:
+                offer_env = self.p2p_store.create_next_outbound(
+                    recipient_pubkey33=recip_pk,
+                    verb=EnvelopeVerb.OFFER,
+                    payload=offer_payload,
+                    sign_fn=self._transport_sign,
+                )
+                ack = DirectPeerTransport.send_envelope(peer.endpoint_url, offer_env)
 
-        resp_cbor = bytes(ack.payload["response_envelope_cbor"])
-        resp_env = SignedEnvelope.from_cbor(resp_cbor)
-        # Process recipient's signed ACCEPT or DECLINE through our own verified inbound sequence pipeline!
-        status_code, _ = self.receive_envelope_bytes(resp_cbor)
+                resp_cbor = bytes(ack.payload["response_envelope_cbor"])
+                resp_env = SignedEnvelope.from_cbor(resp_cbor)
+                # Process recipient's signed ACCEPT or DECLINE through our own verified inbound sequence pipeline!
+                status_code, _ = self._ingest_inline_response_cbor(resp_cbor)
+            finally:
+                self._end_inline_rpc(recip_pk)
         if status_code != 200:
             raise P2PError(f"failed processing bill response envelope (status {status_code})")
 
@@ -1544,25 +1646,30 @@ class ValunNode:
         check_atomic_u64(reserve_amount, allow_zero=True, name="reserve_amount")
         check_atomic_u64(guarantee_amount, allow_zero=True, name="guarantee_amount")
 
-        req_env = self.p2p_store.create_next_outbound(
-            recipient_pubkey33=dealer_pk,
-            verb=EnvelopeVerb.QUOTE_REQ,
-            payload={
-                "quote_type": "DISCOUNT",
-                "note_id": nid_hex,
-                "issuer_pubkey33": iss_pk,
-                "asset_id": bytes.fromhex(aid_hex),
-                "face_atoms": face_atoms,
-                "reserve_amount": int(reserve_amount),
-                "guarantee_amount": int(guarantee_amount),
-                "blocks_to_clear": int(blocks_to_clear),
-            },
-            sign_fn=self._transport_sign,
-        )
-        ack = DirectPeerTransport.send_envelope(dealer_card.endpoint_url, req_env)
-        resp_cbor = bytes(ack.payload["response_envelope_cbor"])
-        resp_env = SignedEnvelope.from_cbor(resp_cbor)
-        status_code, _ = self.receive_envelope_bytes(resp_cbor)
+        with self._peer_outbound_lock(dealer_pk):
+            self._begin_inline_rpc(dealer_pk)
+            try:
+                req_env = self.p2p_store.create_next_outbound(
+                    recipient_pubkey33=dealer_pk,
+                    verb=EnvelopeVerb.QUOTE_REQ,
+                    payload={
+                        "quote_type": "DISCOUNT",
+                        "note_id": nid_hex,
+                        "issuer_pubkey33": iss_pk,
+                        "asset_id": bytes.fromhex(aid_hex),
+                        "face_atoms": face_atoms,
+                        "reserve_amount": int(reserve_amount),
+                        "guarantee_amount": int(guarantee_amount),
+                        "blocks_to_clear": int(blocks_to_clear),
+                    },
+                    sign_fn=self._transport_sign,
+                )
+                ack = DirectPeerTransport.send_envelope(dealer_card.endpoint_url, req_env)
+                resp_cbor = bytes(ack.payload["response_envelope_cbor"])
+                resp_env = SignedEnvelope.from_cbor(resp_cbor)
+                status_code, _ = self._ingest_inline_response_cbor(resp_cbor)
+            finally:
+                self._end_inline_rpc(dealer_pk)
         if status_code != 200 or resp_env.verb != EnvelopeVerb.QUOTE_RESP:
             raise P2PError("invalid QUOTE_RESP returned from dealer", error_code="E_BAD_QUOTE_RESP")
 
@@ -1649,17 +1756,18 @@ class ValunNode:
 
         for pk in peer_pks:
             card = self.p2p_store.get_peer(pk)
-            disc_env = self.p2p_store.create_next_outbound(
-                recipient_pubkey33=pk,
-                verb=EnvelopeVerb.HELLO,
-                payload={
-                    "action": "CLEARING_DISCOVER",
-                    "asset_id": asset_hex,
-                    "participants": participant_hexes,
-                },
-                sign_fn=self._transport_sign,
-            )
-            ack = DirectPeerTransport.send_envelope(card.endpoint_url, disc_env)
+            with self._peer_outbound_lock(pk):
+                disc_env = self.p2p_store.create_next_outbound(
+                    recipient_pubkey33=pk,
+                    verb=EnvelopeVerb.HELLO,
+                    payload={
+                        "action": "CLEARING_DISCOVER",
+                        "asset_id": asset_hex,
+                        "participants": participant_hexes,
+                    },
+                    sign_fn=self._transport_sign,
+                )
+                ack = DirectPeerTransport.send_envelope(card.endpoint_url, disc_env)
             for item in ack.payload.get("eligible_notes", []):
                 _merge_note_summary(item)
 
@@ -1744,17 +1852,22 @@ class ValunNode:
         aborted_peers: list[str] = []
         for pk in peer_pks:
             card = self.p2p_store.get_peer(pk)
-            prop_env = self.p2p_store.create_next_outbound(
-                recipient_pubkey33=pk,
-                verb=EnvelopeVerb.CLEAR_PROPOSE,
-                payload=proposal_payload,
-                sign_fn=self._transport_sign,
-            )
             try:
-                ack = DirectPeerTransport.send_envelope(card.endpoint_url, prop_env)
-                resp_cbor = bytes(ack.payload["response_envelope_cbor"])
-                resp_env = SignedEnvelope.from_cbor(resp_cbor)
-                sc, _ = self.receive_envelope_bytes(resp_cbor)
+                with self._peer_outbound_lock(pk):
+                    self._begin_inline_rpc(pk)
+                    try:
+                        prop_env = self.p2p_store.create_next_outbound(
+                            recipient_pubkey33=pk,
+                            verb=EnvelopeVerb.CLEAR_PROPOSE,
+                            payload=proposal_payload,
+                            sign_fn=self._transport_sign,
+                        )
+                        ack = DirectPeerTransport.send_envelope(card.endpoint_url, prop_env)
+                        resp_cbor = bytes(ack.payload["response_envelope_cbor"])
+                        resp_env = SignedEnvelope.from_cbor(resp_cbor)
+                        sc, _ = self._ingest_inline_response_cbor(resp_cbor)
+                    finally:
+                        self._end_inline_rpc(pk)
                 if sc != 200 or resp_env.verb != EnvelopeVerb.CLEAR_PREPARE:
                     aborted_peers.append(pk.hex())
                     continue
@@ -1817,13 +1930,14 @@ class ValunNode:
 
         for pk in peer_pks:
             card = self.p2p_store.get_peer(pk)
-            commit_env = self.p2p_store.create_next_outbound(
-                recipient_pubkey33=pk,
-                verb=EnvelopeVerb.CLEAR_COMMIT,
-                payload=commit_payload,
-                sign_fn=self._transport_sign,
-            )
-            ack = DirectPeerTransport.send_envelope(card.endpoint_url, commit_env)
+            with self._peer_outbound_lock(pk):
+                commit_env = self.p2p_store.create_next_outbound(
+                    recipient_pubkey33=pk,
+                    verb=EnvelopeVerb.CLEAR_COMMIT,
+                    payload=commit_payload,
+                    sign_fn=self._transport_sign,
+                )
+                ack = DirectPeerTransport.send_envelope(card.endpoint_url, commit_env)
             peer_digests[pk.hex()] = str(ack.payload["avl_digest_hex"])
 
         return {
@@ -1883,18 +1997,19 @@ class ValunNode:
             if other_pk != self.bank_pubkey33 and not self.p2p_store.is_quarantined(other_pk):
                 try:
                     peer_card = self.p2p_store.get_peer(other_pk)
-                    refresh_env = self.p2p_store.create_next_outbound(
-                        recipient_pubkey33=other_pk,
-                        verb=EnvelopeVerb.REFRESH,
-                        payload={
-                            "note_id": nid_hex,
-                            "new_generation": new_gen,
-                            "proof_ref": ref,
-                            "old_lock_id": active_lock.lock_id,
-                        },
-                        sign_fn=self._transport_sign,
-                    )
-                    DirectPeerTransport.send_envelope(peer_card.endpoint_url, refresh_env)
+                    with self._peer_outbound_lock(other_pk):
+                        refresh_env = self.p2p_store.create_next_outbound(
+                            recipient_pubkey33=other_pk,
+                            verb=EnvelopeVerb.REFRESH,
+                            payload={
+                                "note_id": nid_hex,
+                                "new_generation": new_gen,
+                                "proof_ref": ref,
+                                "old_lock_id": active_lock.lock_id,
+                            },
+                            sign_fn=self._transport_sign,
+                        )
+                        DirectPeerTransport.send_envelope(peer_card.endpoint_url, refresh_env)
                     notified_peer = other_hex
                 except Exception:
                     # Counterparty may currently be offline; local refresh still succeeds durably
@@ -1932,13 +2047,14 @@ class ValunNode:
         if buyer_pubkey is not None:
             payload["buyer_pubkey33"] = _normalize_pubkey33(buyer_pubkey)
 
-        env = self.p2p_store.create_next_outbound(
-            recipient_pubkey33=peer_pk,
-            verb=EnvelopeVerb.DELIVERY,
-            payload=payload,
-            sign_fn=self._transport_sign,
-        )
-        ack = DirectPeerTransport.send_envelope(peer_card.endpoint_url, env)
+        with self._peer_outbound_lock(peer_pk):
+            env = self.p2p_store.create_next_outbound(
+                recipient_pubkey33=peer_pk,
+                verb=EnvelopeVerb.DELIVERY,
+                payload=payload,
+                sign_fn=self._transport_sign,
+            )
+            ack = DirectPeerTransport.send_envelope(peer_card.endpoint_url, env)
         return {
             "accepted": bool(ack.payload.get("accepted", False)),
             "receipt_id": str(ack.payload["receipt_id"]),
@@ -1973,28 +2089,33 @@ class ValunNode:
         payee_pk = _normalize_pubkey33(initial_payee_pubkey)
         check_atomic_u64(face, allow_zero=False, name="face")
 
-        env = self.p2p_store.create_next_outbound(
-            recipient_pubkey33=house_pk,
-            verb=EnvelopeVerb.QUOTE_REQ,
-            payload={
-                "quote_type": "HOUSE_ENDORSEMENT",
-                "bill_id": bytes.fromhex(bid_hex),
-                "asset_id": bytes.fromhex(aid_hex),
-                "face_atoms": face,
-                "issuer_pubkey33": iss_pk,
-                "initial_payee_pubkey33": payee_pk,
-                "delivery_receipt_id": dr_hex,
-                "delivery_domain": delivery_domain,
-                "current_height": int(current_height),
-                "maturity_height": int(maturity_height),
-                "group_mask": int(group_mask),
-            },
-            sign_fn=self._transport_sign,
-        )
-        ack = DirectPeerTransport.send_envelope(house_card.endpoint_url, env)
-        resp_cbor = bytes(ack.payload["response_envelope_cbor"])
-        resp_env = SignedEnvelope.from_cbor(resp_cbor)
-        sc, _ = self.receive_envelope_bytes(resp_cbor)
+        with self._peer_outbound_lock(house_pk):
+            self._begin_inline_rpc(house_pk)
+            try:
+                env = self.p2p_store.create_next_outbound(
+                    recipient_pubkey33=house_pk,
+                    verb=EnvelopeVerb.QUOTE_REQ,
+                    payload={
+                        "quote_type": "HOUSE_ENDORSEMENT",
+                        "bill_id": bytes.fromhex(bid_hex),
+                        "asset_id": bytes.fromhex(aid_hex),
+                        "face_atoms": face,
+                        "issuer_pubkey33": iss_pk,
+                        "initial_payee_pubkey33": payee_pk,
+                        "delivery_receipt_id": dr_hex,
+                        "delivery_domain": delivery_domain,
+                        "current_height": int(current_height),
+                        "maturity_height": int(maturity_height),
+                        "group_mask": int(group_mask),
+                    },
+                    sign_fn=self._transport_sign,
+                )
+                ack = DirectPeerTransport.send_envelope(house_card.endpoint_url, env)
+                resp_cbor = bytes(ack.payload["response_envelope_cbor"])
+                resp_env = SignedEnvelope.from_cbor(resp_cbor)
+                sc, _ = self._ingest_inline_response_cbor(resp_cbor)
+            finally:
+                self._end_inline_rpc(house_pk)
         if sc != 200 or resp_env.verb != EnvelopeVerb.QUOTE_RESP:
             raise P2PError("invalid HOUSE_ENDORSEMENT QUOTE_RESP from Acceptance House")
         if not resp_env.payload.get("accepted"):
@@ -2048,28 +2169,48 @@ class ValunNode:
         face = endorsement_quote.bill_face
         premium = endorsement_quote.premium_atoms
 
-        # Step 1: Send signed OFFER (offer_type="ENDORSED_BILL_SALE") to liquid discounter over HTTP
-        sale_env = self.p2p_store.create_next_outbound(
-            recipient_pubkey33=disc_pk,
-            verb=EnvelopeVerb.OFFER,
-            payload={
-                "offer_type": "ENDORSED_BILL_SALE",
-                "bill_id": bill_id_hex,
-                "seller_pubkey33": self.bank_pubkey33,
-                "issuer_pubkey33": iss_pk,
-                "asset_id": endorsement_quote.asset_id,
-                "face_atoms": face,
-                "maturity_ms": int(maturity_ms),
-                "delivery_receipt_id": dr_hex,
-                "blocks_to_clear": int(blocks_to_clear),
-                "endorsement_quote": _endorsement_quote_to_dict(endorsement_quote),
-            },
-            sign_fn=self._transport_sign,
+        # Record authorized outbound endorsed-bill sale offer BEFORE sending over HTTP
+        self._set_kv(
+            f"endorsed_sale_offer:{bill_id_hex}",
+            json.dumps(
+                {
+                    "discounter_pubkey": disc_pk.hex(),
+                    "asset_id": aid_hex,
+                    "face_atoms": face,
+                    "premium_atoms": premium,
+                    "settled": False,
+                },
+                sort_keys=True,
+            ),
         )
-        ack = DirectPeerTransport.send_envelope(disc_card.endpoint_url, sale_env)
-        resp_cbor = bytes(ack.payload["response_envelope_cbor"])
-        resp_env = SignedEnvelope.from_cbor(resp_cbor)
-        sc, _ = self.receive_envelope_bytes(resp_cbor)
+
+        # Step 1: Send signed OFFER (offer_type="ENDORSED_BILL_SALE") to liquid discounter over HTTP
+        with self._peer_outbound_lock(disc_pk):
+            self._begin_inline_rpc(disc_pk)
+            try:
+                sale_env = self.p2p_store.create_next_outbound(
+                    recipient_pubkey33=disc_pk,
+                    verb=EnvelopeVerb.OFFER,
+                    payload={
+                        "offer_type": "ENDORSED_BILL_SALE",
+                        "bill_id": bill_id_hex,
+                        "seller_pubkey33": self.bank_pubkey33,
+                        "issuer_pubkey33": iss_pk,
+                        "asset_id": endorsement_quote.asset_id,
+                        "face_atoms": face,
+                        "maturity_ms": int(maturity_ms),
+                        "delivery_receipt_id": dr_hex,
+                        "blocks_to_clear": int(blocks_to_clear),
+                        "endorsement_quote": _endorsement_quote_to_dict(endorsement_quote),
+                    },
+                    sign_fn=self._transport_sign,
+                )
+                ack = DirectPeerTransport.send_envelope(disc_card.endpoint_url, sale_env)
+                resp_cbor = bytes(ack.payload["response_envelope_cbor"])
+                resp_env = SignedEnvelope.from_cbor(resp_cbor)
+                sc, _ = self._ingest_inline_response_cbor(resp_cbor)
+            finally:
+                self._end_inline_rpc(disc_pk)
         if sc != 200:
             raise P2PError("discounter response processing failed")
         if resp_env.verb != EnvelopeVerb.ACCEPT:
@@ -2088,21 +2229,22 @@ class ValunNode:
 
         # Step 2: Instruct Acceptance House over HTTP to execute FIFO-INTERVAL-1 lot transfer
         # (seller -> discounter) & collect its endorsement premium out of settlement proceeds
-        house_transfer_env = self.p2p_store.create_next_outbound(
-            recipient_pubkey33=house_pk,
-            verb=EnvelopeVerb.OFFER,
-            payload={
-                "offer_type": "HOUSE_LOT_TRANSFER",
-                "bill_id": endorsement_quote.bill_id,
-                "from_pubkey33": self.bank_pubkey33,
-                "to_pubkey33": disc_pk,
-                "amount": face,
-                "premium_atoms": premium,
-                "current_height": int(current_height),
-            },
-            sign_fn=self._transport_sign,
-        )
-        house_ack = DirectPeerTransport.send_envelope(house_card.endpoint_url, house_transfer_env)
+        with self._peer_outbound_lock(house_pk):
+            house_transfer_env = self.p2p_store.create_next_outbound(
+                recipient_pubkey33=house_pk,
+                verb=EnvelopeVerb.OFFER,
+                payload={
+                    "offer_type": "HOUSE_LOT_TRANSFER",
+                    "bill_id": endorsement_quote.bill_id,
+                    "from_pubkey33": self.bank_pubkey33,
+                    "to_pubkey33": disc_pk,
+                    "amount": face,
+                    "premium_atoms": premium,
+                    "current_height": int(current_height),
+                },
+                sign_fn=self._transport_sign,
+            )
+            house_ack = DirectPeerTransport.send_envelope(house_card.endpoint_url, house_transfer_env)
         if house_ack.payload.get("status") != "OK":
             raise P2PError(f"Acceptance House lot transfer rejected: {house_ack.payload}")
 
@@ -2129,57 +2271,58 @@ class ValunNode:
         """Acceptance House helper: record issuer maturity deposit, run height-automatic waterfall
         resolution, execute bearer payout withdrawal, and unlock house endorse_reserve in SQLite WAL.
         """
-        if self.acceptance_circuit is None:
-            raise P2PError("node does not hold an AcceptanceCircuit", error_code="E_NOT_A_HOUSE")
-        bid_hex = _normalize_hex32_opt(bill_id)
-        assert bid_hex is not None
-        bid_bytes = bytes.fromhex(bid_hex)
-        bearer_pk = _normalize_pubkey33(bearer_pubkey)
-        vault = self.acceptance_circuit.active_bills.get(bid_bytes)
-        if vault is None:
-            raise P2PError(f"bill {bid_hex} is not active in AcceptanceCircuit", error_code="E_BILL_NOT_ACTIVE")
+        with self._inbound_lock:
+            if self.acceptance_circuit is None:
+                raise P2PError("node does not hold an AcceptanceCircuit", error_code="E_NOT_A_HOUSE")
+            bid_hex = _normalize_hex32_opt(bill_id)
+            assert bid_hex is not None
+            bid_bytes = bytes.fromhex(bid_hex)
+            bearer_pk = _normalize_pubkey33(bearer_pubkey)
+            vault = self.acceptance_circuit.active_bills.get(bid_bytes)
+            if vault is None:
+                raise P2PError(f"bill {bid_hex} is not active in AcceptanceCircuit", error_code="E_BILL_NOT_ACTIVE")
 
-        aid_hex = vault.asset_id.hex()
-        cap = vault.cap
-        if issuer_deposit > 0:
-            vault.deposit_issuer_funds(issuer_deposit, current_height=vault.maturity_height - 1)
-        res = self.acceptance_circuit.resolve_bill(bid_bytes, current_height=current_height)
-        payout = self.acceptance_circuit.withdraw_from_bill(bid_bytes, bearer_pk)
+            aid_hex = vault.asset_id.hex()
+            cap = vault.cap
+            if issuer_deposit > 0:
+                vault.deposit_issuer_funds(issuer_deposit, current_height=vault.maturity_height - 1)
+            res = self.acceptance_circuit.resolve_bill(bid_bytes, current_height=current_height)
+            payout = self.acceptance_circuit.withdraw_from_bill(bid_bytes, bearer_pk)
 
-        # Unlock unused house collateral back from endorse_reserve -> liquid reserve
-        if res.unused_house_collateral > 0:
-            self.ledger.post_journal_entry(
-                event_type="HOUSE_ENDORSE_RELEASE",
-                ref_id=bid_hex,
-                memo=f"Release unused house collateral {res.unused_house_collateral} for {bid_hex[:12]}",
-                postings=(
-                    PostingSpec(f"reserve:{aid_hex}", aid_hex, res.unused_house_collateral),
-                    PostingSpec(f"endorse_reserve:{aid_hex}", aid_hex, -res.unused_house_collateral),
-                ),
-            )
-        if res.house_called_k > 0:
-            self.ledger.post_journal_entry(
-                event_type="HOUSE_ENDORSE_CALL",
-                ref_id=bid_hex,
-                memo=f"House guarantee call {res.house_called_k} for {bid_hex[:12]}",
-                postings=(
-                    PostingSpec(f"fee_expense:{aid_hex}", aid_hex, res.house_called_k),
-                    PostingSpec(f"endorse_reserve:{aid_hex}", aid_hex, -res.house_called_k),
-                ),
-            )
+            # Unlock unused house collateral back from endorse_reserve -> liquid reserve
+            if res.unused_house_collateral > 0:
+                self.ledger.post_journal_entry(
+                    event_type="HOUSE_ENDORSE_RELEASE",
+                    ref_id=bid_hex,
+                    memo=f"Release unused house collateral {res.unused_house_collateral} for {bid_hex[:12]}",
+                    postings=(
+                        PostingSpec(f"reserve:{aid_hex}", aid_hex, res.unused_house_collateral),
+                        PostingSpec(f"endorse_reserve:{aid_hex}", aid_hex, -res.unused_house_collateral),
+                    ),
+                )
+            if res.house_called_k > 0:
+                self.ledger.post_journal_entry(
+                    event_type="HOUSE_ENDORSE_CALL",
+                    ref_id=bid_hex,
+                    memo=f"House guarantee call {res.house_called_k} for {bid_hex[:12]}",
+                    postings=(
+                        PostingSpec(f"fee_expense:{aid_hex}", aid_hex, res.house_called_k),
+                        PostingSpec(f"endorse_reserve:{aid_hex}", aid_hex, -res.house_called_k),
+                    ),
+                )
 
-        return {
-            "bill_id": bid_hex,
-            "cap": cap,
-            "issuer_deposited": res.issuer_deposited,
-            "house_called_k": res.house_called_k,
-            "issuer_discharged_cover_r": res.issuer_discharged_cover_r,
-            "unused_house_collateral": res.unused_house_collateral,
-            "bearer_payout": payout,
-            "circuit_free_reserve": self.acceptance_circuit.free_reserve,
-            "circuit_committed_caps": self.acceptance_circuit.committed_caps,
-            "circuit_status": self.acceptance_circuit.status.value,
-        }
+            return {
+                "bill_id": bid_hex,
+                "cap": cap,
+                "issuer_deposited": res.issuer_deposited,
+                "house_called_k": res.house_called_k,
+                "issuer_discharged_cover_r": res.issuer_discharged_cover_r,
+                "unused_house_collateral": res.unused_house_collateral,
+                "bearer_payout": payout,
+                "circuit_free_reserve": self.acceptance_circuit.free_reserve,
+                "circuit_committed_caps": self.acceptance_circuit.committed_caps,
+                "circuit_status": self.acceptance_circuit.status.value,
+            }
 
     # -----------------------------------------------------------------------
     # Portable Snapshot Export
@@ -2269,26 +2412,49 @@ class ValunNode:
         status, ack_bytes = self.receive_envelope_bytes(env.to_cbor())
         return status, SignedEnvelope.from_cbor(ack_bytes)
 
+    @staticmethod
+    def _cached_ack_http_status(ack_cbor: bytes) -> int:
+        try:
+            ack_env = SignedEnvelope.from_cbor(ack_cbor)
+            if ack_env.payload.get("status") == "ERROR":
+                return 400
+        except Exception:
+            pass
+        return 200
+
     def receive_envelope_bytes(self, raw_bytes: bytes) -> tuple[int, bytes]:
         """Process a canonical CBOR `SignedEnvelope` with full idempotency, quarantine, and equivocation guards."""
+        if not isinstance(raw_bytes, (bytes, bytearray)):
+            return 400, cbor_encode({"error": "E_INVALID_CBOR", "message": "envelope input must be bytes"})
         if len(raw_bytes) > 256 * 1024:
             return 413, cbor_encode({"error": "E_ENVELOPE_TOO_LARGE", "message": "envelope exceeds 256 KiB"})
 
         # Fast-path O(1) exact bit-for-bit duplicate replay check (bypassed if sender is quarantined)
-        cached_ack = self.p2p_store.lookup_exact_duplicate_raw(raw_bytes)
+        cached_ack = self.p2p_store.lookup_exact_duplicate_raw(bytes(raw_bytes))
         if cached_ack is not None:
-            return 200, cached_ack
+            return self._cached_ack_http_status(cached_ack), cached_ack
 
         try:
-            env = SignedEnvelope.from_cbor(raw_bytes)
+            env = SignedEnvelope.from_cbor(bytes(raw_bytes))
         except EnvelopeSizeError as exc:
             return 413, cbor_encode({"error": exc.error_code, "message": str(exc)})
         except P2PError as exc:
             return 400, cbor_encode({"error": exc.error_code, "message": str(exc)})
 
         with self._inbound_lock:
+            if env.seq > 1 and self._get_inflight_inline_rpcs(env.sender_pubkey33) > 0:
+                deadline = time.monotonic() + 15.0
+                while (
+                    self._get_inflight_inline_rpcs(env.sender_pubkey33) > 0
+                    and 0 < env.seq - (self.p2p_store.inbound_count(env.sender_pubkey33) + 1) <= 32
+                ):
+                    rem = deadline - time.monotonic()
+                    if rem <= 0:
+                        break
+                    self._inbound_seq_cond.wait(timeout=min(0.05, rem))
+
             try:
-                check = self.p2p_store.inspect_inbound(env, raw_cbor=raw_bytes)
+                check = self.p2p_store.inspect_inbound(env, raw_cbor=bytes(raw_bytes))
             except PeerQuarantinedError as exc:
                 return 403, self._make_signed_ack(
                     env,
@@ -2318,21 +2484,24 @@ class ValunNode:
             # Exact duplicate `(sender, seq, envelope_id)`: return cached signed ACK with 0 side effects!
             if check.status == "DUPLICATE":
                 assert check.cached_ack_cbor is not None
-                return 200, check.cached_ack_cbor
+                return self._cached_ack_http_status(check.cached_ack_cbor), check.cached_ack_cbor
 
             # Brand-new verified next-in-sequence envelope: dispatch to verb handler
             try:
                 ack_payload = self._dispatch_verified_envelope(env)
-            except (P2PError, LedgerError, ValueError) as exc:
-                err_code = getattr(exc, "error_code", "E_HANDLER_FAILED")
+            except (P2PError, LedgerError, ValueError, KeyError, TypeError) as exc:
+                default_code = "E_INVALID_PAYLOAD" if isinstance(exc, (KeyError, TypeError)) else "E_HANDLER_FAILED"
+                err_code = getattr(exc, "error_code", default_code)
                 ack_bytes = self._make_signed_ack(
                     env, {"status": "ERROR", "error_code": err_code, "message": str(exc)}
                 )
-                self.p2p_store.record_inbound(env, raw_cbor=raw_bytes, ack_cbor=ack_bytes)
+                self.p2p_store.record_inbound(env, raw_cbor=bytes(raw_bytes), ack_cbor=ack_bytes)
+                self._inbound_seq_cond.notify_all()
                 return 400, ack_bytes
 
             ack_bytes = self._make_signed_ack(env, ack_payload)
-            self.p2p_store.record_inbound(env, raw_cbor=raw_bytes, ack_cbor=ack_bytes)
+            self.p2p_store.record_inbound(env, raw_cbor=bytes(raw_bytes), ack_cbor=ack_bytes)
+            self._inbound_seq_cond.notify_all()
             return 200, ack_bytes
 
     def _dispatch_verified_envelope(self, env: SignedEnvelope) -> dict[str, Any]:
@@ -2393,7 +2562,7 @@ class ValunNode:
             return {"status": "OK", "action": "CLEARING_DISCOVER", "eligible_notes": eligible}
 
         if "peer_card_cbor" in env.payload:
-            card = PeerCard.from_cbor(bytes(env.payload["peer_card_cbor"]))
+            card = PeerCard.from_cbor(_require_cbor_bytes(env.payload["peer_card_cbor"], "peer_card_cbor"))
             if card.bank_pubkey33 == env.sender_pubkey33 and card.verify():
                 self.p2p_store.register_peer(card)
         return {
@@ -2410,19 +2579,23 @@ class ValunNode:
             return self._handle_house_lot_transfer(env)
 
         p = env.payload
-        note_id = str(p["note_id"])
-        issuer_pk = bytes(p["issuer_pubkey33"])
-        holder_pk = bytes(p["holder_pubkey33"])
-        asset_bytes = bytes(p["asset_id"])
+        note_id = _normalize_hex32_opt(p["note_id"])
+        assert note_id is not None
+        issuer_pk = _require_cbor_bytes(p["issuer_pubkey33"], "issuer_pubkey33", expected_len=33)
+        holder_pk = _require_cbor_bytes(p["holder_pubkey33"], "holder_pubkey33", expected_len=33)
+        asset_bytes = _require_cbor_bytes(p["asset_id"], "asset_id", expected_len=32)
         asset_hex = asset_bytes.hex()
-        face = int(p["face_atoms"])
-        maturity_ms = int(p["maturity_ms"])
-        dr_hex = str(p.get("delivery_receipt_id", "")) or None
-        reserve_amount = int(p.get("reserve_amount", 0))
-        claimed_guarantee = int(p.get("guarantee_amount", 0))
-        blocks_to_clear = int(p.get("blocks_to_clear", 720))
-        bill_digest = bytes(p["bill_digest"])
-        issuer_bill_sig = bytes(p["issuer_bill_signature65"])
+        face = _require_cbor_int(p["face_atoms"], "face_atoms", min_val=1)
+        maturity_ms = _require_cbor_int(p["maturity_ms"], "maturity_ms", min_val=1)
+        raw_dr = p.get("delivery_receipt_id", "")
+        if not isinstance(raw_dr, str):
+            raise P2PError("delivery_receipt_id must be a string", error_code="E_INVALID_PAYLOAD")
+        dr_hex = _normalize_hex32_opt(raw_dr) if raw_dr else None
+        reserve_amount = _require_cbor_int(p.get("reserve_amount", 0), "reserve_amount", min_val=0)
+        claimed_guarantee = _require_cbor_int(p.get("guarantee_amount", 0), "guarantee_amount", min_val=0)
+        blocks_to_clear = _require_cbor_int(p.get("blocks_to_clear", 720), "blocks_to_clear", min_val=0)
+        bill_digest = _require_cbor_bytes(p["bill_digest"], "bill_digest", expected_len=32)
+        issuer_bill_sig = _require_cbor_bytes(p["issuer_bill_signature65"], "issuer_bill_signature65", expected_len=65)
 
         if issuer_pk != env.sender_pubkey33 or holder_pk != self.bank_pubkey33:
             raise P2PError("OFFER issuer/holder pubkey mismatch", error_code="E_OFFER_PARTY_MISMATCH")
@@ -2567,13 +2740,14 @@ class ValunNode:
     def _handle_endorsed_bill_sale_offer(self, env: SignedEnvelope) -> dict[str, Any]:
         """Discounter/buyer side of discounting a House-endorsed real bill over P2P."""
         p = env.payload
-        bill_id = str(p["bill_id"])
-        seller_pk = bytes(p["seller_pubkey33"])
-        issuer_pk = bytes(p["issuer_pubkey33"])
-        asset_bytes = bytes(p["asset_id"])
+        bill_id = _normalize_hex32_opt(p["bill_id"])
+        assert bill_id is not None
+        seller_pk = _require_cbor_bytes(p["seller_pubkey33"], "seller_pubkey33", expected_len=33)
+        issuer_pk = _require_cbor_bytes(p["issuer_pubkey33"], "issuer_pubkey33", expected_len=33)
+        asset_bytes = _require_cbor_bytes(p["asset_id"], "asset_id", expected_len=32)
         asset_hex = asset_bytes.hex()
-        face = int(p["face_atoms"])
-        blocks_to_clear = int(p.get("blocks_to_clear", 720))
+        face = _require_cbor_int(p["face_atoms"], "face_atoms", min_val=1)
+        blocks_to_clear = _require_cbor_int(p.get("blocks_to_clear", 720), "blocks_to_clear", min_val=0)
 
         eq = _endorsement_quote_from_dict(p["endorsement_quote"])
         if not eq.verify_signature() or eq.asset_id != asset_bytes or eq.bill_face != face:
@@ -2682,12 +2856,12 @@ class ValunNode:
         if self.acceptance_circuit is None:
             raise P2PError("node is not an Acceptance House", error_code="E_NOT_A_HOUSE")
         p = env.payload
-        bill_id_bytes = bytes(p["bill_id"])
-        from_pk = bytes(p["from_pubkey33"])
-        to_pk = bytes(p["to_pubkey33"])
-        amount = int(p["amount"])
-        premium = int(p["premium_atoms"])
-        current_height = int(p["current_height"])
+        bill_id_bytes = _require_cbor_bytes(p["bill_id"], "bill_id", expected_len=32)
+        from_pk = _require_cbor_bytes(p["from_pubkey33"], "from_pubkey33", expected_len=33)
+        to_pk = _require_cbor_bytes(p["to_pubkey33"], "to_pubkey33", expected_len=33)
+        amount = check_atomic_u64(_require_cbor_int(p["amount"], "amount", min_val=1), allow_zero=False, name="amount")
+        premium = check_atomic_u64(_require_cbor_int(p["premium_atoms"], "premium_atoms", min_val=0), allow_zero=True, name="premium_atoms")
+        current_height = check_atomic_u64(_require_cbor_int(p["current_height"], "current_height", min_val=0), allow_zero=True, name="current_height")
 
         if from_pk != env.sender_pubkey33:
             raise P2PError("only current lot owner may authorize FIFO-INTERVAL-1 transfer", error_code="E_UNAUTHORIZED")
@@ -2720,12 +2894,49 @@ class ValunNode:
         p = env.payload
         accept_type = str(p.get("accept_type", "COMMERCIAL_BILL"))
         if accept_type == "ENDORSED_BILL_SALE":
-            # Seller ($0-capital Node D) books immediate net liquid proceeds from sale of House-endorsed bill
-            bill_id = str(p["note_id"])
-            asset_hex = bytes(p["asset_id"]).hex()
-            purchase_amount = int(p["purchase_amount"])
-            premium = int(p["premium_atoms"])
+            # Seller ($0-capital Node D) books immediate net liquid proceeds ONLY for an authorized outbound sale offer
+            bill_id = _normalize_hex32_opt(p["note_id"])
+            assert bill_id is not None
+            asset_bytes = _require_cbor_bytes(p["asset_id"], "asset_id", expected_len=32)
+            asset_hex = asset_bytes.hex()
+            purchase_amount = check_atomic_u64(
+                _require_cbor_int(p["purchase_amount"], "purchase_amount", min_val=1),
+                allow_zero=False,
+                name="purchase_amount",
+            )
+            premium = check_atomic_u64(
+                _require_cbor_int(p["premium_atoms"], "premium_atoms", min_val=0),
+                allow_zero=True,
+                name="premium_atoms",
+            )
+            accept_digest = _require_cbor_bytes(p["accept_digest"], "accept_digest", expected_len=32)
+            accept_sig = _require_cbor_bytes(p["acceptor_signature65"], "acceptor_signature65", expected_len=65)
+
+            pending_raw = self._get_kv(f"endorsed_sale_offer:{bill_id}")
+            if pending_raw is None:
+                raise P2PError("unsolicited ENDORSED_BILL_SALE ACCEPT rejected", error_code="E_UNSOLICITED_ACCEPT")
+            pending = json.loads(pending_raw)
+            if pending.get("settled"):
+                raise P2PError("ENDORSED_BILL_SALE already settled", error_code="E_ALREADY_SETTLED")
+            if (
+                pending.get("discounter_pubkey") != env.sender_pubkey33.hex()
+                or pending.get("asset_id") != asset_hex
+                or int(pending.get("premium_atoms", -1)) != premium
+            ):
+                raise P2PError("ENDORSED_BILL_SALE ACCEPT terms mismatch", error_code="E_ACCEPT_PARTY_MISMATCH")
+            face = int(pending["face_atoms"])
+            if "face_atoms" in p and _require_cbor_int(p["face_atoms"], "face_atoms", min_val=1) != face:
+                raise P2PError("ENDORSED_BILL_SALE ACCEPT face_atoms mismatch", error_code="E_INVALID_TERMS")
+            expected_digest = domain_hash_cbor(
+                "valun/p2p/endorsed-bill-purchase/1",
+                [bill_id, self.bank_pubkey33, env.sender_pubkey33, asset_bytes, face, purchase_amount],
+            )
+            if accept_digest != expected_digest or not schnorr_verify(accept_sig, accept_digest, env.sender_pubkey33):
+                raise InvalidSignatureError("ENDORSED_BILL_SALE acceptor_signature65 failed Schnorr verification")
+
             net_proceeds = purchase_amount - premium
+            if net_proceeds <= 0:
+                raise P2PError("net proceeds after endorsement premium are non-positive", error_code="E_INVALID_TERMS")
             postings: list[PostingSpec] = [
                 PostingSpec(f"reserve:{asset_hex}", asset_hex, net_proceeds),
                 PostingSpec(f"equity:{asset_hex}", asset_hex, -purchase_amount),
@@ -2738,11 +2949,14 @@ class ValunNode:
                 memo=f"Realized net proceeds {net_proceeds} (premium {premium}) on endorsed bill {bill_id[:12]}",
                 postings=tuple(postings),
             )
+            pending["settled"] = True
+            self._set_kv(f"endorsed_sale_offer:{bill_id}", json.dumps(pending, sort_keys=True))
             return {"status": "OK", "note_id": bill_id, "net_proceeds": net_proceeds}
 
-        note_id = str(p["note_id"])
-        accept_digest = bytes(p["accept_digest"])
-        accept_sig = bytes(p["acceptor_signature65"])
+        note_id = _normalize_hex32_opt(p["note_id"])
+        assert note_id is not None
+        accept_digest = _require_cbor_bytes(p["accept_digest"], "accept_digest", expected_len=32)
+        accept_sig = _require_cbor_bytes(p["acceptor_signature65"], "acceptor_signature65", expected_len=65)
         note = self.ledger.get_note(note_id)
         if note.issuer_pubkey != self.bank_pubkey33.hex() or note.holder_pubkey != env.sender_pubkey33.hex():
             raise P2PError("ACCEPT party mismatch", error_code="E_ACCEPT_PARTY_MISMATCH")
@@ -2789,7 +3003,7 @@ class ValunNode:
         return {"status": "OK", "note_id": note_id, "state": "EXTINGUISHED"}
 
     def _handle_delivery(self, env: SignedEnvelope) -> dict[str, Any]:
-        raw_receipt = bytes(env.payload["receipt_envelope_cbor"])
+        raw_receipt = _require_cbor_bytes(env.payload["receipt_envelope_cbor"], "receipt_envelope_cbor")
         signed_env = _decode_signed_receipt_envelope(raw_receipt)
         # Re-encode to enforce valun-real-bill/1 size ceiling (<= 768B unsigned / <= 1,536B w/ 3 witnesses)
         signed_env.encode()
@@ -2803,7 +3017,7 @@ class ValunNode:
             if not att.verify(rid):
                 raise InvalidSignatureError("delivery receipt witness attestation failed Schnorr verification")
         if "buyer_pubkey33" in env.payload and r.tranche == 1:
-            buyer_pk = bytes(env.payload["buyer_pubkey33"])
+            buyer_pk = _require_cbor_bytes(env.payload["buyer_pubkey33"], "buyer_pubkey33", expected_len=33)
             if not signed_env.buyer_acceptance_sig or not schnorr_verify(
                 signed_env.buyer_acceptance_sig,
                 domain_hash_cbor("valun/buyer-accept/1", [r.facility_id, rid, 1]),
@@ -2840,14 +3054,15 @@ class ValunNode:
         if quote_type == "HOUSE_ENDORSEMENT":
             return self._handle_house_endorsement_req(env)
 
-        note_id = str(p["note_id"])
-        issuer_pk = bytes(p["issuer_pubkey33"])
-        asset_bytes = bytes(p["asset_id"])
+        note_id = _normalize_hex32_opt(p["note_id"])
+        assert note_id is not None
+        issuer_pk = _require_cbor_bytes(p["issuer_pubkey33"], "issuer_pubkey33", expected_len=33)
+        asset_bytes = _require_cbor_bytes(p["asset_id"], "asset_id", expected_len=32)
         asset_hex = asset_bytes.hex()
-        face = int(p["face_atoms"])
-        reserve_amount = int(p["reserve_amount"])
-        guarantee_amount = int(p["guarantee_amount"])
-        blocks_to_clear = int(p["blocks_to_clear"])
+        face = _require_cbor_int(p["face_atoms"], "face_atoms", min_val=1)
+        reserve_amount = _require_cbor_int(p["reserve_amount"], "reserve_amount", min_val=0)
+        guarantee_amount = _require_cbor_int(p["guarantee_amount"], "guarantee_amount", min_val=0)
+        blocks_to_clear = _require_cbor_int(p["blocks_to_clear"], "blocks_to_clear", min_val=0)
 
         self.ledger.require_active_asset(asset_hex)
         bid_bps, observed_epochs = self._compute_v08_bid_bps(
@@ -2904,17 +3119,18 @@ class ValunNode:
             return {"status": "OK", "response_envelope_cbor": resp_env.to_cbor()}
 
         p = env.payload
-        bill_id = bytes(p["bill_id"])
-        asset_bytes = bytes(p["asset_id"])
+        bill_id = _require_cbor_bytes(p["bill_id"], "bill_id", expected_len=32)
+        asset_bytes = _require_cbor_bytes(p["asset_id"], "asset_id", expected_len=32)
         asset_hex = asset_bytes.hex()
-        face = int(p["face_atoms"])
-        issuer_pk = bytes(p["issuer_pubkey33"])
-        payee_pk = bytes(p["initial_payee_pubkey33"])
-        dr_hex = str(p["delivery_receipt_id"])
+        face = _require_cbor_int(p["face_atoms"], "face_atoms", min_val=1)
+        issuer_pk = _require_cbor_bytes(p["issuer_pubkey33"], "issuer_pubkey33", expected_len=33)
+        payee_pk = _require_cbor_bytes(p["initial_payee_pubkey33"], "initial_payee_pubkey33", expected_len=33)
+        dr_hex = _normalize_hex32_opt(p["delivery_receipt_id"])
+        assert dr_hex is not None
         delivery_domain = str(p.get("delivery_domain", self.house_profile.specialization))
-        current_height = int(p.get("current_height", 1_000))
-        maturity_height = int(p.get("maturity_height", current_height + 1_440))
-        group_mask = int(p.get("group_mask", 1))
+        current_height = _require_cbor_int(p.get("current_height", 1_000), "current_height", min_val=0)
+        maturity_height = _require_cbor_int(p.get("maturity_height", current_height + 1_440), "maturity_height", min_val=1)
+        group_mask = _require_cbor_int(p.get("group_mask", 1), "group_mask", min_val=0)
 
         # Verify delivery receipt was already received and verified on this Acceptance House node
         dr_obj_id = self._get_kv(f"delivery_receipt:{dr_hex}")
@@ -3040,14 +3256,14 @@ class ValunNode:
     # -----------------------------------------------------------------------
 
     def _compute_proposal_avl_updates(self, proposal_payload: dict[str, Any]) -> dict[bytes, bytes]:
-        asset_bytes = bytes(proposal_payload["asset_id"])
-        cancel_map = {str(nid): int(amt) for nid, amt in proposal_payload["cancellations"]}
+        asset_bytes = _require_cbor_bytes(proposal_payload["asset_id"], "asset_id", expected_len=32)
+        cancel_map = {str(nid): _require_cbor_int(amt, "cancel_amt", min_val=0) for nid, amt in proposal_payload["cancellations"]}
         pair_residuals: dict[tuple[bytes, bytes], int] = {}
         for edge in proposal_payload["edges"]:
             nid = str(edge["note_id"])
-            iss = bytes(edge["issuer_pubkey33"])
-            hol = bytes(edge["holder_pubkey33"])
-            rem = int(edge["face_atoms"]) - cancel_map.get(nid, 0)
+            iss = _require_cbor_bytes(edge["issuer_pubkey33"], "issuer_pubkey33", expected_len=33)
+            hol = _require_cbor_bytes(edge["holder_pubkey33"], "holder_pubkey33", expected_len=33)
+            rem = _require_cbor_int(edge["face_atoms"], "face_atoms", min_val=1) - cancel_map.get(nid, 0)
             pair_residuals[(iss, hol)] = pair_residuals.get((iss, hol), 0) + rem
         updates: dict[bytes, bytes] = {}
         for (iss, hol), rem_sum in sorted(pair_residuals.items()):
@@ -3056,35 +3272,41 @@ class ValunNode:
         return updates
 
     def _verify_prepare_proof(self, proposal_id_bytes: bytes, peer_pk: bytes, prep: dict[str, Any]) -> bool:
-        expected_avl = bytes(prep["expected_avl_digest33"])
+        expected_avl = _require_cbor_bytes(prep["expected_avl_digest33"], "expected_avl_digest33", expected_len=33)
         expected_digest = domain_hash_cbor(
             "valun/p2p/clear-prepare/1", [proposal_id_bytes, peer_pk, expected_avl]
         )
-        if bytes(prep["prepare_digest"]) != expected_digest:
+        if _require_cbor_bytes(prep["prepare_digest"], "prepare_digest", expected_len=32) != expected_digest:
             return False
-        return schnorr_verify(bytes(prep["prepare_signature65"]), expected_digest, peer_pk)
+        return schnorr_verify(
+            _require_cbor_bytes(prep["prepare_signature65"], "prepare_signature65", expected_len=65),
+            expected_digest,
+            peer_pk,
+        )
 
     def _prepare_clearing_proposal_local(self, proposal_payload: dict[str, Any]) -> dict[str, Any]:
-        proposal_id_bytes = bytes(proposal_payload["proposal_id"])
+        proposal_id_bytes = _require_cbor_bytes(proposal_payload["proposal_id"], "proposal_id", expected_len=32)
         proposal_id_hex = proposal_id_bytes.hex()
-        asset_bytes = bytes(proposal_payload["asset_id"])
+        asset_bytes = _require_cbor_bytes(proposal_payload["asset_id"], "asset_id", expected_len=32)
         asset_hex = asset_bytes.hex()
         self.ledger.require_active_asset(asset_hex)
 
         # Reconstruct ClearingEdges and independently verify V07 canonical circulation solution
         edges: list[ClearingEdge] = []
         for ed in proposal_payload["edges"]:
-            nid_bytes = bytes.fromhex(str(ed["note_id"]))
+            nid_hex = _normalize_hex32_opt(ed["note_id"])
+            assert nid_hex is not None
+            nid_bytes = bytes.fromhex(nid_hex)
             edges.append(
                 ClearingEdge(
                     obligation_id=nid_bytes,
                     slice_id=nid_bytes,
-                    issuer=bytes(ed["issuer_pubkey33"]),
-                    holder=bytes(ed["holder_pubkey33"]),
+                    issuer=_require_cbor_bytes(ed["issuer_pubkey33"], "issuer_pubkey33", expected_len=33),
+                    holder=_require_cbor_bytes(ed["holder_pubkey33"], "holder_pubkey33", expected_len=33),
                     asset_id=asset_bytes,
-                    face_atoms=int(ed["face_atoms"]),
-                    maturity_ms=int(ed["maturity_ms"]),
-                    registry_seq=int(ed["registry_seq"]),
+                    face_atoms=_require_cbor_int(ed["face_atoms"], "face_atoms", min_val=1),
+                    maturity_ms=_require_cbor_int(ed["maturity_ms"], "maturity_ms", min_val=0),
+                    registry_seq=_require_cbor_int(ed["registry_seq"], "registry_seq", min_val=0),
                 )
             )
         recomputed = solve_canonical_circulation(edges)
@@ -3187,7 +3409,7 @@ class ValunNode:
                     """,
                     (
                         proposal_id_hex,
-                        bytes(proposal_payload["epoch_id"]).hex(),
+                        _require_cbor_bytes(proposal_payload["epoch_id"], "epoch_id", expected_len=32).hex(),
                         asset_hex,
                         prop_cbor,
                         cbor_encode([]),
@@ -3225,7 +3447,7 @@ class ValunNode:
         }
 
     def _apply_clear_commit_local(self, commit_payload: dict[str, Any]) -> dict[str, Any]:
-        proposal_id_bytes = bytes(commit_payload["proposal_id"])
+        proposal_id_bytes = _require_cbor_bytes(commit_payload["proposal_id"], "proposal_id", expected_len=32)
         proposal_id_hex = proposal_id_bytes.hex()
 
         with self.ledger._lock:
@@ -3244,19 +3466,22 @@ class ValunNode:
             }
 
         proposal_payload = cbor_decode(bytes(row["proposal_cbor"]))
-        asset_bytes = bytes(proposal_payload["asset_id"])
+        asset_bytes = _require_cbor_bytes(proposal_payload["asset_id"], "asset_id", expected_len=32)
         asset_hex = asset_bytes.hex()
-        participants = [bytes(pk) for pk in proposal_payload["participants"]]
+        participants = [_require_cbor_bytes(pk, "participant_pubkey33", expected_len=33) for pk in proposal_payload["participants"]]
 
         # Verify unanimous signed CLEAR_PREPARE proofs from ALL participants AND unanimous expected AVL+ digest
         avl_updates = self._compute_proposal_avl_updates(proposal_payload)
         expected_avl_digest33 = self._simulate_avl_digest_with(avl_updates)
-        proofs_by_pk = {bytes(pr["peer_pubkey33"]): pr for pr in commit_payload["prepare_proofs"]}
+        proofs_by_pk = {
+            _require_cbor_bytes(pr["peer_pubkey33"], "peer_pubkey33", expected_len=33): pr
+            for pr in commit_payload["prepare_proofs"]
+        }
         for pk in participants:
             pr = proofs_by_pk.get(pk)
             if pr is None or not self._verify_prepare_proof(proposal_id_bytes, pk, pr):
                 raise InvalidSignatureError(f"missing or invalid CLEAR_PREPARE proof for {pk.hex()[:12]}")
-            if bytes(pr["expected_avl_digest33"]) != expected_avl_digest33:
+            if _require_cbor_bytes(pr["expected_avl_digest33"], "expected_avl_digest33", expected_len=33) != expected_avl_digest33:
                 raise P2PError(
                     f"CLEAR_PREPARE AVL+ digest mismatch for {pk.hex()[:12]}",
                     error_code="E_AVL_DIGEST_MISMATCH",
@@ -3382,9 +3607,12 @@ class ValunNode:
         return self._apply_clear_commit_local(env.payload)
 
     def _handle_refresh(self, env: SignedEnvelope) -> dict[str, Any]:
-        note_id = str(env.payload["note_id"])
-        new_gen = int(env.payload["new_generation"])
-        proof_ref = str(env.payload["proof_ref"])
+        note_id = _normalize_hex32_opt(env.payload["note_id"])
+        assert note_id is not None
+        new_gen = _require_cbor_int(env.payload["new_generation"], "new_generation", min_val=0)
+        proof_ref = env.payload["proof_ref"]
+        if not isinstance(proof_ref, str) or not proof_ref.strip():
+            raise P2PError("proof_ref must be a non-empty string", error_code="E_INVALID_PAYLOAD")
         note = self.ledger.get_note(note_id)
         sender_hex = env.sender_pubkey33.hex()
         if sender_hex not in (note.issuer_pubkey, note.holder_pubkey):
@@ -3405,7 +3633,7 @@ class ValunNode:
         }
 
     def _handle_fault_proof(self, env: SignedEnvelope) -> dict[str, Any]:
-        proof_cbor = bytes(env.payload["proof_cbor"])
+        proof_cbor = _require_cbor_bytes(env.payload["proof_cbor"], "proof_cbor")
         proof = PeerEquivocationProof.from_cbor(proof_cbor)
         if not proof.verify():
             raise InvalidSignatureError("submitted PeerEquivocationProof failed verification")
@@ -3734,13 +3962,14 @@ class ValunNode:
         }
         peer_acks: list[dict[str, Any]] = []
         for card in peer_cards:
-            env = self.p2p_store.create_next_outbound(
-                recipient_pubkey33=card.bank_pubkey33,
-                verb=EnvelopeVerb.V17_BATCH_PROPOSE,
-                payload=propose_payload,
-                sign_fn=self._transport_sign,
-            )
-            ack = DirectPeerTransport.send_envelope(card.endpoint_url, env)
+            with self._peer_outbound_lock(card.bank_pubkey33):
+                env = self.p2p_store.create_next_outbound(
+                    recipient_pubkey33=card.bank_pubkey33,
+                    verb=EnvelopeVerb.V17_BATCH_PROPOSE,
+                    payload=propose_payload,
+                    sign_fn=self._transport_sign,
+                )
+                ack = DirectPeerTransport.send_envelope(card.endpoint_url, env)
             if ack.payload.get("status") != "OK":
                 raise P2PError(
                     f"peer {card.peer_id} rejected V17_BATCH_PROPOSE: {ack.payload}",
@@ -3823,13 +4052,14 @@ class ValunNode:
         }
         finalized_peers: list[str] = [self.peer_id]
         for card in peer_cards:
-            fenv = self.p2p_store.create_next_outbound(
-                recipient_pubkey33=card.bank_pubkey33,
-                verb=EnvelopeVerb.V17_BATCH_FINALIZE,
-                payload=finalize_payload,
-                sign_fn=self._transport_sign,
-            )
-            fack = DirectPeerTransport.send_envelope(card.endpoint_url, fenv)
+            with self._peer_outbound_lock(card.bank_pubkey33):
+                fenv = self.p2p_store.create_next_outbound(
+                    recipient_pubkey33=card.bank_pubkey33,
+                    verb=EnvelopeVerb.V17_BATCH_FINALIZE,
+                    payload=finalize_payload,
+                    sign_fn=self._transport_sign,
+                )
+                fack = DirectPeerTransport.send_envelope(card.endpoint_url, fenv)
             if fack.payload.get("status") != "OK":
                 raise P2PError(f"peer {card.peer_id} rejected V17_BATCH_FINALIZE: {fack.payload}", error_code="E_FINALIZE_REJECTED")
             finalized_peers.append(card.peer_id)

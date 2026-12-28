@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sqlite3
 import threading
 import time
@@ -138,10 +139,26 @@ def _now_ms(override: int | None = None) -> int:
 def _validate_endpoint_url(url: str) -> str:
     if not isinstance(url, str) or not url or len(url) > 512:
         raise P2PError("endpoint_url must be a non-empty string <= 512 chars", error_code="E_INVALID_URL")
-    if any(ch.isspace() for ch in url):
-        raise P2PError("endpoint_url must not contain whitespace", error_code="E_INVALID_URL")
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    try:
+        url.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise P2PError("endpoint_url contains unpaired UTF-16 surrogate", error_code="E_INVALID_URL") from exc
+    if any(ch.isspace() or ord(ch) < 33 or ord(ch) == 127 for ch in url):
+        raise P2PError("endpoint_url must not contain whitespace or control characters", error_code="E_INVALID_URL")
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        _ = parsed.port
+    except ValueError as exc:
+        raise P2PError(f"invalid P2P endpoint_url: {url!r}", error_code="E_INVALID_URL") from exc
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.netloc
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
         raise P2PError(f"invalid P2P endpoint_url: {url!r}", error_code="E_INVALID_URL")
     return url.rstrip("/")
 
@@ -150,7 +167,12 @@ def _normalize_pubkey33(pubkey: bytes | str, name: str = "pubkey33") -> bytes:
     if isinstance(pubkey, str):
         if len(pubkey) != 66:
             raise P2PError(f"{name} hex must be 66 chars", error_code="E_INVALID_PUBKEY")
-        raw = bytes.fromhex(pubkey)
+        try:
+            raw = bytes.fromhex(pubkey)
+        except ValueError as exc:
+            raise P2PError(f"{name} is not valid hex", error_code="E_INVALID_PUBKEY") from exc
+        if len(raw) != 33:
+            raise P2PError(f"{name} hex must decode to 33 bytes", error_code="E_INVALID_PUBKEY")
     elif isinstance(pubkey, (bytes, bytearray)):
         raw = bytes(pubkey)
     else:
@@ -204,6 +226,10 @@ class PeerCard:
     def __post_init__(self) -> None:
         if not isinstance(self.peer_id, str) or not (1 <= len(self.peer_id) <= 128):
             raise P2PError("peer_id must be a non-empty string (<= 128 chars)", error_code="E_INVALID_CARD")
+        try:
+            self.peer_id.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise P2PError("peer_id contains unpaired UTF-16 surrogate", error_code="E_INVALID_CARD") from exc
         pk = _normalize_pubkey33(self.bank_pubkey33, "bank_pubkey33")
         object.__setattr__(self, "bank_pubkey33", pk)
         clean_url = _validate_endpoint_url(self.endpoint_url)
@@ -217,6 +243,10 @@ class PeerCard:
         for cap in caps:
             if not isinstance(cap, str) or not cap or len(cap) > 64:
                 raise P2PError(f"invalid capability {cap!r}", error_code="E_INVALID_CARD")
+            try:
+                cap.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise P2PError("capability contains unpaired UTF-16 surrogate", error_code="E_INVALID_CARD") from exc
         norm_caps = tuple(sorted(set(caps)))
         object.__setattr__(self, "capabilities", norm_caps)
         check_atomic_u64(self.created_at, allow_zero=True, name="created_at")
@@ -277,19 +307,27 @@ class PeerCard:
 
     @classmethod
     def from_cbor(cls, data: bytes) -> PeerCard:
-        if not isinstance(data, (bytes, bytearray)) or len(data) > MAX_PEER_CARD_BYTES:
+        if not isinstance(data, (bytes, bytearray)):
+            raise P2PError("PeerCard payload must be bytes", error_code="E_INVALID_CBOR")
+        if len(data) > MAX_PEER_CARD_BYTES:
             raise EnvelopeSizeError("PeerCard payload missing or exceeds size limit")
         try:
             obj = cbor_decode(bytes(data))
         except CborError as exc:
             raise P2PError(f"malformed PeerCard CBOR: {exc}", error_code="E_INVALID_CBOR") from exc
-        if not isinstance(obj, dict) or set(obj.keys()) != {0, 1, 2, 3, 4, 5, 6}:
+        if (
+            not isinstance(obj, dict)
+            or not all(type(k) is int for k in obj.keys())
+            or set(obj.keys()) != {0, 1, 2, 3, 4, 5, 6}
+        ):
             raise P2PError("PeerCard CBOR schema mismatch", error_code="E_INVALID_CARD")
-        if obj[0] != 1:
+        if type(obj[0]) is not int or obj[0] != 1:
             raise P2PError(f"unsupported PeerCard version {obj[0]!r}", error_code="E_INVALID_CARD")
+        if not isinstance(obj[2], bytes):
+            raise P2PError("PeerCard bank_pubkey33 must be CBOR byte string", error_code="E_INVALID_CARD")
         if not isinstance(obj[4], list):
             raise P2PError("PeerCard capabilities must be a CBOR array", error_code="E_INVALID_CARD")
-        return cls(
+        card = cls(
             peer_id=obj[1],
             bank_pubkey33=obj[2],
             endpoint_url=obj[3],
@@ -297,6 +335,9 @@ class PeerCard:
             created_at=obj[5],
             signature65=obj[6],
         )
+        if card.endpoint_url != obj[3] or list(card.capabilities) != obj[4]:
+            raise P2PError("non-canonical PeerCard endpoint_url or capabilities order", error_code="E_INVALID_CARD")
+        return card
 
 
 # ---------------------------------------------------------------------------
@@ -472,10 +513,16 @@ class SignedEnvelope:
             obj = cbor_decode(bytes(data))
         except CborError as exc:
             raise P2PError(f"malformed envelope CBOR: {exc}", error_code="E_INVALID_CBOR") from exc
-        if not isinstance(obj, dict) or set(obj.keys()) != {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}:
+        if (
+            not isinstance(obj, dict)
+            or not all(type(k) is int for k in obj.keys())
+            or set(obj.keys()) != {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
+        ):
             raise P2PError("SignedEnvelope CBOR schema mismatch", error_code="E_INVALID_ENVELOPE")
-        if obj[0] != 1:
+        if type(obj[0]) is not int or obj[0] != 1:
             raise P2PError(f"unsupported SignedEnvelope version {obj[0]!r}", error_code="E_INVALID_ENVELOPE")
+        if not isinstance(obj[2], str) or not isinstance(obj[3], bytes) or not isinstance(obj[4], bytes):
+            raise P2PError("SignedEnvelope verb/pubkey CBOR type mismatch", error_code="E_INVALID_ENVELOPE")
         return cls(
             envelope_id=obj[1],
             verb=obj[2],
@@ -504,6 +551,20 @@ class PeerEquivocationProof:
     envelope_a_cbor: bytes
     envelope_b_cbor: bytes
     detected_at_ms: int
+
+    def __post_init__(self) -> None:
+        sender = _normalize_pubkey33(self.sender_pubkey33, "sender_pubkey33")
+        recip = _normalize_pubkey33(self.recipient_pubkey33, "recipient_pubkey33")
+        object.__setattr__(self, "sender_pubkey33", sender)
+        object.__setattr__(self, "recipient_pubkey33", recip)
+        check_atomic_u64(self.seq, allow_zero=True, name="seq")
+        if not isinstance(self.envelope_a_cbor, (bytes, bytearray)) or len(self.envelope_a_cbor) > MAX_ENVELOPE_BYTES:
+            raise P2PError("envelope_a_cbor must be bytes <= MAX_ENVELOPE_BYTES", error_code="E_INVALID_PROOF")
+        if not isinstance(self.envelope_b_cbor, (bytes, bytearray)) or len(self.envelope_b_cbor) > MAX_ENVELOPE_BYTES:
+            raise P2PError("envelope_b_cbor must be bytes <= MAX_ENVELOPE_BYTES", error_code="E_INVALID_PROOF")
+        object.__setattr__(self, "envelope_a_cbor", bytes(self.envelope_a_cbor))
+        object.__setattr__(self, "envelope_b_cbor", bytes(self.envelope_b_cbor))
+        check_atomic_u64(self.detected_at_ms, allow_zero=True, name="detected_at_ms")
 
     def proof_id(self) -> bytes:
         a = SignedEnvelope.from_cbor(self.envelope_a_cbor)
@@ -552,12 +613,24 @@ class PeerEquivocationProof:
 
     @classmethod
     def from_cbor(cls, data: bytes) -> PeerEquivocationProof:
+        if not isinstance(data, (bytes, bytearray)):
+            raise P2PError("PeerEquivocationProof input must be bytes", error_code="E_INVALID_CBOR")
+        if len(data) > MAX_ENVELOPE_BYTES * 3:
+            raise EnvelopeSizeError("PeerEquivocationProof exceeds size limit")
         try:
             obj = cbor_decode(bytes(data))
         except CborError as exc:
             raise P2PError(f"malformed PeerEquivocationProof CBOR: {exc}", error_code="E_INVALID_CBOR") from exc
-        if not isinstance(obj, dict) or set(obj.keys()) != {0, 1, 2, 3, 4, 5, 6} or obj[0] != 1:
+        if (
+            not isinstance(obj, dict)
+            or not all(type(k) is int for k in obj.keys())
+            or set(obj.keys()) != {0, 1, 2, 3, 4, 5, 6}
+            or type(obj[0]) is not int
+            or obj[0] != 1
+        ):
             raise P2PError("PeerEquivocationProof CBOR schema mismatch", error_code="E_INVALID_PROOF")
+        if not isinstance(obj[1], bytes) or not isinstance(obj[2], bytes):
+            raise P2PError("PeerEquivocationProof pubkeys must be CBOR byte strings", error_code="E_INVALID_PROOF")
         return cls(
             sender_pubkey33=obj[1],
             recipient_pubkey33=obj[2],
@@ -1104,6 +1177,23 @@ class _ValunThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
     request_queue_size = 128
+
+    def shutdown_request(self, request: Any) -> None:
+        """RFC 7230 §6.6 lingering half-close: transmit FIN first, then briefly drain
+        unread client bytes (<= 512 KiB / 50ms) so Winsock does not emit TCP RST on 4xx/413 closes.
+        """
+        try:
+            request.shutdown(socket.SHUT_WR)
+            request.settimeout(0.05)
+            drained = 0
+            while drained < 524_288:
+                chunk = request.recv(65_536)
+                if not chunk:
+                    break
+                drained += len(chunk)
+        except OSError:
+            pass
+        self.close_request(request)
 
 
 class DirectPeerTransport:

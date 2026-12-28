@@ -24,12 +24,14 @@ Hard Safety Circuit Breakers:
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 import threading
 import time
 from typing import Any, Callable
 
+from .cbor import check_atomic_u64
 from .ergo_mainnet import ERGO_EXPLORER_WEB
 from .ergo_tx import DEFAULT_TX_FEE_NANOERG
 from .treasury import OWNER_TREASURY_ADDRESS
@@ -80,28 +82,49 @@ class AutonomousBankKeeper:
         self._conn = conn
         self._db_lock = db_lock
         self._bank = bank_engine
-        self.interval_sec = float(
+        if isinstance(interval_sec, bool):
+            raise ValueError("interval_sec cannot be a boolean")
+        raw_interval = float(
             interval_sec
             if interval_sec is not None
             else os.environ.get("VALUN_KEEPER_INTERVAL_SEC", "120")
         )
+        if not math.isfinite(raw_interval) or raw_interval <= 0.0:
+            raise ValueError("interval_sec must be a finite positive number")
+        self.interval_sec = raw_interval
+        if auto_sweep_enabled is not None and not isinstance(auto_sweep_enabled, bool):
+            raise ValueError("auto_sweep_enabled must be a boolean")
         self.auto_sweep_enabled = (
-            bool(auto_sweep_enabled)
+            auto_sweep_enabled
             if auto_sweep_enabled is not None
             else os.environ.get("VALUN_KEEPER_AUTOSWEEP", "0").strip() == "1"
         )
+        if auto_relay_advance_enabled is not None and not isinstance(auto_relay_advance_enabled, bool):
+            raise ValueError("auto_relay_advance_enabled must be a boolean")
         self.auto_relay_advance_enabled = (
-            bool(auto_relay_advance_enabled)
+            auto_relay_advance_enabled
             if auto_relay_advance_enabled is not None
             else os.environ.get("VALUN_KEEPER_RELAY_ADVANCE", "0").strip() == "1"
         )
-        self.cushion_nanoerg = int(
-            cushion_nanoerg
-            if cushion_nanoerg is not None
-            else os.environ.get("VALUN_KEEPER_CUSHION_NANOERG", "2000000")
+        if cushion_nanoerg is not None:
+            self.cushion_nanoerg = check_atomic_u64(cushion_nanoerg, allow_zero=True, name="cushion_nanoerg")
+        else:
+            self.cushion_nanoerg = check_atomic_u64(
+                int(os.environ.get("VALUN_KEEPER_CUSHION_NANOERG", "2000000")),
+                allow_zero=True,
+                name="cushion_nanoerg",
+            )
+        if isinstance(min_sweep_cooldown_sec, bool):
+            raise ValueError("min_sweep_cooldown_sec cannot be a boolean")
+        raw_cd = float(min_sweep_cooldown_sec)
+        if not math.isfinite(raw_cd) or raw_cd < 0.0:
+            raise ValueError("min_sweep_cooldown_sec must be finite and non-negative")
+        self.min_sweep_cooldown_sec = raw_cd
+        self.max_single_sweep_nanoerg = check_atomic_u64(
+            max_single_sweep_nanoerg, allow_zero=False, name="max_single_sweep_nanoerg"
         )
-        self.min_sweep_cooldown_sec = float(min_sweep_cooldown_sec)
-        self.max_single_sweep_nanoerg = int(max_single_sweep_nanoerg)
+        if self.max_single_sweep_nanoerg < DEFAULT_TX_FEE_NANOERG:
+            raise ValueError(f"max_single_sweep_nanoerg must be >= {DEFAULT_TX_FEE_NANOERG}")
 
         self._lock = threading.RLock()
         self._tick_lock = threading.Lock()
@@ -163,12 +186,21 @@ class AutonomousBankKeeper:
         return {int(r[0]): bytes.fromhex(str(r[1])) for r in rows}
 
     def put_cached_relay_headers(self, relay_nft_id: str, headers_by_height: dict[int, bytes]) -> None:
+        if not isinstance(relay_nft_id, str) or len(relay_nft_id) != 64:
+            raise ValueError("relay_nft_id must be a 64-char hex string")
+        bytes.fromhex(relay_nft_id)
         if not headers_by_height:
             return
+        rows_to_insert: list[tuple[str, int, str]] = []
+        for h, raw in headers_by_height.items():
+            check_atomic_u64(h, allow_zero=True, name="btc_height")
+            if not isinstance(raw, (bytes, bytearray)) or len(raw) != 80:
+                raise ValueError("cached Bitcoin header must be 80 bytes")
+            rows_to_insert.append((relay_nft_id.lower(), h, bytes(raw).hex()))
         with self._db_lock:
             self._conn.executemany(
                 "INSERT OR IGNORE INTO btc_relay_headers_cache (relay_nft_id, btc_height, header_hex) VALUES (?, ?, ?)",
-                [(str(relay_nft_id), int(h), raw.hex()) for h, raw in headers_by_height.items()],
+                rows_to_insert,
             )
             self._conn.commit()
 
@@ -249,6 +281,14 @@ class AutonomousBankKeeper:
         btc_tip_override: int | None = None,
     ) -> dict[str, Any]:
         """Run one deterministic Watchdog + `V17Action4SweepKeeper` + `V15Path2CORRingFactorer` + `BitcoinHeaderRelayTipAdvancer` cycle."""
+        if not isinstance(bypass_cooldown, bool):
+            raise ValueError("bypass_cooldown must be a boolean")
+        if allow_broadcast is not None and not isinstance(allow_broadcast, bool):
+            raise ValueError("allow_broadcast must be a boolean")
+        if override_cushion_nanoerg is not None:
+            check_atomic_u64(override_cushion_nanoerg, allow_zero=True, name="override_cushion_nanoerg")
+        if btc_tip_override is not None:
+            check_atomic_u64(btc_tip_override, allow_zero=True, name="btc_tip_override")
         if not self._tick_lock.acquire(blocking=False):
             return {
                 "ok": True,

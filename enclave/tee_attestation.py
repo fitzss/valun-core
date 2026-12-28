@@ -138,8 +138,12 @@ def build_state_receipt_message(
     peer = _peer_bytes(peer_pubkey_hex).hex()
     ephemeral = _peer_bytes(ephemeral_pubkey_hex).hex()
     root = _state_root_hex(state_root_hex)
-    if not isinstance(audience, str) or not audience:
-        raise ValueError("audience must be a nonempty string")
+    if not isinstance(audience, str) or not audience or "\x00" in audience:
+        raise ValueError("audience must be a nonempty string without NUL bytes")
+    try:
+        audience.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ValueError("audience contains unpaired UTF-16 surrogate") from exc
     if type(issued_at) is not int or issued_at < 0:
         raise ValueError("issued_at must be a nonnegative integer")
     use_v2 = (
@@ -185,6 +189,7 @@ def build_state_receipt_message(
         payload_obj,
         sort_keys=True,
         separators=(",", ":"),
+        ensure_ascii=False,
     ).encode("utf-8")
     return prefix + body
 
@@ -209,11 +214,47 @@ def _invalid_number(_: str) -> None:
     raise ValueError("invalid JSON number")
 
 
+def _reject_surrogates_and_deep_json(root: Any, *, max_depth: int = 64) -> None:
+    stack: list[tuple[Any, int]] = [(root, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > max_depth:
+            raise ValueError("JSON nesting too deep")
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise ValueError("unpaired UTF-16 surrogate in JSON") from exc
+        elif isinstance(node, dict):
+            next_depth = depth + 1
+            if next_depth > max_depth and node:
+                raise ValueError("JSON nesting too deep")
+            for k, v in node.items():
+                if isinstance(k, str):
+                    try:
+                        k.encode("utf-8")
+                    except UnicodeEncodeError as exc:
+                        raise ValueError("unpaired UTF-16 surrogate in JSON key") from exc
+                stack.append((v, next_depth))
+        elif isinstance(node, list):
+            next_depth = depth + 1
+            if next_depth > max_depth and node:
+                raise ValueError("JSON nesting too deep")
+            for item in node:
+                stack.append((item, next_depth))
+
+
 def _json_object(raw: bytes) -> dict[str, Any]:
-    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields,
-                     parse_constant=_invalid_number)
+    if not isinstance(raw, (bytes, bytearray)):
+        raise ValueError("expected UTF-8 bytes")
+    try:
+        obj = json.loads(bytes(raw).decode("utf-8"), object_pairs_hook=_unique_fields,
+                         parse_constant=_invalid_number)
+    except RecursionError as exc:
+        raise ValueError("JSON nesting too deep") from exc
     if not isinstance(obj, dict):
         raise ValueError("expected a JSON object")
+    _reject_surrogates_and_deep_json(obj, max_depth=64)
     return obj
 
 

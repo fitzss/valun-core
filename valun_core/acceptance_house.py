@@ -27,11 +27,12 @@ Implements per Valun V09 & ADR-001:
 
 from __future__ import annotations
 
+import threading
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
 from fractions import Fraction
-from typing import Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from .cbor import check_atomic_u64, domain_hash_cbor
 from .schnorr import KeyPair, schnorr_verify, validate_pubkey
@@ -47,6 +48,19 @@ MAX_QUOTE_BAND_BPS = 200
 
 class AcceptanceHouseError(ValueError):
     """Raised when a V09 lot transfer, bill resolution, circuit admission, or quote violates protocol rules."""
+
+
+def _check_ah_bytes32(val: Any, name: str) -> bytes:
+    if not isinstance(val, (bytes, bytearray)) or len(val) != 32:
+        raise AcceptanceHouseError(f"{name} must be 32 bytes")
+    return bytes(val)
+
+
+def _check_ah_u64(val: Any, *, allow_zero: bool, name: str) -> int:
+    try:
+        return check_atomic_u64(val, allow_zero=allow_zero, name=name)
+    except ValueError as exc:
+        raise AcceptanceHouseError(str(exc)) from exc
 
 
 def _ceil_div(num: int, den: int) -> int:
@@ -92,10 +106,11 @@ class Lot:
     hi: int
 
     def __post_init__(self) -> None:
-        if not self.owner:
-            raise AcceptanceHouseError("lot owner must be non-empty")
-        if self.seq < 0:
-            raise AcceptanceHouseError("lot seq must be non-negative")
+        if not isinstance(self.owner, (bytes, bytearray)) or not self.owner:
+            raise AcceptanceHouseError("lot owner must be non-empty bytes")
+        _check_ah_u64(self.seq, allow_zero=True, name="seq")
+        _check_ah_u64(self.lo, allow_zero=True, name="lo")
+        _check_ah_u64(self.hi, allow_zero=False, name="hi")
         if not (0 <= self.lo < self.hi):
             raise AcceptanceHouseError(f"invalid lot interval [{self.lo}, {self.hi})")
 
@@ -172,38 +187,42 @@ class EndorsedBillVault:
             ("origin_utxo_id", origin_utxo_id),
             ("invoice_key", invoice_key),
         ):
-            if len(val) != 32:
-                raise AcceptanceHouseError(f"{name} must be 32 bytes")
+            _check_ah_bytes32(val, name)
+        if not isinstance(issuer, (bytes, bytearray)) or not isinstance(initial_payee, (bytes, bytearray)):
+            raise AcceptanceHouseError("issuer and initial_payee must be bytes")
         if not issuer or not initial_payee:
             raise AcceptanceHouseError("issuer and initial_payee must be non-empty")
-        check_atomic_u64(face, allow_zero=False, name="face")
-        check_atomic_u64(cap, allow_zero=False, name="cap")
+        _check_ah_u64(face, allow_zero=False, name="face")
+        _check_ah_u64(cap, allow_zero=False, name="cap")
         if face > MAX_CONSENSUS_MONETARY_V09 or cap > face:
             raise AcceptanceHouseError("require 0 < cap <= face <= 2^55 - 1")
-        if issue_height < 0 or maturity_height <= issue_height:
+        _check_ah_u64(issue_height, allow_zero=True, name="issue_height")
+        _check_ah_u64(maturity_height, allow_zero=False, name="maturity_height")
+        if maturity_height <= issue_height:
             raise AcceptanceHouseError("require 0 <= issue_height < maturity_height")
-        if not (0 <= group_mask < (1 << NUM_RISK_GROUPS)):
+        if isinstance(group_mask, bool) or not isinstance(group_mask, int) or not (0 <= group_mask < (1 << NUM_RISK_GROUPS)):
             raise AcceptanceHouseError("group_mask must fit in 16 bits")
-        if max_lots < 1:
+        if isinstance(max_lots, bool) or not isinstance(max_lots, int) or max_lots < 1:
             raise AcceptanceHouseError("max_lots must be >= 1")
 
-        self.bill_id = bill_id
-        self.asset_id = asset_id
+        self._lock = threading.RLock()
+        self.bill_id = bytes(bill_id)
+        self.asset_id = bytes(asset_id)
         self.face = face
         self.cap = cap
         self.issue_height = issue_height
         self.maturity_height = maturity_height
-        self.issuer = issuer
-        self.initial_payee = initial_payee
-        self.circuit_id = circuit_id
-        self.vault_id = vault_id
-        self.origin_utxo_id = origin_utxo_id
-        self.invoice_key = invoice_key
+        self.issuer = bytes(issuer)
+        self.initial_payee = bytes(initial_payee)
+        self.circuit_id = bytes(circuit_id)
+        self.vault_id = bytes(vault_id)
+        self.origin_utxo_id = bytes(origin_utxo_id)
+        self.invoice_key = bytes(invoice_key)
         self.group_mask = group_mask
         self.max_lots = max_lots
 
         self.queues: dict[bytes, deque[Lot]] = {
-            initial_payee: deque([Lot(owner=initial_payee, seq=0, lo=0, hi=face)])
+            self.initial_payee: deque([Lot(owner=self.initial_payee, seq=0, lo=0, hi=face)])
         }
         self.next_seq: int = 1
         self.state: BillState = BillState.LIVE
@@ -215,58 +234,67 @@ class EndorsedBillVault:
         self.assert_invariants()
 
     def all_lots(self) -> list[Lot]:
-        lots: list[Lot] = []
-        for q in self.queues.values():
-            lots.extend(q)
-        return lots
+        with self._lock:
+            lots: list[Lot] = []
+            for q in self.queues.values():
+                lots.extend(q)
+            return lots
 
     def total_lot_count(self) -> int:
-        return sum(len(q) for q in self.queues.values())
+        with self._lock:
+            return sum(len(q) for q in self.queues.values())
 
     def face_owned(self, owner: bytes) -> int:
-        return sum(lot.face for lot in self.queues.get(owner, ()))
+        with self._lock:
+            return sum(lot.face for lot in self.queues.get(owner, ()))
 
     def cover_owned(self, owner: bytes) -> int:
-        return sum(lot.covered(self.cap) for lot in self.queues.get(owner, ()))
+        with self._lock:
+            return sum(lot.covered(self.cap) for lot in self.queues.get(owner, ()))
 
     def inventory_of(self, owner: bytes) -> list[tuple[int, int]]:
         """Return owner's FIFO-ordered list of `(lo, hi)` intervals."""
-        return [(lot.lo, lot.hi) for lot in self.queues.get(owner, ())]
+        with self._lock:
+            return [(lot.lo, lot.hi) for lot in self.queues.get(owner, ())]
 
     @property
     def live_unclaimed_cover_u(self) -> int:
-        if self.state in (BillState.RESOLVED, BillState.CLOSED):
-            return 0
-        return sum(lot.covered(self.cap) for lot in self.all_lots())
+        with self._lock:
+            if self.state in (BillState.RESOLVED, BillState.CLOSED):
+                return 0
+            return sum(lot.covered(self.cap) for lot in self.all_lots())
 
     def conservation_tuple(self) -> tuple[int, int, int]:
         """Return `(U_t, K_t, R_t)` satisfying exact Axiom #5 conservation `U_t + K_t + R_t == C`."""
-        return (self.live_unclaimed_cover_u, self.called_principal, self.discharged_covered)
+        with self._lock:
+            return (self.live_unclaimed_cover_u, self.called_principal, self.discharged_covered)
 
     def valid_partition(self) -> bool:
         """Verify all lots form a pairwise-disjoint exact partition of `[0, F)`."""
-        if self.state == BillState.CLOSED and self.discharged_covered == self.cap and self.called_principal == 0:
-            # Whole-bill surrendered/cancelled vault has empty lot inventory
-            if not self.all_lots():
-                return True
-        lots = sorted(self.all_lots(), key=lambda l: (l.lo, l.hi))
-        if not lots:
-            return False
-        cursor = 0
-        for lot in lots:
-            if lot.lo != cursor or lot.hi <= lot.lo:
+        with self._lock:
+            if self.state == BillState.CLOSED and self.discharged_covered == self.cap and self.called_principal == 0:
+                # Whole-bill surrendered/cancelled vault has empty lot inventory
+                if not self.all_lots():
+                    return True
+            lots = sorted(self.all_lots(), key=lambda l: (l.lo, l.hi))
+            if not lots:
                 return False
-            cursor = lot.hi
-        return cursor == self.face
+            cursor = 0
+            for lot in lots:
+                if lot.lo != cursor or lot.hi <= lot.lo:
+                    return False
+                cursor = lot.hi
+            return cursor == self.face
 
     def assert_invariants(self) -> None:
-        if not self.valid_partition():
-            raise AcceptanceHouseError("Axiom #5 partition invariant violated")
-        u, k, r = self.conservation_tuple()
-        if u + k + r != self.cap:
-            raise AcceptanceHouseError(f"Axiom #5 conservation violated: U({u})+K({k})+R({r}) != C({self.cap})")
-        if u + k > self.cap:
-            raise AcceptanceHouseError("cap multiplication detected: U + K > C")
+        with self._lock:
+            if not self.valid_partition():
+                raise AcceptanceHouseError("Axiom #5 partition invariant violated")
+            u, k, r = self.conservation_tuple()
+            if u + k + r != self.cap:
+                raise AcceptanceHouseError(f"Axiom #5 conservation violated: U({u})+K({k})+R({r}) != C({self.cap})")
+            if u + k > self.cap:
+                raise AcceptanceHouseError("cap multiplication detected: U + K > C")
 
     def transfer(
         self,
@@ -278,165 +306,183 @@ class EndorsedBillVault:
         merge_adjacent_same_fifo: bool = False,
     ) -> list[tuple[int, int]]:
         """Normative V09 §4.3 `FIFO-INTERVAL-1` transfer (never re-sorts recipient inventory by coordinate)."""
-        if self.state not in (BillState.LIVE, BillState.FUNDED_PARTIAL, BillState.FUNDED_FULL):
-            raise AcceptanceHouseError(f"cannot transfer bill in state {self.state.value}")
-        if current_height >= self.maturity_height:
-            raise AcceptanceHouseError("transfers forbidden at or after maturity_height")
-        if sender == recipient:
-            raise AcceptanceHouseError("self-transfer forbidden")
-        check_atomic_u64(amount, allow_zero=False, name="amount")
+        if not isinstance(sender, (bytes, bytearray)) or not isinstance(recipient, (bytes, bytearray)):
+            raise AcceptanceHouseError("sender and recipient must be bytes")
+        if not sender or not recipient:
+            raise AcceptanceHouseError("sender and recipient must be non-empty")
+        _check_ah_u64(amount, allow_zero=False, name="amount")
+        _check_ah_u64(current_height, allow_zero=True, name="current_height")
+        if not isinstance(merge_adjacent_same_fifo, bool):
+            raise AcceptanceHouseError("merge_adjacent_same_fifo must be a boolean")
+        sender_b = bytes(sender)
+        recipient_b = bytes(recipient)
 
-        sender_q = self.queues.get(sender)
-        if not sender_q or self.face_owned(sender) < amount:
-            raise AcceptanceHouseError("insufficient sender principal balance")
+        with self._lock:
+            if self.state not in (BillState.LIVE, BillState.FUNDED_PARTIAL, BillState.FUNDED_FULL):
+                raise AcceptanceHouseError(f"cannot transfer bill in state {self.state.value}")
+            if current_height >= self.maturity_height:
+                raise AcceptanceHouseError("transfers forbidden at or after maturity_height")
+            if sender_b == recipient_b:
+                raise AcceptanceHouseError("self-transfer forbidden")
 
-        # Pre-compute moved subintervals & exact post-transfer lot count before mutating (zero full-queue copy)
-        remaining = amount
-        moved: list[tuple[int, int]] = []
-        popped_count = 0
-        partial_front_new_lo: int | None = None
-        for lot in sender_q:
-            if remaining == 0:
-                break
-            avail = lot.hi - lot.lo
-            if remaining >= avail:
-                moved.append((lot.lo, lot.hi))
-                remaining -= avail
-                popped_count += 1
-            else:
-                moved.append((lot.lo, lot.lo + remaining))
-                partial_front_new_lo = lot.lo + remaining
-                remaining = 0
+            sender_q = self.queues.get(sender_b)
+            if not sender_q or self.face_owned(sender_b) < amount:
+                raise AcceptanceHouseError("insufficient sender principal balance")
 
-        recip_q = self.queues.get(recipient)
-        added_count = len(moved)
-        if merge_adjacent_same_fifo and moved:
-            # Count exact new lots after adjacent tail-to-head merges (strictly preserving FIFO order)
-            added_count = 0
-            prev_hi = recip_q[-1].hi if recip_q else None
-            for lo, hi in moved:
-                if prev_hi is not None and prev_hi == lo:
-                    prev_hi = hi
+            # Pre-compute moved subintervals & exact post-transfer lot count before mutating (zero full-queue copy)
+            remaining = amount
+            moved: list[tuple[int, int]] = []
+            popped_count = 0
+            partial_front_new_lo: int | None = None
+            for lot in sender_q:
+                if remaining == 0:
+                    break
+                avail = lot.hi - lot.lo
+                if remaining >= avail:
+                    moved.append((lot.lo, lot.hi))
+                    remaining -= avail
+                    popped_count += 1
                 else:
-                    added_count += 1
-                    prev_hi = hi
+                    moved.append((lot.lo, lot.lo + remaining))
+                    partial_front_new_lo = lot.lo + remaining
+                    remaining = 0
 
-        projected_lots = self.total_lot_count() - popped_count + added_count
-        if projected_lots > self.max_lots:
-            raise AcceptanceHouseError(f"transfer exceeds max_lots={self.max_lots}")
+            recip_q = self.queues.get(recipient_b)
+            added_count = len(moved)
+            if merge_adjacent_same_fifo and moved:
+                # Count exact new lots after adjacent tail-to-head merges (strictly preserving FIFO order)
+                added_count = 0
+                prev_hi = recip_q[-1].hi if recip_q else None
+                for lo, hi in moved:
+                    if prev_hi is not None and prev_hi == lo:
+                        prev_hi = hi
+                    else:
+                        added_count += 1
+                        prev_hi = hi
 
-        # Apply mutation atomically
-        for _ in range(popped_count):
-            sender_q.popleft()
-        if partial_front_new_lo is not None:
-            sender_q[0].lo = partial_front_new_lo
-        if not sender_q:
-            del self.queues[sender]
+            projected_lots = self.total_lot_count() - popped_count + added_count
+            if projected_lots > self.max_lots:
+                raise AcceptanceHouseError(f"transfer exceeds max_lots={self.max_lots}")
 
-        recip_q = self.queues.setdefault(recipient, deque())
-        seq = self.next_seq
-        for lo, hi in moved:
-            if merge_adjacent_same_fifo and recip_q and recip_q[-1].hi == lo:
-                recip_q[-1].hi = hi
-            else:
-                recip_q.append(Lot(owner=recipient, seq=seq, lo=lo, hi=hi))
+            # Apply mutation atomically
+            for _ in range(popped_count):
+                sender_q.popleft()
+            if partial_front_new_lo is not None:
+                sender_q[0].lo = partial_front_new_lo
+            if not sender_q:
+                del self.queues[sender_b]
 
-        self.next_seq += 1
-        self.assert_invariants()
-        return moved
+            recip_q = self.queues.setdefault(recipient_b, deque())
+            seq = self.next_seq
+            for lo, hi in moved:
+                if merge_adjacent_same_fifo and recip_q and recip_q[-1].hi == lo:
+                    recip_q[-1].hi = hi
+                else:
+                    recip_q.append(Lot(owner=recipient_b, seq=seq, lo=lo, hi=hi))
+
+            self.next_seq += 1
+            self.assert_invariants()
+            return moved
 
     def deposit_issuer_funds(self, amount: int, *, current_height: int) -> int:
         """Irrevocable pre-maturity issuer deposit monotonically increasing P (v09 §5.1)."""
-        if self.state not in (BillState.LIVE, BillState.FUNDED_PARTIAL):
-            raise AcceptanceHouseError(f"cannot deposit issuer funds in state {self.state.value}")
-        if current_height >= self.maturity_height:
-            raise AcceptanceHouseError("issuer deposits freeze at maturity_height")
-        check_atomic_u64(amount, allow_zero=False, name="amount")
-        if self.deposited_principal + amount > self.face:
-            raise AcceptanceHouseError("issuer deposits cannot exceed face value")
-        self.deposited_principal += amount
-        self.state = BillState.FUNDED_FULL if self.deposited_principal == self.face else BillState.FUNDED_PARTIAL
-        self.assert_invariants()
-        return self.deposited_principal
+        _check_ah_u64(amount, allow_zero=False, name="amount")
+        _check_ah_u64(current_height, allow_zero=True, name="current_height")
+        with self._lock:
+            if self.state not in (BillState.LIVE, BillState.FUNDED_PARTIAL):
+                raise AcceptanceHouseError(f"cannot deposit issuer funds in state {self.state.value}")
+            if current_height >= self.maturity_height:
+                raise AcceptanceHouseError("issuer deposits freeze at maturity_height")
+            if self.deposited_principal + amount > self.face:
+                raise AcceptanceHouseError("issuer deposits cannot exceed face value")
+            self.deposited_principal += amount
+            self.state = BillState.FUNDED_FULL if self.deposited_principal == self.face else BillState.FUNDED_PARTIAL
+            self.assert_invariants()
+            return self.deposited_principal
 
     def resolve_at_maturity(self, *, current_height: int) -> MaturityResolution:
         """Permissionless height-automatic covered-first maturity waterfall (NO house signature required)."""
-        if self.state in (BillState.RESOLVED, BillState.CLOSED):
-            raise AcceptanceHouseError("bill already resolved")
-        if current_height < self.maturity_height:
-            raise AcceptanceHouseError(
-                f"cannot resolve before maturity_height ({current_height} < {self.maturity_height})"
+        _check_ah_u64(current_height, allow_zero=True, name="current_height")
+        with self._lock:
+            if self.state in (BillState.RESOLVED, BillState.CLOSED):
+                raise AcceptanceHouseError("bill already resolved")
+            if current_height < self.maturity_height:
+                raise AcceptanceHouseError(
+                    f"cannot resolve before maturity_height ({current_height} < {self.maturity_height})"
+                )
+
+            p = self.deposited_principal
+            c = self.cap
+            f = self.face
+            k = max(0, c - p)
+            r = min(p, c)
+            t_avail = max(p, c)
+            unpaid_total = f - t_avail
+
+            settlements: dict[bytes, BearerSettlement] = {}
+            sum_issuer = 0
+            sum_house = 0
+            sum_unpaid = 0
+
+            for owner in sorted(self.queues.keys()):
+                lots = self.queues[owner]
+                face_held = sum(l.face for l in lots)
+                cov_held = sum(l.covered(c) for l in lots)
+                iss_pay = sum(_interval_overlap(l.lo, l.hi, 0, p) for l in lots)
+                hse_pay = sum(_interval_overlap(l.lo, l.hi, p, t_avail) for l in lots)
+                unp = sum(_interval_overlap(l.lo, l.hi, t_avail, f) for l in lots)
+                assert iss_pay + hse_pay + unp == face_held
+                settlements[owner] = BearerSettlement(
+                    bearer=owner,
+                    face_held=face_held,
+                    covered_held=cov_held,
+                    issuer_pay=iss_pay,
+                    house_pay=hse_pay,
+                    unpaid_residual=unp,
+                )
+                sum_issuer += iss_pay
+                sum_house += hse_pay
+                sum_unpaid += unp
+                if iss_pay + hse_pay > 0:
+                    self.claimable_payouts[owner] = iss_pay + hse_pay
+
+            assert sum_issuer == p
+            assert sum_house == k
+            assert sum_unpaid == unpaid_total
+
+            self.called_principal = k
+            self.discharged_covered = r
+            self.state = BillState.RESOLVED
+            self.assert_invariants()
+
+            subrogation = (p, c) if p < c else None
+            self.resolution = MaturityResolution(
+                bill_id=self.bill_id,
+                face=f,
+                cap=c,
+                issuer_deposited=p,
+                house_called_k=k,
+                issuer_discharged_cover_r=r,
+                unused_house_collateral=c - k,
+                total_unpaid_unsecured=unpaid_total,
+                house_subrogated_interval=subrogation,
+                bearer_settlements=settlements,
             )
-
-        p = self.deposited_principal
-        c = self.cap
-        f = self.face
-        k = max(0, c - p)
-        r = min(p, c)
-        t_avail = max(p, c)
-        unpaid_total = f - t_avail
-
-        settlements: dict[bytes, BearerSettlement] = {}
-        sum_issuer = 0
-        sum_house = 0
-        sum_unpaid = 0
-
-        for owner in sorted(self.queues.keys()):
-            lots = self.queues[owner]
-            face_held = sum(l.face for l in lots)
-            cov_held = sum(l.covered(c) for l in lots)
-            iss_pay = sum(_interval_overlap(l.lo, l.hi, 0, p) for l in lots)
-            hse_pay = sum(_interval_overlap(l.lo, l.hi, p, t_avail) for l in lots)
-            unp = sum(_interval_overlap(l.lo, l.hi, t_avail, f) for l in lots)
-            assert iss_pay + hse_pay + unp == face_held
-            settlements[owner] = BearerSettlement(
-                bearer=owner,
-                face_held=face_held,
-                covered_held=cov_held,
-                issuer_pay=iss_pay,
-                house_pay=hse_pay,
-                unpaid_residual=unp,
-            )
-            sum_issuer += iss_pay
-            sum_house += hse_pay
-            sum_unpaid += unp
-            if iss_pay + hse_pay > 0:
-                self.claimable_payouts[owner] = iss_pay + hse_pay
-
-        assert sum_issuer == p
-        assert sum_house == k
-        assert sum_unpaid == unpaid_total
-
-        self.called_principal = k
-        self.discharged_covered = r
-        self.state = BillState.RESOLVED
-        self.assert_invariants()
-
-        subrogation = (p, c) if p < c else None
-        self.resolution = MaturityResolution(
-            bill_id=self.bill_id,
-            face=f,
-            cap=c,
-            issuer_deposited=p,
-            house_called_k=k,
-            issuer_discharged_cover_r=r,
-            unused_house_collateral=c - k,
-            total_unpaid_unsecured=unpaid_total,
-            house_subrogated_interval=subrogation,
-            bearer_settlements=settlements,
-        )
-        return self.resolution
+            return self.resolution
 
     def withdraw_bearer_payout(self, bearer: bytes) -> int:
         """Indefinite permissionless beneficiary payout withdrawal after maturity resolution."""
-        if self.state not in (BillState.RESOLVED, BillState.CLOSED):
-            raise AcceptanceHouseError("bill must be resolved before withdrawal")
-        amt = self.claimable_payouts.pop(bearer, 0)
-        if amt <= 0:
-            raise AcceptanceHouseError("no claimable payout remaining for bearer")
-        if not self.claimable_payouts:
-            self.state = BillState.CLOSED
-        return amt
+        if not isinstance(bearer, (bytes, bytearray)):
+            raise AcceptanceHouseError("bearer must be bytes")
+        with self._lock:
+            if self.state not in (BillState.RESOLVED, BillState.CLOSED):
+                raise AcceptanceHouseError("bill must be resolved before withdrawal")
+            amt = self.claimable_payouts.pop(bytes(bearer), 0)
+            if amt <= 0:
+                raise AcceptanceHouseError("no claimable payout remaining for bearer")
+            if not self.claimable_payouts:
+                self.state = BillState.CLOSED
+            return amt
 
 
 # ---------------------------------------------------------------------------
@@ -489,10 +535,25 @@ class CircuitPolicy:
     def __post_init__(self) -> None:
         if len(self.group_limits) != NUM_RISK_GROUPS:
             raise AcceptanceHouseError(f"group_limits must have exactly {NUM_RISK_GROUPS} entries")
-        if self.recovery_credit_bps != 0:
+        if isinstance(self.recovery_credit_bps, bool) or not isinstance(self.recovery_credit_bps, int) or self.recovery_credit_bps != 0:
             raise AcceptanceHouseError("V09 requires 0% recovery credit at underwriting")
-        if self.capital_floor <= 0 or self.idle_floor < 0 or self.aggregate_limit <= 0:
-            raise AcceptanceHouseError("invalid circuit capital/limit floors")
+        for fname, allow_z in (
+            ("capital_floor", False),
+            ("idle_floor", True),
+            ("aggregate_limit", False),
+            ("individual_limit", False),
+            ("issuer_limit", False),
+            ("max_active_bills", False),
+            ("max_lots_per_bill", False),
+            ("min_maturity_blocks", False),
+            ("max_maturity_blocks", False),
+            ("quote_validity_blocks", True),
+        ):
+            _check_ah_u64(getattr(self, fname), allow_zero=allow_z, name=fname)
+        if self.max_maturity_blocks < self.min_maturity_blocks:
+            raise AcceptanceHouseError("max_maturity_blocks cannot be less than min_maturity_blocks")
+        for idx, gl in enumerate(self.group_limits):
+            _check_ah_u64(gl, allow_zero=True, name=f"group_limits[{idx}]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -528,12 +589,12 @@ class AcceptanceCircuit:
         policy: CircuitPolicy | None = None,
     ) -> None:
         for name, val in (("house_id", house_id), ("circuit_id", circuit_id), ("asset_id", asset_id)):
-            if len(val) != 32:
-                raise AcceptanceHouseError(f"{name} must be 32 bytes")
-        check_atomic_u64(initial_capital, allow_zero=False, name="initial_capital")
-        self.house_id = house_id
-        self.circuit_id = circuit_id
-        self.asset_id = asset_id
+            _check_ah_bytes32(val, name)
+        _check_ah_u64(initial_capital, allow_zero=False, name="initial_capital")
+        self._lock = threading.RLock()
+        self.house_id = bytes(house_id)
+        self.circuit_id = bytes(circuit_id)
+        self.asset_id = bytes(asset_id)
         self.policy = policy or CircuitPolicy()
 
         self.free_reserve: int = initial_capital  # Q
@@ -568,22 +629,25 @@ class AcceptanceCircuit:
         return self.free_reserve + self.committed_caps + self.pending_payouts
 
     def assert_solvency(self) -> None:
-        live_caps = sum(b.cap for b in self.active_bills.values())
-        if live_caps != self.committed_caps:
-            raise AcceptanceHouseError("committed_caps mismatch with live vaults")
-        if self.free_reserve < 0 or self.committed_caps < 0 or self.pending_payouts < 0:
-            raise AcceptanceHouseError("negative balance-sheet component")
-        # Verify group_exposures exactly matches sum of active bills per group bit
-        recomputed = [0] * NUM_RISK_GROUPS
-        for bill in self.active_bills.values():
-            for g in range(NUM_RISK_GROUPS):
-                if bill.group_mask & (1 << g):
-                    recomputed[g] += bill.cap
-        if recomputed != self.group_exposures:
-            raise AcceptanceHouseError("group_exposures conservation mismatch")
+        with self._lock:
+            live_caps = sum(b.cap for b in self.active_bills.values())
+            if live_caps != self.committed_caps:
+                raise AcceptanceHouseError("committed_caps mismatch with live vaults")
+            if self.free_reserve < 0 or self.committed_caps < 0 or self.pending_payouts < 0:
+                raise AcceptanceHouseError("negative balance-sheet component")
+            # Verify group_exposures exactly matches sum of active bills per group bit
+            recomputed = [0] * NUM_RISK_GROUPS
+            for bill in self.active_bills.values():
+                for g in range(NUM_RISK_GROUPS):
+                    if bill.group_mask & (1 << g):
+                        recomputed[g] += bill.cap
+            if recomputed != self.group_exposures:
+                raise AcceptanceHouseError("group_exposures conservation mismatch")
 
     def has_overdue_active_bill(self, current_height: int) -> bool:
-        return any(current_height >= b.maturity_height for b in self.active_bills.values())
+        _check_ah_u64(current_height, allow_zero=True, name="current_height")
+        with self._lock:
+            return any(current_height >= b.maturity_height for b in self.active_bills.values())
 
     def admit_bill(
         self,
@@ -604,144 +668,179 @@ class AcceptanceCircuit:
         delivery_policy_passed: bool = True,
     ) -> EndorsedBillVault:
         """Enforce full V09 §6.5 admission predicate and atomically lock 100% of `cap` from `free_reserve`."""
-        pol = self.policy
-        if self.status != CircuitStatus.OPEN:
-            raise AcceptanceHouseError(f"circuit status {self.status.value} blocks new issuance")
-        if asset_id != self.asset_id:
-            raise AcceptanceHouseError("asset_id mismatch with circuit asset")
-        if self.capital_b < pol.capital_floor:
-            self.status = CircuitStatus.RESTRICTED
-            raise AcceptanceHouseError("capital below operating floor B_0")
-        if self.has_overdue_active_bill(current_height):
-            raise AcceptanceHouseError("unresolved overdue active bill blocks new issuance")
-        if len(self.active_bills) >= pol.max_active_bills:
-            raise AcceptanceHouseError(f"active bill slots full ({pol.max_active_bills})")
-        if not delivery_policy_passed:
-            raise AcceptanceHouseError("delivery_policy_passed is False")
-        if current_height > quote_expiry_height:
-            raise AcceptanceHouseError("endorsement quote expired")
-        term_blocks = maturity_height - current_height
-        if not (pol.min_maturity_blocks <= term_blocks <= pol.max_maturity_blocks):
-            raise AcceptanceHouseError(
-                f"maturity term {term_blocks} outside [{pol.min_maturity_blocks}, {pol.max_maturity_blocks}]"
-            )
-        if bill_id in self.active_bills or bill_id in self.resolved_bills:
-            raise AcceptanceHouseError("duplicate bill_id")
-        if origin_utxo_id in self.admitted_origin_utxos:
-            raise AcceptanceHouseError("duplicate commercial-origin UTXO rejected")
-        if invoice_key in self.admitted_invoice_keys:
-            raise AcceptanceHouseError("duplicate invoice_key rejected")
-        check_atomic_u64(cap, allow_zero=False, name="cap")
-        if cap > face:
-            raise AcceptanceHouseError("cap cannot exceed face")
-        if cap > pol.individual_limit:
-            raise AcceptanceHouseError(f"cap {cap} exceeds individual_limit {pol.individual_limit}")
-        if self.committed_caps + cap > pol.aggregate_limit:
-            raise AcceptanceHouseError("aggregate live cap limit exceeded")
-        if self.free_reserve - cap < pol.idle_floor:
-            raise AcceptanceHouseError("free_reserve would breach minimum idle_floor")
-        cur_issuer_exp = self.issuer_exposures.get(issuer, 0)
-        if cur_issuer_exp + cap > pol.issuer_limit:
-            raise AcceptanceHouseError("maximum issuer exposure exceeded")
-        if not (0 <= group_mask < (1 << NUM_RISK_GROUPS)):
+        _check_ah_bytes32(bill_id, "bill_id")
+        _check_ah_bytes32(vault_id, "vault_id")
+        _check_ah_bytes32(asset_id, "asset_id")
+        _check_ah_bytes32(origin_utxo_id, "origin_utxo_id")
+        _check_ah_bytes32(invoice_key, "invoice_key")
+        if not isinstance(issuer, (bytes, bytearray)) or not isinstance(initial_payee, (bytes, bytearray)):
+            raise AcceptanceHouseError("issuer and initial_payee must be bytes")
+        if not issuer or not initial_payee:
+            raise AcceptanceHouseError("issuer and initial_payee must be non-empty")
+        _check_ah_u64(face, allow_zero=False, name="face")
+        _check_ah_u64(cap, allow_zero=False, name="cap")
+        _check_ah_u64(current_height, allow_zero=True, name="current_height")
+        _check_ah_u64(maturity_height, allow_zero=False, name="maturity_height")
+        _check_ah_u64(quote_expiry_height, allow_zero=True, name="quote_expiry_height")
+        if not isinstance(delivery_policy_passed, bool):
+            raise AcceptanceHouseError("delivery_policy_passed must be a boolean")
+        if isinstance(group_mask, bool) or not isinstance(group_mask, int) or not (0 <= group_mask < (1 << NUM_RISK_GROUPS)):
             raise AcceptanceHouseError("group_mask must be 16-bit integer")
-        for g in range(NUM_RISK_GROUPS):
-            if group_mask & (1 << g):
-                if self.group_exposures[g] + cap > pol.group_limits[g]:
-                    raise AcceptanceHouseError(
-                        f"correlated group {g} limit exceeded: {self.group_exposures[g] + cap} > {pol.group_limits[g]}"
-                    )
 
-        vault = EndorsedBillVault(
-            bill_id=bill_id,
-            asset_id=asset_id,
-            face=face,
-            cap=cap,
-            issue_height=current_height,
-            maturity_height=maturity_height,
-            issuer=issuer,
-            initial_payee=initial_payee,
-            circuit_id=self.circuit_id,
-            vault_id=vault_id,
-            origin_utxo_id=origin_utxo_id,
-            invoice_key=invoice_key,
-            group_mask=group_mask,
-            max_lots=pol.max_lots_per_bill,
-        )
+        bill_id_b = bytes(bill_id)
+        vault_id_b = bytes(vault_id)
+        asset_id_b = bytes(asset_id)
+        issuer_b = bytes(issuer)
+        payee_b = bytes(initial_payee)
+        origin_b = bytes(origin_utxo_id)
+        inv_b = bytes(invoice_key)
 
-        # Atomic state transition: Q' = Q - C_i, E' = E + C_i
-        self.free_reserve -= cap
-        self.committed_caps += cap
-        self.active_bills[bill_id] = vault
-        self.issuer_exposures[issuer] = cur_issuer_exp + cap
-        for g in range(NUM_RISK_GROUPS):
-            if group_mask & (1 << g):
-                self.group_exposures[g] += cap
-        self.admitted_origin_utxos.add(origin_utxo_id)
-        self.admitted_invoice_keys.add(invoice_key)
-        self.assert_solvency()
-        return vault
+        with self._lock:
+            pol = self.policy
+            if self.status != CircuitStatus.OPEN:
+                raise AcceptanceHouseError(f"circuit status {self.status.value} blocks new issuance")
+            if asset_id_b != self.asset_id:
+                raise AcceptanceHouseError("asset_id mismatch with circuit asset")
+            if self.capital_b < pol.capital_floor:
+                self.status = CircuitStatus.RESTRICTED
+                raise AcceptanceHouseError("capital below operating floor B_0")
+            if self.has_overdue_active_bill(current_height):
+                raise AcceptanceHouseError("unresolved overdue active bill blocks new issuance")
+            if len(self.active_bills) >= pol.max_active_bills:
+                raise AcceptanceHouseError(f"active bill slots full ({pol.max_active_bills})")
+            if not delivery_policy_passed:
+                raise AcceptanceHouseError("delivery_policy_passed is False")
+            if current_height > quote_expiry_height:
+                raise AcceptanceHouseError("endorsement quote expired")
+            term_blocks = maturity_height - current_height
+            if not (pol.min_maturity_blocks <= term_blocks <= pol.max_maturity_blocks):
+                raise AcceptanceHouseError(
+                    f"maturity term {term_blocks} outside [{pol.min_maturity_blocks}, {pol.max_maturity_blocks}]"
+                )
+            if bill_id_b in self.active_bills or bill_id_b in self.resolved_bills:
+                raise AcceptanceHouseError("duplicate bill_id")
+            if origin_b in self.admitted_origin_utxos:
+                raise AcceptanceHouseError("duplicate commercial-origin UTXO rejected")
+            if inv_b in self.admitted_invoice_keys:
+                raise AcceptanceHouseError("duplicate invoice_key rejected")
+            if cap > face:
+                raise AcceptanceHouseError("cap cannot exceed face")
+            if cap > pol.individual_limit:
+                raise AcceptanceHouseError(f"cap {cap} exceeds individual_limit {pol.individual_limit}")
+            if self.committed_caps + cap > pol.aggregate_limit:
+                raise AcceptanceHouseError("aggregate live cap limit exceeded")
+            if self.free_reserve - cap < pol.idle_floor:
+                raise AcceptanceHouseError("free_reserve would breach minimum idle_floor")
+            cur_issuer_exp = self.issuer_exposures.get(issuer_b, 0)
+            if cur_issuer_exp + cap > pol.issuer_limit:
+                raise AcceptanceHouseError("maximum issuer exposure exceeded")
+            for g in range(NUM_RISK_GROUPS):
+                if group_mask & (1 << g):
+                    if self.group_exposures[g] + cap > pol.group_limits[g]:
+                        raise AcceptanceHouseError(
+                            f"correlated group {g} limit exceeded: {self.group_exposures[g] + cap} > {pol.group_limits[g]}"
+                        )
+
+            vault = EndorsedBillVault(
+                bill_id=bill_id_b,
+                asset_id=asset_id_b,
+                face=face,
+                cap=cap,
+                issue_height=current_height,
+                maturity_height=maturity_height,
+                issuer=issuer_b,
+                initial_payee=payee_b,
+                circuit_id=self.circuit_id,
+                vault_id=vault_id_b,
+                origin_utxo_id=origin_b,
+                invoice_key=inv_b,
+                group_mask=group_mask,
+                max_lots=pol.max_lots_per_bill,
+            )
+
+            # Atomic state transition: Q' = Q - C_i, E' = E + C_i
+            self.free_reserve -= cap
+            self.committed_caps += cap
+            self.active_bills[bill_id_b] = vault
+            self.issuer_exposures[issuer_b] = cur_issuer_exp + cap
+            for g in range(NUM_RISK_GROUPS):
+                if group_mask & (1 << g):
+                    self.group_exposures[g] += cap
+            self.admitted_origin_utxos.add(origin_b)
+            self.admitted_invoice_keys.add(inv_b)
+            self.assert_solvency()
+            return vault
 
     def resolve_bill(self, bill_id: bytes, *, current_height: int) -> MaturityResolution:
         """Permissionless maturity resolution updating circuit balance sheet & 32-bill breakers.
 
         Executable in EVERY circuit status (OPEN, RESTRICTED, HALTED, RUNOFF).
         """
-        vault = self.active_bills.get(bill_id)
-        if vault is None:
-            raise AcceptanceHouseError("bill_id is not an active bill in this circuit")
+        _check_ah_bytes32(bill_id, "bill_id")
+        _check_ah_u64(current_height, allow_zero=True, name="current_height")
+        bill_id_b = bytes(bill_id)
+        with self._lock:
+            vault = self.active_bills.get(bill_id_b)
+            if vault is None:
+                raise AcceptanceHouseError("bill_id is not an active bill in this circuit")
 
-        res = vault.resolve_at_maturity(current_height=current_height)
-        c_i = vault.cap
-        k_i = res.house_called_k
+            res = vault.resolve_at_maturity(current_height=current_height)
+            c_i = vault.cap
+            k_i = res.house_called_k
 
-        # Remove from active slot and release group/issuer exposures
-        del self.active_bills[bill_id]
-        self.resolved_bills[bill_id] = vault
-        self.issuer_exposures[vault.issuer] -= c_i
-        if self.issuer_exposures[vault.issuer] == 0:
-            del self.issuer_exposures[vault.issuer]
-        for g in range(NUM_RISK_GROUPS):
-            if vault.group_mask & (1 << g):
-                self.group_exposures[g] -= c_i
+            # Remove from active slot and release group/issuer exposures
+            del self.active_bills[bill_id_b]
+            self.resolved_bills[bill_id_b] = vault
+            self.issuer_exposures[vault.issuer] -= c_i
+            if self.issuer_exposures[vault.issuer] == 0:
+                del self.issuer_exposures[vault.issuer]
+            for g in range(NUM_RISK_GROUPS):
+                if vault.group_mask & (1 << g):
+                    self.group_exposures[g] -= c_i
 
-        # Balance-sheet identity (v09 §6.2):
-        # E' = E - C_i, Q' = Q + C_i - K_i, D' = D + K_i, B' = B - K_i
-        self.committed_caps -= c_i
-        self.free_reserve += c_i - k_i
-        self.pending_payouts += k_i
-        self.cumulative_calls += k_i
+            # Balance-sheet identity (v09 §6.2):
+            # E' = E - C_i, Q' = Q + C_i - K_i, D' = D + K_i, B' = B - K_i
+            self.committed_caps -= c_i
+            self.free_reserve += c_i - k_i
+            self.pending_payouts += k_i
+            self.cumulative_calls += k_i
 
-        self._house_payout_liability_by_bill[bill_id] = {
-            owner: bs.house_pay
-            for owner, bs in res.bearer_settlements.items()
-            if bs.house_pay > 0
-        }
+            self._house_payout_liability_by_bill[bill_id_b] = {
+                owner: bs.house_pay
+                for owner, bs in res.bearer_settlements.items()
+                if bs.house_pay > 0
+            }
 
-        # Append outcome to 32-bill rolling breaker window and evaluate breakers
-        self.rolling_outcomes.append(
-            ResolvedBillOutcome(
-                bill_id=bill_id,
-                face=vault.face,
-                cap=c_i,
-                issuer_paid=res.issuer_deposited,
-                house_called=k_i,
+            # Append outcome to 32-bill rolling breaker window and evaluate breakers
+            self.rolling_outcomes.append(
+                ResolvedBillOutcome(
+                    bill_id=bill_id_b,
+                    face=vault.face,
+                    cap=c_i,
+                    issuer_paid=res.issuer_deposited,
+                    house_called=k_i,
+                )
             )
-        )
-        self._evaluate_circuit_breakers(last_call_k=k_i, current_height=current_height)
-        self.assert_solvency()
-        return res
+            self._evaluate_circuit_breakers(last_call_k=k_i, current_height=current_height)
+            self.assert_solvency()
+            return res
 
     def withdraw_from_bill(self, bill_id: bytes, bearer: bytes) -> int:
         """Withdraw bearer payout from resolved vault, decreasing `pending_payouts` by house share."""
-        vault = self.resolved_bills.get(bill_id)
-        if vault is None:
-            raise AcceptanceHouseError("bill_id is not a resolved bill in this circuit")
-        total_paid = vault.withdraw_bearer_payout(bearer)
-        house_share = self._house_payout_liability_by_bill.get(bill_id, {}).pop(bearer, 0)
-        self.pending_payouts -= house_share
-        self.assert_solvency()
-        return total_paid
+        _check_ah_bytes32(bill_id, "bill_id")
+        if not isinstance(bearer, (bytes, bytearray)):
+            raise AcceptanceHouseError("bearer must be bytes")
+        bill_id_b = bytes(bill_id)
+        bearer_b = bytes(bearer)
+        with self._lock:
+            vault = self.resolved_bills.get(bill_id_b)
+            if vault is None:
+                raise AcceptanceHouseError("bill_id is not a resolved bill in this circuit")
+            total_paid = vault.withdraw_bearer_payout(bearer_b)
+            house_share = self._house_payout_liability_by_bill.get(bill_id_b, {}).pop(bearer_b, 0)
+            self.pending_payouts -= house_share
+            self.assert_solvency()
+            return total_paid
 
     def _evaluate_circuit_breakers(self, *, last_call_k: int, current_height: int) -> None:
         """Exact integer cross-multiplied 32-bill circuit breakers (v09 §7.1; equality triggers!)."""
@@ -779,49 +878,56 @@ class AcceptanceCircuit:
 
     def record_late_recovery(self, amount: int) -> None:
         """Record late issuer recovery strictly in separate recovery ledger (0% underwriting credit)."""
-        check_atomic_u64(amount, allow_zero=False, name="amount")
-        self.cumulative_recoveries += amount
+        _check_ah_u64(amount, allow_zero=False, name="amount")
+        with self._lock:
+            self.cumulative_recoveries += amount
 
     def top_up_capital(self, amount: int) -> int:
         """Inject external reserve capital into `free_reserve` (never revives a risk-HALTED circuit)."""
-        if self.status == CircuitStatus.RETIRED:
-            raise AcceptanceHouseError("cannot top up RETIRED circuit")
-        check_atomic_u64(amount, allow_zero=False, name="amount")
-        self.free_reserve += amount
-        self.assert_solvency()
-        return self.capital_b
+        _check_ah_u64(amount, allow_zero=False, name="amount")
+        with self._lock:
+            if self.status == CircuitStatus.RETIRED:
+                raise AcceptanceHouseError("cannot top up RETIRED circuit")
+            _check_ah_u64(self.free_reserve + amount, allow_zero=False, name="free_reserve_after_top_up")
+            self.free_reserve += amount
+            self.assert_solvency()
+            return self.capital_b
 
     def reopen_restricted(self, *, current_height: int) -> None:
         """Reopen RESTRICTED circuit once capital >= floor and no overdue bills. HALTED can NEVER reopen!"""
-        if self.status == CircuitStatus.HALTED:
-            raise AcceptanceHouseError("risk-triggered HALTED circuit permanently enters runoff and cannot reopen")
-        if self.status != CircuitStatus.RESTRICTED:
-            raise AcceptanceHouseError(f"cannot reopen circuit from status {self.status.value}")
-        if self.capital_b < self.policy.capital_floor:
-            raise AcceptanceHouseError("capital still below operating floor")
-        if self.has_overdue_active_bill(current_height):
-            raise AcceptanceHouseError("cannot reopen while overdue active bill exists")
-        self.status = CircuitStatus.OPEN
+        _check_ah_u64(current_height, allow_zero=True, name="current_height")
+        with self._lock:
+            if self.status == CircuitStatus.HALTED:
+                raise AcceptanceHouseError("risk-triggered HALTED circuit permanently enters runoff and cannot reopen")
+            if self.status != CircuitStatus.RESTRICTED:
+                raise AcceptanceHouseError(f"cannot reopen circuit from status {self.status.value}")
+            if self.capital_b < self.policy.capital_floor:
+                raise AcceptanceHouseError("capital still below operating floor")
+            if self.has_overdue_active_bill(current_height):
+                raise AcceptanceHouseError("cannot reopen while overdue active bill exists")
+            self.status = CircuitStatus.OPEN
 
     def enter_runoff(self) -> None:
         """Transition HALTED -> RUNOFF."""
-        if self.status != CircuitStatus.HALTED:
-            raise AcceptanceHouseError("only HALTED circuit enters RUNOFF")
-        self.status = CircuitStatus.RUNOFF
+        with self._lock:
+            if self.status != CircuitStatus.HALTED:
+                raise AcceptanceHouseError("only HALTED circuit enters RUNOFF")
+            self.status = CircuitStatus.RUNOFF
 
     def retire(self) -> int:
         """Transition RUNOFF -> RETIRED once all active bills are resolved and pending payouts are 0."""
-        if self.status != CircuitStatus.RUNOFF:
-            raise AcceptanceHouseError("circuit must be in RUNOFF before RETIRED")
-        if self.active_bills:
-            raise AcceptanceHouseError("cannot retire circuit while active liabilities exist")
-        if self.pending_payouts != 0:
-            raise AcceptanceHouseError("cannot retire circuit while beneficiary payouts remain unwithdrawn")
-        returned = self.free_reserve
-        self.free_reserve = 0
-        self.status = CircuitStatus.RETIRED
-        self.assert_solvency()
-        return returned
+        with self._lock:
+            if self.status != CircuitStatus.RUNOFF:
+                raise AcceptanceHouseError("circuit must be in RUNOFF before RETIRED")
+            if self.active_bills:
+                raise AcceptanceHouseError("cannot retire circuit while active liabilities exist")
+            if self.pending_payouts != 0:
+                raise AcceptanceHouseError("cannot retire circuit while beneficiary payouts remain unwithdrawn")
+            returned = self.free_reserve
+            self.free_reserve = 0
+            self.status = CircuitStatus.RETIRED
+            self.assert_solvency()
+            return returned
 
 
 # ---------------------------------------------------------------------------
@@ -861,19 +967,23 @@ def quote_endorsement_premium(
 
     If required pricing exceeds `max_band_bps` (200 bps), declines rather than suppressing risk.
     """
-    check_atomic_u64(cap, allow_zero=False, name="cap")
-    check_atomic_u64(verification_expense, allow_zero=True, name="verification_expense")
-    if term_days <= 0:
-        raise AcceptanceHouseError("term_days must be positive")
+    _check_ah_u64(cap, allow_zero=False, name="cap")
+    _check_ah_u64(verification_expense, allow_zero=True, name="verification_expense")
+    if isinstance(term_days, bool) or not isinstance(term_days, int) or term_days <= 0:
+        raise AcceptanceHouseError("term_days must be a positive integer")
     for name, bps in (
         ("call_prob_bps", call_prob_bps),
         ("cond_severity_bps", cond_severity_bps),
         ("annual_capital_cost_bps", annual_capital_cost_bps),
         ("margin_bps", margin_bps),
         ("concentration_surcharge_bps", concentration_surcharge_bps),
+        ("min_band_bps", min_band_bps),
+        ("max_band_bps", max_band_bps),
     ):
-        if bps < 0 or bps > 10_000:
-            raise AcceptanceHouseError(f"{name} must be in [0, 10000]")
+        if isinstance(bps, bool) or not isinstance(bps, int) or bps < 0 or bps > 10_000:
+            raise AcceptanceHouseError(f"{name} must be integer in [0, 10000]")
+    if min_band_bps > max_band_bps:
+        raise AcceptanceHouseError("min_band_bps cannot exceed max_band_bps")
 
     q_star = (
         Fraction(call_prob_bps, 10_000) * Fraction(cond_severity_bps, 10_000)
@@ -921,18 +1031,25 @@ class EndorsementQuote:
     house_signature: bytes = b""
 
     def __post_init__(self) -> None:
+        if not isinstance(self.house_name, str) or not self.house_name:
+            raise AcceptanceHouseError("house_name must be a non-empty string")
         validate_pubkey(self.house_pubkey)
         for name in ("bill_id", "circuit_id", "asset_id"):
-            if len(getattr(self, name)) != 32:
-                raise AcceptanceHouseError(f"{name} must be 32 bytes")
-        check_atomic_u64(self.bill_face, allow_zero=False, name="bill_face")
-        check_atomic_u64(self.cap, allow_zero=False, name="cap")
+            _check_ah_bytes32(getattr(self, name), name)
+        _check_ah_u64(self.bill_face, allow_zero=False, name="bill_face")
+        _check_ah_u64(self.cap, allow_zero=False, name="cap")
         if self.cap > self.bill_face:
             raise AcceptanceHouseError("cap cannot exceed bill_face")
-        if not (MIN_QUOTE_BAND_BPS <= self.spread_bps <= MAX_QUOTE_BAND_BPS):
+        if (
+            isinstance(self.spread_bps, bool)
+            or not isinstance(self.spread_bps, int)
+            or not (MIN_QUOTE_BAND_BPS <= self.spread_bps <= MAX_QUOTE_BAND_BPS)
+        ):
             raise AcceptanceHouseError(
                 f"spread_bps {self.spread_bps} outside reference band [{MIN_QUOTE_BAND_BPS}, {MAX_QUOTE_BAND_BPS}]"
             )
+        _check_ah_u64(self.premium_atoms, allow_zero=False, name="premium_atoms")
+        _check_ah_u64(self.quote_expiry_height, allow_zero=True, name="quote_expiry_height")
         expected_prem = _ceil_div(self.cap * self.spread_bps, 10_000)
         if self.premium_atoms != expected_prem:
             raise AcceptanceHouseError(
@@ -1056,6 +1173,7 @@ def select_best_endorsement_quote(
     current_height: int,
 ) -> EndorsementQuote:
     """Select winning valid competing house quote (maximum coverage, then minimum premium & spread)."""
+    _check_ah_u64(current_height, allow_zero=True, name="current_height")
     valid = [q for q in quotes if current_height <= q.quote_expiry_height and q.verify_signature()]
     if not valid:
         raise AcceptanceHouseError("no valid unexpired endorsement quotes available")

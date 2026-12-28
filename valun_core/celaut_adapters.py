@@ -43,6 +43,28 @@ class CelautAdapterError(ValueError):
     """Raised on any metering violation, capacity/limit breach, expiry error, or cross-adapter mismatch."""
 
 
+def _check_adapter_str(val: Any, name: str) -> str:
+    if not isinstance(val, str) or not val:
+        raise CelautAdapterError(f"{name} must be a non-empty string")
+    try:
+        val.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise CelautAdapterError(f"{name} contains unpaired UTF-16 surrogate") from exc
+    return val
+
+
+def _check_adapter_bytes32(val: Any, name: str) -> bytes:
+    if not isinstance(val, (bytes, bytearray)) or len(val) != 32:
+        raise CelautAdapterError(f"{name} must be 32 bytes")
+    return bytes(val)
+
+
+def _check_adapter_bytes(val: Any, name: str) -> bytes:
+    if not isinstance(val, (bytes, bytearray)):
+        raise CelautAdapterError(f"{name} must be bytes")
+    return bytes(val)
+
+
 # ---------------------------------------------------------------------------
 # Shared Exact Rational MU Compute Metering (v13 §6.1)
 # ---------------------------------------------------------------------------
@@ -73,6 +95,11 @@ class MeterSnapshot:
     cumulative_mu: int
     cumulative_charge: int
 
+    def __post_init__(self) -> None:
+        check_atomic_u64(self.session_epoch, allow_zero=True, name="session_epoch")
+        check_atomic_u64(self.cumulative_mu, allow_zero=True, name="cumulative_mu")
+        check_atomic_u64(self.cumulative_charge, allow_zero=True, name="cumulative_charge")
+
 
 # ---------------------------------------------------------------------------
 # Celaut #265 — BasisCreditAdapter (`basis_credit_v1`)
@@ -100,18 +127,23 @@ class BasisCreditNote:
     def __post_init__(self) -> None:
         if self.adapter_kind != BASIS_ADAPTER_KIND:
             raise CelautAdapterError(f"BasisCreditNote requires adapter_kind={BASIS_ADAPTER_KIND}")
-        if not self.network_id:
-            raise CelautAdapterError("network_id must be non-empty")
+        _check_adapter_str(self.network_id, "network_id")
         if not isinstance(self.tracker_ref, TypedRef33) or self.tracker_ref.kind != RefKind.TRACKER:
             raise CelautAdapterError("BasisCreditNote must bind TypedRef33(RefKind.TRACKER, ...)")
         validate_pubkey(self.issuer_pubkey)
         validate_pubkey(self.creditor_pubkey)
         if self.issuer_pubkey == self.creditor_pubkey:
             raise CelautAdapterError("issuer and creditor pubkeys must be distinct")
-        if len(self.asset_id) != 32:
-            raise CelautAdapterError("asset_id must be 32 bytes")
-        if self.token_id is not None and len(self.token_id) != 32:
-            raise CelautAdapterError("token_id must be 32 bytes or None")
+        object.__setattr__(self, "asset_id", _check_adapter_bytes32(self.asset_id, "asset_id"))
+        if self.token_id is not None:
+            object.__setattr__(self, "token_id", _check_adapter_bytes32(self.token_id, "token_id"))
+        object.__setattr__(self, "issuer_signature", _check_adapter_bytes(self.issuer_signature, "issuer_signature"))
+        if self.upstream_basis_signature is not None:
+            object.__setattr__(
+                self,
+                "upstream_basis_signature",
+                _check_adapter_bytes(self.upstream_basis_signature, "upstream_basis_signature"),
+            )
         check_atomic_u64(self.session_epoch, allow_zero=True, name="session_epoch")
         check_atomic_u64(self.cumulative_mu, allow_zero=True, name="cumulative_mu")
         check_atomic_u64(self.cumulative_debt, allow_zero=True, name="cumulative_debt")
@@ -182,18 +214,18 @@ class BasisCreditAdapter:
         session_epoch: int = 0,
         token_id: bytes | None = None,
     ) -> None:
-        if not network_id:
-            raise CelautAdapterError("network_id must be non-empty")
+        _check_adapter_str(network_id, "network_id")
         if not isinstance(tracker_ref, TypedRef33) or tracker_ref.kind != RefKind.TRACKER:
             raise CelautAdapterError("BasisCreditAdapter requires TypedRef33(RefKind.TRACKER, ...)")
         validate_pubkey(issuer_pubkey)
         validate_pubkey(creditor_pubkey)
         if issuer_pubkey == creditor_pubkey:
             raise CelautAdapterError("issuer and creditor must be distinct")
-        if len(asset_id) != 32:
-            raise CelautAdapterError("asset_id must be 32 bytes")
-        if token_id is not None and len(token_id) != 32:
-            raise CelautAdapterError("token_id must be 32 bytes or None")
+        asset_id = _check_adapter_bytes32(asset_id, "asset_id")
+        if token_id is not None:
+            token_id = _check_adapter_bytes32(token_id, "token_id")
+        if not isinstance(schedule, MuMeterSchedule):
+            raise CelautAdapterError("schedule must be MuMeterSchedule")
         check_atomic_u64(credit_limit, allow_zero=True, name="credit_limit")
         check_atomic_u64(session_epoch, allow_zero=True, name="session_epoch")
 
@@ -222,6 +254,8 @@ class BasisCreditAdapter:
 
     def restore_snapshot(self, snapshot: MeterSnapshot) -> None:
         """Restore persisted metering state after Nodo restart."""
+        if not isinstance(snapshot, MeterSnapshot):
+            raise CelautAdapterError("snapshot must be a MeterSnapshot")
         if snapshot.cumulative_charge != self.schedule.charge(snapshot.cumulative_mu):
             raise CelautAdapterError("corrupted snapshot: cumulative_charge != charge(cumulative_mu)")
         if snapshot.cumulative_charge > self.credit_limit:
@@ -358,16 +392,15 @@ class PrepaidChannelVoucher:
     def __post_init__(self) -> None:
         if self.adapter_kind != PREPAID_ADAPTER_KIND:
             raise CelautAdapterError(f"PrepaidChannelVoucher requires adapter_kind={PREPAID_ADAPTER_KIND}")
-        if not self.network_id:
-            raise CelautAdapterError("network_id must be non-empty")
+        _check_adapter_str(self.network_id, "network_id")
         if not isinstance(self.channel_ref, TypedRef33) or self.channel_ref.kind != RefKind.CHANNEL:
             raise CelautAdapterError("PrepaidChannelVoucher must bind TypedRef33(RefKind.CHANNEL, ...)")
         validate_pubkey(self.payer_pubkey)
         validate_pubkey(self.payee_pubkey)
         if self.payer_pubkey == self.payee_pubkey:
             raise CelautAdapterError("payer and payee pubkeys must be distinct")
-        if len(self.asset_id) != 32:
-            raise CelautAdapterError("asset_id must be 32 bytes")
+        object.__setattr__(self, "asset_id", _check_adapter_bytes32(self.asset_id, "asset_id"))
+        object.__setattr__(self, "payer_signature", _check_adapter_bytes(self.payer_signature, "payer_signature"))
         check_atomic_u64(self.session_epoch, allow_zero=True, name="session_epoch")
         check_atomic_u64(self.cumulative_mu, allow_zero=True, name="cumulative_mu")
         check_atomic_u64(self.cumulative_amount, allow_zero=False, name="cumulative_amount")
@@ -409,6 +442,12 @@ class ChannelRedemptionClaim:
     claim_height: int
     payee_signature: bytes = b""
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.voucher, PrepaidChannelVoucher):
+            raise CelautAdapterError("voucher must be a PrepaidChannelVoucher")
+        check_atomic_u64(self.claim_height, allow_zero=True, name="claim_height")
+        object.__setattr__(self, "payee_signature", _check_adapter_bytes(self.payee_signature, "payee_signature"))
+
     def redemption_digest(self) -> bytes:
         return domain_hash_cbor(
             "valun/celaut/ergo-prepaid-redeem/v1",
@@ -439,16 +478,16 @@ class ErgoPrepaidChannelAdapter:
         schedule: MuMeterSchedule,
         session_epoch: int = 0,
     ) -> None:
-        if not network_id:
-            raise CelautAdapterError("network_id must be non-empty")
+        _check_adapter_str(network_id, "network_id")
         if not isinstance(channel_ref, TypedRef33) or channel_ref.kind != RefKind.CHANNEL:
             raise CelautAdapterError("ErgoPrepaidChannelAdapter requires TypedRef33(RefKind.CHANNEL, ...)")
         validate_pubkey(payer_pubkey)
         validate_pubkey(payee_pubkey)
         if payer_pubkey == payee_pubkey:
             raise CelautAdapterError("payer and payee must be distinct")
-        if len(asset_id) != 32:
-            raise CelautAdapterError("asset_id must be 32 bytes")
+        asset_id = _check_adapter_bytes32(asset_id, "asset_id")
+        if not isinstance(schedule, MuMeterSchedule):
+            raise CelautAdapterError("schedule must be MuMeterSchedule")
         check_atomic_u64(capacity, allow_zero=False, name="capacity")
         check_atomic_u64(opening_height, allow_zero=True, name="opening_height")
         check_atomic_u64(expiry_height, allow_zero=False, name="expiry_height")
@@ -532,6 +571,7 @@ class ErgoPrepaidChannelAdapter:
 
     def verify_instrument(self, instrument: Any, *, current_height: int) -> int:
         """Validate a `PrepaidChannelVoucher`, strictly rejecting Basis credit notes & boundary breaches."""
+        check_atomic_u64(current_height, allow_zero=True, name="current_height")
         if self.closed:
             raise CelautAdapterError("prepaid channel is already terminally closed")
         if not isinstance(instrument, PrepaidChannelVoucher):
@@ -597,6 +637,7 @@ class ErgoPrepaidChannelAdapter:
 
         Stops third-party / payer stale-voucher griefing: returns `(payee_payout, payer_change)`.
         """
+        check_atomic_u64(current_height, allow_zero=True, name="current_height")
         if self.closed:
             raise CelautAdapterError("channel already closed (single-spend invariant)")
         if not isinstance(claim, ChannelRedemptionClaim):
@@ -626,6 +667,8 @@ class ErgoPrepaidChannelAdapter:
 
     def refund_expired_channel(self, *, current_height: int, payer_refund_signature: bytes) -> int:
         """Execute post-expiry payer collateral recovery (`current_height >= expiry_height`)."""
+        check_atomic_u64(current_height, allow_zero=True, name="current_height")
+        payer_refund_signature = _check_adapter_bytes(payer_refund_signature, "payer_refund_signature")
         if self.closed:
             raise CelautAdapterError("channel already closed")
         if current_height < self.expiry_height:
