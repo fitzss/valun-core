@@ -49,7 +49,7 @@ from .cbor import (
 )
 from ._observatory import bank_console, observatory, prefers_html, privacy_lab
 from .pq_hybrid_envelope import COMPOSITE_PUBKEY_BYTES, split_composite_pubkey
-from .schnorr import KeyPair, schnorr_verify, validate_pubkey
+from .schnorr import CryptoError, KeyPair, schnorr_verify, validate_pubkey
 
 MAX_ENVELOPE_BYTES = 256 * 1024  # 256 KiB hard wire ceiling
 MAX_PEER_CARD_BYTES = 16 * 1024  # 16 KiB peer card ceiling
@@ -178,7 +178,10 @@ def _normalize_pubkey33(pubkey: bytes | str, name: str = "pubkey33") -> bytes:
         raw = bytes(pubkey)
     else:
         raise P2PError(f"{name} must be 33 bytes or 66-char hex", error_code="E_INVALID_PUBKEY")
-    validate_pubkey(raw)
+    try:
+        validate_pubkey(raw)
+    except CryptoError as exc:
+        raise P2PError(f"{name} is not a valid compressed public key", error_code="E_INVALID_PUBKEY") from exc
     return raw
 
 
