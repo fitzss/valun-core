@@ -2324,17 +2324,37 @@ class PassportStateStore:
         return highest + 1
 
     @staticmethod
+    def _effective_x402_seq_window(
+        highest: int,
+        mask: int,
+        exists: bool,
+        min_next_seq: int = 1,
+    ) -> tuple[int, int, bool]:
+        seed_highest = max(int(min_next_seq) - 1, 0)
+        if seed_highest > highest:
+            highest = seed_highest
+            width = min(highest, X402_SEQ_WINDOW)
+            mask = ((1 << width) - 1) & X402_SEQ_MASK64
+            exists = True
+        return highest, mask, exists
+
+    @staticmethod
     def check_x402_seq_acceptable_in_tx(
         db: sqlite3.Connection,
         passport_id: str,
         agent_pubkey: str,
         mandate_id_hex: str,
         seq: int,
+        *,
+        min_next_seq: int = 1,
     ) -> None:
         """Fail closed on exact replay or seq more than 63 behind `highest_seq`."""
         chosen = validate_u63(seq, "seq")
         highest, mask, exists = PassportStateStore._load_x402_seq_window_in_tx(
             db, passport_id, agent_pubkey, mandate_id_hex
+        )
+        highest, mask, exists = PassportStateStore._effective_x402_seq_window(
+            highest, mask, exists, min_next_seq=min_next_seq
         )
         if not exists or highest == 0:
             return
@@ -2366,11 +2386,14 @@ class PassportStateStore:
         highest, mask, exists = PassportStateStore._load_x402_seq_window_in_tx(
             db, passport_id, agent_pubkey, mandate_id_hex
         )
+        highest, mask, exists = PassportStateStore._effective_x402_seq_window(
+            highest, mask, exists, min_next_seq=min_next_seq
+        )
         floor = max((highest + 1) if exists else 0, int(min_next_seq), 1)
         if explicit_seq is not None:
             chosen = validate_u63(explicit_seq, "seq")
             PassportStateStore.check_x402_seq_acceptable_in_tx(
-                db, passport_id, agent_pubkey, mandate_id_hex, chosen
+                db, passport_id, agent_pubkey, mandate_id_hex, chosen, min_next_seq=min_next_seq
             )
         else:
             if floor >= MAX_I63:

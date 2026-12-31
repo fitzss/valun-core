@@ -522,6 +522,7 @@ class ErgoPrepaidChannelAdapter:
         self._lock = threading.RLock()
         self._state_db_path = str(state_db) if state_db is not None else None
         self._db: sqlite3.Connection | None = None
+        self._db_closed: bool = False
         if self._state_db_path is not None:
             self._open_wal_store()
             self._load_persisted_counters()
@@ -531,6 +532,8 @@ class ErgoPrepaidChannelAdapter:
             if self._db is not None:
                 self._db.close()
                 self._db = None
+            if self._state_db_path is not None:
+                self._db_closed = True
 
     def _channel_key(self) -> str:
         return self.channel_ref.to_bytes().hex()
@@ -589,7 +592,11 @@ class ErgoPrepaidChannelAdapter:
         self.refunded_payer_amount = int(row[6])
 
     def _persist_counters_locked(self) -> None:
+        if self._db_closed:
+            raise CelautAdapterError("prepaid channel WAL store is closed")
         if self._db is None:
+            if self._state_db_path is not None:
+                raise CelautAdapterError("prepaid channel WAL store is closed")
             return
         db = self._db
         db.execute("BEGIN IMMEDIATE")
@@ -622,7 +629,8 @@ class ErgoPrepaidChannelAdapter:
             )
             db.execute("COMMIT")
         except BaseException:
-            db.execute("ROLLBACK")
+            if db.in_transaction:
+                db.execute("ROLLBACK")
             raise
 
     def create_signed_voucher(
@@ -808,11 +816,26 @@ class ErgoPrepaidChannelAdapter:
             payout = claim.voucher.cumulative_amount
             change = self.capacity - payout
             assert payout + change == self.capacity
+            prev = (
+                self.closed,
+                self.close_mode,
+                self.settled_payee_amount,
+                self.refunded_payer_amount,
+            )
             self.closed = True
             self.close_mode = "PAYEE_REDEEMED"
             self.settled_payee_amount = payout
             self.refunded_payer_amount = change
-            self._persist_counters_locked()
+            try:
+                self._persist_counters_locked()
+            except BaseException:
+                (
+                    self.closed,
+                    self.close_mode,
+                    self.settled_payee_amount,
+                    self.refunded_payer_amount,
+                ) = prev
+                raise
             return payout, change
 
     def refund_expired_channel(self, *, current_height: int, payer_refund_signature: bytes) -> int:
@@ -832,9 +855,24 @@ class ErgoPrepaidChannelAdapter:
             )
             if not schnorr_verify(payer_refund_signature, digest, self.payer_pubkey):
                 raise CelautAdapterError("invalid payer Schnorr signature for post-expiry channel refund")
+            prev = (
+                self.closed,
+                self.close_mode,
+                self.settled_payee_amount,
+                self.refunded_payer_amount,
+            )
             self.closed = True
             self.close_mode = "PAYER_REFUNDED"
             self.settled_payee_amount = 0
             self.refunded_payer_amount = self.capacity
-            self._persist_counters_locked()
+            try:
+                self._persist_counters_locked()
+            except BaseException:
+                (
+                    self.closed,
+                    self.close_mode,
+                    self.settled_payee_amount,
+                    self.refunded_payer_amount,
+                ) = prev
+                raise
             return self.capacity

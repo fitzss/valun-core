@@ -50,13 +50,15 @@ def resolve_ergo_jar(ergo_jar: Path | str | None = None) -> Path:
     env_jar = os.environ.get("ERGO_JAR", "").strip()
     if env_jar:
         return Path(env_jar)
+    home_candidate = Path.home() / "ergo-mainnet" / "ergo-6.0.8.jar"
     for candidate in (
+        home_candidate,
         Path(r"C:\Users\fitzd\ergo-mainnet\ergo-6.0.8.jar"),
         Path("/home/fitzd/ergo-mainnet/ergo-6.0.8.jar"),
     ):
         if candidate.exists():
             return candidate
-    return Path(r"C:\Users\fitzd\ergo-mainnet\ergo-6.0.8.jar")
+    return home_candidate
 
 
 def resolve_scala_cache_dir() -> Path | None:

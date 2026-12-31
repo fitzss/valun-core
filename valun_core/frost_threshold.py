@@ -215,7 +215,9 @@ def schnorr_verify(signature: bytes, message: bytes, pubkey: bytes) -> bool:
         return False
     lhs = _mul(z)
     rhs = _from_jac(_j_add_mixed(_j_mul(e, x_pt), a_pt))
-    return lhs is not None and lhs == rhs
+    if lhs is None or rhs is None:
+        return False
+    return hmac.compare_digest(encode(lhs), encode(rhs))
 
 
 def verify_bip340(pubkey_x32: bytes, msg32: bytes, sig64: bytes) -> bool:
