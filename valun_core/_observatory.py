@@ -260,7 +260,7 @@ def observatory(status: dict[str, Any], card: Any) -> bytes:
 
     digest = str(status.get("avl_digest_hex") or "—")[:12]
     version = str(status.get("version") or __version__)[:24]
-    sc = status.get("smart_contracts", {})
+    sc = _as_dict(status.get("smart_contracts"))
     total_adv = _adversarial_rejections(sc)
     total_vm = esc(str(sc.get("total_ergo6_vm_proofs", "1287/1287")))
 
