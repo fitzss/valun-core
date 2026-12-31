@@ -18,11 +18,19 @@ from urllib.request import parse_http_list
 from . import __version__
 
 
+def _as_dict(val: Any) -> dict[str, Any]:
+    return val if isinstance(val, dict) else {}
+
+
 def prefers_html(headers: Any) -> bool:
     """Return True only when the client explicitly prefers `text/html` over JSON/wildcards."""
     weights: dict[str, float] = {}
     lines = headers.get_all("Accept", []) if hasattr(headers, "get_all") else []
+    if not isinstance(lines, (list, tuple)):
+        return False
     for line in lines:
+        if not isinstance(line, str):
+            return False
         for item in parse_http_list(line):
             parts = item.lower().split(";")
             media = parts[0].strip()
@@ -207,13 +215,15 @@ function setTxLink(el,txId,label){
 
 
 def _adversarial_rejections(sc: dict[str, Any]) -> int:
+    sc = _as_dict(sc)
     counts = [n for key, n in sc.items()
-              if key.endswith("_adversarial_rejections") and type(n) is int and n >= 0]
+              if isinstance(key, str) and key.endswith("_adversarial_rejections") and type(n) is int and n >= 0]
     return sum(counts) if counts else 5 + 7 + 62 + 37 + 110 + 87 + 100 + 45 + 169 + 48 + 49 + 35 + 72 + 30 + 14
 
 
 def observatory(status: dict[str, Any], card: Any) -> bytes:
     """Render the Live Node Observatory HTML document as UTF-8 bytes."""
+    status = _as_dict(status)
     esc = html.escape
     key = card.bank_pubkey33.hex()
     url = card.endpoint_url
@@ -387,7 +397,8 @@ def _mainnet_live(mn: dict[str, Any], honesty: dict[str, Any]) -> bool:
 
 def _confirmed_tx_count(bank_status: dict[str, Any]) -> int | None:
     """Prefer the snapshot, then read the bundled receipts without an RPC call."""
-    count = bank_status.get("mainnet", {}).get("confirmed_tx_count")
+    bank_status = _as_dict(bank_status)
+    count = _as_dict(bank_status.get("mainnet")).get("confirmed_tx_count")
     if type(count) is int and count >= 0:
         return count
     health = bank_status.get("scale_health")
@@ -693,12 +704,13 @@ def _privacy_card(mn: dict[str, Any], groups: dict[str, list[dict[str, Any]]], *
 
 def _contract_rows(bank_status: dict[str, Any], contracts: dict[str, str]) -> str:
     """Link only to the public address explorer, even with an untrusted snapshot."""
+    bank_status = _as_dict(bank_status)
     esc = html.escape
-    directory = bank_status.get("mainnet", {}).get("contracts", {})
-    compiled = bank_status.get("smart_contracts", {})
+    directory = _as_dict(_as_dict(bank_status.get("mainnet")).get("contracts"))
+    compiled = _as_dict(bank_status.get("smart_contracts"))
     rows = []
     for key, label in contracts.items():
-        mc, meta = directory.get(key, {}), compiled.get(key, {})
+        mc, meta = _as_dict(directory.get(key)), _as_dict(compiled.get(key))
         addr = str(mc.get("p2s_address") or meta.get("p2s_address") or "")
         size = str(meta.get("ergo_tree_bytes", mc.get("ergo_tree_bytes", "—")))
         digest = str(meta.get("ergo_tree_blake2b256", mc.get("ergo_tree_blake2b256", "—")))[:16]
@@ -721,15 +733,16 @@ _V15_CONTRACTS = {
 
 def bank_console(bank_status: dict[str, Any], card: Any) -> bytes:
     """Render the Live Autonomous Smart-Contract Clearing Bank Desk & Ergo Mainnet Deployer (`GET /bank`)."""
+    bank_status = _as_dict(bank_status)
     esc = html.escape
-    bs = bank_status.get("balance_sheet_nanoerg", {})
-    cb = bank_status.get("circuit_breaker", {})
-    ee = bank_status.get("economic_engine", {})
-    rev = ee.get("revenue_breakdown_nanoerg", {})
-    sc = bank_status.get("smart_contracts", {})
-    nh = bank_status.get("network_honesty", {})
-    mn = bank_status.get("mainnet", {})
-    mn_cons = mn.get("consensus", {})
+    bs = _as_dict(bank_status.get("balance_sheet_nanoerg"))
+    cb = _as_dict(bank_status.get("circuit_breaker"))
+    ee = _as_dict(bank_status.get("economic_engine"))
+    rev = _as_dict(ee.get("revenue_breakdown_nanoerg"))
+    sc = _as_dict(bank_status.get("smart_contracts"))
+    nh = _as_dict(bank_status.get("network_honesty"))
+    mn = _as_dict(bank_status.get("mainnet"))
+    mn_cons = _as_dict(mn.get("consensus"))
     contracts = {
         "v12_autonomous_bank_vault": "V12 Bank Vault",
         "v12_discount_claim": "V12 DiscountClaim",
@@ -1551,12 +1564,13 @@ async function verifySolvencyLab(receipt,request){
 
 def privacy_lab(bank_status: dict[str, Any], card: Any) -> bytes:
     """Render the Live V15 Zero-Knowledge Dark-Pool & Public-Solvency Workbench (`GET /privacy`)."""
+    bank_status = _as_dict(bank_status)
     esc = html.escape
-    sc = bank_status.get("smart_contracts", {})
-    mn = bank_status.get("mainnet", {})
-    nh = bank_status.get("network_honesty", {})
-    v15b = sc.get("v15_zk_dark_pool_bill", {})
-    v15v = sc.get("v15_zk_solvency_vault", {})
+    sc = _as_dict(bank_status.get("smart_contracts"))
+    mn = _as_dict(bank_status.get("mainnet"))
+    nh = _as_dict(bank_status.get("network_honesty"))
+    v15b = _as_dict(sc.get("v15_zk_dark_pool_bill"))
+    v15v = _as_dict(sc.get("v15_zk_solvency_vault"))
     nums_h = str(sc.get("v15_nums_pedersen_h_hex") or "024afc52b667c1764f2321a5189607fe7aa23631d6326c0d92c04e8e9a4cc44e53")
     v15_proofs = str(sc.get("v15_vm_proofs_passed", "155/155"))
     total_vm = str(sc.get("total_ergo6_vm_proofs", "1287/1287"))

@@ -221,6 +221,18 @@ def _ceil_div(num: int, den: int) -> int:
     return (num + den - 1) // den
 
 
+def _require_bank_int(val: Any, name: str, *, error_code: str = "E_INVALID_AMOUNT") -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise BankEngineError(f"{name} must be an integer, got {type(val).__name__}", error_code=error_code)
+    return val
+
+
+def _require_bank_bool(val: Any, name: str, *, error_code: str = "E_INVALID_PARAMS") -> bool:
+    if not isinstance(val, bool):
+        raise BankEngineError(f"{name} must be a boolean, got {type(val).__name__}", error_code=error_code)
+    return val
+
+
 def _load_bundled_json(name: str) -> dict[str, Any]:
     pkg = importlib.resources.files("valun_core").joinpath("package_data").joinpath(name)
     return json.loads(pkg.read_text(encoding="utf-8"))
@@ -558,12 +570,14 @@ class AutonomousBankEngine:
     ) -> dict[str, Any]:
         """Quote a V09 work-backed guarantee + emit unsigned Ergo V12 Action 0 transaction blueprint."""
         check_atomic_u64(face_nanoerg, allow_zero=False, name="face_nanoerg")
-        cap = face_nanoerg if cap_nanoerg is None else int(cap_nanoerg)
+        cap = face_nanoerg if cap_nanoerg is None else _require_bank_int(cap_nanoerg, "cap_nanoerg")
         check_atomic_u64(cap, allow_zero=False, name="cap_nanoerg")
         if cap > face_nanoerg:
             raise BankEngineError("cap_nanoerg cannot exceed face_nanoerg", error_code="E_CAP_GT_FACE")
-        if not (1 <= int(blocks_to_maturity) <= 5_040):
+        tenor = _require_bank_int(blocks_to_maturity, "blocks_to_maturity", error_code="E_INVALID_TENOR")
+        if not (1 <= tenor <= 5_040):
             raise BankEngineError("blocks_to_maturity must be in 1..5040", error_code="E_INVALID_TENOR")
+        _require_bank_bool(work_proof_verified, "work_proof_verified")
 
         with self._lock:
             row = self._row()
@@ -686,8 +700,11 @@ class AutonomousBankEngine:
         check_atomic_u64(covered_nanoerg, allow_zero=True, name="covered_nanoerg")
         if covered_nanoerg > face_nanoerg:
             raise BankEngineError("covered_nanoerg cannot exceed face_nanoerg", error_code="E_COVER_GT_FACE")
-        if not (1 <= int(blocks_to_maturity) <= 5_040):
+        tenor = _require_bank_int(blocks_to_maturity, "blocks_to_maturity", error_code="E_INVALID_TENOR")
+        if not (1 <= tenor <= 5_040):
             raise BankEngineError("blocks_to_maturity must be in 1..5040", error_code="E_INVALID_TENOR")
+        paid_hist = _require_bank_int(issuer_paid_history, "issuer_paid_history")
+        due_hist = _require_bank_int(issuer_due_history, "issuer_due_history")
 
         with self._lock:
             row = self._row()
@@ -696,9 +713,9 @@ class AutonomousBankEngine:
                 face=face_nanoerg,
                 reserve=covered_nanoerg,
                 funded_guarantees=0,
-                paid_history=int(issuer_paid_history),
-                due_history=int(issuer_due_history),
-                blocks=int(blocks_to_maturity),
+                paid_history=paid_hist,
+                due_history=due_hist,
+                blocks=tenor,
             )
             if credit_bid_bps == 0:
                 return {
@@ -832,10 +849,15 @@ class AutonomousBankEngine:
         asset32 = b"\x00" * 32
         mat_ms = int(time.time() * 1000) + 86_400_000
         for idx, raw in enumerate(edges):
+            if not isinstance(raw, dict):
+                raise BankEngineError(f"invalid edge object at index {idx}", error_code="E_INVALID_EDGE")
             debtor_s = str(raw.get("debtor", "")).strip()
             creditor_s = str(raw.get("creditor", "")).strip()
-            amt = int(raw.get("amount", 0))
-            if not debtor_s or not creditor_s or debtor_s == creditor_s or amt <= 0:
+            raw_amt = raw.get("amount", 0)
+            if isinstance(raw_amt, bool) or not isinstance(raw_amt, int):
+                raise BankEngineError(f"edge amount at index {idx} must be an integer", error_code="E_INVALID_EDGE")
+            amt = raw_amt
+            if not debtor_s or not creditor_s or debtor_s == creditor_s or amt <= 0 or amt > (1 << 63) - 1:
                 raise BankEngineError(f"invalid edge at index {idx}", error_code="E_INVALID_EDGE")
             for s in (debtor_s, creditor_s):
                 if s not in label_to_pk:
@@ -860,6 +882,8 @@ class AutonomousBankEngine:
                 )
             )
             gross_total += amt
+            if gross_total > (1 << 63) - 1:
+                raise BankEngineError("gross clearing total exceeds 64-bit signed Long", error_code="E_INVALID_EDGE")
 
         cancelled_map = solve_canonical_circulation(clearing_edges)
         extinguished = sum(int(v) for v in cancelled_map.values())
@@ -951,6 +975,12 @@ class AutonomousBankEngine:
         """Atomically record a settled on-chain banking event and compound revenue into reserve equity."""
         if desk not in ("UNDERWRITE", "DISCOUNT", "CLEARING"):
             raise BankEngineError(f"unknown bank desk: {desk}")
+        _require_bank_int(action_code, "action_code", error_code="E_INVALID_PARAMS")
+        if action_code < 0 or action_code > 255:
+            raise BankEngineError("action_code must be in 0..255", error_code="E_INVALID_PARAMS")
+        if not isinstance(tx_ref, str):
+            raise BankEngineError("tx_ref must be a string", error_code="E_INVALID_PARAMS")
+        clean_tx_ref = tx_ref.strip()
         check_atomic_u64(principal_nanoerg, allow_zero=True, name="principal_nanoerg")
         check_atomic_u64(revenue_nanoerg, allow_zero=True, name="revenue_nanoerg")
         check_atomic_u64(loss_nanoerg, allow_zero=True, name="loss_nanoerg")
@@ -963,32 +993,53 @@ class AutonomousBankEngine:
         }[desk]
 
         with self._lock:
-            row = self._row()
-            new_reserve = int(row["reserve_balance_nanoerg"]) + revenue_nanoerg - loss_nanoerg
-            if new_reserve < int(row["min_reserve_floor_nanoerg"]):
-                raise BankEngineError("settlement would breach min_reserve_floor_nanoerg", error_code="E_SOLVENCY_FLOOR")
-            event_id = blake2b256(f"{desk}:{action_code}:{principal_nanoerg}:{revenue_nanoerg}:{loss_nanoerg}:{now}:{tx_ref}".encode()).hex()[:32]
-            self._conn.execute(
-                """
-                INSERT INTO bank_revenue_events (
-                    event_id, desk, action_code, principal_nanoerg, revenue_nanoerg, loss_nanoerg, tx_ref, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (event_id, desk, int(action_code), principal_nanoerg, revenue_nanoerg, loss_nanoerg, tx_ref, now),
-            )
-            self._conn.execute(
-                f"""
-                UPDATE bank_vault_config
-                SET reserve_balance_nanoerg = ?,
-                    {col} = {col} + ?,
-                    cumulative_losses_nanoerg = cumulative_losses_nanoerg + ?,
-                    total_deals_settled = total_deals_settled + 1,
-                    updated_at = ?
-                WHERE id = 1
-                """,
-                (new_reserve, revenue_nanoerg, loss_nanoerg, now),
-            )
-            self._conn.commit()
+            if not self._conn.in_transaction:
+                self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                if clean_tx_ref:
+                    dup = self._conn.execute(
+                        "SELECT event_id FROM bank_revenue_events WHERE tx_ref = ? LIMIT 1",
+                        (clean_tx_ref,),
+                    ).fetchone()
+                    if dup is not None:
+                        raise BankEngineError(
+                            f"duplicate settlement tx_ref {clean_tx_ref!r} already recorded",
+                            error_code="E_DUPLICATE_SETTLEMENT",
+                        )
+                row = self._row()
+                new_reserve = int(row["reserve_balance_nanoerg"]) + revenue_nanoerg - loss_nanoerg
+                if new_reserve < int(row["min_reserve_floor_nanoerg"]):
+                    raise BankEngineError("settlement would breach min_reserve_floor_nanoerg", error_code="E_SOLVENCY_FLOOR")
+                check_atomic_u64(new_reserve, allow_zero=True, name="new_reserve")
+                seq_cnt = int(self._conn.execute("SELECT COUNT(*) FROM bank_revenue_events").fetchone()[0])
+                event_id = blake2b256(
+                    f"{desk}:{action_code}:{principal_nanoerg}:{revenue_nanoerg}:{loss_nanoerg}:{now}:{seq_cnt}:{clean_tx_ref}".encode()
+                ).hex()[:32]
+                self._conn.execute(
+                    """
+                    INSERT INTO bank_revenue_events (
+                        event_id, desk, action_code, principal_nanoerg, revenue_nanoerg, loss_nanoerg, tx_ref, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (event_id, desk, action_code, principal_nanoerg, revenue_nanoerg, loss_nanoerg, clean_tx_ref, now),
+                )
+                self._conn.execute(
+                    f"""
+                    UPDATE bank_vault_config
+                    SET reserve_balance_nanoerg = ?,
+                        {col} = {col} + ?,
+                        cumulative_losses_nanoerg = cumulative_losses_nanoerg + ?,
+                        total_deals_settled = total_deals_settled + 1,
+                        updated_at = ?
+                    WHERE id = 1
+                    """,
+                    (new_reserve, revenue_nanoerg, loss_nanoerg, now),
+                )
+                self._conn.execute("COMMIT")
+            except Exception:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
             return self.status()
 
     # ------------------------------------------------------------------
@@ -4777,7 +4828,8 @@ class AutonomousBankEngine:
         if len(bill_box_id) != 64:
             raise BankEngineError("bill_box_id (64-hex) is required", error_code="E_BAD_BILL_BOX_ID")
 
-        hidden_val = int(payload.get("hidden_value_nanoerg", 0))
+        raw_hidden = payload.get("hidden_value_nanoerg", 0)
+        hidden_val = _require_bank_int(raw_hidden, "hidden_value_nanoerg", error_code="E_BAD_HIDDEN_VALUE")
         if not (1 <= hidden_val < (1 << 63)):
             raise BankEngineError("hidden_value_nanoerg must be positive int64", error_code="E_BAD_HIDDEN_VALUE")
         blinding_hex = str(payload.get("blinding_r_hex") or "").strip().lower()
@@ -4869,9 +4921,13 @@ class AutonomousBankEngine:
 
     def batch_pool_build(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Atomically aggregate up to `K=8` queued multi-peer dark-pool intents into ONE V17 Action 3 batch TX!"""
-        if bool(payload.get("consume_queue", False)):
+        raw_consume = payload.get("consume_queue", False)
+        consume_queue = _require_bank_bool(raw_consume, "consume_queue")
+        if consume_queue:
             self._require_operator_token_on_live(payload, "V17 Multi-Peer Batch Pool Consume")
-        max_k = min(8, max(1, int(payload.get("max_batch_size", 8))))
+        raw_max_k = payload.get("max_batch_size", 8)
+        max_k_int = _require_bank_int(raw_max_k, "max_batch_size", error_code="E_INVALID_PARAMS")
+        max_k = min(8, max(1, max_k_int))
         now_ts = int(time.time())
         with self._lock:
             self._conn.execute(
@@ -5050,22 +5106,30 @@ class AutonomousBankEngine:
         }
         tx_id = compute_tx_id(unsigned_tx)
 
-        if bool(payload.get("consume_queue", False)):
+        if consume_queue:
             with self._lock:
-                updated = 0
-                for r in rows:
-                    cur = self._conn.execute(
-                        "UPDATE v17_batch_pool_intents SET status = 'BATCHED' WHERE intent_id = ? AND status = 'QUEUED'",
-                        (str(r["intent_id"]),),
-                    )
-                    updated += int(cur.rowcount)
-                if updated != len(rows):
-                    self._conn.rollback()
-                    raise BankEngineError(
-                        "concurrent batch-pool consumption race detected; retry batch build",
-                        error_code="E_BATCH_POOL_CONCURRENT_RACE",
-                    )
-                self._conn.commit()
+                if not self._conn.in_transaction:
+                    self._conn.execute("BEGIN IMMEDIATE")
+                try:
+                    updated = 0
+                    for r in rows:
+                        cur = self._conn.execute(
+                            "UPDATE v17_batch_pool_intents SET status = 'BATCHED' WHERE intent_id = ? AND status = 'QUEUED'",
+                            (str(r["intent_id"]),),
+                        )
+                        updated += int(cur.rowcount)
+                    if updated != len(rows):
+                        if self._conn.in_transaction:
+                            self._conn.execute("ROLLBACK")
+                        raise BankEngineError(
+                            "concurrent batch-pool consumption race detected; retry batch build",
+                            error_code="E_BATCH_POOL_CONCURRENT_RACE",
+                        )
+                    self._conn.execute("COMMIT")
+                except Exception:
+                    if self._conn.in_transaction:
+                        self._conn.execute("ROLLBACK")
+                    raise
 
         return {
             "ok": True,

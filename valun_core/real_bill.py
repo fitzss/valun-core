@@ -15,6 +15,7 @@ Implements:
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any
@@ -52,18 +53,30 @@ class RealBillError(ValueError):
     """Raised when a facility, receipt, witness quorum, or draw violates valun-real-bill/1."""
 
 
+def _check_rb_bytes32(val: Any, name: str) -> bytes:
+    if not isinstance(val, (bytes, bytearray)) or len(val) != 32:
+        raise RealBillError(f"{name} must be 32 bytes")
+    return bytes(val)
+
+
+def _check_rb_u64(val: Any, *, allow_zero: bool, name: str) -> int:
+    try:
+        return check_atomic_u64(val, allow_zero=allow_zero, name=name)
+    except ValueError as exc:
+        raise RealBillError(str(exc)) from exc
+
+
 def draw_nullifier(facility_id: bytes, tranche: int) -> bytes:
     """N_i = H_{valun/draw-nullifier/1}([FID, tranche]). Prevents double-draws across witness rotations."""
-    if len(facility_id) != 32:
-        raise RealBillError("facility_id must be 32 bytes")
-    if tranche not in (0, 1):
+    fid = _check_rb_bytes32(facility_id, "facility_id")
+    if isinstance(tranche, bool) or not isinstance(tranche, int) or tranche not in (0, 1):
         raise RealBillError("tranche must be 0 (30% milestone) or 1 (70% final)")
-    return domain_hash_cbor("valun/draw-nullifier/1", [facility_id, tranche])
+    return domain_hash_cbor("valun/draw-nullifier/1", [fid, tranche])
 
 
 def compute_30_70_tranches(face_ceiling: int) -> tuple[int, int]:
     """L0 = floor(3F/10), L1 = F - L0. Enforces F >= 4 and L0 + L1 == F."""
-    check_atomic_u64(face_ceiling, allow_zero=False, name="face_ceiling")
+    _check_rb_u64(face_ceiling, allow_zero=False, name="face_ceiling")
     if face_ceiling < MIN_FACILITY_FACE:
         raise RealBillError(f"face_ceiling {face_ceiling} < minimum {MIN_FACILITY_FACE}")
     l0 = (3 * face_ceiling) // 10
@@ -84,6 +97,12 @@ class WitnessPolicy:
     attestation_ttl_sec: int = 86_400
 
     def __post_init__(self) -> None:
+        if isinstance(self.quorum_m, bool) or not isinstance(self.quorum_m, int):
+            raise RealBillError("quorum_m must be an integer")
+        if not isinstance(self.require_buyer_final, bool):
+            raise RealBillError("require_buyer_final must be a boolean")
+        _check_rb_u64(self.max_clock_skew_sec, allow_zero=True, name="max_clock_skew_sec")
+        _check_rb_u64(self.attestation_ttl_sec, allow_zero=False, name="attestation_ttl_sec")
         if len(self.witness_pubkeys) < self.quorum_m or self.quorum_m < 1:
             raise RealBillError("invalid witness quorum M-of-N")
         if len(set(self.witness_pubkeys)) != len(self.witness_pubkeys):
@@ -123,13 +142,16 @@ class GuaranteeBinding:
 
     def __post_init__(self) -> None:
         validate_pubkey(self.house_pubkey)
-        if len(self.facility_pre_hash) != 32:
-            raise RealBillError("facility_pre_hash must be 32 bytes")
-        if not (0 <= self.coverage_bps <= 10_000):
-            raise RealBillError("coverage_bps must be in [0, 10000]")
-        check_atomic_u64(self.max_guarantee, allow_zero=True, name="max_guarantee")
-        check_atomic_u64(self.premium_atoms, allow_zero=True, name="premium_atoms")
-        if self.circuit_ref.kind != RefKind.RESERVE:
+        _check_rb_bytes32(self.facility_pre_hash, "facility_pre_hash")
+        if (
+            isinstance(self.coverage_bps, bool)
+            or not isinstance(self.coverage_bps, int)
+            or not (0 <= self.coverage_bps <= 10_000)
+        ):
+            raise RealBillError("coverage_bps must be integer in [0, 10000]")
+        _check_rb_u64(self.max_guarantee, allow_zero=True, name="max_guarantee")
+        _check_rb_u64(self.premium_atoms, allow_zero=True, name="premium_atoms")
+        if not isinstance(self.circuit_ref, TypedRef33) or self.circuit_ref.kind != RefKind.RESERVE:
             raise RealBillError("circuit_ref must be RefKind.RESERVE (0x03)")
 
     def unsigned_cbor_map(self) -> dict[int, Any]:
@@ -174,20 +196,22 @@ class Facility:
     supplier_signature: bytes = b""
 
     def __post_init__(self) -> None:
-        check_atomic_u64(self.nonce, allow_zero=True, name="nonce")
+        _check_rb_u64(self.nonce, allow_zero=True, name="nonce")
         validate_pubkey(self.buyer_pubkey)
         validate_pubkey(self.supplier_pubkey)
         if self.buyer_pubkey == self.supplier_pubkey:
             raise RealBillError("buyer and supplier pubkeys must be distinct")
-        if len(self.asset_id) != 32:
-            raise RealBillError("asset_id must be 32 bytes")
+        _check_rb_bytes32(self.asset_id, "asset_id")
         compute_30_70_tranches(self.face_ceiling)
+        _check_rb_u64(self.effective_at, allow_zero=True, name="effective_at")
+        _check_rb_u64(self.draw_deadline, allow_zero=True, name="draw_deadline")
+        _check_rb_u64(self.maturity, allow_zero=True, name="maturity")
         if not (0 <= self.effective_at < self.draw_deadline <= self.maturity):
             raise RealBillError("must satisfy effective_at < draw_deadline <= maturity")
-        if len(self.contract_root) != 32 or len(self.witness_policy_hash) != 32:
-            raise RealBillError("contract_root and witness_policy_hash must be 32 bytes")
-        if self.guarantee_commitment is not None and len(self.guarantee_commitment) != 32:
-            raise RealBillError("guarantee_commitment must be 32 bytes when present")
+        _check_rb_bytes32(self.contract_root, "contract_root")
+        _check_rb_bytes32(self.witness_policy_hash, "witness_policy_hash")
+        if self.guarantee_commitment is not None:
+            _check_rb_bytes32(self.guarantee_commitment, "guarantee_commitment")
 
     @property
     def tranches(self) -> tuple[int, int]:
@@ -251,12 +275,27 @@ class DeliveryReceipt:
     passed: bool
 
     def __post_init__(self) -> None:
-        if len(self.facility_id) != 32:
-            raise RealBillError("facility_id must be 32 bytes")
-        if self.tranche not in (0, 1):
-            raise RealBillError("tranche must be 0 or 1")
-        if self.tranche == 1 and (self.predecessor_receipt is None or len(self.predecessor_receipt) != 32):
-            raise RealBillError("tranche 1 (final) requires 32-byte predecessor_receipt from tranche 0")
+        _check_rb_bytes32(self.facility_id, "facility_id")
+        if isinstance(self.tranche, bool) or not isinstance(self.tranche, int) or self.tranche not in (0, 1):
+            raise RealBillError("tranche must be integer 0 or 1")
+        if isinstance(self.delivery_class, bool) or not isinstance(self.delivery_class, int):
+            raise RealBillError("delivery_class must be a DeliveryClass integer")
+        try:
+            DeliveryClass(self.delivery_class)
+        except ValueError as exc:
+            raise RealBillError(f"unknown delivery_class {self.delivery_class!r}") from exc
+        if isinstance(self.verification_profile, bool) or not isinstance(self.verification_profile, int):
+            raise RealBillError("verification_profile must be a VerificationProfile integer")
+        try:
+            VerificationProfile(self.verification_profile)
+        except ValueError as exc:
+            raise RealBillError(f"unknown verification_profile {self.verification_profile!r}") from exc
+        if not isinstance(self.passed, bool):
+            raise RealBillError("passed must be a boolean")
+        if self.tranche == 1:
+            if self.predecessor_receipt is None:
+                raise RealBillError("tranche 1 (final) requires 32-byte predecessor_receipt from tranche 0")
+            _check_rb_bytes32(self.predecessor_receipt, "predecessor_receipt")
         if self.tranche == 0 and self.predecessor_receipt is not None:
             raise RealBillError("tranche 0 (milestone) must not carry predecessor_receipt")
         for field_name in (
@@ -267,8 +306,11 @@ class DeliveryReceipt:
             "execution_trace_root",
             "evidence_manifest_root",
         ):
-            if len(getattr(self, field_name)) != 32:
-                raise RealBillError(f"{field_name} must be 32 bytes")
+            _check_rb_bytes32(getattr(self, field_name), field_name)
+        _check_rb_u64(self.started_at, allow_zero=True, name="started_at")
+        _check_rb_u64(self.completed_at, allow_zero=True, name="completed_at")
+        _check_rb_u64(self.evidence_expiry, allow_zero=True, name="evidence_expiry")
+        _check_rb_u64(self.contract_nonce, allow_zero=True, name="contract_nonce")
         if not (0 <= self.started_at <= self.completed_at <= self.evidence_expiry):
             raise RealBillError("must satisfy started_at <= completed_at <= evidence_expiry")
 
@@ -315,7 +357,14 @@ class WitnessAttestation:
     attested_at: int
     signature: bytes  # Schnorr sig over domain_hash_cbor("valun/attestation/1", [receipt_id, attested_at])
 
+    def __post_init__(self) -> None:
+        validate_pubkey(self.witness_pubkey)
+        _check_rb_u64(self.attested_at, allow_zero=True, name="attested_at")
+        if not isinstance(self.signature, (bytes, bytearray)):
+            raise RealBillError("signature must be bytes")
+
     def verify(self, receipt_id: bytes) -> bool:
+        _check_rb_bytes32(receipt_id, "receipt_id")
         digest = domain_hash_cbor("valun/attestation/1", [receipt_id, self.attested_at])
         return schnorr_verify(self.signature, digest, self.witness_pubkey)
 
@@ -363,6 +412,7 @@ class FacilityDrawTracker:
             expected_gmax = (guarantee.coverage_bps * facility.face_ceiling + 9_999) // 10_000
             if guarantee.max_guarantee < expected_gmax:
                 raise RealBillError("guarantee.max_guarantee insufficient for coverage_bps * F")
+        self._lock = threading.RLock()
         self.facility = facility
         self.policy = witness_policy
         self.guarantee = guarantee
@@ -374,80 +424,86 @@ class FacilityDrawTracker:
 
     @property
     def total_drawn(self) -> int:
-        return self.drawn_by_tranche[0] + self.drawn_by_tranche[1]
+        with self._lock:
+            return self.drawn_by_tranche[0] + self.drawn_by_tranche[1]
 
     def execute_draw(self, envelope: SignedReceiptEnvelope, *, now_ts: int) -> tuple[bytes, int, int]:
         """Validate witness quorum + nullifier + tranche ordering; return (nullifier, draw_atoms, delta_guarantee)."""
-        r = envelope.receipt
-        fid = self.facility.facility_id()
-        if r.facility_id != fid:
-            raise RealBillError("receipt facility_id mismatch")
-        if not r.passed:
-            raise RealBillError("cannot draw on FAIL delivery receipt")
-        if now_ts > self.facility.draw_deadline:
-            raise RealBillError("facility draw_deadline expired")
-        if r.tranche == 1:
-            if 0 not in self.tranche_receipt_ids:
-                raise RealBillError("tranche 1 (70% final) requires tranche 0 drawn first")
-            if r.predecessor_receipt != self.tranche_receipt_ids[0]:
-                raise RealBillError("tranche 1 predecessor_receipt does not match drawn tranche 0 RID")
+        _check_rb_u64(now_ts, allow_zero=True, name="now_ts")
+        if not isinstance(envelope, SignedReceiptEnvelope):
+            raise RealBillError("envelope must be a SignedReceiptEnvelope")
+        with self._lock:
+            r = envelope.receipt
+            fid = self.facility.facility_id()
+            if r.facility_id != fid:
+                raise RealBillError("receipt facility_id mismatch")
+            if not r.passed:
+                raise RealBillError("cannot draw on FAIL delivery receipt")
+            if now_ts > self.facility.draw_deadline:
+                raise RealBillError("facility draw_deadline expired")
+            if r.tranche == 1:
+                if 0 not in self.tranche_receipt_ids:
+                    raise RealBillError("tranche 1 (70% final) requires tranche 0 drawn first")
+                if r.predecessor_receipt != self.tranche_receipt_ids[0]:
+                    raise RealBillError("tranche 1 predecessor_receipt does not match drawn tranche 0 RID")
 
-        # Check nullifier uniqueness (blocks witness-rotation / replay double-draws)
-        nullifier = draw_nullifier(fid, r.tranche)
-        if nullifier in self.spent_nullifiers:
-            raise RealBillError(f"duplicate draw blocked: nullifier {nullifier.hex()[:16]} already spent")
+            # Check nullifier uniqueness (blocks witness-rotation / replay double-draws)
+            nullifier = draw_nullifier(fid, r.tranche)
+            if nullifier in self.spent_nullifiers:
+                raise RealBillError(f"duplicate draw blocked: nullifier {nullifier.hex()[:16]} already spent")
 
-        # Verify receipt size ceiling
-        envelope.encode()
+            # Verify receipt size ceiling
+            envelope.encode()
 
-        # Verify M-of-N distinct authorized witnesses within clock skew & TTL
-        rid = r.receipt_id()
-        allowed = set(self.policy.witness_pubkeys)
-        valid_witnesses: set[bytes] = set()
-        for att in envelope.attestations:
-            if att.witness_pubkey not in allowed:
-                continue
-            if att.attested_at < r.completed_at - self.policy.max_clock_skew_sec:
-                continue
-            if now_ts - att.attested_at > self.policy.attestation_ttl_sec:
-                continue
-            if att.verify(rid):
-                valid_witnesses.add(att.witness_pubkey)
-        if len(valid_witnesses) < self.policy.quorum_m:
-            raise RealBillError(
-                f"insufficient valid witness attestations: {len(valid_witnesses)} < {self.policy.quorum_m}"
-            )
+            # Verify M-of-N distinct authorized witnesses within clock skew & TTL
+            rid = r.receipt_id()
+            allowed = set(self.policy.witness_pubkeys)
+            valid_witnesses: set[bytes] = set()
+            for att in envelope.attestations:
+                if att.witness_pubkey not in allowed:
+                    continue
+                if att.attested_at < r.completed_at - self.policy.max_clock_skew_sec:
+                    continue
+                if now_ts - att.attested_at > self.policy.attestation_ttl_sec:
+                    continue
+                if att.verify(rid):
+                    valid_witnesses.add(att.witness_pubkey)
+            if len(valid_witnesses) < self.policy.quorum_m:
+                raise RealBillError(
+                    f"insufficient valid witness attestations: {len(valid_witnesses)} < {self.policy.quorum_m}"
+                )
 
-        # Final tranche buyer acceptance check (A0)
-        if r.tranche == 1 and self.policy.require_buyer_final:
-            if not envelope.buyer_acceptance_sig or not schnorr_verify(
-                envelope.buyer_acceptance_sig,
-                domain_hash_cbor("valun/buyer-accept/1", [fid, rid, 1]),
-                self.facility.buyer_pubkey,
-            ):
-                raise RealBillError("tranche 1 requires valid buyer acceptance signature")
+            # Final tranche buyer acceptance check (A0)
+            if r.tranche == 1 and self.policy.require_buyer_final:
+                if not envelope.buyer_acceptance_sig or not schnorr_verify(
+                    envelope.buyer_acceptance_sig,
+                    domain_hash_cbor("valun/buyer-accept/1", [fid, rid, 1]),
+                    self.facility.buyer_pubkey,
+                ):
+                    raise RealBillError("tranche 1 requires valid buyer acceptance signature")
 
-        l0, l1 = self.facility.tranches
-        draw_amount = l0 if r.tranche == 0 else l1
-        prev_total = self.total_drawn
-        next_total = prev_total + draw_amount
-        assert next_total <= self.facility.face_ceiling
+            l0, l1 = self.facility.tranches
+            draw_amount = l0 if r.tranche == 0 else l1
+            prev_total = self.drawn_by_tranche[0] + self.drawn_by_tranche[1]
+            next_total = prev_total + draw_amount
+            if next_total > self.facility.face_ceiling:
+                raise RealBillError("draw exceeds facility face_ceiling")
 
-        delta_g = 0
-        if self.guarantee is not None:
-            g_bps = self.guarantee.coverage_bps
-            prev_active = (g_bps * prev_total + 9_999) // 10_000
-            next_active = (g_bps * next_total + 9_999) // 10_000
-            delta_g = next_active - prev_active
-            if delta_g > self.guarantee_reserved:
-                raise RealBillError("guarantee reserve exhausted")
-            self.guarantee_reserved -= delta_g
-            self.guarantee_active += delta_g
+            delta_g = 0
+            if self.guarantee is not None:
+                g_bps = self.guarantee.coverage_bps
+                prev_active = (g_bps * prev_total + 9_999) // 10_000
+                next_active = (g_bps * next_total + 9_999) // 10_000
+                delta_g = next_active - prev_active
+                if delta_g > self.guarantee_reserved:
+                    raise RealBillError("guarantee reserve exhausted")
+                self.guarantee_reserved -= delta_g
+                self.guarantee_active += delta_g
 
-        self.spent_nullifiers.add(nullifier)
-        self.tranche_receipt_ids[r.tranche] = rid
-        self.drawn_by_tranche[r.tranche] = draw_amount
-        return nullifier, draw_amount, delta_g
+            self.spent_nullifiers.add(nullifier)
+            self.tranche_receipt_ids[r.tranche] = rid
+            self.drawn_by_tranche[r.tranche] = draw_amount
+            return nullifier, draw_amount, delta_g
 
 
 def staged_expected_loss_bps(p0_bps: int, p1_bps: int) -> tuple[int, int, int]:
@@ -456,6 +512,13 @@ def staged_expected_loss_bps(p0_bps: int, p1_bps: int) -> tuple[int, int, int]:
     Demonstrates honestly that 35% (3500 bps) reduction holds ONLY when early and late default hazards
     are equal: p0 == (1 - p0) * p1.
     """
+    if (
+        isinstance(p0_bps, bool)
+        or isinstance(p1_bps, bool)
+        or not isinstance(p0_bps, int)
+        or not isinstance(p1_bps, int)
+    ):
+        raise ValueError("probabilities must be integers in [0, 10000] bps")
     if not (0 <= p0_bps <= 10_000 and 0 <= p1_bps <= 10_000):
         raise ValueError("probabilities must be in [0, 10000] bps")
     # Scale by 10_000^2 for exact integer math
