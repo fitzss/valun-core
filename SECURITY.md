@@ -67,7 +67,7 @@ A loopback proxy alone is **not** an OS kernel sandbox. If an untrusted agent ru
 2. The agent can invoke `curl` or `socket.connect()` directly to exfiltrate workspace data or spend any external credentials exposed to it.
 
 For untrusted tool or shell execution, run `valun-proxy` outside the agent's UID/container and wrap the agent in **`valun_cage.sh` + `uds_bridge.py`** (Linux / WSL2 `bubblewrap` `>= 0.8`) or equivalent container/VM isolation:
-- Unshares user, network, PID, IPC, and UTS namespaces (`--unshare-all --disable-userns --cap-drop ALL --clearenv`, `NoNewPrivs=1`, zero external network routes).
+- Unshares user, network, PID, IPC, and UTS namespaces (`--unshare-all --unshare-user --disable-userns --cap-drop ALL --clearenv`, `NoNewPrivs=1`, zero external network routes).
 - Applies a classic-BPF `seccomp` filter denying `ptrace`, `mount`, `unshare`, `setns`, `bpf`, `userfaultfd`, `io_uring_*`, and raw/packet/vsock socket families (plus optional `--deny-inet-socket`).
 - Mounts fresh `tmpfs` over `/home`, `/tmp`, `/var`, `/run`, and `/mnt` (hiding `.valun` passports, SQLite state files, host sockets, and WSL2 Windows interop binaries).
 - Exposes a single `0600` Unix domain socket (`/run/valun/proxy.sock`) bridged in `http-gate` mode exclusively to `GET /health` and `POST /mcp` (`<= 65,536 B`), blocking `/admin/*` and stripping spoofed admin headers before frames reach `valun-proxy`.
