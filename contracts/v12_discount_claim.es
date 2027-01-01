@@ -20,7 +20,18 @@
   val faceF = terms(0)
   val maturityHeight = terms(2)
 
-  val bankRecycle = proveDlog(bankPk)
+  val vaultNft = SELF.R8[Coll[Byte]].get
+  val vaultReturn = (
+    INPUTS.size >= 2 &&
+    INPUTS(0).id != SELF.id &&
+    INPUTS(0).tokens.size >= 1 &&
+    INPUTS(0).tokens(0) == (vaultNft, 1L) &&
+    OUTPUTS(0).propositionBytes == INPUTS(0).propositionBytes &&
+    OUTPUTS(0).tokens.size >= 1 &&
+    OUTPUTS(0).tokens(0) == (vaultNft, 1L) &&
+    OUTPUTS(0).value >= INPUTS(0).value + SELF.value
+  )
+  val bankRecycle = sigmaProp(vaultReturn) && proveDlog(bankPk)
 
   val bankOut = OUTPUTS(0)
   val permissionlessRepay = sigmaProp(

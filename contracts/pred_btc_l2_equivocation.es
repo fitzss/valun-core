@@ -15,6 +15,7 @@
     (subj(0) == 2.toByte || subj(0) == 3.toByte) &&
     payout >= 100000L && payout <= lim
   if (baseOk) {
+    val secpD = byteArrayToBigInt(fromBase16("014551231950b75fc4402da1732fc9bebf"))
     val opBytes = subj.slice(0, 33)
     val opPk = decodePoint(opBytes)
     val protoMode = subj(33)
@@ -36,14 +37,19 @@
       Coll(0, 105).forall({ (off: Int) =>
         val msg = blake2b256(hdr ++ raw.slice(off, off + 40))
         val sig = raw.slice(off + 40, off + 105)
-        val sOk = (sig(0) == 2.toByte || sig(0) == 3.toByte) && sig(33) >= 0.toByte
+        val sOk = sig(0) == 2.toByte || sig(0) == 3.toByte
         val aPt = if (sOk) decodePoint(sig.slice(0, 33)) else groupGenerator
         val eB = blake2b256(sig.slice(0, 33) ++ msg ++ opBytes)
-        val zI = if (sOk) byteArrayToBigInt(sig.slice(33, 65)) else 0L.toBigInt
-        val eI = byteArrayToBigInt(eB)
-        sOk && aPt.getEncoded(0) != 0.toByte && eB(0) >= 0.toByte &&
-          zI > 0L.toBigInt && eI > 0L.toBigInt &&
-          groupGenerator.exp(zI) == aPt.multiply(opPk.exp(eI))
+        val zS = byteArrayToBigInt(sig.slice(33, 65))
+        val zR = if (sig(33) < 0.toByte) zS + secpD else zS
+        val zOk = if (sig(33) < 0.toByte) zR < 0L.toBigInt else zR > 0L.toBigInt
+        val eS = byteArrayToBigInt(eB)
+        val eR = if (eB(0) < 0.toByte) eS + secpD else eS
+        val eOk = eR != 0L.toBigInt
+        val lhs = if (!zOk) groupGenerator else if (zR < 0L.toBigInt) groupGenerator.exp(-zR).negate else groupGenerator.exp(zR)
+        val ePt = if (!eOk) groupGenerator else if (eR < 0L.toBigInt) opPk.exp(-eR).negate else opPk.exp(eR)
+        sOk && aPt.getEncoded(0) != 0.toByte && zOk && eOk &&
+          lhs == aPt.multiply(ePt)
       })
     sigmaProp(bothSigned)
   } else sigmaProp(false)

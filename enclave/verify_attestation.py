@@ -31,8 +31,16 @@ from urllib.parse import urlsplit
 if __package__:
     from .tee_attestation import (
         EPHEMERAL_KEY_ALG,
+        INTEL_QE_VENDOR_ID,
         STATE_RECEIPT_SCHEMA,
         STATE_RECEIPT_SCHEMA_V2,
+        TDX_ATTESTATION_KEY_TYPE_ECDSA_P256,
+        TDX_CERT_DATA_TYPE_PCK_CERT_CHAIN,
+        TDX_CERT_DATA_TYPE_QE_REPORT_CERT_DATA,
+        TDX_QUOTE_VERSION,
+        TDX_TDATTRIBUTES_DEBUG_BIT,
+        TDX_TEE_TYPE,
+        TdxQuoteV4,
         _b64url,
         _json_object,
         _nonce_bytes,
@@ -40,18 +48,33 @@ if __package__:
         _peer_bytes,
         _pq_hybrid_pubkey_bytes,
         build_state_receipt_message,
+        build_tdx_reportdata,
         compute_binding_hash,
         compute_ephemeral_binding_hash,
         compute_ephemeral_pubkey_hash,
         compute_pq_binding_hash,
         compute_pq_hybrid_pubkey_hash,
         decode_jwt_unverified,
+        decode_tdx_quote_bytes,
+        p256_decode_raw_pubkey,
+        p256_ecdsa_verify_der,
+        p256_ecdsa_verify_raw,
+        parse_tdx_quote_header,
+        parse_tdx_quote_v4,
     )
 else:
     from tee_attestation import (
         EPHEMERAL_KEY_ALG,
+        INTEL_QE_VENDOR_ID,
         STATE_RECEIPT_SCHEMA,
         STATE_RECEIPT_SCHEMA_V2,
+        TDX_ATTESTATION_KEY_TYPE_ECDSA_P256,
+        TDX_CERT_DATA_TYPE_PCK_CERT_CHAIN,
+        TDX_CERT_DATA_TYPE_QE_REPORT_CERT_DATA,
+        TDX_QUOTE_VERSION,
+        TDX_TDATTRIBUTES_DEBUG_BIT,
+        TDX_TEE_TYPE,
+        TdxQuoteV4,
         _b64url,
         _json_object,
         _nonce_bytes,
@@ -59,12 +82,19 @@ else:
         _peer_bytes,
         _pq_hybrid_pubkey_bytes,
         build_state_receipt_message,
+        build_tdx_reportdata,
         compute_binding_hash,
         compute_ephemeral_binding_hash,
         compute_ephemeral_pubkey_hash,
         compute_pq_binding_hash,
         compute_pq_hybrid_pubkey_hash,
         decode_jwt_unverified,
+        decode_tdx_quote_bytes,
+        p256_decode_raw_pubkey,
+        p256_ecdsa_verify_der,
+        p256_ecdsa_verify_raw,
+        parse_tdx_quote_header,
+        parse_tdx_quote_v4,
     )
 
 EXPECTED_ISSUER = "https://confidentialcomputing.googleapis.com"
@@ -125,10 +155,1664 @@ class AttestationVerificationResult:
     l1_client_crosscheck_verified: bool = False
     token_type: str = "OIDC"
     pki_verified: bool = False
+    dcap_verified: bool = False
+    dcap_mrtd_hex: str | None = None
+    dcap_tcb_status: str | None = None
+    dcap_fmspc_hex: str | None = None
     ok: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+# ---------------------------------------------------------------------------
+# Offline Zero-Dependency Intel TDX DCAP v4 / PCK X.509 / CRL / TCB Verifier
+# ---------------------------------------------------------------------------
+
+_OID_EC_PUBLIC_KEY = "1.2.840.10045.2.1"
+_OID_PRIME256V1 = "1.2.840.10045.3.1.7"
+_OID_ECDSA_WITH_SHA256 = "1.2.840.10045.4.3.2"
+_OID_ECDSA_WITH_SHA384 = "1.2.840.10045.4.3.3"
+_OID_COMMON_NAME = "2.5.4.3"
+_OID_EXT_SUBJECT_KEY_ID = "2.5.29.14"
+_OID_EXT_KEY_USAGE = "2.5.29.15"
+_OID_EXT_SUBJECT_ALT_NAME = "2.5.29.17"
+_OID_EXT_BASIC_CONSTRAINTS = "2.5.29.19"
+_OID_EXT_CRL_NUMBER = "2.5.29.20"
+_OID_EXT_CRL_DIST_POINTS = "2.5.29.31"
+_OID_EXT_AUTH_KEY_ID = "2.5.29.35"
+_OID_EXT_EXTENDED_KEY_USAGE = "2.5.29.37"
+_OID_INTEL_SGX_EXT = "1.2.840.113741.1.13.1"
+_OID_INTEL_SGX_PPID = "1.2.840.113741.1.13.1.1"
+_OID_INTEL_SGX_TCB = "1.2.840.113741.1.13.1.2"
+_OID_INTEL_SGX_PCEID = "1.2.840.113741.1.13.1.3"
+_OID_INTEL_SGX_FMSPC = "1.2.840.113741.1.13.1.4"
+_OID_INTEL_SGX_TYPE = "1.2.840.113741.1.13.1.5"
+_OID_INTEL_SGX_TCB_PCESVN = "1.2.840.113741.1.13.1.2.17"
+_OID_INTEL_SGX_TCB_CPUSVN = "1.2.840.113741.1.13.1.2.18"
+
+_RECOGNIZED_X509_CRITICAL_OIDS = frozenset({
+    _OID_EXT_BASIC_CONSTRAINTS,
+    _OID_EXT_KEY_USAGE,
+    _OID_EXT_EXTENDED_KEY_USAGE,
+    _OID_EXT_SUBJECT_KEY_ID,
+    _OID_EXT_AUTH_KEY_ID,
+    _OID_EXT_SUBJECT_ALT_NAME,
+    _OID_EXT_CRL_DIST_POINTS,
+    _OID_INTEL_SGX_EXT,
+})
+_RECOGNIZED_CRL_CRITICAL_OIDS = frozenset({
+    _OID_EXT_AUTH_KEY_ID,
+    _OID_EXT_CRL_NUMBER,
+})
+_HEX48_RE = re.compile(r"^[0-9a-fA-F]{96}$")
+_HEX32_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_HEX16_RE = re.compile(r"^[0-9a-fA-F]{32}$")
+_HEX8_RE = re.compile(r"^[0-9a-fA-F]{16}$")
+_HEX6_RE = re.compile(r"^[0-9a-fA-F]{12}$")
+_HEX4_RE = re.compile(r"^[0-9a-fA-F]{8}$")
+_HEX2_RE = re.compile(r"^[0-9a-fA-F]{4}$")
+_ISO8601_UTC_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?Z$")
+_ASN1_MAX_DEPTH = 32
+
+
+@dataclass(frozen=True)
+class SgxPckExtensions:
+    ppid: bytes
+    pce_id: bytes
+    fmspc: bytes
+    cpusvn: bytes
+    pce_svn: int
+    sgx_tcb_components: tuple[int, ...]
+    sgx_type: int | None = None
+
+
+@dataclass(frozen=True)
+class X509Certificate:
+    version: int
+    serial_number: int
+    signature_algorithm_oid: str
+    issuer_der: bytes
+    subject_der: bytes
+    subject_cn: str | None
+    not_before: int
+    not_after: int
+    pubkey_algorithm_oid: str
+    pubkey_curve_oid: str | None
+    pubkey_raw64: bytes | None
+    basic_constraints_ca: bool | None
+    basic_constraints_path_len: int | None
+    key_usage_digital_signature: bool | None
+    key_usage_key_cert_sign: bool | None
+    key_usage_crl_sign: bool | None
+    sgx_pck_ext: SgxPckExtensions | None
+    tbs_der: bytes
+    signature_der: bytes
+    raw_der: bytes
+    sha256_hex: str
+
+
+@dataclass(frozen=True)
+class X509Crl:
+    version: int
+    signature_algorithm_oid: str
+    issuer_der: bytes
+    this_update: int
+    next_update: int | None
+    revoked_serials: frozenset[int]
+    tbs_der: bytes
+    signature_der: bytes
+    raw_der: bytes
+
+
+@dataclass(frozen=True)
+class TdxDcapPolicy:
+    expected_mrtd: str | None = None
+    expected_rtmr0: str | None = None
+    expected_rtmr1: str | None = None
+    expected_rtmr2: str | None = None
+    expected_rtmr3: str | None = None
+    expected_mrseam: str | None = None
+    expected_mrsignerseam: str | None = None
+    expected_mrconfigid: str | None = None
+    expected_mrowner: str | None = None
+    expected_mrownerconfig: str | None = None
+    allowed_tcb_statuses: frozenset[str] = frozenset({"UpToDate"})
+    allowed_qe_tcb_statuses: frozenset[str] = frozenset({"UpToDate"})
+    require_crls: bool = True
+    require_tcb_info: bool = True
+    require_qe_identity: bool = False
+    require_rtmrs: bool = True
+    allow_unpinned_measurements: bool = False
+    allow_debug_td: bool = False
+    revoked_cert_serials: frozenset[int] = frozenset()
+    revoked_fmspcs: frozenset[str] = frozenset()
+    reportdata_encoding: str = "any"
+
+    @classmethod
+    def from_release_measurements(
+        cls,
+        source: Path | str | dict[str, Any],
+        **overrides: Any,
+    ) -> "TdxDcapPolicy":
+        """Load pinned `tdx_mrtd` and `rtmr0..3` from an `enclave/RELEASE_MEASUREMENTS.json` manifest."""
+        if isinstance(source, (Path, str)):
+            obj = _json_object(Path(source).read_bytes())
+        elif isinstance(source, dict):
+            obj = source
+        else:
+            raise AttestationVerificationError("E_DCAP_POLICY", "release measurements source must be a path or dict")
+        release = obj.get("release") if isinstance(obj.get("release"), dict) else obj
+        meas = release.get("measurements") if isinstance(release, dict) else None
+        if not isinstance(meas, dict):
+            raise AttestationVerificationError("E_DCAP_POLICY", "missing measurements object in release manifest")
+        params: dict[str, Any] = {
+            "expected_mrtd": meas.get("tdx_mrtd"),
+            "expected_rtmr0": meas.get("rtmr0"),
+            "expected_rtmr1": meas.get("rtmr1"),
+            "expected_rtmr2": meas.get("rtmr2"),
+            "expected_rtmr3": meas.get("rtmr3"),
+        }
+        params.update(overrides)
+        return cls(**params)
+
+
+@dataclass(frozen=True)
+class TdxDcapCollateral:
+    intel_root_ca_pem: bytes
+    pck_crl_pem: bytes | None = None
+    root_ca_crl_pem: bytes | None = None
+    tcb_info_json: bytes | str | dict[str, Any] | None = None
+    tcb_signing_cert_pem: bytes | None = None
+    qe_identity_json: bytes | str | dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class TdxDcapVerificationResult:
+    quote_version: int
+    tee_type: int
+    attestation_key_type: int
+    qe_vendor_id_hex: str
+    mrtd_hex: str
+    rtmr0_hex: str
+    rtmr1_hex: str
+    rtmr2_hex: str
+    rtmr3_hex: str
+    mrseam_hex: str
+    mrsignerseam_hex: str
+    tdattributes: int
+    tee_tcb_svn_hex: str
+    reportdata_hex: str
+    binding_hash: str
+    binding_version: int
+    fmspc_hex: str
+    pce_id_hex: str
+    pce_svn: int
+    cpusvn_hex: str
+    pck_leaf_sha256: str
+    pck_leaf_serial: int
+    pck_chain_verified: bool
+    crls_verified: bool
+    tcb_status: str | None
+    tcb_date: str | None
+    tcb_evaluation_data_number: int | None
+    qe_tcb_status: str | None
+    qe_isv_svn: int
+    verified_at: int
+    ok: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _der_read_tlv(data: bytes, pos: int, end: int) -> tuple[int, bytes, bytes, int]:
+    """Read one strict DER Tag-Length-Value tuple `(tag, value, raw_tlv, next_pos)`."""
+    if pos >= end:
+        raise ValueError("truncated ASN.1 DER element")
+    start = pos
+    tag = data[pos]
+    if (tag & 0x1F) == 0x1F:
+        raise ValueError("high-tag-number ASN.1 form unsupported")
+    pos += 1
+    if pos >= end:
+        raise ValueError("truncated ASN.1 DER length")
+    first = data[pos]
+    pos += 1
+    if first < 0x80:
+        length = first
+    elif first == 0x80:
+        raise ValueError("indefinite ASN.1 length forbidden in DER")
+    else:
+        nbytes = first & 0x7F
+        if nbytes > 4 or pos + nbytes > end:
+            raise ValueError("invalid ASN.1 DER length field")
+        if data[pos] == 0x00:
+            raise ValueError("non-minimal ASN.1 DER length")
+        length = int.from_bytes(data[pos : pos + nbytes], "big")
+        if length < 0x80:
+            raise ValueError("non-minimal ASN.1 DER long-form length")
+        pos += nbytes
+    val_end = pos + length
+    if val_end > end:
+        raise ValueError("ASN.1 DER value exceeds bounds")
+    return tag, data[pos:val_end], data[start:val_end], val_end
+
+
+def _der_parse_children(data: bytes, *, depth: int = 0) -> list[tuple[int, bytes, bytes]]:
+    if depth > _ASN1_MAX_DEPTH:
+        raise ValueError("ASN.1 DER nesting too deep")
+    out: list[tuple[int, bytes, bytes]] = []
+    pos = 0
+    end = len(data)
+    while pos < end:
+        tag, val, raw, pos = _der_read_tlv(data, pos, end)
+        out.append((tag, val, raw))
+    return out
+
+
+def _der_parse_oid(value: bytes) -> str:
+    if not value:
+        raise ValueError("empty ASN.1 OID")
+    first = value[0]
+    arcs = [first // 40 if first < 80 else 2, first % 40 if first < 80 else first - 80]
+    acc = 0
+    in_arc = False
+    for b in value[1:]:
+        if not in_arc and b == 0x80:
+            raise ValueError("non-minimal ASN.1 OID subidentifier")
+        in_arc = True
+        acc = (acc << 7) | (b & 0x7F)
+        if not (b & 0x80):
+            arcs.append(acc)
+            acc = 0
+            in_arc = False
+    if in_arc:
+        raise ValueError("truncated ASN.1 OID subidentifier")
+    return ".".join(str(x) for x in arcs)
+
+
+def _der_parse_int(value: bytes, *, non_negative: bool = False) -> int:
+    if not value:
+        raise ValueError("empty ASN.1 INTEGER")
+    if len(value) > 1:
+        if value[0] == 0x00 and (value[1] & 0x80) == 0:
+            raise ValueError("non-minimal ASN.1 INTEGER leading zero")
+        if value[0] == 0xFF and (value[1] & 0x80) != 0:
+            raise ValueError("non-minimal ASN.1 INTEGER leading 0xFF")
+    num = int.from_bytes(value, "big", signed=True)
+    if non_negative and num < 0:
+        raise ValueError("expected non-negative ASN.1 INTEGER")
+    return num
+
+
+def _der_parse_bitstring(value: bytes, *, require_zero_unused: bool = False) -> tuple[bytes, int]:
+    if not value:
+        raise ValueError("empty ASN.1 BIT STRING")
+    unused = value[0]
+    if unused > 7:
+        raise ValueError("invalid ASN.1 BIT STRING unused-bits count")
+    body = value[1:]
+    if not body and unused != 0:
+        raise ValueError("empty ASN.1 BIT STRING with non-zero unused bits")
+    if body and unused and (body[-1] & ((1 << unused) - 1)) != 0:
+        raise ValueError("non-zero padding bits in ASN.1 BIT STRING")
+    if require_zero_unused and unused != 0:
+        raise ValueError("expected byte-aligned ASN.1 BIT STRING")
+    return body, unused
+
+
+def _bitstring_bit_set(body: bytes, unused: int, bit_index: int) -> bool:
+    total_bits = len(body) * 8 - unused
+    if bit_index < 0 or bit_index >= total_bits:
+        return False
+    return bool(body[bit_index // 8] & (0x80 >> (bit_index % 8)))
+
+
+def _der_parse_time(tag: int, value: bytes) -> int:
+    try:
+        text = value.decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ValueError("non-ASCII ASN.1 time") from exc
+    if tag == 0x17:  # UTCTime: YYMMDDHHMMSSZ
+        if not re.fullmatch(r"\d{12}Z", text):
+            raise ValueError("malformed ASN.1 UTCTime")
+        yy = int(text[0:2])
+        year = 2000 + yy if yy < 50 else 1900 + yy
+        month, day = int(text[2:4]), int(text[4:6])
+        hour, minute, second = int(text[6:8]), int(text[8:10]), int(text[10:12])
+    elif tag == 0x18:  # GeneralizedTime: YYYYMMDDHHMMSSZ
+        if not re.fullmatch(r"\d{14}Z", text):
+            raise ValueError("malformed ASN.1 GeneralizedTime")
+        year, month, day = int(text[0:4]), int(text[4:6]), int(text[6:8])
+        hour, minute, second = int(text[8:10]), int(text[10:12]), int(text[12:14])
+    else:
+        raise ValueError(f"unexpected ASN.1 time tag 0x{tag:02x}")
+    dt = datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
+    return int(dt.timestamp())
+
+
+def _parse_iso8601_utc(value: Any) -> int:
+    if not isinstance(value, str):
+        raise ValueError("timestamp must be an ISO-8601 UTC string")
+    m = _ISO8601_UTC_RE.fullmatch(value)
+    if not m:
+        raise ValueError(f"malformed ISO-8601 UTC timestamp: {value!r}")
+    year, month, day, hour, minute, second = (int(m.group(i)) for i in range(1, 7))
+    dt = datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
+    return int(dt.timestamp())
+
+
+def _extract_pem_blocks(raw: bytes, label: str, *, allow_trailing_nul: bool = False) -> list[bytes]:
+    if not isinstance(raw, (bytes, bytearray)):
+        raise ValueError("PEM input must be bytes")
+    data = bytes(raw)
+    if allow_trailing_nul:
+        data = data.rstrip(b"\x00")
+    try:
+        text = data.decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"non-ASCII bytes in {label} PEM") from exc
+    begin_marker = f"-----BEGIN {label}-----"
+    end_marker = f"-----END {label}-----"
+    blocks: list[bytes] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        while pos < n and text[pos] in " \t\r\n":
+            pos += 1
+        if pos >= n:
+            break
+        if not text.startswith(begin_marker, pos):
+            raise ValueError(f"unexpected non-PEM content before {begin_marker}")
+        body_start = pos + len(begin_marker)
+        end_idx = text.find(end_marker, body_start)
+        if end_idx == -1:
+            raise ValueError(f"unterminated PEM block for {label}")
+        b64_body = "".join(text[body_start:end_idx].split())
+        if not b64_body:
+            raise ValueError(f"empty PEM block for {label}")
+        try:
+            blocks.append(base64.b64decode(b64_body, validate=True))
+        except Exception as exc:
+            raise ValueError(f"invalid base64 inside {label} PEM block") from exc
+        pos = end_idx + len(end_marker)
+    if not blocks:
+        raise ValueError(f"no {label} PEM blocks found")
+    return blocks
+
+
+def _parse_alg_id(seq_val: bytes) -> tuple[str, str | None]:
+    items = _der_parse_children(seq_val, depth=2)
+    if not (1 <= len(items) <= 2) or items[0][0] != 0x06:
+        raise ValueError("malformed ASN.1 AlgorithmIdentifier")
+    oid = _der_parse_oid(items[0][1])
+    param_oid: str | None = None
+    if len(items) == 2:
+        ptag, pval, _ = items[1]
+        if ptag == 0x06:
+            param_oid = _der_parse_oid(pval)
+        elif ptag != 0x05 or pval != b"":
+            raise ValueError("unsupported AlgorithmIdentifier parameter")
+    return oid, param_oid
+
+
+def _extract_subject_cn(name_val: bytes) -> str | None:
+    for rdn_tag, rdn_val, _ in _der_parse_children(name_val, depth=2):
+        if rdn_tag != 0x31:
+            raise ValueError("expected SET in X.509 Name")
+        for atv_tag, atv_val, _ in _der_parse_children(rdn_val, depth=3):
+            if atv_tag != 0x30:
+                raise ValueError("expected SEQUENCE in AttributeTypeAndValue")
+            pair = _der_parse_children(atv_val, depth=4)
+            if len(pair) != 2 or pair[0][0] != 0x06:
+                raise ValueError("malformed AttributeTypeAndValue")
+            if _der_parse_oid(pair[0][1]) == _OID_COMMON_NAME:
+                vtag, vval = pair[1][0], pair[1][1]
+                if vtag == 0x1E:  # BMPString
+                    return vval.decode("utf-16-be", errors="strict")
+                return vval.decode("utf-8", errors="strict")
+    return None
+
+
+def _parse_sgx_pck_extensions(ext_octets: bytes) -> SgxPckExtensions:
+    tag, seq_val, _, next_pos = _der_read_tlv(ext_octets, 0, len(ext_octets))
+    if tag != 0x30 or next_pos != len(ext_octets):
+        raise ValueError("Intel SGX PCK extension must be a single DER SEQUENCE")
+    seen: set[str] = set()
+    ppid: bytes | None = None
+    pce_id: bytes | None = None
+    fmspc: bytes | None = None
+    cpusvn: bytes | None = None
+    pce_svn: int | None = None
+    sgx_comps: dict[int, int] = {}
+    sgx_type: int | None = None
+
+    for item_tag, item_val, _ in _der_parse_children(seq_val, depth=3):
+        if item_tag != 0x30:
+            raise ValueError("malformed SGX extension entry")
+        pair = _der_parse_children(item_val, depth=4)
+        if len(pair) != 2 or pair[0][0] != 0x06:
+            raise ValueError("SGX extension entry must be {OID, value}")
+        oid = _der_parse_oid(pair[0][1])
+        if oid in seen:
+            raise ValueError(f"duplicate SGX extension OID {oid}")
+        seen.add(oid)
+        vtag, vval, _ = pair[1]
+        if oid == _OID_INTEL_SGX_PPID:
+            if vtag != 0x04 or len(vval) != 16:
+                raise ValueError("SGX PPID must be 16-byte OCTET STRING")
+            ppid = vval
+        elif oid == _OID_INTEL_SGX_PCEID:
+            if vtag != 0x04 or len(vval) != 2:
+                raise ValueError("SGX PCEID must be 2-byte OCTET STRING")
+            pce_id = vval
+        elif oid == _OID_INTEL_SGX_FMSPC:
+            if vtag != 0x04 or len(vval) != 6:
+                raise ValueError("SGX FMSPC must be 6-byte OCTET STRING")
+            fmspc = vval
+        elif oid == _OID_INTEL_SGX_TYPE:
+            if vtag != 0x0A:
+                raise ValueError("SGX Type must be ENUMERATED")
+            sgx_type = _der_parse_int(vval, non_negative=True)
+        elif oid == "1.2.840.113741.1.13.1.6":
+            if vtag != 0x04 or len(vval) != 16:
+                raise ValueError("SGX Platform Instance ID must be 16-byte OCTET STRING")
+        elif oid == "1.2.840.113741.1.13.1.7":
+            if vtag != 0x30:
+                raise ValueError("SGX Configuration extension must be SEQUENCE")
+        elif oid == _OID_INTEL_SGX_TCB:
+            if vtag != 0x30:
+                raise ValueError("SGX TCB extension must be SEQUENCE")
+            tcb_seen: set[str] = set()
+            for t_tag, t_val, _ in _der_parse_children(vval, depth=5):
+                if t_tag != 0x30:
+                    raise ValueError("malformed SGX TCB entry")
+                t_pair = _der_parse_children(t_val, depth=6)
+                if len(t_pair) != 2 or t_pair[0][0] != 0x06:
+                    raise ValueError("SGX TCB entry must be {OID, value}")
+                toid = _der_parse_oid(t_pair[0][1])
+                if toid in tcb_seen:
+                    raise ValueError(f"duplicate SGX TCB OID {toid}")
+                tcb_seen.add(toid)
+                tv_tag, tv_val, _ = t_pair[1]
+                if toid == _OID_INTEL_SGX_TCB_PCESVN:
+                    if tv_tag != 0x02:
+                        raise ValueError("SGX PCESVN must be INTEGER")
+                    pce_svn = _der_parse_int(tv_val, non_negative=True)
+                    if not (0 <= pce_svn <= 65535):
+                        raise ValueError("SGX PCESVN out of uint16 range")
+                elif toid == _OID_INTEL_SGX_TCB_CPUSVN:
+                    if tv_tag != 0x04 or len(tv_val) != 16:
+                        raise ValueError("SGX CPUSVN must be 16-byte OCTET STRING")
+                    cpusvn = tv_val
+                elif toid.startswith(_OID_INTEL_SGX_TCB + "."):
+                    suffix = toid[len(_OID_INTEL_SGX_TCB) + 1 :]
+                    if suffix.isdigit() and 1 <= int(suffix) <= 16:
+                        if tv_tag != 0x02:
+                            raise ValueError(f"SGX TCB component {suffix} must be INTEGER")
+                        comp = _der_parse_int(tv_val, non_negative=True)
+                        if not (0 <= comp <= 255):
+                            raise ValueError(f"SGX TCB component {suffix} out of uint8 range")
+                        sgx_comps[int(suffix)] = comp
+
+    if ppid is None or pce_id is None or fmspc is None or cpusvn is None or pce_svn is None or len(sgx_comps) != 16:
+        raise ValueError("incomplete Intel SGX PCK extension fields")
+    return SgxPckExtensions(
+        ppid=ppid,
+        pce_id=pce_id,
+        fmspc=fmspc,
+        cpusvn=cpusvn,
+        pce_svn=pce_svn,
+        sgx_tcb_components=tuple(sgx_comps[i] for i in range(1, 17)),
+        sgx_type=sgx_type,
+    )
+
+
+def parse_x509_der(raw_der: bytes | bytearray) -> X509Certificate:
+    """Strictly parse a DER-encoded X.509 v3 certificate in pure stdlib Python."""
+    if not isinstance(raw_der, (bytes, bytearray)) or not raw_der:
+        raise ValueError("empty X.509 DER certificate")
+    data = bytes(raw_der)
+    top_tag, top_val, _, next_pos = _der_read_tlv(data, 0, len(data))
+    if top_tag != 0x30 or next_pos != len(data):
+        raise ValueError("X.509 certificate must be a single DER SEQUENCE")
+    top_items = _der_parse_children(top_val, depth=1)
+    if len(top_items) != 3:
+        raise ValueError("X.509 Certificate must contain tbsCertificate, signatureAlgorithm, signatureValue")
+    tbs_tag, tbs_val, tbs_raw = top_items[0]
+    outer_alg_tag, outer_alg_val, outer_alg_raw = top_items[1]
+    sig_tag, sig_val, _ = top_items[2]
+    if tbs_tag != 0x30 or outer_alg_tag != 0x30 or sig_tag != 0x03:
+        raise ValueError("malformed top-level X.509 Certificate fields")
+    outer_sig_oid, _ = _parse_alg_id(outer_alg_val)
+    sig_der, _ = _der_parse_bitstring(sig_val, require_zero_unused=True)
+
+    tbs_items = _der_parse_children(tbs_val, depth=1)
+    idx = 0
+    if idx < len(tbs_items) and tbs_items[idx][0] == 0xA0:
+        ver_children = _der_parse_children(tbs_items[idx][1], depth=2)
+        if len(ver_children) != 1 or ver_children[0][0] != 0x02:
+            raise ValueError("malformed X.509 version")
+        version = _der_parse_int(ver_children[0][1], non_negative=True)
+        idx += 1
+    else:
+        version = 0
+    if version != 2:
+        raise ValueError("X.509 v3 certificate required")
+    if idx + 6 > len(tbs_items):
+        raise ValueError("truncated X.509 TBSCertificate")
+
+    ser_tag, ser_val, _ = tbs_items[idx]
+    if ser_tag != 0x02:
+        raise ValueError("expected INTEGER serialNumber")
+    serial_number = _der_parse_int(ser_val, non_negative=True)
+    if serial_number <= 0:
+        raise ValueError("X.509 serialNumber must be strictly positive")
+    idx += 1
+
+    tbs_alg_tag, _, tbs_alg_raw = tbs_items[idx]
+    if tbs_alg_tag != 0x30 or tbs_alg_raw != outer_alg_raw:
+        raise ValueError("X.509 tbsCertificate.signature does not match outer signatureAlgorithm")
+    idx += 1
+
+    iss_tag, _, iss_raw = tbs_items[idx]
+    if iss_tag != 0x30:
+        raise ValueError("expected SEQUENCE issuer")
+    idx += 1
+
+    val_tag, val_val, _ = tbs_items[idx]
+    if val_tag != 0x30:
+        raise ValueError("expected SEQUENCE validity")
+    val_children = _der_parse_children(val_val, depth=2)
+    if len(val_children) != 2:
+        raise ValueError("X.509 Validity must have notBefore and notAfter")
+    not_before = _der_parse_time(val_children[0][0], val_children[0][1])
+    not_after = _der_parse_time(val_children[1][0], val_children[1][1])
+    if not_before >= not_after:
+        raise ValueError("X.509 notAfter must follow notBefore")
+    idx += 1
+
+    sub_tag, sub_val, sub_raw = tbs_items[idx]
+    if sub_tag != 0x30:
+        raise ValueError("expected SEQUENCE subject")
+    subject_cn = _extract_subject_cn(sub_val)
+    idx += 1
+
+    spki_tag, spki_val, _ = tbs_items[idx]
+    if spki_tag != 0x30:
+        raise ValueError("expected SEQUENCE subjectPublicKeyInfo")
+    spki_children = _der_parse_children(spki_val, depth=2)
+    if len(spki_children) != 2 or spki_children[0][0] != 0x30 or spki_children[1][0] != 0x03:
+        raise ValueError("malformed SubjectPublicKeyInfo")
+    pk_alg_oid, pk_curve_oid = _parse_alg_id(spki_children[0][1])
+    pk_bits, _ = _der_parse_bitstring(spki_children[1][1], require_zero_unused=True)
+    pubkey_raw64: bytes | None = None
+    if pk_alg_oid == _OID_EC_PUBLIC_KEY and pk_curve_oid == _OID_PRIME256V1:
+        if len(pk_bits) != 65 or pk_bits[0] != 0x04:
+            raise ValueError("expected 65-byte uncompressed P-256 public key in SPKI")
+        p256_decode_raw_pubkey(pk_bits)
+        pubkey_raw64 = pk_bits[1:]
+    idx += 1
+
+    bc_ca: bool | None = None
+    bc_path_len: int | None = None
+    ku_ds: bool | None = None
+    ku_kcs: bool | None = None
+    ku_crl: bool | None = None
+    sgx_ext: SgxPckExtensions | None = None
+
+    while idx < len(tbs_items):
+        etag, eval_, _ = tbs_items[idx]
+        idx += 1
+        if etag in (0x81, 0x82):  # issuerUniqueID / subjectUniqueID
+            continue
+        if etag != 0xA3:
+            raise ValueError(f"unexpected tag 0x{etag:02x} in TBSCertificate")
+        if idx != len(tbs_items):
+            raise ValueError("unexpected elements after X.509 extensions")
+        ext_outer = _der_parse_children(eval_, depth=2)
+        if len(ext_outer) != 1 or ext_outer[0][0] != 0x30:
+            raise ValueError("malformed X.509 Extensions wrapper")
+        seen_ext_oids: set[str] = set()
+        for ex_tag, ex_val, _ in _der_parse_children(ext_outer[0][1], depth=3):
+            if ex_tag != 0x30:
+                raise ValueError("expected SEQUENCE for X.509 Extension")
+            ex_parts = _der_parse_children(ex_val, depth=4)
+            if len(ex_parts) == 2:
+                oid_item, oct_item = ex_parts
+                critical = False
+            elif len(ex_parts) == 3 and ex_parts[1][0] == 0x01:
+                oid_item, crit_item, oct_item = ex_parts
+                if len(crit_item[1]) != 1 or crit_item[1][0] not in (0x00, 0xFF):
+                    raise ValueError("malformed BOOLEAN in X.509 Extension critical flag")
+                critical = crit_item[1][0] == 0xFF
+            else:
+                raise ValueError("malformed X.509 Extension structure")
+            if oid_item[0] != 0x06 or oct_item[0] != 0x04:
+                raise ValueError("malformed X.509 Extension OID or extnValue")
+            ext_oid = _der_parse_oid(oid_item[1])
+            if ext_oid in seen_ext_oids:
+                raise ValueError(f"duplicate X.509 extension OID {ext_oid}")
+            seen_ext_oids.add(ext_oid)
+            if critical and ext_oid not in _RECOGNIZED_X509_CRITICAL_OIDS:
+                raise ValueError(f"unrecognized critical X.509 extension {ext_oid}")
+            ext_octets = oct_item[1]
+            if ext_oid == _OID_EXT_BASIC_CONSTRAINTS:
+                b_tag, b_val, _, b_end = _der_read_tlv(ext_octets, 0, len(ext_octets))
+                if b_tag != 0x30 or b_end != len(ext_octets):
+                    raise ValueError("malformed BasicConstraints")
+                b_items = _der_parse_children(b_val, depth=5)
+                bc_ca = False
+                bc_path_len = None
+                b_idx = 0
+                if b_idx < len(b_items) and b_items[b_idx][0] == 0x01:
+                    if len(b_items[b_idx][1]) != 1 or b_items[b_idx][1][0] not in (0x00, 0xFF):
+                        raise ValueError("malformed BasicConstraints.cA")
+                    bc_ca = b_items[b_idx][1][0] == 0xFF
+                    b_idx += 1
+                if b_idx < len(b_items) and b_items[b_idx][0] == 0x02:
+                    bc_path_len = _der_parse_int(b_items[b_idx][1], non_negative=True)
+                    if not bc_ca:
+                        raise ValueError("BasicConstraints.pathLenConstraint set on non-CA cert")
+                    b_idx += 1
+                if b_idx != len(b_items):
+                    raise ValueError("unexpected elements in BasicConstraints")
+            elif ext_oid == _OID_EXT_KEY_USAGE:
+                ku_tag, ku_val, _, ku_end = _der_read_tlv(ext_octets, 0, len(ext_octets))
+                if ku_tag != 0x03 or ku_end != len(ext_octets):
+                    raise ValueError("malformed KeyUsage")
+                ku_body, ku_unused = _der_parse_bitstring(ku_val)
+                ku_ds = _bitstring_bit_set(ku_body, ku_unused, 0)
+                ku_kcs = _bitstring_bit_set(ku_body, ku_unused, 5)
+                ku_crl = _bitstring_bit_set(ku_body, ku_unused, 6)
+            elif ext_oid == _OID_INTEL_SGX_EXT:
+                sgx_ext = _parse_sgx_pck_extensions(ext_octets)
+
+    return X509Certificate(
+        version=version,
+        serial_number=serial_number,
+        signature_algorithm_oid=outer_sig_oid,
+        issuer_der=iss_raw,
+        subject_der=sub_raw,
+        subject_cn=subject_cn,
+        not_before=not_before,
+        not_after=not_after,
+        pubkey_algorithm_oid=pk_alg_oid,
+        pubkey_curve_oid=pk_curve_oid,
+        pubkey_raw64=pubkey_raw64,
+        basic_constraints_ca=bc_ca,
+        basic_constraints_path_len=bc_path_len,
+        key_usage_digital_signature=ku_ds,
+        key_usage_key_cert_sign=ku_kcs,
+        key_usage_crl_sign=ku_crl,
+        sgx_pck_ext=sgx_ext,
+        tbs_der=tbs_raw,
+        signature_der=sig_der,
+        raw_der=data,
+        sha256_hex=hashlib.sha256(data).hexdigest(),
+    )
+
+
+def parse_x509_pem_chain(pem_bytes: bytes | bytearray) -> list[X509Certificate]:
+    """Parse one or more PEM-encoded X.509 v3 certificates (or a single raw DER certificate)."""
+    raw = bytes(pem_bytes)
+    if b"BEGIN CERTIFICATE" in raw:
+        der_list = _extract_pem_blocks(raw, "CERTIFICATE", allow_trailing_nul=True)
+        return [parse_x509_der(d) for d in der_list]
+    return [parse_x509_der(raw)]
+
+
+def parse_x509_crl(raw_crl: bytes | bytearray) -> X509Crl:
+    """Strictly parse a PEM or DER X.509 v2 Certificate Revocation List in pure stdlib Python."""
+    if not isinstance(raw_crl, (bytes, bytearray)) or not raw_crl:
+        raise ValueError("empty X.509 CRL")
+    raw = bytes(raw_crl)
+    if b"BEGIN X509 CRL" in raw:
+        blocks = _extract_pem_blocks(raw, "X509 CRL", allow_trailing_nul=True)
+        if len(blocks) != 1:
+            raise ValueError("expected exactly one X509 CRL PEM block")
+        der = blocks[0]
+    else:
+        der = raw
+    top_tag, top_val, _, next_pos = _der_read_tlv(der, 0, len(der))
+    if top_tag != 0x30 or next_pos != len(der):
+        raise ValueError("X.509 CRL must be a single DER SEQUENCE")
+    top_items = _der_parse_children(top_val, depth=1)
+    if len(top_items) != 3:
+        raise ValueError("X.509 CertificateList must have tbsCertList, signatureAlgorithm, signatureValue")
+    tbs_tag, tbs_val, tbs_raw = top_items[0]
+    outer_alg_tag, outer_alg_val, outer_alg_raw = top_items[1]
+    sig_tag, sig_val, _ = top_items[2]
+    if tbs_tag != 0x30 or outer_alg_tag != 0x30 or sig_tag != 0x03:
+        raise ValueError("malformed top-level X.509 CRL fields")
+    outer_sig_oid, _ = _parse_alg_id(outer_alg_val)
+    sig_der, _ = _der_parse_bitstring(sig_val, require_zero_unused=True)
+
+    tbs_items = _der_parse_children(tbs_val, depth=1)
+    idx = 0
+    version = 0
+    if idx < len(tbs_items) and tbs_items[idx][0] == 0x02:
+        version = _der_parse_int(tbs_items[idx][1], non_negative=True)
+        if version not in (0, 1):
+            raise ValueError("unsupported X.509 CRL version")
+        idx += 1
+    if idx + 3 > len(tbs_items):
+        raise ValueError("truncated TBSCertList")
+    tbs_alg_tag, _, tbs_alg_raw = tbs_items[idx]
+    if tbs_alg_tag != 0x30 or tbs_alg_raw != outer_alg_raw:
+        raise ValueError("CRL tbsCertList.signature does not match outer signatureAlgorithm")
+    idx += 1
+    iss_tag, _, iss_raw = tbs_items[idx]
+    if iss_tag != 0x30:
+        raise ValueError("expected SEQUENCE CRL issuer")
+    idx += 1
+    this_update = _der_parse_time(tbs_items[idx][0], tbs_items[idx][1])
+    idx += 1
+    next_update: int | None = None
+    if idx < len(tbs_items) and tbs_items[idx][0] in (0x17, 0x18):
+        next_update = _der_parse_time(tbs_items[idx][0], tbs_items[idx][1])
+        idx += 1
+    revoked: set[int] = set()
+    if idx < len(tbs_items) and tbs_items[idx][0] == 0x30:
+        for entry_tag, entry_val, _ in _der_parse_children(tbs_items[idx][1], depth=2):
+            if entry_tag != 0x30:
+                raise ValueError("malformed revokedCertificate entry")
+            e_parts = _der_parse_children(entry_val, depth=3)
+            if len(e_parts) < 2 or e_parts[0][0] != 0x02 or e_parts[1][0] not in (0x17, 0x18):
+                raise ValueError("malformed revokedCertificate serial or revocationDate")
+            rev_serial = _der_parse_int(e_parts[0][1], non_negative=True)
+            _der_parse_time(e_parts[1][0], e_parts[1][1])
+            if len(e_parts) == 3:
+                if e_parts[2][0] != 0x30:
+                    raise ValueError("malformed crlEntryExtensions")
+                for ce_tag, ce_val, _ in _der_parse_children(e_parts[2][1], depth=4):
+                    if ce_tag != 0x30:
+                        raise ValueError("malformed crlEntryExtension")
+                    ce_parts = _der_parse_children(ce_val, depth=5)
+                    if len(ce_parts) == 3 and ce_parts[1][0] == 0x01 and ce_parts[1][1] == b"\xff":
+                        raise ValueError(f"unrecognized critical CRL entry extension {_der_parse_oid(ce_parts[0][1])}")
+            elif len(e_parts) > 3:
+                raise ValueError("extra elements in revokedCertificate entry")
+            revoked.add(rev_serial)
+        idx += 1
+    if idx < len(tbs_items) and tbs_items[idx][0] == 0xA0:
+        ext_wrap = _der_parse_children(tbs_items[idx][1], depth=2)
+        if len(ext_wrap) != 1 or ext_wrap[0][0] != 0x30:
+            raise ValueError("malformed crlExtensions")
+        for ce_tag, ce_val, _ in _der_parse_children(ext_wrap[0][1], depth=3):
+            if ce_tag != 0x30:
+                raise ValueError("malformed crlExtension")
+            ce_parts = _der_parse_children(ce_val, depth=4)
+            if len(ce_parts) == 3 and ce_parts[1][0] == 0x01 and ce_parts[1][1] == b"\xff":
+                coid = _der_parse_oid(ce_parts[0][1])
+                if coid not in _RECOGNIZED_CRL_CRITICAL_OIDS:
+                    raise ValueError(f"unrecognized critical CRL extension {coid}")
+        idx += 1
+    if idx != len(tbs_items):
+        raise ValueError("unexpected trailing elements in TBSCertList")
+    return X509Crl(
+        version=version,
+        signature_algorithm_oid=outer_sig_oid,
+        issuer_der=iss_raw,
+        this_update=this_update,
+        next_update=next_update,
+        revoked_serials=frozenset(revoked),
+        tbs_der=tbs_raw,
+        signature_der=sig_der,
+        raw_der=der,
+    )
+
+
+def _sig_oid_to_hash_alg(sig_oid: str) -> str:
+    if sig_oid == _OID_ECDSA_WITH_SHA256:
+        return "sha256"
+    if sig_oid == _OID_ECDSA_WITH_SHA384:
+        return "sha384"
+    raise AttestationVerificationError("E_DCAP_PKI_CHAIN", f"unsupported X.509 signature algorithm OID {sig_oid}")
+
+
+def _verify_x509_p256_cert_signature(child: X509Certificate, parent: X509Certificate, label: str) -> None:
+    if child.issuer_der != parent.subject_der:
+        raise AttestationVerificationError("E_DCAP_PKI_CHAIN", f"{label} issuer DN mismatch")
+    if parent.pubkey_raw64 is None:
+        raise AttestationVerificationError("E_DCAP_PKI_CHAIN", f"{label} parent lacks ECDSA-P256 public key")
+    hash_alg = _sig_oid_to_hash_alg(child.signature_algorithm_oid)
+    if not p256_ecdsa_verify_der(child.tbs_der, child.signature_der, parent.pubkey_raw64, hash_alg=hash_alg):
+        raise AttestationVerificationError("E_DCAP_PKI_CHAIN", f"{label} ECDSA-P256 signature verification failed")
+
+
+def _check_x509_validity(cert: X509Certificate, now: int, skew: int, label: str) -> None:
+    if now + skew < cert.not_before or now - skew > cert.not_after:
+        raise AttestationVerificationError("E_DCAP_CERT_EXPIRED", f"{label} outside validity window")
+
+
+def _verify_x509_crl(
+    crl_bytes: bytes,
+    issuer_cert: X509Certificate,
+    *,
+    now: int,
+    clock_skew_sec: int,
+    label: str,
+) -> X509Crl:
+    try:
+        crl = parse_x509_crl(crl_bytes)
+    except ValueError as exc:
+        raise AttestationVerificationError("E_DCAP_CRL_FORMAT", f"malformed {label}: {exc}") from exc
+    if issuer_cert.basic_constraints_ca is not True or issuer_cert.key_usage_crl_sign is not True:
+        raise AttestationVerificationError("E_DCAP_CRL_SIG", f"{label} issuer certificate lacks CA/cRLSign")
+    if crl.issuer_der != issuer_cert.subject_der:
+        raise AttestationVerificationError("E_DCAP_CRL_SIG", f"{label} issuer DN mismatch")
+    if issuer_cert.pubkey_raw64 is None:
+        raise AttestationVerificationError("E_DCAP_CRL_SIG", f"{label} issuer lacks ECDSA-P256 public key")
+    hash_alg = _sig_oid_to_hash_alg(crl.signature_algorithm_oid)
+    if not p256_ecdsa_verify_der(crl.tbs_der, crl.signature_der, issuer_cert.pubkey_raw64, hash_alg=hash_alg):
+        raise AttestationVerificationError("E_DCAP_CRL_SIG", f"{label} ECDSA-P256 signature invalid")
+    if crl.next_update is None or crl.this_update >= crl.next_update:
+        raise AttestationVerificationError("E_DCAP_CRL_EXPIRED", f"{label} missing valid nextUpdate")
+    if now + clock_skew_sec < crl.this_update or now - clock_skew_sec > crl.next_update:
+        raise AttestationVerificationError("E_DCAP_CRL_EXPIRED", f"{label} expired or not yet valid")
+    return crl
+
+
+def _extract_top_level_json_member_bytes(raw_text: str, target_key: str) -> bytes:
+    """Extract the exact raw UTF-8 byte slice of a top-level JSON object member value."""
+    n = len(raw_text)
+    i = 0
+
+    def _skip_ws(pos: int) -> int:
+        while pos < n and raw_text[pos] in " \t\r\n":
+            pos += 1
+        return pos
+
+    def _scan_string(pos: int) -> tuple[str, int]:
+        if pos >= n or raw_text[pos] != '"':
+            raise ValueError("expected JSON string")
+        start = pos
+        pos += 1
+        while pos < n:
+            ch = raw_text[pos]
+            if ch == "\\":
+                pos += 2
+            elif ch == '"':
+                pos += 1
+                return json.loads(raw_text[start:pos]), pos
+            else:
+                pos += 1
+        raise ValueError("unterminated JSON string")
+
+    def _scan_value(pos: int) -> int:
+        pos = _skip_ws(pos)
+        if pos >= n:
+            raise ValueError("truncated JSON value")
+        ch = raw_text[pos]
+        if ch == '"':
+            _, pos = _scan_string(pos)
+            return pos
+        if ch in "{[":
+            stack = [ch]
+            pos += 1
+            while pos < n and stack:
+                c = raw_text[pos]
+                if c == '"':
+                    _, pos = _scan_string(pos)
+                    continue
+                if c in "{[":
+                    stack.append(c)
+                elif c == "}":
+                    if stack[-1] != "{":
+                        raise ValueError("mismatched JSON brace")
+                    stack.pop()
+                elif c == "]":
+                    if stack[-1] != "[":
+                        raise ValueError("mismatched JSON bracket")
+                    stack.pop()
+                pos += 1
+            if stack:
+                raise ValueError("unterminated JSON container")
+            return pos
+        while pos < n and raw_text[pos] not in ",}] \t\r\n":
+            pos += 1
+        return pos
+
+    i = _skip_ws(i)
+    if i >= n or raw_text[i] != "{":
+        raise ValueError("expected top-level JSON object")
+    i += 1
+    while True:
+        i = _skip_ws(i)
+        if i >= n:
+            raise ValueError("unterminated top-level JSON object")
+        if raw_text[i] == "}":
+            break
+        key, i = _scan_string(i)
+        i = _skip_ws(i)
+        if i >= n or raw_text[i] != ":":
+            raise ValueError("expected ':' after JSON object key")
+        i = _skip_ws(i + 1)
+        val_start = i
+        val_end = _scan_value(i)
+        if key == target_key:
+            return raw_text[val_start:val_end].encode("utf-8")
+        i = _skip_ws(val_end)
+        if i < n and raw_text[i] == ",":
+            i += 1
+        elif i < n and raw_text[i] == "}":
+            break
+        else:
+            raise ValueError("expected ',' or '}' in top-level JSON object")
+    raise ValueError(f"top-level JSON member {target_key!r} not found")
+
+
+def _parse_and_verify_signed_pcs_json(
+    raw_doc: bytes | str | dict[str, Any],
+    *,
+    member_key: str,
+    tcb_signing_cert: X509Certificate,
+    sig_error_code: str,
+    format_error_code: str,
+) -> dict[str, Any]:
+    """Parse and verify ECDSA-P256-SHA256 signature on an offline Intel PCS JSON document."""
+    try:
+        if isinstance(raw_doc, (bytes, bytearray)):
+            raw_bytes = bytes(raw_doc)
+            obj = _json_object(raw_bytes)
+            signed_payload = _extract_top_level_json_member_bytes(raw_bytes.decode("utf-8"), member_key)
+        elif isinstance(raw_doc, str):
+            raw_bytes = raw_doc.encode("utf-8")
+            obj = _json_object(raw_bytes)
+            signed_payload = _extract_top_level_json_member_bytes(raw_doc, member_key)
+        elif isinstance(raw_doc, dict):
+            obj = raw_doc
+            inner = obj.get(member_key)
+            if not isinstance(inner, dict):
+                raise ValueError(f"missing {member_key} object")
+            signed_payload = json.dumps(inner, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        else:
+            raise ValueError("signed PCS collateral must be bytes, JSON string, or dict")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise AttestationVerificationError(format_error_code, f"malformed {member_key} JSON: {exc}") from exc
+
+    body = obj.get(member_key)
+    sig_hex = obj.get("signature")
+    if not isinstance(body, dict):
+        raise AttestationVerificationError(format_error_code, f"missing {member_key} object")
+    if not isinstance(sig_hex, str) or not re.fullmatch(r"[0-9a-fA-F]{128}", sig_hex):
+        raise AttestationVerificationError(sig_error_code, f"malformed 64-byte ECDSA-P256 signature on {member_key}")
+    if tcb_signing_cert.pubkey_raw64 is None:
+        raise AttestationVerificationError("E_DCAP_TCB_SIGNING_CERT", "TCB signing cert lacks ECDSA-P256 public key")
+    if not p256_ecdsa_verify_raw(signed_payload, bytes.fromhex(sig_hex), tcb_signing_cert.pubkey_raw64):
+        raise AttestationVerificationError(sig_error_code, f"invalid ECDSA-P256 signature on {member_key}")
+    return body
+
+
+def _verify_tcb_signing_cert(
+    cert_bytes: bytes | None,
+    *,
+    intel_root_ca: X509Certificate,
+    root_crl: X509Crl | None,
+    revoked_cert_serials: frozenset[int],
+    now: int,
+    clock_skew_sec: int,
+) -> X509Certificate:
+    if not cert_bytes:
+        raise AttestationVerificationError("E_DCAP_TCB_SIGNING_CERT", "tcb_signing_cert_pem is required")
+    try:
+        certs = parse_x509_pem_chain(cert_bytes)
+    except ValueError as exc:
+        raise AttestationVerificationError("E_DCAP_TCB_SIGNING_CERT", f"malformed TCB signing cert: {exc}") from exc
+    if not (1 <= len(certs) <= 2):
+        raise AttestationVerificationError("E_DCAP_TCB_SIGNING_CERT", "expected TCB signing leaf cert (optionally with root)")
+    tcb_cert = certs[0]
+    if len(certs) == 2 and certs[1].raw_der != intel_root_ca.raw_der:
+        raise AttestationVerificationError("E_DCAP_TCB_SIGNING_CERT", "TCB signing cert chain root does not match pinned Root CA")
+    _check_x509_validity(tcb_cert, now, clock_skew_sec, "TCB signing certificate")
+    if tcb_cert.basic_constraints_ca is True:
+        raise AttestationVerificationError("E_DCAP_TCB_SIGNING_CERT", "TCB signing certificate must not be a CA")
+    if tcb_cert.key_usage_digital_signature is False:
+        raise AttestationVerificationError("E_DCAP_TCB_SIGNING_CERT", "TCB signing certificate lacks digitalSignature")
+    if tcb_cert.serial_number in revoked_cert_serials or (
+        root_crl is not None and tcb_cert.serial_number in root_crl.revoked_serials
+    ):
+        raise AttestationVerificationError("E_DCAP_CERT_REVOKED", "TCB signing certificate is revoked")
+    _verify_x509_p256_cert_signature(tcb_cert, intel_root_ca, "TCB signing certificate")
+    return tcb_cert
+
+
+def _verify_pck_cert_chain(
+    pck_chain_pem: bytes,
+    *,
+    intel_root_ca_pem: bytes,
+    now: int,
+    clock_skew_sec: int,
+) -> tuple[X509Certificate, X509Certificate, X509Certificate]:
+    """Verify PCK Leaf -> PCK Intermediate CA -> pinned Intel SGX/TDX Root CA offline."""
+    if not isinstance(intel_root_ca_pem, (bytes, bytearray)) or not intel_root_ca_pem:
+        raise AttestationVerificationError("E_DCAP_PKI_ROOT", "pinned intel_root_ca_pem is required")
+    try:
+        root_certs = parse_x509_pem_chain(intel_root_ca_pem)
+    except ValueError as exc:
+        raise AttestationVerificationError("E_DCAP_PKI_ROOT", f"malformed pinned Intel Root CA: {exc}") from exc
+    if len(root_certs) != 1:
+        raise AttestationVerificationError("E_DCAP_PKI_ROOT", "expected exactly one pinned Intel Root CA certificate")
+    root_ca = root_certs[0]
+    _check_x509_validity(root_ca, now, clock_skew_sec, "pinned Intel Root CA")
+    if root_ca.basic_constraints_ca is not True or root_ca.key_usage_key_cert_sign is not True:
+        raise AttestationVerificationError("E_DCAP_PKI_ROOT", "pinned Intel Root CA lacks CA BasicConstraints or keyCertSign")
+    _verify_x509_p256_cert_signature(root_ca, root_ca, "pinned Intel Root CA self-signature")
+
+    try:
+        chain = parse_x509_pem_chain(pck_chain_pem)
+    except ValueError as exc:
+        raise AttestationVerificationError("E_DCAP_PKI_CHAIN", f"malformed PCK certificate chain: {exc}") from exc
+    if not (2 <= len(chain) <= 5):
+        raise AttestationVerificationError("E_DCAP_PKI_CHAIN", "PCK cert chain must contain leaf and CA certificates (2..5 certs)")
+
+    if chain[-1].raw_der != root_ca.raw_der:
+        # Reject an embedded self-signed rogue root CA that does not match our pinned trust anchor.
+        if chain[-1].issuer_der == chain[-1].subject_der:
+            raise AttestationVerificationError("E_DCAP_PKI_ROOT", "PCK cert chain terminates at untrusted root CA")
+        chain.append(root_ca)
+    if len(chain) != 3:
+        raise AttestationVerificationError(
+            "E_DCAP_PKI_CHAIN", "PCK cert chain must consist of leaf, PCK intermediate CA, and pinned root CA"
+        )
+    seen_ders = [c.raw_der for c in chain]
+    if len(set(seen_ders)) != len(seen_ders):
+        raise AttestationVerificationError("E_DCAP_PKI_CHAIN", "duplicate certificate in PCK chain")
+
+    for idx, cert in enumerate(chain):
+        _check_x509_validity(cert, now, clock_skew_sec, f"PCK chain cert[{idx}]")
+        if idx == 0:
+            if cert.basic_constraints_ca is True:
+                raise AttestationVerificationError("E_DCAP_PKI_CHAIN", "PCK leaf certificate must not be a CA")
+            if cert.key_usage_digital_signature is False:
+                raise AttestationVerificationError("E_DCAP_PKI_CHAIN", "PCK leaf certificate lacks digitalSignature")
+            if cert.pubkey_raw64 is None:
+                raise AttestationVerificationError("E_DCAP_PKI_CHAIN", "PCK leaf certificate lacks ECDSA-P256 public key")
+            if cert.sgx_pck_ext is None:
+                raise AttestationVerificationError("E_DCAP_PCK_EXT", "PCK leaf certificate missing Intel SGX PCK extension")
+        else:
+            if cert.basic_constraints_ca is not True:
+                raise AttestationVerificationError("E_DCAP_PKI_CHAIN", f"PCK issuer cert[{idx}] lacks CA BasicConstraints")
+            if cert.basic_constraints_path_len is not None and (idx - 1) > cert.basic_constraints_path_len:
+                raise AttestationVerificationError("E_DCAP_PKI_CHAIN", f"PCK issuer cert[{idx}] pathLenConstraint violated")
+            if cert.key_usage_key_cert_sign is not True:
+                raise AttestationVerificationError("E_DCAP_PKI_CHAIN", f"PCK issuer cert[{idx}] lacks mandatory keyCertSign")
+
+    for idx in range(len(chain) - 1):
+        _verify_x509_p256_cert_signature(chain[idx], chain[idx + 1], f"PCK chain cert[{idx}]")
+    if chain[-1].raw_der != root_ca.raw_der:
+        raise AttestationVerificationError("E_DCAP_PKI_ROOT", "PCK chain does not terminate at pinned Intel Root CA")
+    return chain[0], chain[1], root_ca
+
+
+def _verify_tcb_info_v3(
+    tcb_info_doc: bytes | str | dict[str, Any],
+    *,
+    tcb_signing_cert: X509Certificate,
+    pck_ext: SgxPckExtensions,
+    quote: TdxQuoteV4,
+    policy: TdxDcapPolicy,
+    now: int,
+    clock_skew_sec: int,
+) -> tuple[str, str | None, int | None]:
+    tcb_info = _parse_and_verify_signed_pcs_json(
+        tcb_info_doc,
+        member_key="tcbInfo",
+        tcb_signing_cert=tcb_signing_cert,
+        sig_error_code="E_DCAP_TCB_SIG",
+        format_error_code="E_DCAP_TCB_FORMAT",
+    )
+    if tcb_info.get("id") != "TDX" or tcb_info.get("version") != 3:
+        raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "TCB Info must have id='TDX' and version=3")
+    try:
+        issue_ts = _parse_iso8601_utc(tcb_info.get("issueDate"))
+        next_ts = _parse_iso8601_utc(tcb_info.get("nextUpdate"))
+    except ValueError as exc:
+        raise AttestationVerificationError("E_DCAP_TCB_EXPIRED", f"invalid TCB Info timestamps: {exc}") from exc
+    if issue_ts >= next_ts:
+        raise AttestationVerificationError("E_DCAP_TCB_EXPIRED", "TCB Info nextUpdate must follow issueDate")
+    if now + clock_skew_sec < issue_ts or now - clock_skew_sec > next_ts:
+        raise AttestationVerificationError("E_DCAP_TCB_EXPIRED", "TCB Info collateral is expired or not yet valid")
+
+    fmspc = tcb_info.get("fmspc")
+    pce_id = tcb_info.get("pceId")
+    if not isinstance(fmspc, str) or not _HEX6_RE.fullmatch(fmspc):
+        raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "malformed TCB Info fmspc")
+    if not isinstance(pce_id, str) or not _HEX2_RE.fullmatch(pce_id):
+        raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "malformed TCB Info pceId")
+    if not hmac.compare_digest(fmspc.lower(), pck_ext.fmspc.hex()):
+        raise AttestationVerificationError("E_DCAP_TCB_FMSPC_MISMATCH", "TCB Info FMSPC does not match PCK certificate")
+    if not hmac.compare_digest(pce_id.lower(), pck_ext.pce_id.hex()):
+        raise AttestationVerificationError("E_DCAP_TCB_FMSPC_MISMATCH", "TCB Info PCEID does not match PCK certificate")
+
+    td_body = quote.report_body
+    seam_attr_bytes = td_body.seamattributes.to_bytes(8, "little")
+
+    tdx_mod = tcb_info.get("tdxModule")
+    if tdx_mod is not None:
+        if not isinstance(tdx_mod, dict):
+            raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "tdxModule must be an object")
+        mod_mrsigner = tdx_mod.get("mrsigner")
+        mod_attr = tdx_mod.get("attributes")
+        mod_mask = tdx_mod.get("attributesMask")
+        if (
+            not isinstance(mod_mrsigner, str) or not _HEX48_RE.fullmatch(mod_mrsigner)
+            or not isinstance(mod_attr, str) or not _HEX8_RE.fullmatch(mod_attr)
+            or not isinstance(mod_mask, str) or not _HEX8_RE.fullmatch(mod_mask)
+        ):
+            raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "malformed tdxModule fields in TCB Info")
+        if not hmac.compare_digest(mod_mrsigner.lower(), td_body.mrsignerseam.hex()):
+            raise AttestationVerificationError("E_DCAP_TDX_MODULE", "TD Report mrsignerseam mismatch with TCB Info tdxModule")
+        exp_attr = bytes.fromhex(mod_attr)
+        mask_bytes = bytes.fromhex(mod_mask)
+        if any((seam_attr_bytes[i] & mask_bytes[i]) != exp_attr[i] for i in range(8)):
+            raise AttestationVerificationError("E_DCAP_TDX_MODULE", "TD Report seamattributes mismatch with TCB Info tdxModule")
+
+    tdx_mod_ids = tcb_info.get("tdxModuleIdentities")
+    if tdx_mod_ids is not None:
+        if not isinstance(tdx_mod_ids, list):
+            raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "tdxModuleIdentities must be a list")
+        mod_version = td_body.tee_tcb_svn[1]
+        if mod_version > 0:
+            want_id = f"TDX_{mod_version:02X}"
+            matched_mod = next(
+                (m for m in tdx_mod_ids if isinstance(m, dict) and str(m.get("id", "")).upper() == want_id),
+                None,
+            )
+            if matched_mod is None:
+                raise AttestationVerificationError("E_DCAP_TDX_MODULE", f"missing tdxModuleIdentity {want_id}")
+            m_mrs = matched_mod.get("mrsigner")
+            m_attr = matched_mod.get("attributes")
+            m_mask = matched_mod.get("attributesMask")
+            if (
+                not isinstance(m_mrs, str) or not _HEX48_RE.fullmatch(m_mrs)
+                or not isinstance(m_attr, str) or not _HEX8_RE.fullmatch(m_attr)
+                or not isinstance(m_mask, str) or not _HEX8_RE.fullmatch(m_mask)
+            ):
+                raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "malformed tdxModuleIdentity fields")
+            if not hmac.compare_digest(m_mrs.lower(), td_body.mrsignerseam.hex()):
+                raise AttestationVerificationError("E_DCAP_TDX_MODULE", "tdxModuleIdentity mrsigner mismatch")
+            exp_m_attr = bytes.fromhex(m_attr)
+            mask_m = bytes.fromhex(m_mask)
+            if any((seam_attr_bytes[i] & mask_m[i]) != exp_m_attr[i] for i in range(8)):
+                raise AttestationVerificationError("E_DCAP_TDX_MODULE", "tdxModuleIdentity seamattributes mismatch")
+            mod_levels = matched_mod.get("tcbLevels")
+            if not isinstance(mod_levels, list) or not mod_levels:
+                raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "tdxModuleIdentity missing tcbLevels")
+            mod_isvsvn = td_body.tee_tcb_svn[0]
+            mod_status: str | None = None
+            for ml in mod_levels:
+                if not isinstance(ml, dict) or not isinstance(ml.get("tcb"), dict):
+                    raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "malformed tdxModuleIdentity tcbLevel")
+                lvl_svn = ml["tcb"].get("isvsvn")
+                if type(lvl_svn) is not int or not (0 <= lvl_svn <= 255):
+                    raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "malformed tdxModuleIdentity isvsvn")
+                if mod_isvsvn >= lvl_svn:
+                    st = ml.get("tcbStatus")
+                    if not isinstance(st, str) or not st:
+                        raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "missing tdxModuleIdentity tcbStatus")
+                    mod_status = st
+                    break
+            if mod_status is None:
+                raise AttestationVerificationError("E_DCAP_TCB_UNSUPPORTED", "TDX module ISVSVN below all supported levels")
+            if mod_status == "Revoked":
+                raise AttestationVerificationError("E_DCAP_TCB_REVOKED", "TDX module TCB level is Revoked")
+            if mod_status not in policy.allowed_tcb_statuses:
+                raise AttestationVerificationError(
+                    "E_DCAP_TCB_STATUS", f"TDX module TCB status {mod_status!r} rejected by policy"
+                )
+
+    levels = tcb_info.get("tcbLevels")
+    if not isinstance(levels, list) or not levels:
+        raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "TCB Info must contain non-empty tcbLevels")
+
+    matched_status: str | None = None
+    matched_date: str | None = None
+    for lvl in levels:
+        if not isinstance(lvl, dict) or not isinstance(lvl.get("tcb"), dict):
+            raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "malformed TCB level entry")
+        tcb_obj = lvl["tcb"]
+        sgx_list = tcb_obj.get("sgxtcbcomponents")
+        tdx_list = tcb_obj.get("tdxtcbcomponents")
+        lvl_pcesvn = tcb_obj.get("pcesvn")
+        if (
+            not isinstance(sgx_list, list) or len(sgx_list) != 16
+            or not isinstance(tdx_list, list) or len(tdx_list) != 16
+            or type(lvl_pcesvn) is not int or not (0 <= lvl_pcesvn <= 65535)
+        ):
+            raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "malformed sgxtcbcomponents/tdxtcbcomponents/pcesvn")
+        sgx_svns: list[int] = []
+        tdx_svns: list[int] = []
+        for comp in sgx_list:
+            svn = comp.get("svn") if isinstance(comp, dict) else None
+            if type(svn) is not int or not (0 <= svn <= 255):
+                raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "invalid sgxtcbcomponent svn")
+            sgx_svns.append(svn)
+        for comp in tdx_list:
+            svn = comp.get("svn") if isinstance(comp, dict) else None
+            if type(svn) is not int or not (0 <= svn <= 255):
+                raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "invalid tdxtcbcomponent svn")
+            tdx_svns.append(svn)
+        if (
+            all(pck_ext.sgx_tcb_components[i] >= sgx_svns[i] for i in range(16))
+            and pck_ext.pce_svn >= lvl_pcesvn
+            and all(td_body.tee_tcb_svn[i] >= tdx_svns[i] for i in range(16))
+        ):
+            st = lvl.get("tcbStatus")
+            if not isinstance(st, str) or not st:
+                raise AttestationVerificationError("E_DCAP_TCB_FORMAT", "missing tcbStatus in matched TCB level")
+            matched_status = st
+            matched_date = lvl.get("tcbDate") if isinstance(lvl.get("tcbDate"), str) else None
+            break
+
+    if matched_status is None:
+        raise AttestationVerificationError("E_DCAP_TCB_UNSUPPORTED", "platform TCB SVNs do not meet any supported TCB level")
+    if matched_status == "Revoked":
+        raise AttestationVerificationError("E_DCAP_TCB_REVOKED", "platform TCB level is Revoked")
+    if matched_status not in policy.allowed_tcb_statuses:
+        raise AttestationVerificationError(
+            "E_DCAP_TCB_STATUS", f"platform TCB status {matched_status!r} rejected by policy"
+        )
+    eval_num = tcb_info.get("tcbEvaluationDataNumber")
+    return matched_status, matched_date, eval_num if type(eval_num) is int else None
+
+
+def _verify_qe_identity_v2(
+    qe_identity_doc: bytes | str | dict[str, Any],
+    *,
+    tcb_signing_cert: X509Certificate,
+    quote: TdxQuoteV4,
+    policy: TdxDcapPolicy,
+    now: int,
+    clock_skew_sec: int,
+) -> str:
+    qe_id = _parse_and_verify_signed_pcs_json(
+        qe_identity_doc,
+        member_key="enclaveIdentity",
+        tcb_signing_cert=tcb_signing_cert,
+        sig_error_code="E_DCAP_QE_IDENTITY_SIG",
+        format_error_code="E_DCAP_QE_IDENTITY_FORMAT",
+    )
+    if qe_id.get("id") != "TD_QE" or qe_id.get("version") != 2:
+        raise AttestationVerificationError("E_DCAP_QE_IDENTITY_FORMAT", "QE Identity must have id='TD_QE' and version=2")
+    try:
+        issue_ts = _parse_iso8601_utc(qe_id.get("issueDate"))
+        next_ts = _parse_iso8601_utc(qe_id.get("nextUpdate"))
+    except ValueError as exc:
+        raise AttestationVerificationError("E_DCAP_QE_IDENTITY_EXPIRED", f"invalid QE Identity timestamps: {exc}") from exc
+    if issue_ts >= next_ts:
+        raise AttestationVerificationError("E_DCAP_QE_IDENTITY_EXPIRED", "QE Identity nextUpdate must follow issueDate")
+    if now + clock_skew_sec < issue_ts or now - clock_skew_sec > next_ts:
+        raise AttestationVerificationError("E_DCAP_QE_IDENTITY_EXPIRED", "QE Identity collateral expired or not yet valid")
+
+    mrsigner = qe_id.get("mrsigner")
+    isvprodid = qe_id.get("isvprodid")
+    misc = qe_id.get("miscselect")
+    misc_mask = qe_id.get("miscselectMask")
+    attrs = qe_id.get("attributes")
+    attrs_mask = qe_id.get("attributesMask")
+    if (
+        not isinstance(mrsigner, str) or not _HEX32_RE.fullmatch(mrsigner)
+        or type(isvprodid) is not int or not (0 <= isvprodid <= 65535)
+        or not isinstance(misc, str) or not _HEX4_RE.fullmatch(misc)
+        or not isinstance(misc_mask, str) or not _HEX4_RE.fullmatch(misc_mask)
+        or not isinstance(attrs, str) or not _HEX16_RE.fullmatch(attrs)
+        or not isinstance(attrs_mask, str) or not _HEX16_RE.fullmatch(attrs_mask)
+    ):
+        raise AttestationVerificationError("E_DCAP_QE_IDENTITY_FORMAT", "malformed QE Identity fields")
+
+    qe_rep = quote.signature_data.qe_report_body
+    if not hmac.compare_digest(mrsigner.lower(), qe_rep.mrsigner.hex()):
+        raise AttestationVerificationError("E_DCAP_QE_IDENTITY_MISMATCH", "QE Report mrsigner mismatch")
+    if qe_rep.isv_prod_id != isvprodid:
+        raise AttestationVerificationError("E_DCAP_QE_IDENTITY_MISMATCH", "QE Report isv_prod_id mismatch")
+    misc_exp = int.from_bytes(bytes.fromhex(misc), "little")
+    misc_m = int.from_bytes(bytes.fromhex(misc_mask), "little")
+    if (qe_rep.miscselect & misc_m) != misc_exp:
+        raise AttestationVerificationError("E_DCAP_QE_IDENTITY_MISMATCH", "QE Report miscselect mismatch")
+    attr_exp = bytes.fromhex(attrs)
+    attr_m = bytes.fromhex(attrs_mask)
+    if any((qe_rep.attributes[i] & attr_m[i]) != attr_exp[i] for i in range(16)):
+        raise AttestationVerificationError("E_DCAP_QE_IDENTITY_MISMATCH", "QE Report attributes mismatch")
+
+    levels = qe_id.get("tcbLevels")
+    if not isinstance(levels, list) or not levels:
+        raise AttestationVerificationError("E_DCAP_QE_IDENTITY_FORMAT", "QE Identity missing tcbLevels")
+    matched: str | None = None
+    for lvl in levels:
+        if not isinstance(lvl, dict) or not isinstance(lvl.get("tcb"), dict):
+            raise AttestationVerificationError("E_DCAP_QE_IDENTITY_FORMAT", "malformed QE Identity tcbLevel")
+        lvl_svn = lvl["tcb"].get("isvsvn")
+        if type(lvl_svn) is not int or not (0 <= lvl_svn <= 65535):
+            raise AttestationVerificationError("E_DCAP_QE_IDENTITY_FORMAT", "malformed QE Identity isvsvn")
+        if qe_rep.isv_svn >= lvl_svn:
+            st = lvl.get("tcbStatus")
+            if not isinstance(st, str) or not st:
+                raise AttestationVerificationError("E_DCAP_QE_IDENTITY_FORMAT", "missing QE Identity tcbStatus")
+            matched = st
+            break
+    if matched is None:
+        raise AttestationVerificationError("E_DCAP_QE_TCB_STATUS", "QE ISVSVN below all supported levels")
+    if matched == "Revoked":
+        raise AttestationVerificationError("E_DCAP_QE_REVOKED", "QE Identity TCB level is Revoked")
+    if matched not in policy.allowed_qe_tcb_statuses:
+        raise AttestationVerificationError(
+            "E_DCAP_QE_TCB_STATUS", f"QE Identity TCB status {matched!r} rejected by policy"
+        )
+    return matched
+
+
+def _norm_hex48(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not _HEX48_RE.fullmatch(value):
+        raise AttestationVerificationError("E_DCAP_POLICY", f"{name} must be a 96-char hex SHA-384 digest")
+    return value.lower()
+
+
+def verify_tdx_dcap_quote(
+    quote: bytes | bytearray | str | None,
+    *,
+    collateral: TdxDcapCollateral,
+    policy: TdxDcapPolicy,
+    caller_nonce: bytes | str,
+    peer_pubkey: bytes | str,
+    ephemeral_pubkey: bytes | str | None = None,
+    pq_hybrid_pubkey: bytes | str | None = None,
+    now_ts: int | None = None,
+    clock_skew_sec: int = 60,
+    allow_v1_binding: bool = False,
+) -> TdxDcapVerificationResult:
+    """Offline, zero-third-party-dep, fail-closed Intel TDX DCAP Quote v4 & PCK verifier.
+
+    Performs ZERO network calls. Verifies:
+      1. TDX Quote v4 header (version=4, att_key_type=2 ECDSA-P256, tee_type=0x81, Intel QE vendor ID)
+      2. PCK X.509 certificate chain -> pinned offline Intel SGX/TDX Root CA (pure stdlib DER + ECDSA-P256)
+      3. Offline X.509 CRL & policy revocation checks (Root CA CRL, PCK CA CRL, serial/FMSPC denylists)
+      4. ECDSA-P256 hardware signature chain: PCK leaf -> QE Report -> Attestation Key -> TD Quote
+      5. Offline signed Intel TDX TCB Info v3 & optional TD_QE Enclave Identity v2 freshness & policy
+      6. TD Report security attributes (DEBUG=0, SEAMATTRIBUTES=0), MRTD, RTMR0-3, and reportdata binding
+         to `SHA-256("valun-tee-bind/2:" || ...)` (or `valun-tee-bind/3:` when PQ hybrid key is supplied).
+    """
+    if quote is None or quote == b"" or quote == "":
+        raise AttestationVerificationError("E_DCAP_MISSING", "Intel TDX DCAP v4 quote is missing")
+    if not isinstance(collateral, TdxDcapCollateral):
+        raise AttestationVerificationError("E_DCAP_POLICY", "collateral must be a TdxDcapCollateral instance")
+    if not isinstance(policy, TdxDcapPolicy):
+        raise AttestationVerificationError("E_DCAP_POLICY", "policy must be a TdxDcapPolicy instance")
+    if policy.reportdata_encoding not in ("any", "raw", "ascii_hex"):
+        raise AttestationVerificationError("E_DCAP_POLICY", "reportdata_encoding must be 'any', 'raw', or 'ascii_hex'")
+    if now_ts is not None and not _numeric(now_ts):
+        raise AttestationVerificationError("E_TIME", "invalid clock or skew allowance")
+    if not _numeric(clock_skew_sec) or clock_skew_sec < 0:
+        raise AttestationVerificationError("E_TIME", "invalid clock or skew allowance")
+    now = int(time.time()) if now_ts is None else int(now_ts)
+
+    # 1. Validate caller challenge & key binding inputs (valun-tee-bind/2 or /3).
+    try:
+        nonce_bytes = _nonce_bytes(caller_nonce)
+        peer_bytes = _peer_bytes(peer_pubkey)
+        if pq_hybrid_pubkey is not None:
+            if ephemeral_pubkey is None:
+                raise AttestationVerificationError(
+                    "E_DCAP_BINDING", "pq_hybrid_pubkey binding (valun-tee-bind/3) requires ephemeral_pubkey"
+                )
+            eph_bytes = _peer_bytes(ephemeral_pubkey)
+            if hmac.compare_digest(eph_bytes, peer_bytes):
+                raise AttestationVerificationError(
+                    "E_EPHEMERAL_REUSE", "ephemeral RAM-only pubkey must be distinct from persistent bank peer_pubkey"
+                )
+            pq_bytes = _pq_hybrid_pubkey_bytes(pq_hybrid_pubkey)
+            binding_hash = compute_pq_binding_hash(nonce_bytes, peer_bytes, eph_bytes, pq_bytes)
+            binding_version = 3
+        elif ephemeral_pubkey is not None:
+            eph_bytes = _peer_bytes(ephemeral_pubkey)
+            if hmac.compare_digest(eph_bytes, peer_bytes):
+                raise AttestationVerificationError(
+                    "E_EPHEMERAL_REUSE", "ephemeral RAM-only pubkey must be distinct from persistent bank peer_pubkey"
+                )
+            binding_hash = compute_ephemeral_binding_hash(nonce_bytes, peer_bytes, eph_bytes)
+            binding_version = 2
+        elif allow_v1_binding:
+            binding_hash = compute_binding_hash(nonce_bytes, peer_bytes)
+            binding_version = 1
+        else:
+            raise AttestationVerificationError(
+                "E_DCAP_BINDING", "ephemeral_pubkey is required for valun-tee-bind/2 DCAP reportdata binding"
+            )
+    except AttestationVerificationError:
+        raise
+    except ValueError as exc:
+        raise AttestationVerificationError("E_BINDING_INPUT", str(exc)) from exc
+
+    # 2. Validate Quote v4 header BEFORE full TD10 body parse so wrong version/TEE type fails with exact code.
+    try:
+        raw_quote = decode_tdx_quote_bytes(quote)
+        header = parse_tdx_quote_header(raw_quote)
+    except ValueError as exc:
+        raise AttestationVerificationError("E_DCAP_QUOTE_FORMAT", str(exc)) from exc
+    if header.version != TDX_QUOTE_VERSION:
+        raise AttestationVerificationError(
+            "E_DCAP_QUOTE_VERSION", f"expected Intel TDX Quote v4 (got version={header.version})"
+        )
+    if header.tee_type != TDX_TEE_TYPE:
+        raise AttestationVerificationError(
+            "E_DCAP_TEE_TYPE", f"expected Intel TDX tee_type=0x{TDX_TEE_TYPE:08x} (got 0x{header.tee_type:08x})"
+        )
+    if header.attestation_key_type != TDX_ATTESTATION_KEY_TYPE_ECDSA_P256:
+        raise AttestationVerificationError(
+            "E_DCAP_KEY_TYPE",
+            f"expected ECDSA-P256 attestation_key_type=2 (got {header.attestation_key_type})",
+        )
+    if not hmac.compare_digest(header.qe_vendor_id, INTEL_QE_VENDOR_ID):
+        raise AttestationVerificationError("E_DCAP_QE_VENDOR", "unexpected QE Vendor ID (Intel QE required)")
+
+    try:
+        parsed = parse_tdx_quote_v4(raw_quote)
+    except ValueError as exc:
+        raise AttestationVerificationError("E_DCAP_QUOTE_FORMAT", str(exc)) from exc
+    sig_data = parsed.signature_data
+    if sig_data.qe_cert_data_type != TDX_CERT_DATA_TYPE_QE_REPORT_CERT_DATA:
+        raise AttestationVerificationError(
+            "E_DCAP_CERT_DATA", f"expected QE Report certification data type 6 (got {sig_data.qe_cert_data_type})"
+        )
+    if sig_data.pck_cert_data_type != TDX_CERT_DATA_TYPE_PCK_CERT_CHAIN:
+        raise AttestationVerificationError(
+            "E_DCAP_CERT_DATA", f"expected PCK Cert Chain certification data type 5 (got {sig_data.pck_cert_data_type})"
+        )
+
+    # 3. Verify PCK X.509 certificate chain against pinned offline Intel Root CA.
+    pck_leaf, pck_inter, intel_root_ca = _verify_pck_cert_chain(
+        sig_data.pck_cert_chain_pem,
+        intel_root_ca_pem=collateral.intel_root_ca_pem,
+        now=now,
+        clock_skew_sec=clock_skew_sec,
+    )
+    assert pck_leaf.sgx_pck_ext is not None and pck_leaf.pubkey_raw64 is not None
+    pck_ext = pck_leaf.sgx_pck_ext
+
+    # 4. Verify offline CRLs and policy serial/FMSPC revocation checks.
+    for cert_label, cert in (("PCK leaf", pck_leaf), ("PCK intermediate CA", pck_inter), ("Intel Root CA", intel_root_ca)):
+        if cert.serial_number in policy.revoked_cert_serials:
+            raise AttestationVerificationError("E_DCAP_CERT_REVOKED", f"{cert_label} serial is revoked by policy")
+    revoked_fmspcs_norm = {f.lower() for f in policy.revoked_fmspcs}
+    if pck_ext.fmspc.hex() in revoked_fmspcs_norm:
+        raise AttestationVerificationError("E_DCAP_TCB_REVOKED", f"FMSPC {pck_ext.fmspc.hex()} is revoked by policy")
+
+    root_crl: X509Crl | None = None
+    pck_crl: X509Crl | None = None
+    crls_verified = False
+    if policy.require_crls or collateral.root_ca_crl_pem is not None:
+        if collateral.root_ca_crl_pem is None:
+            raise AttestationVerificationError("E_DCAP_CRL_MISSING", "Intel Root CA CRL is required by policy")
+        root_crl = _verify_x509_crl(
+            collateral.root_ca_crl_pem, intel_root_ca, now=now, clock_skew_sec=clock_skew_sec, label="Intel Root CA CRL"
+        )
+        if pck_inter.serial_number in root_crl.revoked_serials:
+            raise AttestationVerificationError("E_DCAP_CERT_REVOKED", "PCK intermediate CA certificate is revoked")
+    if policy.require_crls or collateral.pck_crl_pem is not None:
+        if collateral.pck_crl_pem is None:
+            raise AttestationVerificationError("E_DCAP_CRL_MISSING", "PCK CA CRL is required by policy")
+        pck_crl = _verify_x509_crl(
+            collateral.pck_crl_pem, pck_inter, now=now, clock_skew_sec=clock_skew_sec, label="PCK CA CRL"
+        )
+        if pck_leaf.serial_number in pck_crl.revoked_serials:
+            raise AttestationVerificationError("E_DCAP_CERT_REVOKED", "PCK leaf certificate is revoked")
+    if root_crl is not None and pck_crl is not None:
+        crls_verified = True
+
+    # 5. Verify ECDSA-P256 attestation signature chain:
+    #    PCK Leaf -> QE Report -> SHA-256(att_pubkey || qe_auth_data) -> Quote Signature over Header || TD Report.
+    if not p256_ecdsa_verify_raw(sig_data.qe_report_body.raw_bytes, sig_data.qe_report_signature, pck_leaf.pubkey_raw64):
+        raise AttestationVerificationError("E_DCAP_QE_SIG", "QE Report ECDSA-P256 signature verification failed")
+    expected_qe_rd = hashlib.sha256(sig_data.attestation_public_key + sig_data.qe_auth_data).digest()
+    if not (
+        hmac.compare_digest(sig_data.qe_report_body.report_data[:32], expected_qe_rd)
+        and hmac.compare_digest(sig_data.qe_report_body.report_data[32:64], b"\x00" * 32)
+    ):
+        raise AttestationVerificationError("E_DCAP_QE_REPORTDATA", "QE Report report_data does not bind attestation key")
+    try:
+        p256_decode_raw_pubkey(sig_data.attestation_public_key)
+    except ValueError as exc:
+        raise AttestationVerificationError("E_DCAP_QUOTE_SIG", f"invalid ECDSA-P256 attestation key: {exc}") from exc
+    if not p256_ecdsa_verify_raw(parsed.signed_quote_bytes, sig_data.quote_signature, sig_data.attestation_public_key):
+        raise AttestationVerificationError("E_DCAP_QUOTE_SIG", "TDX Quote v4 ECDSA-P256 signature verification failed")
+
+    # 6. Verify offline signed TCB Info v3 and optional QE Identity v2 collateral.
+    need_tcb_cert = (
+        policy.require_tcb_info
+        or policy.require_qe_identity
+        or collateral.tcb_info_json is not None
+        or collateral.qe_identity_json is not None
+    )
+    tcb_signing_cert: X509Certificate | None = None
+    if need_tcb_cert:
+        tcb_signing_cert = _verify_tcb_signing_cert(
+            collateral.tcb_signing_cert_pem,
+            intel_root_ca=intel_root_ca,
+            root_crl=root_crl,
+            revoked_cert_serials=policy.revoked_cert_serials,
+            now=now,
+            clock_skew_sec=clock_skew_sec,
+        )
+
+    tcb_status: str | None = None
+    tcb_date: str | None = None
+    tcb_eval_num: int | None = None
+    if policy.require_tcb_info or collateral.tcb_info_json is not None:
+        if collateral.tcb_info_json is None:
+            raise AttestationVerificationError("E_DCAP_TCB_MISSING", "TCB Info v3 collateral is required by policy")
+        assert tcb_signing_cert is not None
+        tcb_status, tcb_date, tcb_eval_num = _verify_tcb_info_v3(
+            collateral.tcb_info_json,
+            tcb_signing_cert=tcb_signing_cert,
+            pck_ext=pck_ext,
+            quote=parsed,
+            policy=policy,
+            now=now,
+            clock_skew_sec=clock_skew_sec,
+        )
+
+    qe_tcb_status: str | None = None
+    if policy.require_qe_identity or collateral.qe_identity_json is not None:
+        if collateral.qe_identity_json is None:
+            raise AttestationVerificationError("E_DCAP_QE_IDENTITY_MISSING", "QE Identity v2 collateral is required by policy")
+        assert tcb_signing_cert is not None
+        qe_tcb_status = _verify_qe_identity_v2(
+            collateral.qe_identity_json,
+            tcb_signing_cert=tcb_signing_cert,
+            quote=parsed,
+            policy=policy,
+            now=now,
+            clock_skew_sec=clock_skew_sec,
+        )
+
+    # 7. Verify TD Report security attributes, MRTD, RTMR0-3, and reportdata binding.
+    td_body = parsed.report_body
+    if td_body.is_debug and not policy.allow_debug_td:
+        raise AttestationVerificationError("E_DCAP_TD_DEBUG", "TDX guest DEBUG attribute bit is set")
+    if td_body.seamattributes != 0:
+        raise AttestationVerificationError("E_DCAP_TD_ATTRIBUTES", "unexpected non-zero TDX SEAMATTRIBUTES")
+
+    if not policy.allow_unpinned_measurements:
+        if policy.expected_mrtd is None:
+            raise AttestationVerificationError("E_DCAP_POLICY", "expected_mrtd is required unless allow_unpinned_measurements=True")
+        if policy.require_rtmrs and any(
+            getattr(policy, f"expected_rtmr{i}") is None for i in range(4)
+        ):
+            raise AttestationVerificationError(
+                "E_DCAP_POLICY", "expected_rtmr0..3 are required unless require_rtmrs=False or allow_unpinned_measurements=True"
+            )
+
+    if policy.expected_mrtd is not None:
+        exp_mrtd = _norm_hex48(policy.expected_mrtd, "expected_mrtd")
+        if not hmac.compare_digest(td_body.mrtd.hex(), exp_mrtd):
+            raise AttestationVerificationError("E_DCAP_MRTD_MISMATCH", "TD Report MRTD does not match pinned policy")
+
+    for idx, actual_rtmr in enumerate((td_body.rtmr0, td_body.rtmr1, td_body.rtmr2, td_body.rtmr3)):
+        exp_rtmr_raw = getattr(policy, f"expected_rtmr{idx}")
+        if exp_rtmr_raw is not None:
+            exp_rtmr = _norm_hex48(exp_rtmr_raw, f"expected_rtmr{idx}")
+            if not hmac.compare_digest(actual_rtmr.hex(), exp_rtmr):
+                raise AttestationVerificationError("E_DCAP_RTMR_MISMATCH", f"TD Report RTMR{idx} does not match pinned policy")
+
+    for field_name in ("mrseam", "mrsignerseam", "mrconfigid", "mrowner", "mrownerconfig"):
+        exp_val = getattr(policy, f"expected_{field_name}")
+        if exp_val is not None:
+            exp_norm = _norm_hex48(exp_val, f"expected_{field_name}")
+            actual_val = getattr(td_body, field_name).hex()
+            if not hmac.compare_digest(actual_val, exp_norm):
+                raise AttestationVerificationError(
+                    "E_DCAP_MEASUREMENT_MISMATCH", f"TD Report {field_name} does not match pinned policy"
+                )
+
+    expected_raw64 = bytes.fromhex(binding_hash) + (b"\x00" * 32)
+    expected_hex64 = binding_hash.encode("ascii")
+    if policy.reportdata_encoding == "raw":
+        rd_ok = hmac.compare_digest(td_body.reportdata, expected_raw64)
+    elif policy.reportdata_encoding == "ascii_hex":
+        rd_ok = hmac.compare_digest(td_body.reportdata, expected_hex64)
+    else:
+        rd_ok = hmac.compare_digest(td_body.reportdata, expected_raw64) or hmac.compare_digest(
+            td_body.reportdata, expected_hex64
+        )
+    if not rd_ok:
+        raise AttestationVerificationError(
+            "E_DCAP_REPORTDATA",
+            f"TD Report reportdata does not match valun-tee-bind/{binding_version} binding digest",
+        )
+
+    return TdxDcapVerificationResult(
+        quote_version=parsed.header.version,
+        tee_type=parsed.header.tee_type,
+        attestation_key_type=parsed.header.attestation_key_type,
+        qe_vendor_id_hex=parsed.header.qe_vendor_id.hex(),
+        mrtd_hex=td_body.mrtd.hex(),
+        rtmr0_hex=td_body.rtmr0.hex(),
+        rtmr1_hex=td_body.rtmr1.hex(),
+        rtmr2_hex=td_body.rtmr2.hex(),
+        rtmr3_hex=td_body.rtmr3.hex(),
+        mrseam_hex=td_body.mrseam.hex(),
+        mrsignerseam_hex=td_body.mrsignerseam.hex(),
+        tdattributes=td_body.tdattributes,
+        tee_tcb_svn_hex=td_body.tee_tcb_svn.hex(),
+        reportdata_hex=td_body.reportdata.hex(),
+        binding_hash=binding_hash,
+        binding_version=binding_version,
+        fmspc_hex=pck_ext.fmspc.hex(),
+        pce_id_hex=pck_ext.pce_id.hex(),
+        pce_svn=pck_ext.pce_svn,
+        cpusvn_hex=pck_ext.cpusvn.hex(),
+        pck_leaf_sha256=pck_leaf.sha256_hex,
+        pck_leaf_serial=pck_leaf.serial_number,
+        pck_chain_verified=True,
+        crls_verified=crls_verified,
+        tcb_status=tcb_status,
+        tcb_date=tcb_date,
+        tcb_evaluation_data_number=tcb_eval_num,
+        qe_tcb_status=qe_tcb_status,
+        qe_isv_svn=sig_data.qe_report_body.isv_svn,
+        verified_at=now,
+    )
 
 
 def _secp_point_add(p1: tuple[int, int] | None, p2: tuple[int, int] | None) -> tuple[int, int] | None:
@@ -792,6 +2476,10 @@ def verify_attestation_token(
     token_type: str = "auto",
     pki_root_pem: bytes | None = None,
     allow_unpinned_digest: bool = False,
+    dcap_quote: bytes | bytearray | str | None = None,
+    dcap_collateral: TdxDcapCollateral | None = None,
+    dcap_policy: TdxDcapPolicy | None = None,
+    require_dcap: bool = False,
 ) -> AttestationVerificationResult:
     """Authenticate evidence against local policy and an independently held challenge."""
     digest_pinned = expected_digest is not None
@@ -908,6 +2596,27 @@ def verify_attestation_token(
         max_anchor_age_blocks=max_anchor_age_blocks,
     )
 
+    dcap_res: TdxDcapVerificationResult | None = None
+    if require_dcap or dcap_quote is not None:
+        if dcap_quote is None or dcap_quote == b"" or dcap_quote == "":
+            raise AttestationVerificationError("E_DCAP_MISSING", "Intel TDX DCAP v4 quote required")
+        if dcap_collateral is None or dcap_policy is None:
+            raise AttestationVerificationError(
+                "E_DCAP_POLICY", "dcap_collateral and dcap_policy are required for Intel TDX DCAP verification"
+            )
+        dcap_res = verify_tdx_dcap_quote(
+            dcap_quote,
+            collateral=dcap_collateral,
+            policy=dcap_policy,
+            caller_nonce=nonce_bytes,
+            peer_pubkey=peer_hex,
+            ephemeral_pubkey=eph_hex,
+            pq_hybrid_pubkey=pq_hybrid_pubkey,
+            now_ts=now,
+            clock_skew_sec=clock_skew_sec,
+            allow_v1_binding=(eph_hex is None),
+        )
+
     return AttestationVerificationResult(
         issuer=claims["iss"],
         audience=expected_audience,
@@ -938,6 +2647,10 @@ def verify_attestation_token(
         l1_client_crosscheck_verified=l1_crosscheck_ok,
         token_type=resolved_type,
         pki_verified=(resolved_type == "PKI"),
+        dcap_verified=(dcap_res is not None),
+        dcap_mrtd_hex=dcap_res.mrtd_hex if dcap_res is not None else None,
+        dcap_tcb_status=dcap_res.tcb_status if dcap_res is not None else None,
+        dcap_fmspc_hex=dcap_res.fmspc_hex if dcap_res is not None else None,
     )
 
 
@@ -1089,6 +2802,9 @@ def verify_remote_enclave(
     require_ephemeral: bool = True,
     pq_hybrid_pubkey: bytes | str | None = None,
     require_pq_binding: bool = True,
+    dcap_collateral: TdxDcapCollateral | None = None,
+    dcap_policy: TdxDcapPolicy | None = None,
+    require_dcap: bool = False,
 ) -> AttestationVerificationResult:
     _check_url(base_url, https_only=False)
     if "?" in base_url or "#" in base_url:
@@ -1103,6 +2819,8 @@ def verify_remote_enclave(
     )
     if send_bind_pq:
         q_extra += "&bind_pq=1"
+    if require_dcap:
+        q_extra += "&include_dcap=1"
     evidence = _get_json(f"{base}/bank/attestation?nonce={nonce}{q_extra}", timeout)
     token = evidence.get("token")
     if evidence.get("enclave_mode") is not True or not isinstance(token, str) or not token:
@@ -1197,6 +2915,14 @@ def verify_remote_enclave(
         )
         if resolved_block_hash is None:
             resolved_block_hash = fetched_bh
+    raw_dcap_quote = evidence.get("dcap_quote_b64")
+    if require_dcap and (
+        evidence.get("dcap_available") is False
+        or not isinstance(raw_dcap_quote, str)
+        or not raw_dcap_quote.strip()
+    ):
+        raise AttestationVerificationError("E_DCAP_MISSING", "remote enclave omitted required Intel TDX DCAP v4 quote")
+    use_dcap_quote = raw_dcap_quote if (require_dcap or (isinstance(raw_dcap_quote, str) and raw_dcap_quote and dcap_collateral is not None and dcap_policy is not None)) else None
     primary = verify_attestation_token(
         token,
         expected_digest=expected_digest,
@@ -1217,6 +2943,10 @@ def verify_remote_enclave(
         token_type=token_type,
         pki_root_pem=pki_root_pem,
         allow_unpinned_digest=allow_unpinned_digest,
+        dcap_quote=use_dcap_quote,
+        dcap_collateral=dcap_collateral,
+        dcap_policy=dcap_policy,
+        require_dcap=require_dcap,
     )
 
     pki_token = evidence.get("pki_token")
@@ -1268,27 +2998,112 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ephemeral-pubkey")
     parser.add_argument("--jwks-file", type=Path, help="trusted JWKS snapshot, skips Google lookup")
     parser.add_argument("--pki-root-file", type=Path, help="trusted Google Confidential Space Root CA PEM/DER")
+    parser.add_argument("--dcap-quote-file", type=Path, help="offline Intel TDX DCAP v4 quote (raw binary or base64)")
+    parser.add_argument("--dcap-root-ca-file", type=Path, help="pinned offline Intel SGX/TDX Root CA PEM/DER")
+    parser.add_argument("--dcap-pck-crl-file", type=Path, help="offline PCK CA X.509 CRL PEM/DER")
+    parser.add_argument("--dcap-root-crl-file", type=Path, help="offline Intel Root CA X.509 CRL PEM/DER")
+    parser.add_argument("--dcap-tcb-info-file", type=Path, help="offline signed Intel TDX TCB Info v3 JSON")
+    parser.add_argument("--dcap-tcb-signing-cert-file", type=Path, help="offline Intel TCB Signing cert PEM/DER")
+    parser.add_argument("--dcap-qe-identity-file", type=Path, help="offline signed Intel TD_QE Enclave Identity v2 JSON")
+    parser.add_argument("--release-measurements-file", type=Path, help="enclave/RELEASE_MEASUREMENTS.json with pinned MRTD/RTMR0-3")
+    parser.add_argument("--expected-mrtd", default=None, help="pinned 96-hex TDX MRTD SHA-384")
+    parser.add_argument("--expected-rtmr0", default=None, help="pinned 96-hex TDX RTMR0 SHA-384")
+    parser.add_argument("--expected-rtmr1", default=None, help="pinned 96-hex TDX RTMR1 SHA-384")
+    parser.add_argument("--expected-rtmr2", default=None, help="pinned 96-hex TDX RTMR2 SHA-384")
+    parser.add_argument("--expected-rtmr3", default=None, help="pinned 96-hex TDX RTMR3 SHA-384")
+    parser.add_argument("--require-dcap", action="store_true", help="fail closed unless offline Intel TDX DCAP v4 quote verifies")
     args = parser.parse_args(argv)
 
     if args.base_url and args.url_flag:
         parser.error("specify either positional base_url or --url, not both")
     target_url = args.url_flag or args.base_url
     expected_digest = args.expected_digest or os.environ.get("VALUN_EXPECTED_ENCLAVE_DIGEST", "").strip() or None
+    standalone_dcap = bool(args.dcap_quote_file and not args.token_file and not target_url)
 
-    if args.token_file:
+    if standalone_dcap:
+        if not args.nonce or not args.pubkey or not args.ephemeral_pubkey:
+            parser.error("standalone --dcap-quote-file requires --nonce, --pubkey, and --ephemeral-pubkey")
+        if not args.dcap_root_ca_file:
+            parser.error("standalone --dcap-quote-file requires --dcap-root-ca-file")
+    elif args.token_file:
         if target_url or not args.nonce or not args.pubkey or args.expected_pubkey or args.skip_card_check:
             parser.error("use --token-file with --nonce and --pubkey and omit remote options")
         if expected_digest is None:
             parser.error("--expected-digest is required with --token-file")
     elif not target_url or args.nonce or args.pubkey:
-        parser.error("provide base_url / --url or --token-file with --nonce and --pubkey")
+        parser.error("provide base_url / --url, --token-file, or --dcap-quote-file")
     if args.require_l1_anchor and not args.expected_vault_nft_id:
         parser.error("--require-l1-anchor requires --expected-vault-nft-id")
 
     audience = args.audience if args.audience is not None else (
         target_url.rstrip("/") if target_url and target_url.startswith("https://") else DEFAULT_AUDIENCE
     )
+
+    def _load_dcap_inputs() -> tuple[bytes | str | None, TdxDcapCollateral | None, TdxDcapPolicy | None]:
+        raw_quote: bytes | str | None = None
+        if args.dcap_quote_file:
+            qbytes = args.dcap_quote_file.read_bytes()
+            stripped = qbytes.strip()
+            if stripped and re.fullmatch(rb"[A-Za-z0-9+/=\r\n]+", stripped):
+                raw_quote = stripped.decode("ascii")
+            else:
+                raw_quote = qbytes
+        collateral_obj: TdxDcapCollateral | None = None
+        if args.dcap_root_ca_file:
+            collateral_obj = TdxDcapCollateral(
+                intel_root_ca_pem=args.dcap_root_ca_file.read_bytes(),
+                pck_crl_pem=args.dcap_pck_crl_file.read_bytes() if args.dcap_pck_crl_file else None,
+                root_ca_crl_pem=args.dcap_root_crl_file.read_bytes() if args.dcap_root_crl_file else None,
+                tcb_info_json=args.dcap_tcb_info_file.read_bytes() if args.dcap_tcb_info_file else None,
+                tcb_signing_cert_pem=args.dcap_tcb_signing_cert_file.read_bytes() if args.dcap_tcb_signing_cert_file else None,
+                qe_identity_json=args.dcap_qe_identity_file.read_bytes() if args.dcap_qe_identity_file else None,
+            )
+        policy_obj: TdxDcapPolicy | None = None
+        if args.release_measurements_file:
+            overrides: dict[str, Any] = {}
+            for k in ("expected_mrtd", "expected_rtmr0", "expected_rtmr1", "expected_rtmr2", "expected_rtmr3"):
+                val = getattr(args, k)
+                if val is not None:
+                    overrides[k] = val
+            policy_obj = TdxDcapPolicy.from_release_measurements(args.release_measurements_file, **overrides)
+        elif any(
+            getattr(args, k) is not None
+            for k in ("expected_mrtd", "expected_rtmr0", "expected_rtmr1", "expected_rtmr2", "expected_rtmr3")
+        ):
+            policy_obj = TdxDcapPolicy(
+                expected_mrtd=args.expected_mrtd,
+                expected_rtmr0=args.expected_rtmr0,
+                expected_rtmr1=args.expected_rtmr1,
+                expected_rtmr2=args.expected_rtmr2,
+                expected_rtmr3=args.expected_rtmr3,
+                require_qe_identity=bool(args.dcap_qe_identity_file),
+            )
+        return raw_quote, collateral_obj, policy_obj
+
     try:
+        dcap_quote_in, dcap_collateral_in, dcap_policy_in = _load_dcap_inputs()
+        if standalone_dcap:
+            if dcap_collateral_in is None or dcap_policy_in is None:
+                raise AttestationVerificationError(
+                    "E_DCAP_POLICY", "standalone DCAP verification requires pinned measurements and collateral"
+                )
+            dcap_result = verify_tdx_dcap_quote(
+                dcap_quote_in,
+                collateral=dcap_collateral_in,
+                policy=dcap_policy_in,
+                caller_nonce=args.nonce,
+                peer_pubkey=args.pubkey,
+                ephemeral_pubkey=args.ephemeral_pubkey,
+            )
+            if args.json:
+                print(json.dumps(dcap_result.to_dict()))
+            else:
+                print(
+                    f"Verified Intel TDX DCAP v{dcap_result.quote_version} "
+                    f"mrtd={dcap_result.mrtd_hex[:16]}... fmspc={dcap_result.fmspc_hex} "
+                    f"tcb={dcap_result.tcb_status}"
+                )
+            return 0
         keys = _json_object(args.jwks_file.read_bytes()) if args.jwks_file else None
         root_pem = args.pki_root_file.read_bytes() if args.pki_root_file else None
         if args.token_file:
@@ -1302,6 +3117,10 @@ def main(argv: list[str] | None = None) -> int:
                 pki_root_pem=root_pem,
                 token_type=args.token_type,
                 expected_audience=audience,
+                dcap_quote=dcap_quote_in,
+                dcap_collateral=dcap_collateral_in,
+                dcap_policy=dcap_policy_in,
+                require_dcap=bool(args.require_dcap),
             )
         else:
             result = verify_remote_enclave(
@@ -1318,6 +3137,9 @@ def main(argv: list[str] | None = None) -> int:
                 pki_root_pem=root_pem,
                 token_type=args.token_type,
                 allow_unpinned_digest=(expected_digest is None),
+                dcap_collateral=dcap_collateral_in,
+                dcap_policy=dcap_policy_in,
+                require_dcap=bool(args.require_dcap),
             )
     except (OSError, ValueError, RecursionError) as exc:
         code = getattr(exc, "code", "E_INPUT")

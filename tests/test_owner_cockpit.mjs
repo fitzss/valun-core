@@ -1554,7 +1554,7 @@ print(json.dumps({
     const builtinPolicy = {
       ...swarmE8.operator_policy,
       expectedBureauPubkeyHex: "03a144dd28fbf2d7d91bade4bcdaa014a2a6483de545c46ce86b7ac1a07e1d9a78",
-      expectedFrostQuorumPubkeyHex: "02d8ccc5971760909ff3e0f144fdb2a8eff8bf27b1194d19a338b23dd4ef62dc5c",
+      expectedFrostQuorumPubkeyHex: "0285bdf5145f9be182206554446a85a8bbc932e5f4e71eae079430542a01d1a883",
     };
     const builtinReceipt = await V.verifyErc8004ProofBundle(builtinFx.erc8004.proof_url, builtinPolicy);
     assert.equal(builtinReceipt.ok, true);

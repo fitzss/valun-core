@@ -23,6 +23,7 @@ Implements:
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
@@ -37,7 +38,7 @@ from dataclasses import dataclass
 from enum import Enum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from .cbor import (
     CborError,
@@ -90,8 +91,9 @@ class InvalidSignatureError(P2PError):
 class SequenceViolationError(P2PError):
     """Raised when an inbound envelope violates per-peer monotonic seq or prev_hash32."""
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, *, expected_seq: int | None = None) -> None:
         super().__init__(message, error_code="E_SEQUENCE_VIOLATION")
+        self.expected_seq = expected_seq
 
 
 class EquivocationDetectedError(P2PError):
@@ -693,6 +695,12 @@ CREATE TABLE IF NOT EXISTS p2p_outbound_log (
     verb TEXT NOT NULL,
     timestamp_ms INTEGER NOT NULL,
     raw_cbor BLOB NOT NULL,
+    delivery_state TEXT NOT NULL DEFAULT 'DIRECT',
+    expect_inline_response INTEGER NOT NULL DEFAULT 0,
+    ack_cbor BLOB,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    updated_at_ms INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (recipient_pubkey, seq)
 ) STRICT;
 
@@ -772,6 +780,21 @@ class PeerSequenceStore:
     def _init_schema(self) -> None:
         with self._lock:
             self._conn.executescript(P2P_SCHEMA_SQL)
+            out_cols = {
+                str(r[1])
+                for r in self._conn.execute("PRAGMA table_info(p2p_outbound_log)").fetchall()
+            }
+            migrations = (
+                ("delivery_state", "ALTER TABLE p2p_outbound_log ADD COLUMN delivery_state TEXT NOT NULL DEFAULT 'DIRECT'"),
+                ("expect_inline_response", "ALTER TABLE p2p_outbound_log ADD COLUMN expect_inline_response INTEGER NOT NULL DEFAULT 0"),
+                ("ack_cbor", "ALTER TABLE p2p_outbound_log ADD COLUMN ack_cbor BLOB"),
+                ("attempt_count", "ALTER TABLE p2p_outbound_log ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0"),
+                ("last_error", "ALTER TABLE p2p_outbound_log ADD COLUMN last_error TEXT"),
+                ("updated_at_ms", "ALTER TABLE p2p_outbound_log ADD COLUMN updated_at_ms INTEGER NOT NULL DEFAULT 0"),
+            )
+            for col_name, ddl in migrations:
+                if col_name not in out_cols:
+                    self._conn.execute(ddl)
             self._conn.execute("PRAGMA foreign_keys=ON;")
 
     def _warm_caches(self) -> None:
@@ -957,6 +980,28 @@ class PeerSequenceStore:
     # Outbound Directed Sequence Log
     # -----------------------------------------------------------------------
 
+    _VALID_DELIVERY_STATES = frozenset(
+        {"DIRECT", "PENDING", "ACKED_RESPONSE_PENDING", "ACKED", "INLINE", "REJECTED"}
+    )
+
+    @staticmethod
+    def _row_to_outbound_record(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "recipient_pubkey": str(row["recipient_pubkey"]),
+            "seq": int(row["seq"]),
+            "envelope_id": str(row["envelope_id"]),
+            "prev_hash": str(row["prev_hash"]),
+            "verb": str(row["verb"]),
+            "timestamp_ms": int(row["timestamp_ms"]),
+            "raw_cbor": bytes(row["raw_cbor"]),
+            "delivery_state": str(row["delivery_state"]),
+            "expect_inline_response": bool(row["expect_inline_response"]),
+            "ack_cbor": bytes(row["ack_cbor"]) if row["ack_cbor"] is not None else None,
+            "attempt_count": int(row["attempt_count"]),
+            "last_error": str(row["last_error"]) if row["last_error"] is not None else None,
+            "updated_at_ms": int(row["updated_at_ms"]),
+        }
+
     def create_next_outbound(
         self,
         *,
@@ -965,14 +1010,35 @@ class PeerSequenceStore:
         payload: dict[str, Any],
         sign_fn: Callable[[bytes], bytes],
         timestamp_ms: int | None = None,
+        delivery_state: str = "DIRECT",
+        expect_inline_response: bool = False,
+        require_no_pending: bool = False,
     ) -> SignedEnvelope:
         """Atomically allocate next `(seq, prev_hash32)` for `recipient_pubkey33`, sign, and persist."""
         recip = _normalize_pubkey33(recipient_pubkey33, "recipient_pubkey33")
         recip_hex = recip.hex()
+        if delivery_state not in self._VALID_DELIVERY_STATES:
+            raise P2PError(f"invalid outbound delivery_state {delivery_state!r}", error_code="E_INVALID_OUTBOX_STATE")
         ts = _now_ms(timestamp_ms)
         with self._lock:
             self._begin()
             try:
+                if require_no_pending:
+                    pending = self._conn.execute(
+                        """
+                        SELECT seq, verb, delivery_state FROM p2p_outbound_log
+                        WHERE recipient_pubkey = ? AND delivery_state = 'PENDING'
+                        ORDER BY seq ASC LIMIT 1
+                        """,
+                        (recip_hex,),
+                    ).fetchone()
+                    if pending is not None:
+                        raise P2PError(
+                            f"cannot allocate next outbound seq for {recip_hex[:16]}... while "
+                            f"seq={int(pending['seq'])} ({pending['verb']}) is {pending['delivery_state']}",
+                            error_code="E_OUTBOX_PENDING",
+                        )
+
                 last = self._conn.execute(
                     """
                     SELECT seq, envelope_id FROM p2p_outbound_log
@@ -1002,8 +1068,9 @@ class PeerSequenceStore:
                 self._conn.execute(
                     """
                     INSERT INTO p2p_outbound_log (
-                        recipient_pubkey, seq, envelope_id, prev_hash, verb, timestamp_ms, raw_cbor
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        recipient_pubkey, seq, envelope_id, prev_hash, verb, timestamp_ms, raw_cbor,
+                        delivery_state, expect_inline_response, ack_cbor, attempt_count, last_error, updated_at_ms
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         recip_hex,
@@ -1013,6 +1080,12 @@ class PeerSequenceStore:
                         env.verb.value,
                         env.timestamp_ms,
                         raw,
+                        delivery_state,
+                        1 if expect_inline_response else 0,
+                        None,
+                        0,
+                        None,
+                        ts,
                     ),
                 )
                 self._commit()
@@ -1020,6 +1093,176 @@ class PeerSequenceStore:
             except Exception:
                 self._rollback()
                 raise
+
+    def get_outbound_record(self, recipient_pubkey: bytes | str, seq: int) -> dict[str, Any] | None:
+        pk_hex = _normalize_pubkey33(recipient_pubkey).hex()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM p2p_outbound_log WHERE recipient_pubkey = ? AND seq = ?",
+                (pk_hex, int(seq)),
+            ).fetchone()
+            return self._row_to_outbound_record(row) if row is not None else None
+
+    def get_outbound_range(
+        self,
+        recipient_pubkey: bytes | str,
+        *,
+        from_seq: int,
+        to_seq: int,
+        max_count: int = 32,
+        max_total_bytes: int = MAX_ENVELOPE_BYTES - 8_192,
+    ) -> list[dict[str, Any]]:
+        pk_hex = _normalize_pubkey33(recipient_pubkey).hex()
+        f_seq = max(1, int(from_seq))
+        t_seq = max(f_seq, int(to_seq))
+        lim = max(1, int(max_count))
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM p2p_outbound_log
+                WHERE recipient_pubkey = ? AND seq >= ? AND seq <= ?
+                ORDER BY seq ASC LIMIT ?
+                """,
+                (pk_hex, f_seq, t_seq, lim),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        total_bytes = 0
+        for r in rows:
+            rec = self._row_to_outbound_record(r)
+            item_len = len(rec["raw_cbor"])
+            if total_bytes + item_len > max_total_bytes:
+                break
+            out.append(rec)
+            total_bytes += item_len
+        return out
+
+    def list_pending_outbound(
+        self,
+        recipient_pubkey: bytes | str | None = None,
+        *,
+        include_response_pending: bool = True,
+        verbs: Sequence[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        states = ("PENDING", "ACKED_RESPONSE_PENDING") if include_response_pending else ("PENDING",)
+        placeholders = ",".join("?" for _ in states)
+        sql = f"SELECT * FROM p2p_outbound_log WHERE delivery_state IN ({placeholders})"
+        params: list[Any] = list(states)
+        if recipient_pubkey is not None:
+            sql += " AND recipient_pubkey = ?"
+            params.append(_normalize_pubkey33(recipient_pubkey).hex())
+        if verbs is not None:
+            v_list = [v.value if isinstance(v, EnvelopeVerb) else str(v) for v in verbs]
+            if not v_list:
+                return []
+            v_ph = ",".join("?" for _ in v_list)
+            sql += f" AND verb IN ({v_ph})"
+            params.extend(v_list)
+        sql += " ORDER BY recipient_pubkey ASC, seq ASC"
+        with self._lock:
+            rows = self._conn.execute(sql, tuple(params)).fetchall()
+        return [self._row_to_outbound_record(r) for r in rows]
+
+    def has_pending_outbound(
+        self,
+        recipient_pubkey: bytes | str | None = None,
+        *,
+        include_response_pending: bool = True,
+    ) -> bool:
+        states = ("PENDING", "ACKED_RESPONSE_PENDING") if include_response_pending else ("PENDING",)
+        placeholders = ",".join("?" for _ in states)
+        sql = f"SELECT 1 FROM p2p_outbound_log WHERE delivery_state IN ({placeholders})"
+        params: list[Any] = list(states)
+        if recipient_pubkey is not None:
+            sql += " AND recipient_pubkey = ?"
+            params.append(_normalize_pubkey33(recipient_pubkey).hex())
+        sql += " LIMIT 1"
+        with self._lock:
+            return self._conn.execute(sql, tuple(params)).fetchone() is not None
+
+    def record_outbound_attempt(
+        self,
+        recipient_pubkey: bytes | str,
+        seq: int,
+        *,
+        error: str | None = None,
+        now_ms: int | None = None,
+    ) -> None:
+        pk_hex = _normalize_pubkey33(recipient_pubkey).hex()
+        ts = _now_ms(now_ms)
+        with self._lock:
+            self._begin()
+            try:
+                self._conn.execute(
+                    """
+                    UPDATE p2p_outbound_log
+                    SET attempt_count = attempt_count + 1,
+                        last_error = ?,
+                        updated_at_ms = ?
+                    WHERE recipient_pubkey = ? AND seq = ?
+                    """,
+                    (error, ts, pk_hex, int(seq)),
+                )
+                self._commit()
+            except Exception:
+                self._rollback()
+                raise
+
+    def mark_outbound_acked(
+        self,
+        recipient_pubkey: bytes | str,
+        seq: int,
+        *,
+        ack_cbor: bytes | None = None,
+        delivery_state: str = "ACKED",
+        last_error: str | None = None,
+        now_ms: int | None = None,
+    ) -> None:
+        if delivery_state not in self._VALID_DELIVERY_STATES:
+            raise P2PError(f"invalid outbound delivery_state {delivery_state!r}", error_code="E_INVALID_OUTBOX_STATE")
+        pk_hex = _normalize_pubkey33(recipient_pubkey).hex()
+        ts = _now_ms(now_ms)
+        with self._lock:
+            self._begin()
+            try:
+                if ack_cbor is not None:
+                    self._conn.execute(
+                        """
+                        UPDATE p2p_outbound_log
+                        SET delivery_state = ?,
+                            ack_cbor = ?,
+                            attempt_count = attempt_count + 1,
+                            last_error = ?,
+                            updated_at_ms = ?
+                        WHERE recipient_pubkey = ? AND seq = ?
+                        """,
+                        (delivery_state, bytes(ack_cbor), last_error, ts, pk_hex, int(seq)),
+                    )
+                else:
+                    self._conn.execute(
+                        """
+                        UPDATE p2p_outbound_log
+                        SET delivery_state = ?,
+                            last_error = ?,
+                            updated_at_ms = ?
+                        WHERE recipient_pubkey = ? AND seq = ?
+                        """,
+                        (delivery_state, last_error, ts, pk_hex, int(seq)),
+                    )
+                self._commit()
+            except Exception:
+                self._rollback()
+                raise
+
+    def outbound_count(self, recipient_pubkey: bytes | str | None = None) -> int:
+        with self._lock:
+            if recipient_pubkey is None:
+                row = self._conn.execute("SELECT COUNT(*) AS c FROM p2p_outbound_log").fetchone()
+            else:
+                pk_hex = _normalize_pubkey33(recipient_pubkey).hex()
+                row = self._conn.execute(
+                    "SELECT COUNT(*) AS c FROM p2p_outbound_log WHERE recipient_pubkey = ?", (pk_hex,)
+                ).fetchone()
+            return int(row["c"]) if row else 0
 
     # -----------------------------------------------------------------------
     # Inbound Directed Sequence Validation, Replay Dedup & Equivocation Guard
@@ -1118,7 +1361,10 @@ class PeerSequenceStore:
             ).fetchone()
             if last is None:
                 if env.seq != 1:
-                    raise SequenceViolationError(f"first envelope from {sender_hex[:16]}... must have seq=1, got {env.seq}")
+                    raise SequenceViolationError(
+                        f"first envelope from {sender_hex[:16]}... must have seq=1, got {env.seq}",
+                        expected_seq=1,
+                    )
                 if env.prev_hash32 != ZERO_HASH32:
                     raise SequenceViolationError("first envelope (seq=1) must have prev_hash32 == 0x00*32")
             else:
@@ -1126,7 +1372,8 @@ class PeerSequenceStore:
                 expected_prev = bytes.fromhex(str(last["envelope_id"]))
                 if env.seq != expected_seq:
                     raise SequenceViolationError(
-                        f"expected seq={expected_seq} from {sender_hex[:16]}..., got {env.seq}"
+                        f"expected seq={expected_seq} from {sender_hex[:16]}..., got {env.seq}",
+                        expected_seq=expected_seq,
                     )
                 if env.prev_hash32 != expected_prev:
                     raise SequenceViolationError(
@@ -1997,7 +2244,7 @@ class DirectPeerTransport:
         try:
             with _DIRECT_HTTP_OPENER.open(req, timeout=timeout) as resp:
                 raw = resp.read(MAX_PEER_CARD_BYTES + 1)
-        except urllib.error.URLError as exc:
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
             raise P2PError(f"failed to fetch PeerCard from {base}: {exc}", error_code="E_TRANSPORT") from exc
         card = PeerCard.from_cbor(raw)
         if not card.verify():
@@ -2026,7 +2273,18 @@ class DirectPeerTransport:
         )
         try:
             with _DIRECT_HTTP_OPENER.open(req, timeout=timeout) as resp:
+                cl_hdr = resp.headers.get("Content-Length")
                 resp_bytes = resp.read(MAX_ENVELOPE_BYTES + 1)
+                if cl_hdr is not None:
+                    try:
+                        expected_len = int(cl_hdr.strip())
+                    except ValueError:
+                        expected_len = None
+                    if expected_len is not None and expected_len <= MAX_ENVELOPE_BYTES and len(resp_bytes) < expected_len:
+                        raise P2PError(
+                            f"truncated ACK response from {base}: expected {expected_len}B, got {len(resp_bytes)}B",
+                            error_code="E_TRANSPORT",
+                        )
             ack = SignedEnvelope.from_cbor(resp_bytes)
             if not ack.verify():
                 raise InvalidSignatureError("remote ACK envelope failed Schnorr verification")
@@ -2034,7 +2292,10 @@ class DirectPeerTransport:
                 raise InvalidSignatureError("ACK sender_pubkey33 does not match intended recipient")
             return ack
         except urllib.error.HTTPError as err:
-            body_bytes = err.read(MAX_ENVELOPE_BYTES + 1)
+            try:
+                body_bytes = err.read(MAX_ENVELOPE_BYTES + 1)
+            except (OSError, http.client.HTTPException):
+                body_bytes = b""
             ack_env: SignedEnvelope | None = None
             err_dict: dict[str, Any] | None = None
             err_code = "E_P2P_REJECTED"
@@ -2062,5 +2323,5 @@ class DirectPeerTransport:
                 ack_envelope=ack_env,
                 error_body=err_dict,
             ) from err
-        except urllib.error.URLError as exc:
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
             raise P2PError(f"transport error sending to {base}: {exc}", error_code="E_TRANSPORT") from exc

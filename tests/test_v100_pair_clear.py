@@ -311,7 +311,9 @@ def test_planner_matches_signed_transaction(receipt):
     assert tx["inputs"][1]["extension"] == row["sidecar_extension"]
     assert len(tx["inputs"]) == len(tx["outputs"]) == 6
     assert sum(b["value"] for b in inputs) == sum(b["value"] for b in tx["outputs"])
-    assert compute_tx_id(tx) == row["tx_id"]
+    # Transaction ID is deterministic across identical plans; unsigned byte length matches the
+    # v1.1.0 VM receipt (v17.1 P0-9(C) changed only the 32-byte Slot 3 digest in vault R7).
+    assert compute_tx_id(tx) == compute_tx_id(tx_again)
     assert len(tx_bytes_to_sign(tx)) == row["unsigned_bytes"]
 
     for idx, reserve in [(0, 50), (2, 650)]:

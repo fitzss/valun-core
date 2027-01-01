@@ -34,6 +34,7 @@
   val ownerColdPk = decodePoint(keys.slice(0, 33))
   val bankHotPk = decodePoint(keys.slice(33, 66))
 
+  val minerFeeHash = fromBase16("e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375")
   val bankNftId = SELF.tokens(0)._1
   val uniqueBankInput = INPUTS.filter({ (in: Box) =>
     in.tokens.size > 0 && in.tokens(0)._1 == bankNftId
@@ -85,10 +86,24 @@
       val capC = v09Out.R7[Long].get
       val v09House = v09Out.R4[GroupElement].get
 
+      val v09IssuerOpt = v09Out.R5[GroupElement]
+      val v09BearerOpt = v09Out.R6[Coll[Byte]]
+      val v09VaultNftOpt = v09Out.R9[Coll[Byte]]
+      val out2FeeOk = OUTPUTS.size == 2 || (
+        OUTPUTS.size == 3 &&
+        blake2b256(OUTPUTS(2).propositionBytes) == minerFeeHash &&
+        OUTPUTS(2).tokens.size == 0 &&
+        OUTPUTS(2).value <= 2000000L
+      )
+
       val validV09 =
         blake2b256(v09Out.propositionBytes) == v09TreeHash &&
         v09House == bankHotPk &&
-        v09Out.value >= capC
+        v09IssuerOpt.isDefined && v09IssuerOpt.get != bankHotPk &&
+        v09BearerOpt.isDefined && v09BearerOpt.get != proveDlog(bankHotPk).propBytes &&
+        v09VaultNftOpt.isDefined && v09VaultNftOpt.get == bankNftId &&
+        v09Out.value >= capC &&
+        out2FeeOk
 
       // Overflow-safe exposure + exact integer ceiling fee check
       val minRequiredFee = (capC * minFeeBps + 9999L) / 10000L
@@ -114,8 +129,16 @@
       val netProfit = getVar[Long](2).get
       val realizedLoss = getVar[Long](3).get
 
+      val settleIn = INPUTS(1)
+      val settleHash = blake2b256(settleIn.propositionBytes)
+      val authenticSettleIn =
+        (settleHash == v09TreeHash || settleHash == v12ClaimTreeHash) &&
+        settleIn.R4[GroupElement].isDefined &&
+        settleIn.R4[GroupElement].get == bankHotPk
+
       val validSettle =
         INPUTS.size >= 2 &&
+        authenticSettleIn &&
         returnedPrincipal > 0L &&
         returnedPrincipal <= activeCommitted &&
         netProfit >= 0L &&
@@ -138,12 +161,25 @@
       val claimBankPk = claimOut.R4[GroupElement].get
       val claimTerms = claimOut.R6[Coll[Long]].get
 
+      val claimIssuerOpt = claimOut.R5[GroupElement]
+      val claimVaultNftOpt = claimOut.R8[Coll[Byte]]
+      val out2FeeOk = OUTPUTS.size == 2 || (
+        OUTPUTS.size == 3 &&
+        blake2b256(OUTPUTS(2).propositionBytes) == minerFeeHash &&
+        OUTPUTS(2).tokens.size == 0 &&
+        OUTPUTS(2).value <= 2000000L
+      )
+
       val validClaim =
         blake2b256(claimOut.propositionBytes) == v12ClaimTreeHash &&
         claimBankPk == bankHotPk &&
+        claimIssuerOpt.isDefined && claimIssuerOpt.get != bankHotPk &&
+        claimVaultNftOpt.isDefined && claimVaultNftOpt.get == bankNftId &&
+        claimOut.value >= purchasePrice &&
         claimTerms.size == 3 &&
         claimTerms(0) == faceValue &&
-        claimTerms(1) == purchasePrice
+        claimTerms(1) == purchasePrice &&
+        out2FeeOk
 
       val expectedSpread = faceValue - purchasePrice
       val minRequiredSpread = (faceValue * minFeeBps + 9999L) / 10000L

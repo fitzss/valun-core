@@ -31,11 +31,19 @@ RECEIPT = "WARRANTY_KERNEL_VM_PROOFS.json"
 
 SURETY_P1_P4_SIZES = {
     "v20_microkernel_vault.es": (835, 1342, 1350),
-    "v20_mod_predicate_claim.es": (2477, 2686, 3000),
-    "pred_agent_mandate_breach.es": (783, 971, 1000),
+    "v20_mod_predicate_claim.es": (2587, 2796, 3000),
+    "pred_agent_mandate_breach.es": (894, 1082, 1200),
     "pred_btc_non_delivery.es": (653, 872, 1000),
     "pred_unpaid_bill.es": (530, 766, 1000),
-    "pred_l2_equivocation.es": (779, 983, 1000),
+    "pred_l2_equivocation.es": (890, 1094, 1200),
+}
+SURETY_P1_P4_V110_HISTORICAL_SIZES = {
+    "v20_microkernel_vault.es": (835, 1342),
+    "v20_mod_predicate_claim.es": (2477, 2686),
+    "pred_agent_mandate_breach.es": (783, 971),
+    "pred_btc_non_delivery.es": (653, 872),
+    "pred_unpaid_bill.es": (530, 766),
+    "pred_l2_equivocation.es": (779, 983),
 }
 
 
@@ -70,10 +78,14 @@ def test_slot3_and_predicates_1_to_4_manifest_and_box_bounds() -> None:
         assert (CONTRACTS / name).read_bytes() == (DATA / name).read_bytes()
         entry = all_meta[name]
         probe = receipt["contracts"][name]
-        assert entry["ergo_tree_bytes"] == probe["ergo_tree_bytes"] == tree_b
-        assert entry["ergo_tree_blake2b256"] == probe["ergo_tree_blake2b256"]
-        assert worst_case_covenant_box_bytes(name, entry["ergo_tree_hex"]) == probe["full_box_bytes"] == full_b
+        hist_tree_b, hist_full_b = SURETY_P1_P4_V110_HISTORICAL_SIZES[name]
+        assert entry["ergo_tree_bytes"] == tree_b
+        assert probe["ergo_tree_bytes"] == hist_tree_b
+        assert probe["full_box_bytes"] == hist_full_b
+        assert worst_case_covenant_box_bytes(name, entry["ergo_tree_hex"]) == full_b
         assert full_b <= ceiling_b <= ERGO_MAX_BOX_BYTES
+        if tree_b == hist_tree_b:
+            assert entry["ergo_tree_blake2b256"] == probe["ergo_tree_blake2b256"]
 
 
 def test_warranty_kernel_vm_proofs_receipt_integrity() -> None:

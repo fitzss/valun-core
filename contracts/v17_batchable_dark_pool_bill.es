@@ -240,7 +240,7 @@
         out0R9 == encNote
 
       val ephemPt = decodePoint(ephemR)
-      sigmaProp(unchanged) && proveDHTuple(groupGenerator, ephemPt, var1Pt, var3Pt)
+      sigmaProp(unchanged) && proveDHTuple(groupGenerator, ephemPt, var1Pt, var3Pt) && proveDlog(stealthBenefPk)
     } else {
       sigmaProp(false)
     }

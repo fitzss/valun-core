@@ -4619,9 +4619,21 @@ def main(argv: list[str] | None = None) -> int:
         description="Out-of-process Valun Sovereign Runtime firewall & 5-tool MCP daemon.",
     )
     parser.add_argument("--version", action="version", version=f"valun-proxy {__version__}")
-    parser.add_argument("--passport", required=True, help="Path to VALUNPQ1-sealed .valun passport file")
-    parser.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file (64-hex or 192-hex seed)")
-    parser.add_argument("--state-db", required=True, help="Path to SQLite WAL anti-rollback state DB")
+    parser.add_argument(
+        "--passport",
+        default=None,
+        help="Path to VALUNPQ1-sealed .valun passport file (defaults to $VALUN_PASSPORT)",
+    )
+    parser.add_argument(
+        "--seal-key",
+        default=None,
+        help="Path to PQ hybrid seal key file (64-hex or 192-hex seed; defaults to $VALUN_SEAL_KEY)",
+    )
+    parser.add_argument(
+        "--state-db",
+        default=None,
+        help="Path to SQLite WAL anti-rollback state DB (defaults to $VALUN_STATE_DB)",
+    )
     parser.add_argument("--transport", choices=["http", "stdio"], default="http", help="Transport mode (default http)")
     parser.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default 127.0.0.1)")
     parser.add_argument("--port", type=int, default=0, help="Bind port (0 = ephemeral)")
@@ -4658,6 +4670,24 @@ def main(argv: list[str] | None = None) -> int:
         help="Loopback bind port for the Owner Cockpit (default 0 = ephemeral)",
     )
     args = parser.parse_args(argv)
+
+    if not args.passport:
+        args.passport = os.environ.get("VALUN_PASSPORT", "").strip() or None
+    if not args.seal_key:
+        args.seal_key = os.environ.get("VALUN_SEAL_KEY", "").strip() or None
+    if not args.state_db:
+        args.state_db = os.environ.get("VALUN_STATE_DB", "").strip() or None
+    missing_required = [
+        label
+        for label, value in (
+            ("--passport / $VALUN_PASSPORT", args.passport),
+            ("--seal-key / $VALUN_SEAL_KEY", args.seal_key),
+            ("--state-db / $VALUN_STATE_DB", args.state_db),
+        )
+        if not value
+    ]
+    if missing_required:
+        parser.error("the following arguments are required: " + ", ".join(missing_required))
 
     if args.cockpit and args.transport != "http":
         parser.error("--cockpit requires --transport http")

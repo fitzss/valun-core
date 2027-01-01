@@ -49,7 +49,7 @@
   val negHu         = decodePoint(fromBase16("0369419fdf4bb8846fd3a8f3b1774f0be089e0a3067b14d38471c80ad1b8a5d434"))
 
   // All callers check the digit count before splitting or reconstructing.
-  def reconstruct24(bits: Coll[GroupElement]) = bits.slice(1, 24).fold(bits(0), {
+  def reconstruct24(bits: Coll[GroupElement]) = bits.slice(1, bits.size).fold(bits(0), {
     (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci)
   })
 
@@ -77,9 +77,11 @@
   }).size == 1
 
   if (action == 2.toByte) {
-    // Cold custody is available only after all bearer obligations are retired.
+    // Cold custody is available immediately when activeBills == 0L, or after a 43,200-block (~60-day)
+    // vault inactivity window (> max 21,600 tenor + 2,160 Action 7 grace) to prevent lost-r bricking.
     val coldMeta = SELF.R5[Coll[Long]].get
-    sigmaProp(uniqueVaultInput && keys.size == 99 && coldMeta(3) == 0L) && proveDlog(ownerColdPk)
+    val abandonedOk = coldMeta(3) > 0L && HEIGHT.toLong >= SELF.creationInfo._1.toLong + 43200L
+    sigmaProp(uniqueVaultInput && keys.size == 99 && (coldMeta(3) == 0L || abandonedOk)) && proveDlog(ownerColdPk)
   } else if (action == 8.toByte) {
     if (OUTPUTS.size >= 1) {
       val out = OUTPUTS(0)
@@ -165,7 +167,7 @@
         val termsOpt = b.R8[Coll[Byte]]
         val terms = termsOpt.getOrElse(Coll[Byte]())
         val mat = if (terms.size == 32) byteArrayToLong(terms.slice(0, 8)) else 0L
-        termsOpt.isDefined && terms.size == 32 && mat > HEIGHT.toLong && mat <= 2147481487L
+        termsOpt.isDefined && terms.size == 32 && mat > HEIGHT.toLong && mat <= HEIGHT.toLong + 21600L && mat <= 2147481487L
       })
       val foldedOut     = batchOutBills.fold(cLiab, { (acc: GroupElement, b: Box) =>
         acc.multiply(b.R6[GroupElement].getOrElse(groupGenerator))
@@ -182,6 +184,18 @@
         })
       } else false
 
+      val freeRes = selfOut.value - minFloor
+      val bigSolvent = freeRes >= (activeBills + k) * 1677721500000L
+      val surpBitsOpt = getVar[Coll[GroupElement]](4)
+      val surpBits = surpBitsOpt.getOrElse(Coll[GroupElement]())
+      val rSumOpt = getVar[GroupElement](5)
+      val rSumPt = rSumOpt.getOrElse(groupGenerator)
+      val freeQuant = (freeRes / 100000L) * 100000L
+      val surpOk = if (bigSolvent) true else (
+        freeRes >= 0L && surpBitsOpt.isDefined && surpBits.size == 29 && rSumOpt.isDefined &&
+        outLiab.multiply(reconstruct24(surpBits)) == pedersenH.exp(freeQuant.toBigInt).multiply(rSumPt)
+      )
+
       val batchUnderwriteOk =
         selfPreserved &&
         var1Opt.isDefined &&
@@ -191,6 +205,7 @@
         allMatureOk &&
         bitsSizeOk &&
         allRangedOk &&
+        surpOk &&
         selfOut.tokens(1)._2 == authSupplyIn - k &&
         activeBills + k <= maxBills &&
         selfOut.value >= SELF.value &&
@@ -198,7 +213,8 @@
         outLiab == foldedOut.multiply(var1Pt)
 
       if (batchUnderwriteOk) {
-        rangeZk(rangeBits) && proveDlog(var1Pt) && proveDlog(bankHotPk)
+        val surpZk = if (bigSolvent) sigmaProp(true) else (rangeZk(surpBits) && proveDlog(rSumPt))
+        rangeZk(rangeBits) && surpZk && proveDlog(var1Pt) && proveDlog(bankHotPk)
       } else {
         sigmaProp(false)
       }

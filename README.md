@@ -29,8 +29,8 @@ valun-proxy \
 Or run the same 2-step quickstart directly with `uvx`:
 
 ```bash
-uvx --from valun-core==1.2.1 valun passport init --out agent.valun --seal-key seal.key --state-db state.db
-uvx --from valun-core==1.2.1 valun-proxy \
+uvx --from valun-core==1.2.2 valun passport init --out agent.valun --seal-key seal.key --state-db state.db
+uvx --from valun-core==1.2.2 valun-proxy \
   --passport agent.valun \
   --seal-key seal.key \
   --state-db state.db \
@@ -44,9 +44,9 @@ uvx --from valun-core==1.2.1 valun-proxy \
 
 ---
 
-## Architecture: Shipped Today (`v1.2.1`) vs. Open Research (`v2`)
+## Architecture: Shipped Today (`v1.2.2`) vs. Open Research (`v2`)
 
-### Shipped Today — `v1.2.1` Local `$0`-Default Spend Firewall
+### Shipped Today — `v1.2.2` Local `$0`-Default Spend Firewall
 
 You do not need a new monetary network to protect your funds today. Run `valun-proxy` as an out-of-process loopback HTTP/MCP (`2026-07-28`) containment boundary on your own machine (or inspect live policy enforcement and offline receipt verification in the [Protocol Workbench](https://valun.tech/mechanics/)):
 
@@ -155,6 +155,8 @@ python scripts/valun_gate.py --full
 
 ## MCP Registry Ownership Verification
 
-<!-- Note: valun-proxy is not yet published as a separate Official MCP Registry entry; initialize a passport first with `uvx --from valun-core==1.2.1 valun passport init --out agent.valun --seal-key seal.key --state-db state.db` and then run `uvx --from valun-core==1.2.1 valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db --transport stdio` (see Quickstart above). -->
+<!-- Official MCP Registry PyPI ownership markers: primary 5-tool firewall (`io.github.fitzss/valun-proxy`, server.json) and legacy 6-tool server (`io.github.fitzss/valun-core`, v0.9.5). Initialize a passport first with `uvx --from valun-core==1.2.2 valun passport init --out agent.valun --seal-key seal.key --state-db state.db` and run `uvx --from valun-core==1.2.2 valun-proxy --transport stdio` with `VALUN_PASSPORT`, `VALUN_SEAL_KEY`, and `VALUN_STATE_DB` (or `--passport`, `--seal-key`, and `--state-db`). -->
+
+mcp-name: io.github.fitzss/valun-proxy
 
 mcp-name: io.github.fitzss/valun-core

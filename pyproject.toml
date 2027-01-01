@@ -23,8 +23,9 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/fitzss/valun-core"
+Homepage = "https://valun.tech"
 Repository = "https://github.com/fitzss/valun-core"
+Documentation = "https://valun.tech/docs/"
 Issues = "https://github.com/fitzss/valun-core/issues"
 
 [project.optional-dependencies]

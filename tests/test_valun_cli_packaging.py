@@ -105,8 +105,8 @@ def test_verify_json_offline(monkeypatch, capsys) -> None:
 
     ergo = checks["ergo"]
     assert ergo["covenants_verified"] == 35 and ergo["vm_proofs_passed"] == "1287/1287"
-    assert ergo["all_within_4096_bytes"] is True and ergo["max_covenant_bytes"] == 3425
-    assert ergo["max_serialized_box_bytes"] == 3889
+    assert ergo["all_within_4096_bytes"] is True and ergo["max_covenant_bytes"] == 3624
+    assert ergo["max_serialized_box_bytes"] == 4088
     assert ergo["hostile_rejections"] == 870 and ergo["base_rejections"] == 5
     assert ergo["rejection_breakdown"] == {"script_false": 843, "gated_sig": 22, "parse_error": 5}
     assert ergo["v14b"]["ergo_tree_blake2b256"].startswith("8bd4bd92073d0747")
@@ -1297,3 +1297,124 @@ def test_r5_r4_05_spawned_proxy_early_exit_bounded_stderr_read(tmp_path: pathlib
         assert time.monotonic() - t0 < 1.5
     finally:
         gate_ev.set()
+
+
+def test_post_v122_manifest_registry_proxy_setup_and_env_fallback(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """Post-v1.2.2 reconciliation: server.json, README mcp-name, smithery.yaml, setup --proxy, and runtime_proxy env vars."""
+    import os
+    import tomllib
+    from valun_core import __version__
+    from valun_core.valun_cli import run_setup_client
+
+    # 1. Manifest cross-file parity (server.json, glama.json, smithery.yaml, pyproject.toml, README.md)
+    srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
+    glama = json.loads((REPO_ROOT / "glama.json").read_text(encoding="utf-8"))
+    smithery = (REPO_ROOT / "smithery.yaml").read_text(encoding="utf-8")
+    py = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    readme_lines = [ln.strip() for ln in (REPO_ROOT / "README.md").read_text(encoding="utf-8").splitlines()]
+
+    assert srv["name"] == "io.github.fitzss/valun-proxy"
+    assert srv["version"] == __version__ == py["project"]["version"]
+    assert srv["packages"][0]["identifier"] == py["project"]["name"] == "valun-core"
+    assert srv["packages"][0]["version"] == __version__
+    assert f"mcp-name: {srv['name']}" in readme_lines
+    assert "mcp-name: io.github.fitzss/valun-core" in readme_lines
+    assert "fitzss" in glama["maintainers"]
+    assert f"valun-core=={__version__}" in smithery
+    assert "valun-proxy" in smithery and "--transport" in smithery
+    assert py["project"]["urls"]["Homepage"] == srv["websiteUrl"]
+    assert py["project"]["urls"]["Repository"] == srv["repository"]["url"]
+
+    # 2. `run_setup_client(..., mode="proxy")` fails closed without all 3 paths and writes cleanly when provided
+    with pytest.raises(ValueError, match="VALUN_PASSPORT"):
+        run_setup_client("claude", mode="proxy", project_dir=tmp_path, home_dir=tmp_path)
+    assert not (tmp_path / ".mcp.json").exists()
+
+    pp = tmp_path / "agent.valun"
+    sk = tmp_path / "seal.key"
+    db = tmp_path / "state.db"
+    res = run_setup_client(
+        "claude",
+        mode="proxy",
+        passport=str(pp),
+        seal_key=str(sk),
+        state_db=str(db),
+        project_dir=tmp_path,
+        home_dir=tmp_path,
+    )
+    assert res["ok"] is True and res["registry_name"] == "io.github.fitzss/valun-proxy"
+    saved = json.loads((tmp_path / ".mcp.json").read_text(encoding="utf-8"))
+    assert saved["mcpServers"]["valun-proxy"] == {
+        "command": "uvx",
+        "args": ["--from", f"valun-core=={__version__}", "valun-proxy", "--transport", "stdio"],
+        "env": {
+            "VALUN_PASSPORT": str(pp),
+            "VALUN_SEAL_KEY": str(sk),
+            "VALUN_STATE_DB": str(db),
+        },
+    }
+
+    # 3. `valun-proxy --transport stdio` resolves VALUN_PASSPORT / VALUN_SEAL_KEY / VALUN_STATE_DB from env
+    init = subprocess.run(
+        [
+            sys.executable, "-B", "-m", "valun_core.valun_cli", "passport", "init",
+            "--out", str(pp), "--seal-key", str(sk), "--state-db", str(db), "--json",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        timeout=15,
+    )
+    assert init.returncode == 0, init.stderr
+    env = {k: v for k, v in os.environ.items() if k not in ("VALUN_PASSPORT", "VALUN_SEAL_KEY", "VALUN_STATE_DB")}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["VALUN_PASSPORT"] = str(pp)
+    env["VALUN_SEAL_KEY"] = str(sk)
+    env["VALUN_STATE_DB"] = str(db)
+    req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}) + "\n"
+    proc = subprocess.run(
+        [sys.executable, "-B", "-m", "valun_core.runtime_proxy", "--transport", "stdio"],
+        input=req,
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        env=env,
+        timeout=15,
+    )
+    assert proc.returncode == 0, proc.stderr
+    tools = json.loads(proc.stdout.strip())["result"]["tools"]
+    assert len(tools) == 5
+
+
+def test_post_v122_docs_and_quickstarts_reconciled() -> None:
+    """Post-v1.2.2 reconciliation: README.md, docs/index.html, SECURITY.md, and docs/ have zero stale v1.2.1 quickstarts."""
+    import re
+    from valun_core import __version__
+
+    assert __version__ == "1.2.2"
+
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "1.2.1" not in readme
+    assert f"uvx --from valun-core=={__version__} valun passport init" in readme
+    assert f"uvx --from valun-core=={__version__} valun-proxy" in readme
+    assert f"## Architecture: Shipped Today (`v{__version__}`) vs. Open Research (`v2`)" in readme
+    assert f"### Shipped Today — `v{__version__}` Local `$0`-Default Spend Firewall" in readme
+    assert set(re.findall(r"valun-core==(\d+\.\d+\.\d+)", readme)) == {__version__}
+
+    docs_index = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    assert "1.2.1" not in docs_index
+    assert f"<span>v{__version__} Live on PyPI ↗</span>" in docs_index
+    assert docs_index.count(f"Current v{__version__} PyPI release uses 2-step valun passport init") >= 2
+    assert f"superseded by v{__version__} 2-step <code>valun passport init</code>" in docs_index
+    assert f"valun-core v0.9.4 snapshot (PyPI v{__version__} · MCP Registry 0.9.5)" in docs_index
+    assert f'<a href="https://pypi.org/project/valun-core/">PyPI v{__version__} ↗</a>' in docs_index
+
+    security = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    assert set(re.findall(r"valun-core==(\d+\.\d+\.\d+)", security)) <= {__version__}
+    assert f"| **Core Proxy & Runtime** | `valun-core` (`valun-proxy`, Python `>= 3.12`) | `1.2.x` (`>= {__version__}`) |" in security
+    assert f"| **Public Verification Edge** | `valun-public-edge` (self-hosted) & `valun.tech/verify/` | `{__version__}` |" in security
+    assert f"Pre-`{__version__}` `valun-core` tags" in security
+    assert "(`v1.2.1` sealed)" in security
+
+    for doc_path in sorted((REPO_ROOT / "docs").glob("*.md")):
+        assert "1.2.1" not in doc_path.read_text(encoding="utf-8"), f"stale 1.2.1 in {doc_path}"

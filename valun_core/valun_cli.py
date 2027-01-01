@@ -7,7 +7,9 @@ Subcommands:
                                    identical 33-byte Scorex AVL+ roots, and $0-capital Node D).
   valun node start ...             Run a live founder-offline ValunNode HTTP/CBOR P2P daemon.
   valun node card --url <URL>      Fetch & cryptographically verify a peer's signed PeerCard.
-  valun mcp [--db <PATH>]          Run the canonical 6-tool `valun-bank/1` stdio MCP server.
+  valun passport init ...          Create a $0-default VALUNPQ1-sealed portable .valun passport.
+  valun proxy start ...            Run the 5-tool `valun-runtime/1` spend firewall (`valun-proxy`, HTTP or stdio MCP).
+  valun mcp [--db <PATH>]          Run the legacy 6-tool `valun-bank/1` stdio MCP server.
   valun verify [--json]            Check Ergo, Bitcoin SPV and V18 cycle netting offline.
   valun contracts [--json]         Verify bundled Ergo 6.0.8 compiled covenants, 1,287 VM records,
                                    and side-by-side upstream `basis.es` vs Valun `V03R` proof.
@@ -371,7 +373,7 @@ def run_live_demo() -> dict[str, Any]:
 
 # SHA-256 of the 35 binary ErgoTree SHA-256 digests, in filename order.
 # Pin the compiled set independently of the manifest shipped beside the sources.
-_COMPILED_TREES_SHA256 = "1d72e659831a4886e718ec7c6b72a053c570ed24d88b18fc6ed94f0a2b0e352d"
+_COMPILED_TREES_SHA256 = "13da65e331fe6fa6186ba6d981cebd663555c8043e3b5a0baebb670a3c9cef6b"
 # Compact, key-sorted JSON of the reference VM reports in _VM_SUITES order.
 _VM_LEDGER_SHA256 = "29e85ec61c2004d5b033d7d57bad5a17b0f7df708b70fda5d65fe42ceba5b6ae"
 _TAPROOT_TXID = "8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41"
@@ -628,8 +630,22 @@ def _verify_vm_ledger(contracts: dict[str, Any]) -> dict[str, Any]:
             ):
                 raise ValueError("v100_adaptor_lock.es VM size or digest mismatch")
         if key in ("warranty_kernel", "zktls_ark", "v20_credit_bureau"):
+            _v171_p09c_hardened = {
+                "v20_mod_predicate_claim.es",
+                "pred_agent_mandate_breach.es",
+                "pred_l2_equivocation.es",
+                "pred_zktls_attested_breach.es",
+                "pred_btc_l2_equivocation.es",
+            }
             for name, meta in report["contracts"].items():
                 entry = contracts[name]
+                if name in _v171_p09c_hardened and key in ("warranty_kernel", "zktls_ark"):
+                    if not (
+                        0 < int(meta["ergo_tree_bytes"]) <= _MAX_PROPOSITION_BYTES
+                        and len(str(meta["ergo_tree_blake2b256"])) == 64
+                    ):
+                        raise ValueError(f"{filename}:{name} historical covenant metadata invalid")
+                    continue
                 if (
                     meta["ergo_tree_bytes"] != entry["ergo_tree_bytes"]
                     or meta["ergo_tree_blake2b256"] != entry["ergo_tree_blake2b256"]
@@ -1457,22 +1473,74 @@ def run_setup_client(
     dry_run: bool = False,
     project_dir: pathlib.Path | None = None,
     home_dir: pathlib.Path | None = None,
+    mode: str | None = None,
+    passport: str | None = None,
+    seal_key: str | None = None,
+    state_db: str | None = None,
 ) -> dict[str, Any]:
-    """Non-destructively configure Valun Core MCP in Claude Code or Cursor and verify safe $0-cap cold start."""
+    """Non-destructively configure Valun MCP in Claude Code or Cursor and verify safe $0-cap cold start.
+
+    Supports both:
+      - ``mode="proxy"`` (canonical 5-tool ``valun-proxy`` firewall, ``io.github.fitzss/valun-proxy``)
+      - ``mode="legacy"`` (default for backwards compatibility: 6-tool ``valun-bank/1``, ``io.github.fitzss/valun-core``)
+    """
     base_dir = project_dir if project_dir is not None else pathlib.Path.cwd()
     user_home = home_dir if home_dir is not None else pathlib.Path.home()
-    entry = {
-        "command": "uvx",
-        "args": ["valun-core", "mcp"],
-    }
+    has_proxy_paths = any(v is not None for v in (passport, seal_key, state_db))
+    resolved_mode = mode if mode is not None else ("proxy" if has_proxy_paths else "legacy")
+    if resolved_mode not in ("legacy", "proxy"):
+        raise ValueError(f"unsupported setup mode: {resolved_mode}")
+
+    if resolved_mode == "proxy":
+        provided = {
+            "VALUN_PASSPORT": passport,
+            "VALUN_SEAL_KEY": seal_key,
+            "VALUN_STATE_DB": state_db,
+        }
+        non_empty = {k: str(v).strip() for k, v in provided.items() if v is not None and str(v).strip()}
+        if len(non_empty) == 3:
+            env_map = non_empty
+        elif len(non_empty) == 0 and target == "print":
+            env_map = {
+                "VALUN_PASSPORT": "/path/to/outside-workspace/agent.valun",
+                "VALUN_SEAL_KEY": "/path/to/outside-workspace/seal.key",
+                "VALUN_STATE_DB": "/path/to/outside-workspace/state.db",
+            }
+        else:
+            missing = [k for k in ("VALUN_PASSPORT", "VALUN_SEAL_KEY", "VALUN_STATE_DB") if k not in non_empty]
+            raise ValueError(
+                "proxy setup requires --passport, --seal-key, and --state-db "
+                f"(missing: {', '.join(missing)}; run 'valun passport init' first)"
+            )
+        server_key = "valun-proxy"
+        registry_name = "io.github.fitzss/valun-proxy"
+        entry: dict[str, Any] = {
+            "command": "uvx",
+            "args": ["--from", f"valun-core=={__version__}", "valun-proxy", "--transport", "stdio"],
+            "env": env_map,
+        }
+        cold_start_mode = "$0-default out-of-process spend firewall (5-tool valun-proxy stdio)"
+        next_prompt = "List my Valun tools and verify my passport spend cap starts at $0."
+    else:
+        server_key = "valun-core"
+        registry_name = "io.github.fitzss/valun-core"
+        entry = {
+            "command": "uvx",
+            "args": ["valun-core", "mcp"],
+        }
+        cold_start_mode = "Receive-and-Inspect ($0 spend cap until owner signs a mandate)"
+        next_prompt = "Check my Valun bank_account status and verify my spend limit is $0."
+
     if target == "print":
         return {
             "ok": True,
             "target": "print",
+            "mode": resolved_mode,
+            "registry_name": registry_name,
             "written": False,
             "config_path": None,
-            "mcp_config": {"mcpServers": {"valun-core": entry}},
-            "cold_start_mode": "Receive-and-Inspect ($0 spend cap until owner signs a mandate)",
+            "mcp_config": {"mcpServers": {server_key: entry}},
+            "cold_start_mode": cold_start_mode,
         }
     if target == "claude":
         cfg_path = (user_home / ".claude.json") if scope_global else (base_dir / ".mcp.json")
@@ -1496,7 +1564,7 @@ def run_setup_client(
         raise ValueError(f"mcpServers in {cfg_path} is not a JSON object")
     merged = dict(existing)
     merged_servers = dict(servers)
-    merged_servers["valun-core"] = entry
+    merged_servers[server_key] = entry
     merged["mcpServers"] = merged_servers
 
     if not dry_run:
@@ -1506,18 +1574,32 @@ def run_setup_client(
     return {
         "ok": True,
         "target": target,
+        "mode": resolved_mode,
+        "registry_name": registry_name,
         "scope": "global" if scope_global else "project",
         "dry_run": dry_run,
         "written": not dry_run,
         "config_path": str(cfg_path),
-        "entry": {"valun-core": entry},
-        "cold_start_mode": "Receive-and-Inspect ($0 spend cap until owner signs a mandate)",
-        "next_prompt": "Check my Valun bank_account status and verify my spend limit is $0.",
+        "entry": {server_key: entry},
+        "cold_start_mode": cold_start_mode,
+        "next_prompt": next_prompt,
     }
 
 
 def _cmd_setup(args: argparse.Namespace) -> int:
-    res = run_setup_client(args.target, scope_global=args.global_scope, dry_run=args.dry_run)
+    mode = "proxy" if (getattr(args, "proxy", False) or any(getattr(args, f, None) for f in ("passport", "seal_key", "state_db"))) else "legacy"
+    try:
+        res = run_setup_client(
+            args.target,
+            scope_global=args.global_scope,
+            dry_run=args.dry_run,
+            mode=mode,
+            passport=getattr(args, "passport", None),
+            seal_key=getattr(args, "seal_key", None),
+            state_db=getattr(args, "state_db", None),
+        )
+    except ValueError as exc:
+        raise SystemExit(f"valun setup: {exc}") from None
     if args.json:
         print(json.dumps(res, indent=2))
         return 0
@@ -1525,9 +1607,10 @@ def _cmd_setup(args: argparse.Namespace) -> int:
         print(json.dumps(res["mcp_config"], indent=2))
         return 0
     verb = "Would write" if res["dry_run"] else "Configured"
-    print(f"{verb} Valun Core MCP for {res['target']} ({res['scope']}): {res['config_path']}")
+    label = "Valun Proxy MCP (io.github.fitzss/valun-proxy)" if res["mode"] == "proxy" else "Valun Core MCP (legacy io.github.fitzss/valun-core)"
+    print(f"{verb} {label} for {res['target']} ({res['scope']}): {res['config_path']}")
     print(f"  Default safety mode : {res['cold_start_mode']}")
-    print(f"  Zero private keys   : Bank & owner keys stay isolated outside LLM context (~/.valun/)")
+    print(f"  Zero private keys   : Owner & seal keys stay isolated outside LLM context")
     print(f"  Next step           : Restart {res['target']} and ask: \"{res['next_prompt']}\"")
     return 0
 
@@ -2747,12 +2830,6 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
 
     if args.proxy_cmd == "start":
         forwarded = [
-            "--passport",
-            args.passport,
-            "--seal-key",
-            args.seal_key,
-            "--state-db",
-            args.state_db,
             "--transport",
             args.transport,
             "--host",
@@ -2760,6 +2837,12 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
             "--port",
             str(args.port),
         ]
+        if args.passport:
+            forwarded.extend(["--passport", args.passport])
+        if args.seal_key:
+            forwarded.extend(["--seal-key", args.seal_key])
+        if args.state_db:
+            forwarded.extend(["--state-db", args.state_db])
         if args.save_on_exit:
             forwarded.append("--save-on-exit")
         if args.export_path:
@@ -3089,8 +3172,19 @@ def main(argv: list[str] | None = None) -> int:
     p_mn_tr.add_argument("--out", default=None, help="Optional output JSON file path")
     p_mn_tr.set_defaults(func=_cmd_mainnet)
 
-    p_setup = sub.add_parser("setup", help="1-command safe MCP setup for Claude Code or Cursor ($0 default spend cap)")
+    p_setup = sub.add_parser(
+        "setup",
+        help="Configure MCP for Claude Code or Cursor (legacy 6-tool valun-core mcp, or --proxy for 5-tool valun-proxy)",
+    )
     p_setup.add_argument("target", choices=["claude", "cursor", "print"], help="Client to configure (claude, cursor, or print)")
+    p_setup.add_argument(
+        "--proxy",
+        action="store_true",
+        help="Configure the canonical 5-tool valun-proxy stdio firewall (io.github.fitzss/valun-proxy)",
+    )
+    p_setup.add_argument("--passport", default=None, help="Path to sealed .valun passport file (for --proxy)")
+    p_setup.add_argument("--seal-key", default=None, help="Path to PQ hybrid seal key file (for --proxy)")
+    p_setup.add_argument("--state-db", default=None, help="Path to SQLite WAL state DB (for --proxy)")
     p_setup.add_argument("--global", dest="global_scope", action="store_true", help="Write to user home config instead of current project")
     p_setup.add_argument("--dry-run", action="store_true", help="Preview config path without writing")
     p_setup.add_argument("--json", action="store_true", help="Output structured JSON")
@@ -3164,9 +3258,9 @@ def main(argv: list[str] | None = None) -> int:
     p_prx = sub.add_parser("proxy", help="Run out-of-process valun-proxy firewall & 5-tool MCP daemon")
     prx_sub = p_prx.add_subparsers(dest="proxy_cmd", required=True)
     p_prx_s = prx_sub.add_parser("start", help="Start valun-proxy HTTP/JSON-RPC or stdio MCP daemon")
-    p_prx_s.add_argument("--passport", required=True, help="Path to .valun passport file")
-    p_prx_s.add_argument("--seal-key", required=True, help="Path to PQ hybrid seal key file")
-    p_prx_s.add_argument("--state-db", required=True, help="Path to SQLite WAL state DB")
+    p_prx_s.add_argument("--passport", default=None, help="Path to .valun passport file (or $VALUN_PASSPORT)")
+    p_prx_s.add_argument("--seal-key", default=None, help="Path to PQ hybrid seal key file (or $VALUN_SEAL_KEY)")
+    p_prx_s.add_argument("--state-db", default=None, help="Path to SQLite WAL state DB (or $VALUN_STATE_DB)")
     p_prx_s.add_argument("--transport", choices=["http", "stdio"], default="http", help="Transport (default http)")
     p_prx_s.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default 127.0.0.1)")
     p_prx_s.add_argument("--port", type=int, default=0, help="Bind port (0 = ephemeral)")

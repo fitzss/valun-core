@@ -22,7 +22,18 @@
   val maturityHeight = heights(0)
   val graceEndHeight = heights(1)
 
-  val coopDischarge = proveDlog(house) && proveDlog(issuer)
+  val vaultNftOpt = SELF.R9[Coll[Byte]]
+  val vaultReturnOk = if (vaultNftOpt.isDefined) (
+    INPUTS.size >= 2 &&
+    INPUTS(0).id != SELF.id &&
+    INPUTS(0).tokens.size >= 1 &&
+    INPUTS(0).tokens(0) == (vaultNftOpt.get, 1L) &&
+    OUTPUTS(0).propositionBytes == INPUTS(0).propositionBytes &&
+    OUTPUTS(0).tokens.size >= 1 &&
+    OUTPUTS(0).tokens(0) == (vaultNftOpt.get, 1L) &&
+    OUTPUTS(0).value >= INPUTS(0).value + capC
+  ) else true
+  val coopDischarge = sigmaProp(vaultReturnOk) && proveDlog(house) && proveDlog(issuer)
 
   val bearerOut = OUTPUTS(0)
   val permissionlessPayout = sigmaProp(

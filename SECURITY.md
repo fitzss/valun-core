@@ -8,13 +8,13 @@ This document defines the supported versions, threat model, explicit trust bound
 
 | Component | Package / Artifact | Supported Version | Runtime Dependency Policy |
 | :--- | :--- | :--- | :--- |
-| **Core Proxy & Runtime** | `valun-core` (`valun-proxy`, Python `>= 3.12`) | `1.2.x` (`>= 1.2.1`) | `dependencies = []` (Python stdlib only; AST-enforced) |
+| **Core Proxy & Runtime** | `valun-core` (`valun-proxy`, Python `>= 3.12`) | `1.2.x` (`>= 1.2.2`) | `dependencies = []` (Python stdlib only; AST-enforced) |
 | **TypeScript SDK** | `@valun/x402` (`valun-sdk-ts`, Node.js `>= 20` ESM) | `1.2.x` (`>= 1.2.1`) | `"dependencies": {}` (Node built-ins only) |
 | **WinterCG Edge Runtime** | `@valun/edge` (`valun-edge-runtime`, Web-standard ESM) | `1.2.x` (`>= 1.2.1`) | `"dependencies": {}` (Web Crypto / WinterCG built-ins only) |
 | **Go SDK** | `valun-go` (`github.com/fitzss/valun-go`, Go `>= 1.23`) | `1.2.x` (`>= 1.2.1`) | Go standard library only (`0` third-party `go.mod` deps) |
-| **Public Verification Edge** | `valun-public-edge` (self-hosted) & `valun.tech/verify/` | `1.2.1` | Python 3.12+ stdlib + `valun_core`; single-file zero-CDN HTML |
+| **Public Verification Edge** | `valun-public-edge` (self-hosted) & `valun.tech/verify/` | `1.2.2` | Python 3.12+ stdlib + `valun_core`; single-file zero-CDN HTML |
 
-Pre-`1.2.1` tags receive security fixes by forward upgrade to the latest `1.2.x` release.
+Pre-`1.2.2` `valun-core` tags (and pre-`1.2.1` companion SDK tags) receive security fixes by forward upgrade to the latest `1.2.x` release.
 
 ---
 

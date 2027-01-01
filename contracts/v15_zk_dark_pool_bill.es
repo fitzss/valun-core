@@ -244,7 +244,7 @@
       p0R8 == saltedSpec &&
       p0R9 == encNote
 
-    sigmaProp(unchanged) && proveDHTuple(groupGenerator, decodePoint(ephemR), var1Pt, var3Pt)
+    sigmaProp(unchanged) && proveDHTuple(groupGenerator, decodePoint(ephemR), var1Pt, var3Pt) && proveDlog(stealthBenefPk)
   } else {
     sigmaProp(false)
   }

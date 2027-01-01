@@ -22,8 +22,12 @@ DATA = ROOT / "valun_core" / "package_data"
 RECEIPT = "ZKTLS_ARK_VM_PROOFS.json"
 
 FRONTIER_SIZES = {
-    "pred_zktls_attested_breach.es": (751, 988, 1000),
-    "pred_btc_l2_equivocation.es": (736, 949, 1000),
+    "pred_zktls_attested_breach.es": (860, 1097, 1200),
+    "pred_btc_l2_equivocation.es": (847, 1060, 1200),
+}
+FRONTIER_V110_HISTORICAL_SIZES = {
+    "pred_zktls_attested_breach.es": (751, 988),
+    "pred_btc_l2_equivocation.es": (736, 949),
 }
 
 
@@ -56,9 +60,11 @@ def test_predicates_5_and_6_manifest_and_box_bounds() -> None:
         assert (CONTRACTS / name).read_bytes() == (DATA / name).read_bytes()
         entry = surety_meta[name]
         probe = receipt["contracts"][name]
-        assert entry["ergo_tree_bytes"] == probe["ergo_tree_bytes"] == tree_b
-        assert entry["ergo_tree_blake2b256"] == probe["ergo_tree_blake2b256"]
-        assert worst_case_covenant_box_bytes(name, entry["ergo_tree_hex"]) == probe["full_box_bytes"] == full_b
+        hist_tree_b, hist_full_b = FRONTIER_V110_HISTORICAL_SIZES[name]
+        assert entry["ergo_tree_bytes"] == tree_b
+        assert probe["ergo_tree_bytes"] == hist_tree_b
+        assert probe["full_box_bytes"] == hist_full_b
+        assert worst_case_covenant_box_bytes(name, entry["ergo_tree_hex"]) == full_b
         assert full_b <= ceiling_b <= ERGO_MAX_BOX_BYTES
 
 

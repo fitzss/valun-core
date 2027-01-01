@@ -40,21 +40,24 @@
       "environmentVariables": [
         {
           "name": "VALUN_PASSPORT",
-          "description": "Path to the sealed local agent passport file (starts at $0 spend cap by default).",
-          "isRequired": false,
-          "isSecret": false
+          "description": "Path to the sealed local .valun agent passport file created by `valun passport init` (starts at $0 spend cap by default).",
+          "isRequired": true,
+          "isSecret": false,
+          "format": "filepath"
         },
         {
           "name": "VALUN_SEAL_KEY",
-          "description": "Path to the local seal-key file kept outside the agent workspace.",
-          "isRequired": false,
-          "isSecret": false
+          "description": "Path to the local PQ hybrid seal-key file kept outside the agent workspace.",
+          "isRequired": true,
+          "isSecret": false,
+          "format": "filepath"
         },
         {
           "name": "VALUN_STATE_DB",
-          "description": "Path to the local SQLite WAL (synchronous=FULL) spend state database.",
-          "isRequired": false,
-          "isSecret": false
+          "description": "Path to the local SQLite WAL (synchronous=FULL) anti-rollback spend state database.",
+          "isRequired": true,
+          "isSecret": false,
+          "format": "filepath"
         }
       ]
     }
