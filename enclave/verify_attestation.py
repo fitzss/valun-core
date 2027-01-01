@@ -35,6 +35,7 @@ if __package__:
         STATE_RECEIPT_SCHEMA_V2,
         _b64url,
         _json_object,
+        _nonce_bytes,
         _opt_hex32,
         _peer_bytes,
         _pq_hybrid_pubkey_bytes,
@@ -53,6 +54,7 @@ else:
         STATE_RECEIPT_SCHEMA_V2,
         _b64url,
         _json_object,
+        _nonce_bytes,
         _opt_hex32,
         _peer_bytes,
         _pq_hybrid_pubkey_bytes,
@@ -245,12 +247,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _check_url(url: str, *, https_only: bool) -> None:
+    if not isinstance(url, str) or not url or len(url) > 2048:
+        raise AttestationVerificationError("E_URL", "invalid URL or disallowed transport")
+    if "#" in url or any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in url):
+        raise AttestationVerificationError("E_URL", "invalid URL or disallowed transport")
     try:
-        parts = urlsplit(url) if isinstance(url, str) else None
-        if (parts and parts.hostname and parts.username is None
-                and parts.scheme in (("https",) if https_only else ("http", "https"))):
+        url.encode("utf-8")
+        parts = urlsplit(url)
+        port = parts.port
+        if (
+            parts.hostname
+            and parts.username is None
+            and parts.password is None
+            and "@" not in (parts.netloc or "")
+            and not (parts.netloc or "").endswith(":")
+            and (port is None or 1 <= port <= 65535)
+            and parts.scheme in (("https",) if https_only else ("http", "https"))
+        ):
             return
-    except ValueError:
+    except (ValueError, UnicodeEncodeError):
         pass
     raise AttestationVerificationError("E_URL", "invalid URL or disallowed transport")
 
@@ -354,8 +369,15 @@ def _verify_pki_x5c_and_signature(
     if len(set(seen_der)) != len(seen_der):
         raise AttestationVerificationError("E_PKI_CHAIN", "duplicate certificate in x5c chain")
 
-    now_dt = datetime.fromtimestamp(now, tz=timezone.utc)
-    skew = timedelta(seconds=clock_skew_sec)
+    if not _numeric(now) or not _numeric(clock_skew_sec) or clock_skew_sec < 0:
+        raise AttestationVerificationError("E_TIME", "invalid clock or skew allowance")
+    try:
+        now_dt = datetime.fromtimestamp(now, tz=timezone.utc)
+        skew = timedelta(seconds=clock_skew_sec)
+        _ = now_dt + skew
+        _ = now_dt - skew
+    except (OverflowError, OSError, ValueError) as exc:
+        raise AttestationVerificationError("E_TIME", "invalid clock or skew allowance") from exc
     recognized_critical_oids = frozenset({
         x509.oid.ExtensionOID.BASIC_CONSTRAINTS,
         x509.oid.ExtensionOID.KEY_USAGE,
@@ -461,6 +483,8 @@ def _authenticate(
     if header.get("alg") != "RS256" or "crit" in header or "b64" in header:
         raise AttestationVerificationError("E_ALG", "ordinary RS256 JWT required")
 
+    if not isinstance(token_type, str):
+        raise AttestationVerificationError("E_INPUT", "token_type must be auto, oidc, or pki")
     mode = token_type.lower()
     if mode not in ("auto", "oidc", "pki"):
         raise AttestationVerificationError("E_INPUT", "token_type must be auto, oidc, or pki")
@@ -511,8 +535,13 @@ def _check_identity(claims: dict[str, Any], audience: str, now: int, skew: int) 
         raise AttestationVerificationError("E_TIME", "exp must follow iat")
 
 
-def _equal_text(actual: Any, expected: str) -> bool:
-    return isinstance(actual, str) and actual.isascii() and hmac.compare_digest(actual, expected)
+def _equal_text(actual: Any, expected: Any) -> bool:
+    if not isinstance(actual, str) or not isinstance(expected, str):
+        return False
+    try:
+        return hmac.compare_digest(actual.encode("utf-8"), expected.encode("utf-8"))
+    except UnicodeEncodeError:
+        return False
 
 
 def _verify_state_receipt_detailed(
@@ -548,8 +577,11 @@ def _verify_state_receipt_detailed(
     if not isinstance(state_root, str) or not re.fullmatch(r"(?:[0-9a-fA-F]{2}){32,64}", state_root):
         raise AttestationVerificationError("E_STATE_ROOT", "malformed state_root_hex")
     state_root_norm = state_root.lower()
-    if expected_state_root is not None and not _equal_text(state_root_norm, expected_state_root.lower()):
-        raise AttestationVerificationError("E_STATE_ROOT", "state_receipt state_root_hex does not match live node root")
+    if expected_state_root is not None:
+        if not isinstance(expected_state_root, str):
+            raise AttestationVerificationError("E_STATE_ROOT", "expected_state_root must be a hex string")
+        if not _equal_text(state_root_norm, expected_state_root.lower()):
+            raise AttestationVerificationError("E_STATE_ROOT", "state_receipt state_root_hex does not match live node root")
     sig_hex = state_receipt.get("signature_hex")
     if not isinstance(sig_hex, str) or not re.fullmatch(r"[0-9a-fA-F]{130}", sig_hex):
         raise AttestationVerificationError("E_STATE_SIG", "malformed 65-byte Schnorr signature_hex")
@@ -675,6 +707,8 @@ def _crosscheck_l1_anchor(
                 "independent live Ergo L1 vault cross-check required when require_l1_anchor=True",
             )
         return False
+    if not isinstance(live_l1_vault, dict):
+        raise AttestationVerificationError("E_L1_ANCHOR_UNVERIFIED", "live_l1_vault must be a dict")
     live_nft = str(live_l1_vault.get("vault_nft_id") or "").lower()
     live_hot_pk = str(live_l1_vault.get("bank_hot_pubkey") or "").lower()
     live_r8 = str(live_l1_vault.get("avl_digest_r8") or "").lower()
@@ -691,7 +725,8 @@ def _crosscheck_l1_anchor(
             "attested l1_vault_r8_hex does not match current confirmed Ergo L1 V17_Vault.R8 (rollback detected)",
         )
     if live_r8 == ("00" * 32):
-        if int(live_l1_vault.get("active_bill_count", 0)) != 0:
+        abc = live_l1_vault.get("active_bill_count", 0)
+        if type(abc) is not int or abc != 0:
             raise AttestationVerificationError(
                 "E_L1_STATE_ROLLBACK",
                 "genesis zero R8 invalid when live Ergo L1 vault has active_bill_count > 0",
@@ -708,12 +743,14 @@ def _crosscheck_l1_anchor(
                 "attested AVL+ state_root_hex[:64] diverges from confirmed Ergo L1 V17_Vault.R8",
             )
     if live_l1_height is not None:
-        if int(attested_h) > int(live_l1_height):
+        if type(live_l1_height) is not int or type(max_anchor_age_blocks) is not int:
+            raise AttestationVerificationError("E_L1_ANCHOR_UNVERIFIED", "live_l1_height and max_anchor_age_blocks must be integers")
+        if attested_h > live_l1_height:
             raise AttestationVerificationError(
                 "E_L1_ANCHOR_FUTURE",
                 f"attested l1_anchor_height {attested_h} exceeds live Ergo L1 height {live_l1_height}",
             )
-        if max_anchor_age_blocks >= 0 and int(live_l1_height) - int(attested_h) > int(max_anchor_age_blocks):
+        if max_anchor_age_blocks >= 0 and live_l1_height - attested_h > max_anchor_age_blocks:
             raise AttestationVerificationError(
                 "E_L1_ANCHOR_STALE",
                 f"attested l1_anchor_height {attested_h} is stale vs live Ergo L1 height {live_l1_height}",
@@ -766,7 +803,8 @@ def verify_attestation_token(
 
     try:
         peer_hex = _peer_bytes(peer_pubkey).hex()
-        nonce_hex = caller_nonce.hex() if isinstance(caller_nonce, bytes) else caller_nonce.lower()
+        nonce_bytes = _nonce_bytes(caller_nonce)
+        nonce_hex = nonce_bytes.hex()
         eph_hex: str | None = None
         eph_sha: str | None = None
         pq_sha: str | None = None
@@ -796,14 +834,18 @@ def verify_attestation_token(
                     "ephemeral RAM-only pubkey must be distinct from persistent bank peer_pubkey",
                 )
             eph_sha = compute_ephemeral_pubkey_hash(eph_bytes).hex()
-            binding = compute_ephemeral_binding_hash(caller_nonce, peer_pubkey, eph_bytes)
+            binding = compute_ephemeral_binding_hash(nonce_bytes, peer_pubkey, eph_bytes)
         else:
-            binding = compute_binding_hash(caller_nonce, peer_pubkey)
+            binding = compute_binding_hash(nonce_bytes, peer_pubkey)
     except AttestationVerificationError:
         raise
     except ValueError as exc:
         raise AttestationVerificationError("E_BINDING_INPUT", str(exc)) from exc
 
+    if now_ts is not None and not _numeric(now_ts):
+        raise AttestationVerificationError("E_TIME", "invalid clock or skew allowance")
+    if not _numeric(clock_skew_sec) or clock_skew_sec < 0:
+        raise AttestationVerificationError("E_TIME", "invalid clock or skew allowance")
     now = int(time.time()) if now_ts is None else now_ts
     claims, kid, resolved_type = _authenticate(
         token, jwks, token_type=token_type, pki_root_pem=pki_root_pem, now=now, clock_skew_sec=clock_skew_sec

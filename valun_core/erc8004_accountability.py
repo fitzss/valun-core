@@ -1485,7 +1485,17 @@ def decode_proof_fragment(fragment_or_url: str) -> dict[str, Any]:
     else:
         _fail("E_FRAGMENT_FORMAT", "Proof fragment must start with version prefix 'v1z.' or 'v1j.'")
 
-    return _parse_json_no_dup_keys(json_bytes, err_code="E_JSON_FORMAT")
+    parsed = _parse_json_no_dup_keys(json_bytes, err_code="E_JSON_FORMAT")
+    try:
+        canonical_bytes = jcs_encode(parsed)
+    except ValueError as exc:
+        _fail("E_JSON_FORMAT", f"Non-canonical JCS value in proof fragment: {exc}")
+    if not hmac.compare_digest(json_bytes, canonical_bytes):
+        _fail(
+            "E_JSON_FORMAT",
+            "Proof fragment JSON must match canonical RFC 8785 JCS bytes exactly",
+        )
+    return parsed
 
 
 # ---------------------------------------------------------------------------

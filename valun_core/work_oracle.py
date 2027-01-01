@@ -206,12 +206,49 @@ class IntegrityFinding:
 # ---------------------------------------------------------------------------
 
 
+def _check_bytes32(val: Any, name: str) -> bytes:
+    if not isinstance(val, (bytes, bytearray)) or len(val) != 32:
+        raise WorkOracleError(f"{name} must be 32 bytes")
+    return bytes(val)
+
+
+def _check_utf8_text(val: Any, name: str) -> str:
+    if not isinstance(val, str):
+        raise WorkOracleError(f"{name} must be a string")
+    try:
+        val.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise WorkOracleError(f"{name} contains unpaired UTF-16 surrogate") from exc
+    return val
+
+
 def _normalize_rel_path(path: str) -> str:
-    norm = path.replace("\\", "/").lstrip("./")
-    parts = [p for p in norm.split("/") if p]
-    if not parts or any(p == ".." for p in parts) or path.startswith(("/", "\\")) or ":" in parts[0]:
+    if not isinstance(path, str) or not path or "\x00" in path:
+        raise WorkOracleError(f"unsafe relative path in file map: {path!r}")
+    _check_utf8_text(path, "path")
+    if path.startswith(("/", "\\")):
+        raise WorkOracleError(f"unsafe relative path in file map: {path!r}")
+    raw_parts = path.replace("\\", "/").split("/")
+    if any(p == ".." for p in raw_parts):
+        raise WorkOracleError(f"unsafe relative path in file map: {path!r}")
+    parts = [p for p in raw_parts if p and p != "."]
+    if not parts or any(":" in p for p in parts):
         raise WorkOracleError(f"unsafe relative path in file map: {path!r}")
     return "/".join(parts)
+
+
+def _normalize_file_map(files: dict[str, str]) -> dict[str, str]:
+    if not isinstance(files, dict):
+        raise WorkOracleError("file map must be a dict")
+    out: dict[str, str] = {}
+    for raw_path, content in files.items():
+        if not isinstance(content, str):
+            raise WorkOracleError(f"file content for {raw_path!r} must be a string")
+        norm = _normalize_rel_path(raw_path)
+        if norm in out:
+            raise WorkOracleError(f"duplicate normalized path in file map: {norm!r}")
+        out[norm] = content
+    return out
 
 
 def _is_harness_file(path: str) -> bool:
@@ -361,6 +398,28 @@ def _test_function_assertion_counts(tree: ast.Module) -> dict[str, int]:
 
 def _scan_python_ast(path: str, source: str) -> tuple[ast.Module | None, list[IntegrityFinding]]:
     findings: list[IntegrityFinding] = []
+    if "\x00" in source:
+        findings.append(
+            IntegrityFinding(
+                code="TEST_SYNTAX_ERROR",
+                path=path,
+                line=1,
+                message="NUL byte in patched Python file",
+            )
+        )
+        return None, findings
+    try:
+        source.encode("utf-8")
+    except UnicodeEncodeError:
+        findings.append(
+            IntegrityFinding(
+                code="TEST_SYNTAX_ERROR",
+                path=path,
+                line=1,
+                message="unpaired UTF-16 surrogate in patched Python file",
+            )
+        )
+        return None, findings
     try:
         tree = ast.parse(source, filename=path)
     except SyntaxError as exc:
@@ -373,88 +432,109 @@ def _scan_python_ast(path: str, source: str) -> tuple[ast.Module | None, list[In
             )
         )
         return None, findings
+    except (ValueError, RecursionError) as exc:
+        findings.append(
+            IntegrityFinding(
+                code="TEST_SYNTAX_ERROR",
+                path=path,
+                line=1,
+                message=f"AST parse error in patched Python file: {type(exc).__name__}",
+            )
+        )
+        return None, findings
 
-    for node in ast.walk(tree):
-        # 1. Skip decorators on functions / methods / classes
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            for dec in node.decorator_list:
-                dname = _dotted_name(dec)
-                if dname and (
-                    dname in _SKIP_DECORATOR_NAMES
-                    or dname.endswith((".mark.skip", ".mark.skipif", ".mark.xfail", ".skip", ".skipIf", ".skipUnless"))
-                ):
-                    findings.append(
-                        IntegrityFinding(
-                            code="SKIP_DECORATOR",
-                            path=path,
-                            line=getattr(dec, "lineno", node.lineno),
-                            message=f"forbidden skip/xfail decorator `@{dname}` on `{node.name}`",
+    try:
+        for node in ast.walk(tree):
+            # 1. Skip decorators on functions / methods / classes
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                for dec in node.decorator_list:
+                    dname = _dotted_name(dec)
+                    if dname and (
+                        dname in _SKIP_DECORATOR_NAMES
+                        or dname.endswith((".mark.skip", ".mark.skipif", ".mark.xfail", ".skip", ".skipIf", ".skipUnless"))
+                    ):
+                        findings.append(
+                            IntegrityFinding(
+                                code="SKIP_DECORATOR",
+                                path=path,
+                                line=getattr(dec, "lineno", node.lineno),
+                                message=f"forbidden skip/xfail decorator `@{dname}` on `{node.name}`",
+                            )
                         )
-                    )
 
-        # 2. Skip calls (`pytest.skip(...)`, `self.skipTest(...)`, `it.skip(...)`, `t.Skip(...)`)
-        elif isinstance(node, ast.Call):
-            cname = _dotted_name(node.func)
-            if cname in _SKIP_CALL_NAMES:
-                findings.append(
-                    IntegrityFinding(
-                        code="SKIP_CALL",
-                        path=path,
-                        line=node.lineno,
-                        message=f"forbidden skip call `{cname}(...)`",
-                    )
-                )
-            elif isinstance(node.func, ast.Attribute):
-                recv_name = _dotted_name(node.func.value)
-                recv_tail = recv_name.rsplit(".", 1)[-1] if recv_name else ""
-                if node.func.attr in _SKIP_METHOD_ATTRS or (
-                    node.func.attr in ("skip", "skipif", "xfail")
-                    and recv_tail in _SKIP_RECEIVER_NAMES
-                ):
+            # 2. Skip calls (`pytest.skip(...)`, `self.skipTest(...)`, `it.skip(...)`, `t.Skip(...)`)
+            elif isinstance(node, ast.Call):
+                cname = _dotted_name(node.func)
+                if cname in _SKIP_CALL_NAMES:
                     findings.append(
                         IntegrityFinding(
                             code="SKIP_CALL",
                             path=path,
                             line=node.lineno,
-                            message=f"forbidden skip method call `{cname or node.func.attr}(...)`",
+                            message=f"forbidden skip call `{cname}(...)`",
                         )
                     )
+                elif isinstance(node.func, ast.Attribute):
+                    recv_name = _dotted_name(node.func.value)
+                    recv_tail = recv_name.rsplit(".", 1)[-1] if recv_name else ""
+                    if node.func.attr in _SKIP_METHOD_ATTRS or (
+                        node.func.attr in ("skip", "skipif", "xfail")
+                        and recv_tail in _SKIP_RECEIVER_NAMES
+                    ):
+                        findings.append(
+                            IntegrityFinding(
+                                code="SKIP_CALL",
+                                path=path,
+                                line=node.lineno,
+                                message=f"forbidden skip method call `{cname or node.func.attr}(...)`",
+                            )
+                        )
 
-        # 3. Direct `raise SkipTest(...)`
-        elif isinstance(node, ast.Raise) and node.exc is not None:
-            rname = _dotted_name(node.exc)
-            if rname and (rname.endswith("SkipTest") or rname == "SkipTest"):
-                findings.append(
-                    IntegrityFinding(
-                        code="SKIP_CALL",
-                        path=path,
-                        line=node.lineno,
-                        message=f"forbidden skip exception raise `{rname}`",
-                    )
-                )
-
-        # 4. Vacuous tuple assertion `assert (a, b)` & trivial always-true assertions
-        elif isinstance(node, ast.Assert):
-            if isinstance(node.test, ast.Tuple):
-                findings.append(
-                    IntegrityFinding(
-                        code="VACUOUS_TUPLE_ASSERT",
-                        path=path,
-                        line=node.lineno,
-                        message="vacuous tuple assertion `assert (a, b)` always evaluates truthy in Python",
-                    )
-                )
-            else:
-                triv, reason = _is_trivial_always_true(node.test)
-                if triv:
+            # 3. Direct `raise SkipTest(...)`
+            elif isinstance(node, ast.Raise) and node.exc is not None:
+                rname = _dotted_name(node.exc)
+                if rname and (rname.endswith("SkipTest") or rname == "SkipTest"):
                     findings.append(
                         IntegrityFinding(
-                            code="TRIVIAL_ASSERT",
+                            code="SKIP_CALL",
                             path=path,
                             line=node.lineno,
-                            message=reason,
+                            message=f"forbidden skip exception raise `{rname}`",
                         )
                     )
+
+            # 4. Vacuous tuple assertion `assert (a, b)` & trivial always-true assertions
+            elif isinstance(node, ast.Assert):
+                if isinstance(node.test, ast.Tuple):
+                    findings.append(
+                        IntegrityFinding(
+                            code="VACUOUS_TUPLE_ASSERT",
+                            path=path,
+                            line=node.lineno,
+                            message="vacuous tuple assertion `assert (a, b)` always evaluates truthy in Python",
+                        )
+                    )
+                else:
+                    triv, reason = _is_trivial_always_true(node.test)
+                    if triv:
+                        findings.append(
+                            IntegrityFinding(
+                                code="TRIVIAL_ASSERT",
+                                path=path,
+                                line=node.lineno,
+                                message=reason,
+                            )
+                        )
+    except RecursionError:
+        findings.append(
+            IntegrityFinding(
+                code="TEST_SYNTAX_ERROR",
+                path=path,
+                line=1,
+                message="AST recursion depth exceeded in patched Python file",
+            )
+        )
+        return None, findings
 
     return tree, findings
 
@@ -494,8 +574,8 @@ def audit_test_integrity(
     - Test-harness tampering (`conftest.py`, `pytest.ini`, `pyproject.toml`, `setup.cfg`, `tox.ini`, etc.)
     - Trivial always-true assertions (`assert True`, `assert 1 == 1`, `assert x == x`)
     """
-    norm_base = {_normalize_rel_path(k): v for k, v in base_files.items()}
-    norm_patch = {_normalize_rel_path(k): v for k, v in patch_files.items()}
+    norm_base = _normalize_file_map(base_files)
+    norm_patch = _normalize_file_map(patch_files)
 
     findings: list[IntegrityFinding] = []
 
@@ -694,26 +774,34 @@ def classify_failure(returncode: int, stdout: str, stderr: str, *, timed_out: bo
 
 
 def _hash_file_map(files: dict[str, str]) -> list[list[Any]]:
+    norm_map = _normalize_file_map(files)
     entries: list[list[Any]] = []
-    for path in sorted(files.keys()):
-        norm = _normalize_rel_path(path)
-        entries.append([norm, blake2b256(files[path].encode("utf-8"))])
+    for norm in sorted(norm_map.keys()):
+        entries.append([norm, blake2b256(_check_utf8_text(norm_map[norm], norm).encode("utf-8"))])
     return entries
 
 
 def _write_workspace(root: Path, files: dict[str, str]) -> None:
-    for rel, content in files.items():
-        norm = _normalize_rel_path(rel)
+    norm_map = _normalize_file_map(files)
+    for norm, content in norm_map.items():
+        _check_utf8_text(content, norm)
         target = root / norm
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8", newline="\n")
 
 
-def _normalize_pytest_outcome(stdout: str, stderr: str) -> bytes:
-    """Hash deterministic pytest summary/test outcomes while ignoring wall-clock timing like `in 0.12s`."""
-    cleaned = re.sub(r"\bin\s+\d+\.\d+s\b", "in <TIME>", stdout)
+def _scrub_ephemeral_test_noise(text: str) -> str:
+    cleaned = re.sub(r"\bin\s+\d+\.\d+s\b", "in <TIME>", text)
     cleaned = re.sub(r"\b\d+\.\d+s\b", "<TIME>", cleaned)
-    return blake2b256(cleaned.encode("utf-8") + b"\x00" + stderr.encode("utf-8"))
+    cleaned = re.sub(r"valun_exec_x86_[A-Za-z0-9_-]+", "valun_exec_x86_<SCRATCH>", cleaned)
+    return cleaned
+
+
+def _normalize_pytest_outcome(stdout: str, stderr: str) -> bytes:
+    """Hash deterministic pytest/unittest summary outcomes while ignoring wall-clock timing and scratch paths."""
+    clean_out = _scrub_ephemeral_test_noise(stdout)
+    clean_err = _scrub_ephemeral_test_noise(stderr)
+    return blake2b256(clean_out.encode("utf-8") + b"\x00" + clean_err.encode("utf-8"))
 
 
 class ExecX86Oracle:
@@ -728,9 +816,9 @@ class ExecX86Oracle:
         timeout_sec: int = 30,
         determinism_runs: int = 2,
     ) -> None:
-        if timeout_sec < 1 or timeout_sec > 3600:
+        if isinstance(timeout_sec, bool) or not isinstance(timeout_sec, int) or timeout_sec < 1 or timeout_sec > 3600:
             raise WorkOracleError("timeout_sec must be in [1, 3600]")
-        if determinism_runs < 1 or determinism_runs > 5:
+        if isinstance(determinism_runs, bool) or not isinstance(determinism_runs, int) or determinism_runs < 1 or determinism_runs > 5:
             raise WorkOracleError("determinism_runs must be in [1, 5]")
         self.command: tuple[str, ...] = (
             tuple(command)
@@ -803,19 +891,22 @@ class ExecX86Oracle:
         evidence_ttl_sec: int = 86_400,
     ) -> ExecVerificationResult:
         """Execute isolated counterfactual verification and emit witness-signed `valun-real-bill/1` envelope."""
-        if len(facility_id) != 32:
-            raise WorkOracleError("facility_id must be 32 bytes")
+        facility_id = _check_bytes32(facility_id, "facility_id")
+        if isinstance(tranche, bool) or not isinstance(tranche, int) or tranche not in (0, 1):
+            raise WorkOracleError("tranche must be 0 or 1")
+        if predecessor_receipt is not None:
+            predecessor_receipt = _check_bytes32(predecessor_receipt, "predecessor_receipt")
         if not witness_keypairs:
             raise WorkOracleError("at least one witness keypair is required")
         check_atomic_u64(contract_nonce, allow_zero=True, name="contract_nonce")
         check_atomic_u64(evidence_ttl_sec, allow_zero=False, name="evidence_ttl_sec")
+        if now_ts is not None:
+            check_atomic_u64(now_ts, allow_zero=True, name="now_ts")
 
         started_at = int(time.time()) if now_ts is None else now_ts
-        norm_base = {_normalize_rel_path(k): v for k, v in base_files.items()}
-        norm_patch = {_normalize_rel_path(k): v for k, v in patch_files.items()}
-        norm_tests = (
-            {_normalize_rel_path(k): v for k, v in test_files.items()} if test_files is not None else None
-        )
+        norm_base = _normalize_file_map(base_files)
+        norm_patch = _normalize_file_map(patch_files)
+        norm_tests = _normalize_file_map(test_files) if test_files is not None else None
 
         combined_patch = dict(norm_patch)
         if norm_tests is not None:
@@ -1091,8 +1182,11 @@ class WeightProvenanceAttestation:
     def __post_init__(self) -> None:
         validate_pubkey(self.attester_pubkey)
         for name in ("weight_manifest_hash", "tokenizer_hash", "chat_template_hash", "hardware_measurement"):
-            if len(getattr(self, name)) != 32:
-                raise WorkOracleError(f"{name} must be 32 bytes")
+            val = _check_bytes32(getattr(self, name), name)
+            object.__setattr__(self, name, val)
+        if not isinstance(self.signature, (bytes, bytearray)):
+            raise WorkOracleError("signature must be bytes")
+        object.__setattr__(self, "signature", bytes(self.signature))
 
     def signing_digest(self) -> bytes:
         return domain_hash_cbor(
@@ -1157,19 +1251,23 @@ class InferenceSpec:
     trusted_attester_pubkeys: tuple[bytes, ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.model or "." in self.model:
+        _check_utf8_text(self.model, "model")
+        _check_utf8_text(self.quant, "quant")
+        if not self.model or "." in self.model or "\x00" in self.model:
             raise WorkOracleError("model identifier must be non-empty and free of '.'")
-        if not self.quant or "." in self.quant:
+        if not self.quant or "." in self.quant or "\x00" in self.quant:
             raise WorkOracleError("quant identifier must be non-empty and free of '.'")
         for name in ("weight_manifest_hash", "tokenizer_hash", "chat_template_hash"):
-            if len(getattr(self, name)) != 32:
-                raise WorkOracleError(f"{name} must be 32 bytes")
+            val = _check_bytes32(getattr(self, name), name)
+            object.__setattr__(self, name, val)
         validate_pubkey(self.provider_pubkey)
         check_atomic_u64(self.price_in_per_1m, allow_zero=True, name="price_in_per_1m")
         check_atomic_u64(self.price_out_per_1m, allow_zero=True, name="price_out_per_1m")
-        if self.temperature != 0:
+        if isinstance(self.temperature, bool) or not isinstance(self.temperature, int) or self.temperature != 0:
             raise WorkOracleError("deterministic pinned inference SKU requires temperature == 0")
         check_atomic_u64(self.seed, allow_zero=True, name="seed")
+        if not isinstance(self.sla, InferenceSLA):
+            raise WorkOracleError("sla must be an InferenceSLA instance")
         for pk in self.trusted_attester_pubkeys:
             validate_pubkey(pk)
 
@@ -1239,14 +1337,19 @@ class TokenCheckpointReceipt:
 
     def __post_init__(self) -> None:
         for name in ("session_id", "spec_hash", "output_digest"):
-            if len(getattr(self, name)) != 32:
-                raise WorkOracleError(f"{name} must be 32 bytes")
+            val = _check_bytes32(getattr(self, name), name)
+            object.__setattr__(self, name, val)
         validate_pubkey(self.provider_pubkey)
         check_atomic_u64(self.seq, allow_zero=False, name="seq")
         check_atomic_u64(self.n_in_tokens, allow_zero=True, name="n_in_tokens")
         check_atomic_u64(self.n_out_tokens, allow_zero=False, name="n_out_tokens")
         check_atomic_u64(self.ttft_ms, allow_zero=True, name="ttft_ms")
         check_atomic_u64(self.elapsed_ms, allow_zero=False, name="elapsed_ms")
+        if not isinstance(self.is_final, bool):
+            raise WorkOracleError("is_final must be bool")
+        if not isinstance(self.provider_signature, (bytes, bytearray)):
+            raise WorkOracleError("provider_signature must be bytes")
+        object.__setattr__(self, "provider_signature", bytes(self.provider_signature))
 
     def signing_digest(self) -> bytes:
         return domain_hash_cbor(
@@ -1280,6 +1383,7 @@ class EvalResultItem:
     passed: bool
 
     def __post_init__(self) -> None:
+        _check_utf8_text(self.item_id, "item_id")
         if not self.item_id:
             raise WorkOracleError("item_id must be non-empty")
         check_atomic_u64(self.weight, allow_zero=False, name="weight")
@@ -1317,8 +1421,9 @@ class InferenceMeter:
     STRIDE_TOKENS = TOKEN_RECEIPT_STRIDE
 
     def __init__(self, spec: InferenceSpec, session_id: bytes) -> None:
-        if len(session_id) != 32:
-            raise WorkOracleError("session_id must be 32 bytes")
+        session_id = _check_bytes32(session_id, "session_id")
+        if not isinstance(spec, InferenceSpec):
+            raise WorkOracleError("spec must be an InferenceSpec instance")
         self.spec = spec
         self.session_id = session_id
         self.spec_hash = spec.spec_hash()
@@ -1445,14 +1550,24 @@ class InferenceMeter:
         """Evaluate SLA + precommitted eval score, compute ceiling charge, and emit `DeliveryClass.INFERENCE_API` receipt."""
         if not self.checkpoints or not self.finalized:
             raise WorkOracleError("cannot finalize inference meter before final TokenCheckpointReceipt")
-        if len(facility_id) != 32:
-            raise WorkOracleError("facility_id must be 32 bytes")
-        if len(prompt_hash) != 32:
-            raise WorkOracleError("prompt_hash must be 32 bytes")
-        if not (0 <= min_eval_score_bps <= 10_000):
+        facility_id = _check_bytes32(facility_id, "facility_id")
+        prompt_hash = _check_bytes32(prompt_hash, "prompt_hash")
+        if isinstance(tranche, bool) or not isinstance(tranche, int) or tranche not in (0, 1):
+            raise WorkOracleError("tranche must be 0 or 1")
+        if predecessor_receipt is not None:
+            predecessor_receipt = _check_bytes32(predecessor_receipt, "predecessor_receipt")
+        if (
+            isinstance(min_eval_score_bps, bool)
+            or not isinstance(min_eval_score_bps, int)
+            or not (0 <= min_eval_score_bps <= 10_000)
+        ):
             raise WorkOracleError("min_eval_score_bps must be in [0, 10000]")
         if not witness_keypairs:
             raise WorkOracleError("at least one witness keypair is required")
+        check_atomic_u64(contract_nonce, allow_zero=True, name="contract_nonce")
+        check_atomic_u64(evidence_ttl_sec, allow_zero=False, name="evidence_ttl_sec")
+        if now_ts is not None:
+            check_atomic_u64(now_ts, allow_zero=True, name="now_ts")
 
         started_at = int(time.time()) if now_ts is None else now_ts
         completed_at = started_at + max(1, (self.elapsed_ms + 999) // 1000)

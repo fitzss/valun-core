@@ -12,7 +12,7 @@ This document defines the supported versions, threat model, explicit trust bound
 | **TypeScript SDK** | `@valun/x402` (`valun-sdk-ts`, Node.js `>= 20` ESM) | `1.2.x` (`>= 1.2.1`) | `"dependencies": {}` (Node built-ins only) |
 | **WinterCG Edge Runtime** | `@valun/edge` (`valun-edge-runtime`, Web-standard ESM) | `1.2.x` (`>= 1.2.1`) | `"dependencies": {}` (Web Crypto / WinterCG built-ins only) |
 | **Go SDK** | `valun-go` (`github.com/fitzss/valun-go`, Go `>= 1.23`) | `1.2.x` (`>= 1.2.1`) | Go standard library only (`0` third-party `go.mod` deps) |
-| **Public Verification Edge** | `valun-public-edge` (`api.valun.tech`) & `/verify/` | `1.2.1` | Python 3.12+ stdlib + `valun_core`; single-file zero-CDN HTML |
+| **Public Verification Edge** | `valun-public-edge` (self-hosted) & `valun.tech/verify/` | `1.2.1` | Python 3.12+ stdlib + `valun_core`; single-file zero-CDN HTML |
 
 Pre-`1.2.1` tags receive security fixes by forward upgrade to the latest `1.2.x` release.
 
@@ -67,7 +67,7 @@ A loopback proxy alone is **not** an OS kernel sandbox. If an untrusted agent ru
 2. The agent can invoke `curl` or `socket.connect()` directly to exfiltrate workspace data or spend any external credentials exposed to it.
 
 For untrusted tool or shell execution, run `valun-proxy` outside the agent's UID/container and wrap the agent in **`valun_cage.sh` + `uds_bridge.py`** (Linux / WSL2 `bubblewrap` `>= 0.8`) or equivalent container/VM isolation:
-- Unshares user, network, PID, IPC, and UTS namespaces (`--unshare-all --disable-userns --cap-drop ALL --clearenv`, `NoNewPrivs=1`, zero external network routes).
+- Unshares user, network, PID, IPC, and UTS namespaces (`--unshare-all --unshare-user --disable-userns --cap-drop ALL --clearenv`, `NoNewPrivs=1`, zero external network routes).
 - Applies a classic-BPF `seccomp` filter denying `ptrace`, `mount`, `unshare`, `setns`, `bpf`, `userfaultfd`, `io_uring_*`, and raw/packet/vsock socket families (plus optional `--deny-inet-socket`).
 - Mounts fresh `tmpfs` over `/home`, `/tmp`, `/var`, `/run`, and `/mnt` (hiding `.valun` passports, SQLite state files, host sockets, and WSL2 Windows interop binaries).
 - Exposes a single `0600` Unix domain socket (`/run/valun/proxy.sock`) bridged in `http-gate` mode exclusively to `GET /health` and `POST /mcp` (`<= 65,536 B`), blocking `/admin/*` and stripping spoofed admin headers before frames reach `valun-proxy`.
@@ -82,7 +82,7 @@ On native macOS or native Windows (outside Linux containers or WSL2), deploy `va
 - **Full-disk wipe / VM snapshot rollback:** Local SQLite HWM anti-rollback holds only while the SQLite database (or an external `state_seq` checkpoint) persists and the filesystem honors `fsync`. Restoring an entire pre-spend VM snapshot rolls back both the `.valun` file and the local SQLite database together.
 - **Enclave measurement fixture status:** Checked-in `enclave/RELEASE_MEASUREMENTS.json` currently carries the `"OFFLINE_FIXTURE_ONLY/v1"` profile (`admit(..., allow_offline_fixture=False)` rejects it fail-closed) pending reproducible Linux key-ceremony signing and hardware TEE (`TDX` / `SEV-SNP` / `Nitro`) attestation measurements.
 - **Fail-closed Bitcoin mainnet gate:** Local `bitcoin-regtest` and off-chain/testnet verification paths are active, whereas real-funds Bitcoin mainnet settlement is hardcoded fail-closed (`MainnetActivationBlockedError` / `E_MAINNET_BLOCKED`) until reproducible enclave builds, air-gapped release key ceremony, and independent external cryptographic review are completed.
-- **Public edge (`api.valun.tech`) fail-closed facilitator gate:** `POST /v1/verify-before-pay` emits HTTP `402` challenges by default and refuses all `PAYMENT-SIGNATURE` settlements fail-closed unless an owner-approved non-zero Base USDC `payTo` address and HTTPS Coinbase CDP Facilitator credentials are configured.
+- **Public edge (`valun-public-edge`) fail-closed facilitator gate:** `POST /v1/verify-before-pay` emits HTTP `402` challenges by default and refuses all `PAYMENT-SIGNATURE` settlements fail-closed unless an owner-approved non-zero Base USDC `payTo` address and HTTPS Coinbase CDP Facilitator credentials are configured.
 
 ---
 
@@ -104,7 +104,7 @@ Please include:
 
 Good-faith security research is authorized against:
 - Local deployments of `valun-core`, `valun-proxy`, `@valun/x402`, and `valun_cage.sh` on hardware you own or control.
-- Single-request protocol verification against `api.valun.tech` and `valun.tech` that respects the `30 req/min/IP` rate limit, does not degrade availability (no volumetric DoS/flooding), and never targets third-party accounts, wallets, or infrastructure.
+- Single-request protocol verification against `valun.tech` that respects the `30 req/min/IP` rate limit, does not degrade availability (no volumetric DoS/flooding), and never targets third-party accounts, wallets, or infrastructure.
 
 ---
 

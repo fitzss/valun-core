@@ -1908,6 +1908,31 @@ class PassportRuntime:
                 error_code="E_X402_ERROR",
             )
 
+    def _burn_allocated_x402_seqs(self, allocated: Iterable[tuple[str, bytes, int, int]]) -> None:
+        """Durably burn x402 seqs in SQLite after a rolled-back tx so a signed/attempted seq is never recycled."""
+        if self._x402_client is None:
+            return
+        agent_pk_hex = self._x402_client.agent_pk.hex()
+        for passport_id, mid16, seq, min_next in allocated:
+            try:
+                if not self._closed:
+                    with self._store.transaction() as burn_db:
+                        try:
+                            self._store.allocate_x402_seq_in_tx(
+                                burn_db,
+                                passport_id,
+                                agent_pk_hex,
+                                mid16.hex(),
+                                min_next_seq=min_next,
+                                explicit_seq=seq,
+                            )
+                        except PassportValidationError as exc:
+                            if exc.error_code != "E_X402_SEQ_REPLAY":
+                                raise
+            except Exception:
+                pass
+            self._x402_client.advance_seq(mid16, seq + 1)
+
     def _allocate_and_sign_x402(
         self,
         db: sqlite3.Connection,
@@ -1928,6 +1953,7 @@ class PassportRuntime:
         include_ap2_mandate: bool = True,
         expected_mandate_id16: bytes | None = None,
         max_seq: int | None = None,
+        seq_sink: list[tuple[str, bytes, int, int]] | None = None,
     ) -> tuple[str, str | None, bytes, bytes, int]:
         assert self._x402_client is not None
         pay_to = str(req.get("payTo", ""))
@@ -1944,7 +1970,12 @@ class PassportRuntime:
         cand_seq = seq_floor if seq_opt is None else seq_opt
         if seq_opt is not None:
             self._store.check_x402_seq_acceptable_in_tx(
-                db, passport_id, self._x402_client.agent_pk.hex(), eff_mid16.hex(), seq_opt
+                db,
+                passport_id,
+                self._x402_client.agent_pk.hex(),
+                eff_mid16.hex(),
+                seq_opt,
+                min_next_seq=min_next,
             )
         self._check_x402_seq_bounds(cand_seq, max_seq=max_seq, req_obj=req, pay_to=pay_to)
         eff_seq = self._store.allocate_x402_seq_in_tx(
@@ -1955,6 +1986,8 @@ class PassportRuntime:
             min_next_seq=min_next,
             explicit_seq=seq_opt,
         )
+        if seq_sink is not None:
+            seq_sink.append((passport_id, eff_mid16, eff_seq, min_next))
         _, pay_sig_b64, w_hdr, receipt97 = self._x402_client.sign_payment_for_requirement(
             req,
             resource,
@@ -1980,35 +2013,45 @@ class PassportRuntime:
         request_id: str,
         canonical_args: dict[str, Any],
         mutate_fn: Callable[[UnsealedPassport, int], tuple[dict[str, Any], str, dict[str, Any]]],
+        *,
+        seq_sink: list[tuple[str, bytes, int, int]] | None = None,
     ) -> dict[str, Any]:
         args_hash = blake2b256(jcs_encode({"tool": tool, "args": canonical_args})).hex()
         ts = self._now()
         with self._lock:
-            with self._store.transaction() as db:
-                cached = self._store.lookup_idempotency_in_tx(db, self._passport.passport_id, request_id)
-                if cached is not None:
-                    return self._resolve_idempotency_hit(
-                        cached, tool=tool, args_hash=args_hash, request_id=request_id
+            try:
+                with self._store.transaction() as db:
+                    cached = self._store.lookup_idempotency_in_tx(db, self._passport.passport_id, request_id)
+                    if cached is not None:
+                        return self._resolve_idempotency_hit(
+                            cached, tool=tool, args_hash=args_hash, request_id=request_id
+                        )
+                    cand, pol_json = self._load_candidate_in_tx(db)
+                    prev_tx_db = self._active_tx_db
+                    self._active_tx_db = db
+                    try:
+                        payload, event_type, audit_info = mutate_fn(cand, ts)
+                    finally:
+                        self._active_tx_db = prev_tx_db
+                    cand.refresh_integrity()
+                    self._store.save_in_tx(db, cand, event_type=event_type, now=ts, audit_payload=audit_info)
+                    body = {"ok": True, **payload}
+                    self._store.store_idempotency_in_tx(
+                        db,
+                        passport_id=cand.passport_id,
+                        request_id=request_id,
+                        tool=tool,
+                        args_hash=args_hash,
+                        response=body,
+                        now=ts,
                     )
-                cand, pol_json = self._load_candidate_in_tx(db)
-                prev_tx_db = self._active_tx_db
-                self._active_tx_db = db
-                try:
-                    payload, event_type, audit_info = mutate_fn(cand, ts)
-                finally:
-                    self._active_tx_db = prev_tx_db
-                cand.refresh_integrity()
-                self._store.save_in_tx(db, cand, event_type=event_type, now=ts, audit_payload=audit_info)
-                body = {"ok": True, **payload}
-                self._store.store_idempotency_in_tx(
-                    db,
-                    passport_id=cand.passport_id,
-                    request_id=request_id,
-                    tool=tool,
-                    args_hash=args_hash,
-                    response=body,
-                    now=ts,
-                )
+            except BaseException:
+                if seq_sink:
+                    self._burn_allocated_x402_seqs(seq_sink)
+                raise
+            if seq_sink and self._x402_client is not None:
+                for _pid, mid16, seq, _min_next in seq_sink:
+                    self._x402_client.advance_seq(mid16, seq + 1)
             self._commit_candidate(cand, pol_json)
             return body
 
@@ -2584,11 +2627,12 @@ class PassportRuntime:
                     )
                     pre_max_seq = pre_verified_ap2.max_seq if pre_verified_ap2 is not None else None
                     if pre_mid16 is not None:
+                        pre_min_next = self._x402_client.peek_next_seq(pre_mid16)
                         pre_floor = max(
                             self._store.peek_x402_seq_in_tx(
                                 db, cand_pre.passport_id, self._x402_client.agent_pk.hex(), pre_mid16.hex()
                             ),
-                            self._x402_client.peek_next_seq(pre_mid16),
+                            pre_min_next,
                         )
                         if seq_opt is not None:
                             self._store.check_x402_seq_acceptable_in_tx(
@@ -2597,6 +2641,7 @@ class PassportRuntime:
                                 self._x402_client.agent_pk.hex(),
                                 pre_mid16.hex(),
                                 seq_opt,
+                                min_next_seq=pre_min_next,
                             )
                         self._check_x402_seq_bounds(
                             pre_floor if seq_opt is None else seq_opt,
@@ -2704,117 +2749,124 @@ class PassportRuntime:
             eff_verified_ap2: Any | None = None
             with self._lock:
                 ts = self._now()
-                with self._store.transaction() as db:
-                    cached = self._store.lookup_idempotency_in_tx(db, self._passport.passport_id, req_id)
-                    if cached is not None:
-                        return self._resolve_idempotency_hit(
-                            cached, tool="valun_pay", args_hash=args_hash, request_id=req_id
-                        )
-                    cand, pol_json = self._load_candidate_in_tx(db)
-                    try:
-                        _x402.assert_x402_network_allowed(
-                            str(probed_req_dict.get("network", "")), btc_network=self._x402_client.btc_network
-                        )
-                        if eff_pay_to is not None and probed_pay_to != eff_pay_to:
-                            raise PassportValidationError("payment_required payTo mismatch", error_code="E_X402_ERROR")
-                        quoted_amt_p2 = parse_atomic_int_str(
-                            str(probed_req_dict.get("amount", "")), allow_zero=False, name="quoted_amount"
-                        )
-                        if quoted_amt_p2 > amount:
-                            raise PassportValidationError(
-                                f"quoted amount {quoted_amt_p2} exceeds authorized amount {amount}",
-                                error_code="E_X402_ERROR",
+                allocated_seqs: list[tuple[str, bytes, int, int]] = []
+                try:
+                    with self._store.transaction() as db:
+                        cached = self._store.lookup_idempotency_in_tx(db, self._passport.passport_id, req_id)
+                        if cached is not None:
+                            return self._resolve_idempotency_hit(
+                                cached, tool="valun_pay", args_hash=args_hash, request_id=req_id
                             )
-                        eff_ap2_raw, eff_verified_ap2, _ = _resolve_verified_ap2(
-                            probed_pay_to, ts, check_amount=quoted_amt_p2
+                        cand, pol_json = self._load_candidate_in_tx(db)
+                        try:
+                            _x402.assert_x402_network_allowed(
+                                str(probed_req_dict.get("network", "")), btc_network=self._x402_client.btc_network
+                            )
+                            if eff_pay_to is not None and probed_pay_to != eff_pay_to:
+                                raise PassportValidationError("payment_required payTo mismatch", error_code="E_X402_ERROR")
+                            quoted_amt_p2 = parse_atomic_int_str(
+                                str(probed_req_dict.get("amount", "")), allow_zero=False, name="quoted_amount"
+                            )
+                            if quoted_amt_p2 > amount:
+                                raise PassportValidationError(
+                                    f"quoted amount {quoted_amt_p2} exceeds authorized amount {amount}",
+                                    error_code="E_X402_ERROR",
+                                )
+                            eff_ap2_raw, eff_verified_ap2, _ = _resolve_verified_ap2(
+                                probed_pay_to, ts, check_amount=quoted_amt_p2
+                            )
+                            allowed_merchants = eff_verified_ap2.merchant_allowlist if eff_verified_ap2 is not None else None
+                            res, expected_asset_val, expected_scale_val = _validate_and_apply(
+                                cand,
+                                ts,
+                                req_obj=probed_req_dict,
+                                defer_ap2_merchant=False,
+                                allow_lower_quote=True,
+                                eff_verified_ap2=eff_verified_ap2,
+                            )
+                            charged_amount = int(res["amount"])
+                            assert expected_asset_val is not None
+                            pay_sig_b64, w_hdr, receipt97, signed_mid16, signed_seq = self._allocate_and_sign_x402(
+                                db,
+                                cand.passport_id,
+                                probed_req_dict,
+                                probed_res_dict,
+                                url=_x402.normalize_request_url(url),
+                                method=http_method,
+                                ap2_mandate=eff_ap2_raw,
+                                cp_bytes=cp_bytes,
+                                seq_opt=seq_opt,
+                                expected_scale=expected_scale_val,
+                                expected_asset=expected_asset_val,
+                                amount=charged_amount,
+                                expected_pay_to=eff_pay_to,
+                                allowed_merchants=allowed_merchants,
+                                include_ap2_mandate=(eff_ap2_raw is not None),
+                                expected_mandate_id16=(eff_verified_ap2.mandate_id16 if eff_verified_ap2 is not None else None),
+                                max_seq=(eff_verified_ap2.max_seq if eff_verified_ap2 is not None else None),
+                                seq_sink=allocated_seqs,
+                            )
+                        except (PassportError, MainnetActivationBlockedError):
+                            raise
+                        except _x402.X402Error as exc:
+                            raise PassportValidationError(str(exc), error_code="E_X402_ERROR") from exc
+                        receipt = _build_payment_receipt(cand, res, ts)
+                        committed_x402_base: dict[str, Any] = {
+                            "scheme": _x402.X402_SCHEME,
+                            "network": str(probed_req_dict.get("network", "")),
+                            "quote_id": str(probed_extra.get("quoteId", "")),
+                            "pay_to": probed_pay_to,
+                            "amount": str(charged_amount),
+                            "payment_signature_header": pay_sig_b64,
+                            "warranty_header": w_hdr,
+                            "spend_committed": True,
+                        }
+                        warranty_header_out = (
+                            cand.warrant_authority.x_valun_warranty_header
+                            if cand.warrant_authority is not None
+                            else None
                         )
-                        allowed_merchants = eff_verified_ap2.merchant_allowlist if eff_verified_ap2 is not None else None
-                        res, expected_asset_val, expected_scale_val = _validate_and_apply(
-                            cand,
-                            ts,
-                            req_obj=probed_req_dict,
-                            defer_ap2_merchant=False,
-                            allow_lower_quote=True,
-                            eff_verified_ap2=eff_verified_ap2,
-                        )
-                        charged_amount = int(res["amount"])
-                        assert expected_asset_val is not None
-                        pay_sig_b64, w_hdr, receipt97, signed_mid16, signed_seq = self._allocate_and_sign_x402(
+                        pending_body: dict[str, Any] = {
+                            "ok": False,
+                            "error_code": "E_X402_ERROR",
+                            "error": "x402 payment already committed; delivery status pending or interrupted",
+                            "spend_committed": True,
+                            "receipt": receipt,
+                            "x402": {**committed_x402_base, "delivery_status": "pending"},
+                        }
+                        if warranty_header_out is not None:
+                            pending_body["warranty_header"] = warranty_header_out
+                        if eff_verified_ap2 is not None:
+                            pending_body["ap2_mandate_id"] = eff_verified_ap2.mandate_id
+                        passport_id_val = cand.passport_id
+                        state_seq_val = cand.state.state_seq
+                        cand.refresh_integrity()
+                        self._store.save_in_tx(
                             db,
-                            cand.passport_id,
-                            probed_req_dict,
-                            probed_res_dict,
-                            url=_x402.normalize_request_url(url),
-                            method=http_method,
-                            ap2_mandate=eff_ap2_raw,
-                            cp_bytes=cp_bytes,
-                            seq_opt=seq_opt,
-                            expected_scale=expected_scale_val,
-                            expected_asset=expected_asset_val,
-                            amount=charged_amount,
-                            expected_pay_to=eff_pay_to,
-                            allowed_merchants=allowed_merchants,
-                            include_ap2_mandate=(eff_ap2_raw is not None),
-                            expected_mandate_id16=(eff_verified_ap2.mandate_id16 if eff_verified_ap2 is not None else None),
-                            max_seq=(eff_verified_ap2.max_seq if eff_verified_ap2 is not None else None),
+                            cand,
+                            event_type="pay",
+                            now=ts,
+                            audit_payload={
+                                "amount": charged_amount,
+                                "domain": domain,
+                                "warrant_id": warrant_id,
+                                "x402_seq": signed_seq,
+                                "x402_delivery": "pending",
+                            },
                         )
-                    except (PassportError, MainnetActivationBlockedError):
-                        raise
-                    except _x402.X402Error as exc:
-                        raise PassportValidationError(str(exc), error_code="E_X402_ERROR") from exc
-                    receipt = _build_payment_receipt(cand, res, ts)
-                    committed_x402_base: dict[str, Any] = {
-                        "scheme": _x402.X402_SCHEME,
-                        "network": str(probed_req_dict.get("network", "")),
-                        "quote_id": str(probed_extra.get("quoteId", "")),
-                        "pay_to": probed_pay_to,
-                        "amount": str(charged_amount),
-                        "payment_signature_header": pay_sig_b64,
-                        "warranty_header": w_hdr,
-                        "spend_committed": True,
-                    }
-                    warranty_header_out = (
-                        cand.warrant_authority.x_valun_warranty_header
-                        if cand.warrant_authority is not None
-                        else None
-                    )
-                    pending_body: dict[str, Any] = {
-                        "ok": False,
-                        "error_code": "E_X402_ERROR",
-                        "error": "x402 payment already committed; delivery status pending or interrupted",
-                        "spend_committed": True,
-                        "receipt": receipt,
-                        "x402": {**committed_x402_base, "delivery_status": "pending"},
-                    }
-                    if warranty_header_out is not None:
-                        pending_body["warranty_header"] = warranty_header_out
-                    if eff_verified_ap2 is not None:
-                        pending_body["ap2_mandate_id"] = eff_verified_ap2.mandate_id
-                    passport_id_val = cand.passport_id
-                    state_seq_val = cand.state.state_seq
-                    cand.refresh_integrity()
-                    self._store.save_in_tx(
-                        db,
-                        cand,
-                        event_type="pay",
-                        now=ts,
-                        audit_payload={
-                            "amount": charged_amount,
-                            "domain": domain,
-                            "warrant_id": warrant_id,
-                            "x402_seq": signed_seq,
-                            "x402_delivery": "pending",
-                        },
-                    )
-                    self._store.store_idempotency_in_tx(
-                        db,
-                        passport_id=passport_id_val,
-                        request_id=req_id,
-                        tool="valun_pay",
-                        args_hash=args_hash,
-                        response=pending_body,
-                        now=ts,
-                    )
+                        self._store.store_idempotency_in_tx(
+                            db,
+                            passport_id=passport_id_val,
+                            request_id=req_id,
+                            tool="valun_pay",
+                            args_hash=args_hash,
+                            response=pending_body,
+                            now=ts,
+                        )
+                except BaseException:
+                    if allocated_seqs:
+                        self._burn_allocated_x402_seqs(allocated_seqs)
+                    raise
                 self._x402_client.advance_seq(signed_mid16, signed_seq + 1)
                 self._commit_candidate(cand, pol_json)
 
@@ -2941,7 +2993,7 @@ class PassportRuntime:
             )
             return final_body
 
-        seq_to_advance: list[tuple[bytes, int]] = []
+        allocated_seqs: list[tuple[str, bytes, int, int]] = []
 
         def _mutate(cand: UnsealedPassport, ts: int) -> tuple[dict[str, Any], str, dict[str, Any]]:
             mut_pay_to = str(chosen_req.get("payTo", "")) if (chosen_req is not None and pr_resource is not None) else req_pay_to
@@ -2965,7 +3017,7 @@ class PassportRuntime:
                         extra = chosen_req.get("extra") if isinstance(chosen_req.get("extra"), dict) else {}
                         if self._x402_client is not None:
                             assert self._active_tx_db is not None and expected_asset is not None
-                            pay_sig_b64, w_hdr, _, signed_mid16, signed_seq = self._allocate_and_sign_x402(
+                            pay_sig_b64, w_hdr, _, _signed_mid16, signed_seq = self._allocate_and_sign_x402(
                                 self._active_tx_db,
                                 cand.passport_id,
                                 chosen_req,
@@ -2986,8 +3038,8 @@ class PassportRuntime:
                                     eff_verified_ap2.mandate_id16 if eff_verified_ap2 is not None else None
                                 ),
                                 max_seq=(eff_verified_ap2.max_seq if eff_verified_ap2 is not None else None),
+                                seq_sink=allocated_seqs,
                             )
-                            seq_to_advance.append((signed_mid16, signed_seq + 1))
                             audit_extra["x402_seq"] = signed_seq
                             x402_info = {
                                 "scheme": _x402.X402_SCHEME,
@@ -3021,11 +3073,7 @@ class PassportRuntime:
                 out["ap2_mandate_id"] = eff_verified_ap2.mandate_id
             return out, "pay", {"amount": amount, "domain": domain, "warrant_id": warrant_id, **audit_extra}
 
-        result = self._run_mutating_tool("valun_pay", req_id, obj, _mutate)
-        if seq_to_advance and self._x402_client is not None:
-            mid16, next_seq = seq_to_advance[-1]
-            self._x402_client.advance_seq(mid16, next_seq)
-        return result
+        return self._run_mutating_tool("valun_pay", req_id, obj, _mutate, seq_sink=allocated_seqs)
 
     def _tool_issue_note(self, args: dict[str, Any]) -> dict[str, Any]:
         obj = require_closed_keys(

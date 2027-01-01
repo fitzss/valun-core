@@ -94,6 +94,63 @@ class TreasurySecurityError(ValueError):
         self.error_code = error_code
 
 
+_MAX_I64: Final[int] = (1 << 63) - 1
+
+
+def _require_treasury_int(
+    val: Any,
+    *,
+    min_val: int,
+    max_val: int = _MAX_I64,
+    name: str,
+    error_code: str,
+) -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise TreasurySecurityError(f"{name} must be an exact integer (not {type(val).__name__})", error_code=error_code)
+    if val < min_val or val > max_val:
+        raise TreasurySecurityError(
+            f"{name}={val} outside allowed range [{min_val}, {max_val}]",
+            error_code=error_code,
+        )
+    return val
+
+
+def _parse_utxo_quantity(val: Any, *, name: str, error_code: str) -> int:
+    """Parse an Ergo UTXO nanoERG or token quantity (exact positive int or canonical ASCII digit string)."""
+    if isinstance(val, bool):
+        raise TreasurySecurityError(f"{name} cannot be a boolean", error_code=error_code)
+    if isinstance(val, int):
+        parsed = val
+    elif isinstance(val, str):
+        s = val.strip()
+        if not s or not (s.isascii() and s.isdigit()):
+            raise TreasurySecurityError(f"{name} string must be canonical ASCII digits: {val!r}", error_code=error_code)
+        parsed = int(s)
+    else:
+        raise TreasurySecurityError(f"{name} must be int or digit string, got {type(val).__name__}", error_code=error_code)
+    if parsed < 1 or parsed > _MAX_I64:
+        raise TreasurySecurityError(
+            f"{name}={parsed} must be in [1, 2^63-1]",
+            error_code=error_code,
+        )
+    return parsed
+
+
+def _normalize_hex32_token(raw_id: Any, *, name: str, error_code: str) -> str:
+    if not isinstance(raw_id, str):
+        raise TreasurySecurityError(f"{name} must be a 64-char hex string", error_code=error_code)
+    s = raw_id.strip().lower()
+    if len(s) != 64:
+        raise TreasurySecurityError(f"{name} must be 64 hex chars", error_code=error_code)
+    try:
+        raw = bytes.fromhex(s)
+    except ValueError as exc:
+        raise TreasurySecurityError(f"{name} is not valid hex", error_code=error_code) from exc
+    if len(raw) != 32:
+        raise TreasurySecurityError(f"{name} must be 32 bytes", error_code=error_code)
+    return s
+
+
 # ---------------------------------------------------------------------------
 # Cryptographic Validation & Immutable Lock
 # ---------------------------------------------------------------------------
@@ -216,12 +273,34 @@ def append_payout_log_entry(
 ) -> dict[str, Any]:
     """Validate and append a confirmed payout record to the append-only JSONL audit log."""
     validate_owner_treasury_address(str(entry.get("to_address") or ""))
-    tx_id = str(entry.get("tx_id") or "").strip()
-    if len(tx_id) != 64:
-        raise TreasurySecurityError("tx_id must be a 64-hex Ergo Mainnet transaction ID", error_code="E_BAD_TX_ID")
-    amount = int(entry.get("amount_nanoerg", 0))
-    if amount < MIN_CHANGE_BOX_NANOERG:
-        raise TreasurySecurityError("amount_nanoerg must be >= 1_000_000", error_code="E_BAD_AMOUNT")
+    tx_id = _normalize_hex32_token(entry.get("tx_id"), name="tx_id", error_code="E_BAD_TX_ID")
+    amount = _require_treasury_int(
+        entry.get("amount_nanoerg"),
+        min_val=MIN_CHANGE_BOX_NANOERG,
+        name="amount_nanoerg",
+        error_code="E_BAD_AMOUNT",
+    )
+    inc_height = _require_treasury_int(
+        entry.get("inclusion_height", 0),
+        min_val=0,
+        name="inclusion_height",
+        error_code="E_BAD_HEIGHT",
+    )
+    fee_val = _require_treasury_int(
+        entry.get("fee_nanoerg", SWEEP_TX_FEE_NANOERG),
+        min_val=0,
+        name="fee_nanoerg",
+        error_code="E_BAD_FEE",
+    )
+    rem_float = _require_treasury_int(
+        entry.get("remaining_float_nanoerg", 0),
+        min_val=0,
+        name="remaining_float_nanoerg",
+        error_code="E_BAD_FLOAT",
+    )
+    verified_flag = entry.get("verified_onchain", False)
+    if not isinstance(verified_flag, bool):
+        raise TreasurySecurityError("verified_onchain must be a boolean", error_code="E_BAD_VERIFIED_FLAG")
     kind = str(entry.get("kind") or "high_water_sweep").strip()
     if kind not in ("dust_test", "high_water_sweep", "fee_split", "v16_l1_enforced_sweep", "v17_keeper_l1_sweep", "v14_v17_btc_spv_clearing", "v14b_self_subsidized_relay_bounty"):
         raise TreasurySecurityError(f"invalid payout kind: {kind}", error_code="E_BAD_KIND")
@@ -233,15 +312,15 @@ def append_payout_log_entry(
         "network": "ergo-mainnet",
         "tx_id": tx_id,
         "explorer_url": f"{ERGO_EXPLORER_WEB}/transactions/{tx_id}",
-        "inclusion_height": int(entry.get("inclusion_height", 0)),
+        "inclusion_height": inc_height,
         "block_id": str(entry.get("block_id") or ""),
         "from_address": str(entry.get("from_address") or OPERATING_HOT_WALLET_ADDRESS),
         "to_address": OWNER_TREASURY_ADDRESS,
         "amount_nanoerg": amount,
         "tokens_swept": list(entry.get("tokens_swept") or []),
-        "fee_nanoerg": int(entry.get("fee_nanoerg", SWEEP_TX_FEE_NANOERG)),
-        "remaining_float_nanoerg": int(entry.get("remaining_float_nanoerg", 0)),
-        "verified_onchain": bool(entry.get("verified_onchain", False)),
+        "fee_nanoerg": fee_val,
+        "remaining_float_nanoerg": rem_float,
+        "verified_onchain": verified_flag,
     }
     line = json.dumps(canonical, sort_keys=True) + "\n"
 
@@ -300,14 +379,21 @@ def compute_settlement_fee_split(
         smaller amounts accumulate in the hot wallet until the high-water-mark sweep threshold fires.
     """
     validate_owner_treasury_address()
-    fee = int(realized_fee_nanoerg)
-    hot = int(current_hot_float_nanoerg)
-    floor = int(operating_float_floor_nanoerg)
-    bps = int(owner_split_bps)
-    if fee < 0 or hot < 0 or floor < MIN_CHANGE_BOX_NANOERG:
-        raise TreasurySecurityError("invalid non-negative integer fee/float operands", error_code="E_BAD_SPLIT_ARGS")
-    if not (1 <= bps <= 10_000):
-        raise TreasurySecurityError("owner_split_bps must be within 1..10000", error_code="E_BAD_SPLIT_BPS")
+    fee = _require_treasury_int(
+        realized_fee_nanoerg, min_val=0, name="realized_fee_nanoerg", error_code="E_BAD_SPLIT_ARGS"
+    )
+    hot = _require_treasury_int(
+        current_hot_float_nanoerg, min_val=0, name="current_hot_float_nanoerg", error_code="E_BAD_SPLIT_ARGS"
+    )
+    floor = _require_treasury_int(
+        operating_float_floor_nanoerg,
+        min_val=MIN_CHANGE_BOX_NANOERG,
+        name="operating_float_floor_nanoerg",
+        error_code="E_BAD_SPLIT_ARGS",
+    )
+    bps = _require_treasury_int(
+        owner_split_bps, min_val=1, max_val=10_000, name="owner_split_bps", error_code="E_BAD_SPLIT_BPS"
+    )
 
     float_deficit = max(0, floor - hot)
     if float_deficit == 0:
@@ -416,39 +502,83 @@ def plan_treasury_sweep(
     """
     validate_owner_treasury_address()
     decode_mainnet_p2pk_address(from_address)
-    if operating_float_floor_nanoerg < MIN_CHANGE_BOX_NANOERG:
-        raise TreasurySecurityError("operating_float_floor_nanoerg must be >= 1_000_000", error_code="E_BAD_FLOAT")
-    if min_sweep_surplus_nanoerg < MIN_CHANGE_BOX_NANOERG:
-        raise TreasurySecurityError("min_sweep_surplus_nanoerg must be >= 1_000_000", error_code="E_BAD_MIN_SWEEP")
-    if fee_nanoerg < DEFAULT_TX_FEE_NANOERG:
-        raise TreasurySecurityError("fee_nanoerg must be >= 1_000_000", error_code="E_BAD_FEE")
+    _require_treasury_int(
+        operating_float_floor_nanoerg,
+        min_val=MIN_CHANGE_BOX_NANOERG,
+        name="operating_float_floor_nanoerg",
+        error_code="E_BAD_FLOAT",
+    )
+    _require_treasury_int(
+        min_sweep_surplus_nanoerg,
+        min_val=MIN_CHANGE_BOX_NANOERG,
+        name="min_sweep_surplus_nanoerg",
+        error_code="E_BAD_MIN_SWEEP",
+    )
+    _require_treasury_int(
+        fee_nanoerg,
+        min_val=DEFAULT_TX_FEE_NANOERG,
+        name="fee_nanoerg",
+        error_code="E_BAD_FEE",
+    )
+    if not isinstance(sweep_reward_tokens, bool):
+        raise TreasurySecurityError("sweep_reward_tokens must be a boolean", error_code="E_BAD_ARGS")
+    if dust_test_verified is not None and not isinstance(dust_test_verified, bool):
+        raise TreasurySecurityError("dust_test_verified must be a boolean or None", error_code="E_BAD_ARGS")
+    if not isinstance(utxos, list):
+        raise TreasurySecurityError("utxos must be a list of Ergo box dicts", error_code="E_BAD_UTXOS")
 
-    armed = (get_verified_dust_test(load_payout_log(log_path)) is not None) if dust_test_verified is None else bool(dust_test_verified)
+    armed = (get_verified_dust_test(load_payout_log(log_path)) is not None) if dust_test_verified is None else dust_test_verified
 
     protected_boxes: list[dict[str, Any]] = []
     spendable_boxes: list[dict[str, Any]] = []
     protected_erg = 0
     liquid_erg = 0
     reward_tokens: dict[str, int] = {}
+    seen_box_ids: set[str] = set()
 
     for b in utxos:
-        val = int(b.get("value", 0))
+        if not isinstance(b, dict):
+            raise TreasurySecurityError("each UTXO entry must be a dict", error_code="E_BAD_UTXOS")
+        raw_bid = b.get("boxId")
+        if raw_bid is not None and str(raw_bid).strip() != "":
+            norm_bid = _normalize_hex32_token(raw_bid, name="boxId", error_code="E_BAD_BOX_ID")
+            if norm_bid in seen_box_ids:
+                raise TreasurySecurityError(f"duplicate UTXO boxId {norm_bid[:16]}... in sweep inputs", error_code="E_DUPLICATE_UTXO")
+            seen_box_ids.add(norm_bid)
+        val = _parse_utxo_quantity(b.get("value"), name="box.value", error_code="E_BAD_BOX_VALUE")
+        raw_assets = b.get("assets")
+        if raw_assets is not None and not isinstance(raw_assets, list):
+            raise TreasurySecurityError("box.assets must be a list", error_code="E_BAD_ASSETS")
+        assets = raw_assets or []
+        parsed_box_tokens: list[tuple[str, int]] = []
+        for asset in assets:
+            if not isinstance(asset, dict):
+                raise TreasurySecurityError("box asset entry must be a dict", error_code="E_BAD_ASSETS")
+            tid = _normalize_hex32_token(asset.get("tokenId"), name="tokenId", error_code="E_BAD_TOKEN_ID")
+            amt = _parse_utxo_quantity(asset.get("amount"), name="token.amount", error_code="E_BAD_TOKEN_AMOUNT")
+            parsed_box_tokens.append((tid, amt))
+
         if _box_has_protected_token(b, protected_token_ids):
             protected_boxes.append(b)
             protected_erg += val
+            if protected_erg > _MAX_I64:
+                raise TreasurySecurityError("protected_erg exceeds 64-bit signed Long", error_code="E_OVERFLOW")
             continue
-        assets = b.get("assets") or []
-        if assets and not sweep_reward_tokens:
+        if parsed_box_tokens and not sweep_reward_tokens:
             protected_boxes.append(b)
             protected_erg += val
+            if protected_erg > _MAX_I64:
+                raise TreasurySecurityError("protected_erg exceeds 64-bit signed Long", error_code="E_OVERFLOW")
             continue
         spendable_boxes.append(b)
         liquid_erg += val
-        for asset in assets:
-            tid = str(asset["tokenId"]).strip()
-            amt = int(asset["amount"])
-            if amt > 0:
-                reward_tokens[tid] = reward_tokens.get(tid, 0) + amt
+        if liquid_erg > _MAX_I64:
+            raise TreasurySecurityError("liquid_erg exceeds 64-bit signed Long", error_code="E_OVERFLOW")
+        for tid, amt in parsed_box_tokens:
+            new_tok_amt = reward_tokens.get(tid, 0) + amt
+            if new_tok_amt > _MAX_I64:
+                raise TreasurySecurityError(f"token {tid[:16]}... sum exceeds 64-bit signed Long", error_code="E_OVERFLOW")
+            reward_tokens[tid] = new_tok_amt
 
     trigger = operating_float_floor_nanoerg + min_sweep_surplus_nanoerg + fee_nanoerg
     max_sweepable_erg = liquid_erg - operating_float_floor_nanoerg - fee_nanoerg
@@ -564,30 +694,45 @@ def build_mainnet_treasury_sweep_tx(
     validate_owner_treasury_address(destination_address)
     from_pk33 = decode_mainnet_p2pk_address(from_address)
     from_tree = p2pk_ergo_tree_hex(from_pk33)
+    if not isinstance(dust_test_mode, bool):
+        raise TreasurySecurityError("dust_test_mode must be a boolean", error_code="E_BAD_ARGS")
+    _require_treasury_int(fee_nanoerg, min_val=DEFAULT_TX_FEE_NANOERG, name="fee_nanoerg", error_code="E_BAD_FEE")
+    if creation_height is not None:
+        _require_treasury_int(creation_height, min_val=0, max_val=(1 << 31) - 1, name="creation_height", error_code="E_BAD_HEIGHT")
 
     mn = client or ErgoMainnetClient()
     height = mn._resolve_live_height(creation_height)
     utxos = list(provided_utxos) if provided_utxos is not None else mn.fetch_unspent_boxes(from_address, limit=50)
 
     if dust_test_mode:
-        payout = int(dust_amount_nanoerg)
-        if not (MIN_CHANGE_BOX_NANOERG <= payout <= HARD_MAX_DUST_TEST_NANOERG):
-            raise TreasurySecurityError(
-                f"dust_amount_nanoerg must be between {MIN_CHANGE_BOX_NANOERG} and {HARD_MAX_DUST_TEST_NANOERG}",
-                error_code="E_BAD_DUST_AMOUNT",
-            )
+        payout = _require_treasury_int(
+            dust_amount_nanoerg,
+            min_val=MIN_CHANGE_BOX_NANOERG,
+            max_val=HARD_MAX_DUST_TEST_NANOERG,
+            name="dust_amount_nanoerg",
+            error_code="E_BAD_DUST_AMOUNT",
+        )
+        # Validate UTXO integrity & duplicate boxId protection identically before dust selection
+        plan_treasury_sweep(
+            utxos,
+            from_address=from_address,
+            operating_float_floor_nanoerg=operating_float_floor_nanoerg,
+            min_sweep_surplus_nanoerg=min_sweep_surplus_nanoerg,
+            fee_nanoerg=fee_nanoerg,
+            dust_test_verified=True,
+        )
         # Select ONLY pure-ERG spendable boxes (never touch protected NFTs or reward token boxes during dust test!)
         pure_boxes = [
             b for b in utxos
             if not (b.get("assets") or []) and not _box_has_protected_token(b, PROTECTED_TOKEN_IDS)
         ]
-        pure_boxes.sort(key=lambda b: int(b["value"]), reverse=True)
+        pure_boxes.sort(key=lambda b: _parse_utxo_quantity(b["value"], name="box.value", error_code="E_BAD_BOX_VALUE"), reverse=True)
         selected: list[dict[str, Any]] = []
         total_in = 0
         needed = payout + fee_nanoerg + MIN_POST_DUST_FLOAT_NANOERG
         for b in pure_boxes:
             selected.append(b)
-            total_in += int(b["value"])
+            total_in += _parse_utxo_quantity(b["value"], name="box.value", error_code="E_BAD_BOX_VALUE")
             if total_in >= needed:
                 break
         if total_in < needed:
@@ -644,10 +789,11 @@ def build_mainnet_treasury_sweep_tx(
     input_tokens: dict[str, int] = {}
     for b in selected:
         for asset in b.get("assets") or []:
-            tid = str(asset["tokenId"]).strip()
-            if tid.lower() in PROTECTED_TOKEN_IDS:
+            tid = _normalize_hex32_token(asset["tokenId"], name="tokenId", error_code="E_BAD_TOKEN_ID")
+            if tid in PROTECTED_TOKEN_IDS:
                 raise TreasurySecurityError(f"protected token {tid} leaked into sweep inputs", error_code="E_PROTECTED_TOKEN")
-            input_tokens[tid] = input_tokens.get(tid, 0) + int(asset["amount"])
+            amt = _parse_utxo_quantity(asset["amount"], name="token.amount", error_code="E_BAD_TOKEN_AMOUNT")
+            input_tokens[tid] = input_tokens.get(tid, 0) + amt
     if input_tokens != sweep_tokens:
         raise TreasurySecurityError("token conservation mismatch in treasury sweep", error_code="E_TOKEN_CONSERVATION")
 

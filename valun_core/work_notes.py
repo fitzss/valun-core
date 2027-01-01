@@ -28,7 +28,7 @@ Pure Python 3.12+ standard-library implementation (zero third-party imports) pro
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 import contextlib
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -813,6 +813,30 @@ def build_taproot_settlement_tx(
     )
 
 
+def _check_header_mtp(
+    n_time: int,
+    recent_times: Sequence[int],
+    *,
+    network: str,
+    strict_full_window: bool,
+    label: str,
+) -> None:
+    """Enforce Bitcoin BIP-113 Median-Time-Past checks across all networks without breaking valid regtest bursts."""
+    if not recent_times:
+        return
+    if network in ("mainnet", "signet") or strict_full_window or len(recent_times) >= 11:
+        if sum(1 for ts in recent_times if ts < n_time) <= len(recent_times) // 2:
+            raise WorkNoteError(f"{label} violated MTP", "E_MTP")
+        return
+    # On regtest/offline when fewer than 11 prior timestamps are available, consecutive
+    # blocks mined within the same second can legitimately share `nTime` (up to 5 times
+    # before the 11-block median catches up). Reject backwards regressions below the
+    # partial median and any plateau of 6+ timestamps >= n_time (impossible under BIP-113).
+    partial_median = sorted(recent_times)[len(recent_times) // 2]
+    if n_time < partial_median or sum(1 for ts in recent_times if ts >= n_time) >= 6:
+        raise WorkNoteError(f"{label} violated MTP", "E_MTP")
+
+
 def verify_taproot_spv_inclusion(
     *,
     raw_or_stripped_tx_hex: str,
@@ -831,8 +855,15 @@ def verify_taproot_spv_inclusion(
     min_confs: int = 1,
     network: str = "regtest",
     init_cum_work: int = 1 << 80,
+    canonical_relay_prover: RelayAVLProver | None = None,
+    canonical_header_hashes: Mapping[int, str] | None = None,
+    canonical_relay_digest_hex: str | None = None,
+    expected_prev_hash: str | None = None,
+    canonical_tip_work: int | None = None,
+    prior_timestamps: Sequence[int] | None = None,
+    require_canonical_anchor: bool | None = None,
 ) -> dict[str, Any]:
-    """Statelessly verify Bitcoin Taproot SPV inclusion, paired coinbase, and `OP_RETURN` anti-replay tag."""
+    """Statelessly verify Bitcoin Taproot SPV inclusion, paired coinbase, canonical relay anchor, and `OP_RETURN` tag."""
     net = str(network).strip().lower()
     if net not in BTC_NETWORK_HRP:
         raise WorkNoteError(f"unsupported Bitcoin network {net!r}", "E_INVALID_NETWORK")
@@ -845,6 +876,37 @@ def verify_taproot_spv_inclusion(
     if not exp_spk.startswith("5120"):
         raise WorkNoteError("expected P2TR scriptPubKey (5120...)", "E_BAD_BTC_TX")
     exp_tag = _require_hex(expected_op_return_tag_hex, "expected_op_return_tag_hex", _HEX64_RE)
+
+    must_anchor = (net in ("mainnet", "signet")) if require_canonical_anchor is None else bool(require_canonical_anchor)
+    has_canonical_anchor = any(
+        x is not None
+        for x in (canonical_relay_prover, canonical_header_hashes, canonical_relay_digest_hex)
+    )
+    if must_anchor and not has_canonical_anchor:
+        raise WorkNoteError(
+            f"canonical Bitcoin relay/header anchor required for {net} SPV verification",
+            "E_UNANCHORED_SPV",
+        )
+
+    norm_canonical_hashes: dict[int, str] | None = None
+    if canonical_header_hashes is not None:
+        norm_canonical_hashes = {}
+        for h_key, h_val in canonical_header_hashes.items():
+            norm_canonical_hashes[_require_int(h_key, "canonical_header_hashes key", 0, 100_000_000)] = _require_hex(
+                h_val, f"canonical_header_hashes[{h_key}]", _HEX64_RE
+            )
+
+    norm_relay_digest: str | None = None
+    if canonical_relay_digest_hex is not None:
+        norm_relay_digest = _require_hex(canonical_relay_digest_hex, "canonical_relay_digest_hex", _HEX66_RE)
+
+    norm_prev_hash: str | None = None
+    if expected_prev_hash is not None:
+        norm_prev_hash = _require_hex(expected_prev_hash, "expected_prev_hash", _HEX64_RE)
+
+    prior_win: list[int] = []
+    if prior_timestamps is not None:
+        prior_win = [_require_int(ts, "prior_timestamps[]", 0, (1 << 32) - 1) for ts in prior_timestamps][-11:]
 
     try:
         stripped_tx = strip_segwit_tx(bytes.fromhex(raw_or_stripped_tx_hex.strip()))
@@ -873,6 +935,34 @@ def verify_taproot_spv_inclusion(
     except (ValueError, BtcSpvError) as exc:
         raise WorkNoteError(f"invalid block header: {exc}", "E_BAD_HEADER") from exc
 
+    if norm_prev_hash is not None and hdr_info["prev_hash_internal"][::-1].hex() != norm_prev_hash:
+        raise WorkNoteError(
+            f"orphaned block header at height {btc_height}: prev_hash does not match canonical parent",
+            "E_ORPHAN_HEADER",
+        )
+    if norm_canonical_hashes is not None:
+        exp_blk = norm_canonical_hashes.get(btc_height)
+        if exp_blk is None or not hmac.compare_digest(hdr_info["block_hash"], exp_blk):
+            raise WorkNoteError(
+                f"orphaned block header at height {btc_height}: not on canonical header chain",
+                "E_ORPHAN_HEADER",
+            )
+        exp_parent = norm_canonical_hashes.get(btc_height - 1)
+        if exp_parent is not None and not hmac.compare_digest(hdr_info["prev_hash_internal"][::-1].hex(), exp_parent):
+            raise WorkNoteError(
+                f"orphaned block header at height {btc_height}: parent hash diverges from canonical height {btc_height - 1}",
+                "E_ORPHAN_HEADER",
+            )
+
+    if prior_win:
+        _check_header_mtp(
+            int(hdr_info["n_time"]),
+            prior_win,
+            network=net,
+            strict_full_window=(len(prior_win) >= 11),
+            label=f"block header at height {btc_height}",
+        )
+
     expected_root = hdr_info["merkle_root_internal"]
     try:
         tx_root = compute_merkle_root(txid_internal, tx_index, tx_branch)
@@ -883,15 +973,21 @@ def verify_taproot_spv_inclusion(
     if not hmac.compare_digest(tx_root, expected_root) or not hmac.compare_digest(cb_root, expected_root):
         raise WorkNoteError("paired TX/coinbase Merkle root does not match block header", "E_MERKLE_MISMATCH")
 
-    # Verify confirming successor header chain linkage & PoW
+    # Verify confirming successor header chain linkage, PoW, MTP, and canonical anchoring
     prev_internal = hdr_info["hash_internal"]
     cur_work = int(init_cum_work)
-    prover = RelayAVLProver(key_length=8, value_length_opt=96)
-    k8, v96 = relay_avl_entry(btc_height, hdr_info, cur_work)
-    prover.insert(k8, v96)
+    chain_infos: list[tuple[int, dict[str, Any]]] = [(btc_height, hdr_info)]
     tip_h = btc_height
     tip_info = hdr_info
-    recent_times = [int(hdr_info["n_time"])]
+    recent_times = (prior_win + [int(hdr_info["n_time"])])[-11:]
+    has_full_mtp = len(prior_win) >= 11
+
+    prover: RelayAVLProver | None = None
+    if canonical_relay_prover is None:
+        prover = RelayAVLProver(key_length=8, value_length_opt=96)
+        k8, v96 = relay_avl_entry(btc_height, hdr_info, cur_work)
+        prover.insert(k8, v96)
+
     for offset, conf_hex in enumerate(confirming_headers_hex, start=1):
         try:
             c_raw = bytes.fromhex(conf_hex.strip())
@@ -900,15 +996,29 @@ def verify_taproot_spv_inclusion(
             raise WorkNoteError(f"invalid confirming header +{offset}: {exc}", "E_BAD_HEADER") from exc
         if c_info["prev_hash_internal"] != prev_internal:
             raise WorkNoteError(f"broken header chain link at height {btc_height + offset}", "E_CHAIN_LINK")
-        if net == "mainnet" and sum(1 for ts in recent_times if ts < c_info["n_time"]) <= len(recent_times) // 2:
-            raise WorkNoteError(f"confirming header +{offset} violated MTP", "E_MTP")
-        cur_work += header_work(c_info["n_bits"])
+        _check_header_mtp(
+            int(c_info["n_time"]),
+            recent_times,
+            network=net,
+            strict_full_window=has_full_mtp,
+            label=f"confirming header +{offset}",
+        )
         tip_h = btc_height + offset
+        if norm_canonical_hashes is not None:
+            exp_conf = norm_canonical_hashes.get(tip_h)
+            if exp_conf is None or not hmac.compare_digest(c_info["block_hash"], exp_conf):
+                raise WorkNoteError(
+                    f"orphaned confirming header at height {tip_h}: detached from canonical chain",
+                    "E_ORPHAN_HEADER",
+                )
+        cur_work += header_work(c_info["n_bits"])
         tip_info = c_info
         prev_internal = c_info["hash_internal"]
-        recent_times = (recent_times[-10:] + [int(c_info["n_time"])])
-        ck8, cv96 = relay_avl_entry(tip_h, c_info, cur_work)
-        prover.insert(ck8, cv96)
+        recent_times = (recent_times + [int(c_info["n_time"])])[-11:]
+        chain_infos.append((tip_h, c_info))
+        if prover is not None:
+            ck8, cv96 = relay_avl_entry(tip_h, c_info, cur_work)
+            prover.insert(ck8, cv96)
 
     confirmations = tip_h - btc_height + 1
     if confirmations < min_confs:
@@ -917,12 +1027,59 @@ def verify_taproot_spv_inclusion(
             "E_INSUFFICIENT_CONFS",
         )
 
-    prover.generate_proof()
-    tip_digest33 = prover.digest()
-    lookup_val = prover.lookup(struct.pack(">Q", btc_height + 1))
-    if lookup_val is None or lookup_val[32:64] != expected_root:
-        raise WorkNoteError("relay AVL lookup failed for payment block height", "E_AVL_LOOKUP")
-    avl_lookup_proof = prover.generate_proof()
+    if canonical_relay_prover is not None:
+        anchor_prover = deepcopy(canonical_relay_prover)
+        tip_digest33 = anchor_prover.digest()
+        if norm_relay_digest is not None and not hmac.compare_digest(tip_digest33.hex(), norm_relay_digest):
+            raise WorkNoteError(
+                f"canonical relay AVL digest mismatch: {tip_digest33.hex()} != {norm_relay_digest}",
+                "E_RELAY_DIGEST_MISMATCH",
+            )
+        prev_relay_work = 0
+        for h_idx, h_info in chain_infos:
+            entry = anchor_prover.lookup(struct.pack(">Q", h_idx + 1))
+            if (
+                entry is None
+                or len(entry) < 96
+                or not hmac.compare_digest(entry[0:32], h_info["hash_internal"])
+                or not hmac.compare_digest(entry[32:64], h_info["merkle_root_internal"])
+            ):
+                raise WorkNoteError(
+                    f"orphaned block header at height {h_idx}: missing or mismatched in canonical relay AVL",
+                    "E_ORPHAN_HEADER",
+                )
+            entry_work = int.from_bytes(entry[64:96], "big")
+            if prev_relay_work > 0 and entry_work <= prev_relay_work:
+                raise WorkNoteError(
+                    f"non-monotonic canonical relay chainwork at height {h_idx}",
+                    "E_INSUFFICIENT_CHAINWORK",
+                )
+            prev_relay_work = entry_work
+        cur_work = prev_relay_work
+        # Re-generate a clean single-key lookup proof for the payment block height against the canonical relay root.
+        proof_prover = deepcopy(canonical_relay_prover)
+        lookup_val = proof_prover.lookup(struct.pack(">Q", btc_height + 1))
+        if lookup_val is None or lookup_val[32:64] != expected_root:
+            raise WorkNoteError("relay AVL lookup failed for payment block height", "E_AVL_LOOKUP")
+        avl_lookup_proof = proof_prover.generate_proof()
+    else:
+        assert prover is not None
+        prover.generate_proof()
+        tip_digest33 = prover.digest()
+        if norm_relay_digest is not None and not hmac.compare_digest(tip_digest33.hex(), norm_relay_digest):
+            raise WorkNoteError(
+                f"computed relay AVL digest {tip_digest33.hex()} does not match canonical relay root {norm_relay_digest}",
+                "E_RELAY_DIGEST_MISMATCH",
+            )
+        if canonical_tip_work is not None and cur_work < int(canonical_tip_work):
+            raise WorkNoteError(
+                f"detached fork chainwork {cur_work} < canonical chainwork {int(canonical_tip_work)}",
+                "E_INSUFFICIENT_CHAINWORK",
+            )
+        lookup_val = prover.lookup(struct.pack(">Q", btc_height + 1))
+        if lookup_val is None or lookup_val[32:64] != expected_root:
+            raise WorkNoteError("relay AVL lookup failed for payment block height", "E_AVL_LOOKUP")
+        avl_lookup_proof = prover.generate_proof()
 
     # Check target output and mandatory single OP_RETURN tag
     outs = parse_stripped_tx_outputs(stripped_tx)
@@ -1669,6 +1826,126 @@ class WorkNoteLedger:
         self._slot3_creation_h = self._vault_base_h - 500
         self._compiled_v20: dict[str, dict[str, Any]] | None = None
         self._compiled_v182: dict[str, Any] | None = None
+        self._btc_canonical_headers: dict[int, str] = {}
+        self._btc_canonical_times: dict[int, int] = {}
+        self._btc_canonical_work: dict[int, int] = {}
+        self._btc_relay_prover: RelayAVLProver | None = None
+        self._btc_relay_digest_hex: str | None = None
+        self._btc_relay_tip_height: int = 0
+        self._btc_relay_tip_work: int = 0
+
+    def anchor_bitcoin_headers(
+        self,
+        *,
+        start_height: int,
+        headers_hex: Sequence[str],
+        init_cum_work: int = 1 << 80,
+        prior_hash: str | None = None,
+        prior_timestamps: Sequence[int] | None = None,
+    ) -> dict[str, Any]:
+        """Anchor or advance the ledger's canonical Bitcoin header relay AVL root for SPV verification."""
+        _require_int(start_height, "start_height", 1, 100_000_000)
+        if not headers_hex:
+            raise WorkNoteError("headers_hex must be non-empty", "E_INVALID_PARAM")
+        with self._lock:
+            extending = (
+                self._btc_relay_prover is not None
+                and start_height == self._btc_relay_tip_height + 1
+                and self._btc_relay_tip_height in self._btc_canonical_headers
+            )
+            if extending:
+                staged_prover = deepcopy(self._btc_relay_prover)
+                assert staged_prover is not None
+                staged_headers = dict(self._btc_canonical_headers)
+                staged_times = dict(self._btc_canonical_times)
+                staged_work = dict(self._btc_canonical_work)
+                prev_hash_expected: str | None = self._btc_canonical_headers[self._btc_relay_tip_height]
+                cur_work = self._btc_relay_tip_work
+                recent_times = [
+                    self._btc_canonical_times[h]
+                    for h in range(max(1, start_height - 11), start_height)
+                    if h in self._btc_canonical_times
+                ]
+            else:
+                staged_prover = RelayAVLProver(key_length=8, value_length_opt=96)
+                staged_headers = {}
+                staged_times = {}
+                staged_work = {}
+                prev_hash_expected = (
+                    _require_hex(prior_hash, "prior_hash", _HEX64_RE) if prior_hash is not None else None
+                )
+                cur_work = int(init_cum_work)
+                recent_times = (
+                    [_require_int(ts, "prior_timestamps[]", 0, (1 << 32) - 1) for ts in prior_timestamps][-11:]
+                    if prior_timestamps is not None
+                    else []
+                )
+
+            has_full_mtp = len(recent_times) >= 11
+            tip_h = start_height - 1
+            tip_hash = prev_hash_expected or ""
+            for idx, raw_hex in enumerate(headers_hex):
+                h = start_height + idx
+                try:
+                    info = _parse_and_check_header_for_network(bytes.fromhex(raw_hex.strip()), self.network)
+                except (ValueError, BtcSpvError) as exc:
+                    raise WorkNoteError(f"invalid canonical header at height {h}: {exc}", "E_BAD_HEADER") from exc
+                if prev_hash_expected is not None and not hmac.compare_digest(
+                    info["prev_hash_internal"][::-1].hex(), prev_hash_expected
+                ):
+                    raise WorkNoteError(f"broken canonical header link at height {h}", "E_CHAIN_LINK")
+                if recent_times:
+                    _check_header_mtp(
+                        int(info["n_time"]),
+                        recent_times,
+                        network=self.network,
+                        strict_full_window=has_full_mtp,
+                        label=f"canonical header at height {h}",
+                    )
+                if idx > 0 or extending:
+                    cur_work += header_work(info["n_bits"])
+                k8, v96 = relay_avl_entry(h, info, cur_work)
+                staged_prover.insert(k8, v96)
+                staged_headers[h] = info["block_hash"]
+                staged_times[h] = int(info["n_time"])
+                staged_work[h] = cur_work
+                prev_hash_expected = info["block_hash"]
+                recent_times = (recent_times + [int(info["n_time"])])[-11:]
+                tip_h = h
+                tip_hash = info["block_hash"]
+
+            if not extending and self._btc_relay_prover is not None and cur_work <= self._btc_relay_tip_work:
+                raise WorkNoteError(
+                    f"reorg chainwork {cur_work} does not exceed canonical tip work {self._btc_relay_tip_work}",
+                    "E_INSUFFICIENT_CHAINWORK",
+                )
+
+            staged_prover.generate_proof()
+            digest_hex = staged_prover.digest().hex()
+            self._btc_relay_prover = staged_prover
+            self._btc_canonical_headers = staged_headers
+            self._btc_canonical_times = staged_times
+            self._btc_canonical_work = staged_work
+            self._btc_relay_digest_hex = digest_hex
+            self._btc_relay_tip_height = tip_h
+            self._btc_relay_tip_work = cur_work
+            return {
+                "tip_height": tip_h,
+                "tip_hash": tip_hash,
+                "tip_work": cur_work,
+                "relay_digest_hex": digest_hex,
+                "header_count": len(staged_headers),
+            }
+
+    def _canonical_prior_timestamps_locked(self, btc_height: int) -> list[int] | None:
+        if not self._btc_canonical_times:
+            return None
+        prior = [
+            self._btc_canonical_times[h]
+            for h in range(max(1, btc_height - 11), btc_height)
+            if h in self._btc_canonical_times
+        ]
+        return prior or None
 
     def set_zktls_verifier(self, verifier: AttestedZkTlsQuorumVerifier) -> None:
         self._zktls_verifier = verifier
@@ -2473,6 +2750,16 @@ class WorkNoteLedger:
     def _verify_btc_spv_delivery(self, note: WorkNote, payload: dict[str, Any]) -> dict[str, Any]:
         terms = note.predicate_terms
         try:
+            btc_h = int(payload["btc_height"])
+            anchor_kwargs: dict[str, Any] = {}
+            if self._btc_relay_prover is not None:
+                anchor_kwargs = {
+                    "canonical_relay_prover": self._btc_relay_prover,
+                    "canonical_header_hashes": self._btc_canonical_headers,
+                    "canonical_relay_digest_hex": self._btc_relay_digest_hex,
+                    "prior_timestamps": self._canonical_prior_timestamps_locked(btc_h),
+                    "require_canonical_anchor": True,
+                }
             spv = verify_taproot_spv_inclusion(
                 raw_or_stripped_tx_hex=str(payload["raw_tx_hex"]),
                 expected_txid=payload.get("txid"),
@@ -2481,7 +2768,7 @@ class WorkNoteLedger:
                 coinbase_raw_or_stripped_hex=str(payload["coinbase_raw_tx_hex"]),
                 coinbase_merkle_branch=payload["coinbase_merkle_branch"],
                 block_header_hex=str(payload["block_header_hex"]),
-                btc_height=int(payload["btc_height"]),
+                btc_height=btc_h,
                 target_vout=int(payload.get("target_vout", 0)),
                 expected_scriptpubkey_hex=terms["recipient_scriptpubkey_hex"],
                 expected_amount_sats=int(terms["expected_amount_sats"]),
@@ -2489,6 +2776,7 @@ class WorkNoteLedger:
                 confirming_headers_hex=payload.get("confirming_headers_hex") or (),
                 min_confs=int(terms["min_confs"]),
                 network=terms["network"],
+                **anchor_kwargs,
             )
         except KeyError as exc:
             raise WorkNoteError(f"missing Bitcoin SPV proof field: {exc}", "E_DELIVERY_PROOF_INVALID") from exc
@@ -3368,6 +3656,7 @@ class WorkNoteLedger:
         spv_proof: dict[str, Any],
         *,
         min_confs: int = 1,
+        require_canonical_anchor: bool | None = None,
     ) -> dict[str, Any]:
         """Verify Bitcoin Taproot SPV inclusion for a built settlement and mark covered notes `SETTLED_BTC`."""
         with self._lock:
@@ -3380,6 +3669,18 @@ class WorkNoteLedger:
                 raise WorkNoteError("spv_proof must be an object", "E_INVALID_PARAM")
 
             try:
+                btc_h = int(spv_proof["btc_height"])
+                anchor_kwargs: dict[str, Any] = {}
+                if self._btc_relay_prover is not None:
+                    anchor_kwargs = {
+                        "canonical_relay_prover": self._btc_relay_prover,
+                        "canonical_header_hashes": self._btc_canonical_headers,
+                        "canonical_relay_digest_hex": self._btc_relay_digest_hex,
+                        "prior_timestamps": self._canonical_prior_timestamps_locked(btc_h),
+                        "require_canonical_anchor": True if require_canonical_anchor is None else require_canonical_anchor,
+                    }
+                elif require_canonical_anchor is not None:
+                    anchor_kwargs["require_canonical_anchor"] = require_canonical_anchor
                 spv = verify_taproot_spv_inclusion(
                     raw_or_stripped_tx_hex=str(spv_proof.get("raw_tx_hex", tx.raw_tx_hex)),
                     expected_txid=tx.txid,
@@ -3388,7 +3689,7 @@ class WorkNoteLedger:
                     coinbase_raw_or_stripped_hex=str(spv_proof["coinbase_raw_tx_hex"]),
                     coinbase_merkle_branch=spv_proof["coinbase_merkle_branch"],
                     block_header_hex=str(spv_proof["block_header_hex"]),
-                    btc_height=int(spv_proof["btc_height"]),
+                    btc_height=btc_h,
                     target_vout=tx.target_vout,
                     expected_scriptpubkey_hex=tx.recipient_scriptpubkey_hex,
                     expected_amount_sats=tx.amount_sats,
@@ -3396,11 +3697,20 @@ class WorkNoteLedger:
                     confirming_headers_hex=spv_proof.get("confirming_headers_hex") or (),
                     min_confs=min_confs,
                     network=tx.network,
+                    **anchor_kwargs,
                 )
             except KeyError as exc:
                 raise WorkNoteError(f"missing SPV proof field: {exc}", "E_INVALID_PARAM") from exc
 
             if existing is not None:
+                if (
+                    int(spv["block_height"]) != int(existing["spv"]["block_height"])
+                    or str(spv["block_hash"]) != str(existing["spv"]["block_hash"])
+                ):
+                    raise WorkNoteError(
+                        "SPV confirmation upgrade block_hash/height diverged from confirmed canonical block",
+                        "E_ORPHAN_HEADER",
+                    )
                 if int(spv["confirmations"]) <= int(existing["spv"]["confirmations"]):
                     raise WorkNoteError(f"settlement {sid[:12]} already confirmed", "E_ALREADY_SETTLED")
                 existing["spv"] = spv

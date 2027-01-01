@@ -558,7 +558,11 @@ def _validate_pubkey_hex(value: str, name: str = "pubkey") -> bytes:
 
 
 def _now_ts(override: int | None = None) -> int:
-    return int(time.time()) if override is None else int(override)
+    if override is None:
+        return int(time.time())
+    if isinstance(override, bool) or not isinstance(override, int) or override < 0 or override > (1 << 63) - 1:
+        raise LedgerError(f"invalid timestamp {override!r}", error_code="E_INVALID_TIMESTAMP")
+    return override
 
 
 # ---------------------------------------------------------------------------
@@ -700,7 +704,7 @@ CREATE TABLE IF NOT EXISTS settlements (
     asset_id TEXT NOT NULL REFERENCES asset_manifest(asset_id),
     amount_atoms INTEGER NOT NULL CHECK(amount_atoms > 0),
     max_fee_atoms INTEGER NOT NULL CHECK(max_fee_atoms >= 0),
-    actual_fee_atoms INTEGER,
+    actual_fee_atoms INTEGER CHECK(actual_fee_atoms IS NULL OR actual_fee_atoms >= 0),
     state TEXT NOT NULL CHECK(state IN ('INITIATED','BROADCAST','CONFIRMED','FAILED','UNKNOWN')),
     signer_intent_id TEXT REFERENCES signer_intents(intent_id),
     external_ref TEXT,
@@ -1214,16 +1218,56 @@ class ValunLedger:
         postings: list[PostingSpec],
         ts: int,
     ) -> int:
-        # Validate every account exists and matches posting asset_id
+        # Validate every account exists, matches posting asset_id, and cumulative balances cannot overflow 64-bit SQLite SUM()
+        max_i64 = (1 << 63) - 1
+        delta_by_account: dict[str, int] = {}
+        delta_reserve_by_asset: dict[str, int] = {}
+        running_by_asset: dict[str, int] = {}
         for p in postings:
             acc = self._conn.execute(
-                "SELECT asset_id FROM accounts WHERE account_id = ?", (p.account_id,)
+                "SELECT asset_id, account_type FROM accounts WHERE account_id = ?", (p.account_id,)
             ).fetchone()
             if acc is None:
                 raise ConservationError(f"unknown account_id {p.account_id!r}")
             if acc["asset_id"] != p.asset_id:
                 raise ConservationError(
                     f"cross-asset mismatch: account {p.account_id} has asset {acc['asset_id']}, posting has {p.asset_id}"
+                )
+            running = running_by_asset.get(p.asset_id, 0) + p.amount
+            if running < -max_i64 or running > max_i64:
+                raise ConservationError(
+                    f"intra-entry partial sum for asset {p.asset_id} exceeds signed 64-bit safe range"
+                )
+            running_by_asset[p.asset_id] = running
+            delta_by_account[p.account_id] = delta_by_account.get(p.account_id, 0) + p.amount
+            if acc["account_type"] == "RESERVE":
+                delta_reserve_by_asset[p.asset_id] = delta_reserve_by_asset.get(p.asset_id, 0) + p.amount
+
+        for acc_id, delta in delta_by_account.items():
+            cur_row = self._conn.execute(
+                "SELECT COALESCE(SUM(amount), 0) AS bal FROM postings WHERE account_id = ?",
+                (acc_id,),
+            ).fetchone()
+            new_bal = (int(cur_row["bal"]) if cur_row else 0) + delta
+            if new_bal < -max_i64 or new_bal > max_i64:
+                raise ConservationError(
+                    f"cumulative balance for account {acc_id} would overflow signed 64-bit safe range"
+                )
+
+        for aid, r_delta in delta_reserve_by_asset.items():
+            res_row = self._conn.execute(
+                """
+                SELECT COALESCE(SUM(p.amount), 0) AS bal
+                FROM postings p
+                JOIN accounts a ON a.account_id = p.account_id
+                WHERE a.account_type = 'RESERVE' AND p.asset_id = ?
+                """,
+                (aid,),
+            ).fetchone()
+            new_res = (int(res_row["bal"]) if res_row else 0) + r_delta
+            if new_res < -max_i64 or new_res > max_i64:
+                raise ConservationError(
+                    f"cumulative reserve balance for asset {aid} would overflow signed 64-bit safe range"
                 )
 
         last = self._conn.execute(
@@ -1717,6 +1761,15 @@ class ValunLedger:
         """Unlock a signed lock strictly via confirmed on-chain conflict exclusion."""
         if not isinstance(exclusion_proof_ref, str) or not exclusion_proof_ref.strip():
             raise LockStateError("exclusion_proof_ref is required")
+        if (
+            isinstance(confirmations, bool)
+            or not isinstance(confirmations, int)
+            or isinstance(min_confirmations, bool)
+            or not isinstance(min_confirmations, int)
+        ):
+            raise LockStateError("confirmations and min_confirmations must be integers")
+        if min_confirmations < 1:
+            raise SignedLockSafetyError("min_confirmations must be >= 1")
         if confirmations < min_confirmations:
             raise SignedLockSafetyError(
                 f"conflict exclusion requires >= {min_confirmations} confirmations (got {confirmations})"
@@ -1815,6 +1868,22 @@ class ValunLedger:
         external_ref: str | None = None,
         now_ts: int | None = None,
     ) -> dict[str, Any]:
+        if not isinstance(settlement_id, str) or not settlement_id.strip():
+            raise LedgerError("settlement_id must be a non-empty string")
+        if not isinstance(obligation_id, str) or not obligation_id.strip():
+            raise LedgerError("obligation_id must be a non-empty string")
+        if rail not in ("ERGO", "LIGHTNING"):
+            raise LedgerError(f"invalid settlement rail {rail!r}")
+        if not isinstance(payment_request_id, str) or not payment_request_id.strip():
+            raise LedgerError("payment_request_id must be a non-empty string")
+        if state not in ("INITIATED", "BROADCAST", "CONFIRMED", "FAILED", "UNKNOWN"):
+            raise LedgerError(f"invalid settlement state {state!r}")
+        self.require_active_asset(asset_id)
+        try:
+            check_atomic_u64(amount_atoms, allow_zero=False, name="amount_atoms")
+            check_atomic_u64(max_fee_atoms, allow_zero=True, name="max_fee_atoms")
+        except ValueError as exc:
+            raise LedgerError(str(exc), error_code="E_INVALID_AMOUNT") from exc
         ts = _now_ts(now_ts)
         with self._lock:
             self._begin_immediate()
@@ -1868,8 +1937,15 @@ class ValunLedger:
         external_ref: str | None = None,
         now_ts: int | None = None,
     ) -> None:
+        if not isinstance(settlement_id, str) or not settlement_id.strip():
+            raise LedgerError("settlement_id must be a non-empty string")
         if new_state not in ("INITIATED", "BROADCAST", "CONFIRMED", "FAILED", "UNKNOWN"):
             raise LedgerError(f"invalid settlement state {new_state!r}")
+        if actual_fee_atoms is not None:
+            try:
+                check_atomic_u64(actual_fee_atoms, allow_zero=True, name="actual_fee_atoms")
+            except ValueError as exc:
+                raise LedgerError(str(exc), error_code="E_INVALID_FEE") from exc
         ts = _now_ts(now_ts)
         with self._lock:
             self._begin_immediate()
@@ -1931,6 +2007,14 @@ class ValunLedger:
         response: dict[str, Any],
         now_ts: int | None = None,
     ) -> None:
+        if not isinstance(request_id, str) or not request_id.strip():
+            raise LedgerError("request_id must be a non-empty string")
+        if not isinstance(tool_name, str) or not tool_name.strip():
+            raise LedgerError("tool_name must be a non-empty string")
+        if not isinstance(args_hash, str) or not args_hash.strip():
+            raise LedgerError("args_hash must be a non-empty string")
+        if status not in ("PENDING", "COMMITTED", "FAILED", "UNKNOWN"):
+            raise LedgerError(f"invalid operation status {status!r}")
         ts = _now_ts(now_ts)
         resp_json = jcs_encode(response).decode("utf-8")
         with self._lock:

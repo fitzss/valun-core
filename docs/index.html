@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="Valun Core" />
   <meta property="og:url" content="https://fitzss.github.io/valun-core/" />
   <meta property="og:title" content="Valun Core v0.9.4 · V18 98% Blind Cycle Netting &amp; 0 B BTC-SPV" data-release />
-  <meta property="og:description" content="v0.9.4 passed 181/181 Ergo 6.0.8 VM proofs. 103 hostile exploits rejected (101 script-false + 1 gated-sig + 1 parse-error). 0 CRITICAL / 0 HIGH (independent red-team verified). Hardened V14B bounty live at ca545baa… in Block #1,938,545." data-release />
+  <meta property="og:description" content="v0.9.4 snapshot passed 181/181 Ergo 6.0.8 VM proofs. 103 hostile exploits rejected (101 script-false + 1 gated-sig + 1 parse-error). 0 CRITICAL / 0 HIGH in internal automated adversarial suite (0 external cryptographic audits). Hardened V14B bounty live at ca545baa… in Block #1,938,545." data-release />
   <meta property="og:image" content="https://fitzss.github.io/valun-core/assets/og-card.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
@@ -1513,8 +1513,9 @@
       <div class="hero-corners" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i></div>
       <div class="container hero-inner">
         <div class="hero-badges">
-          <a data-release href="https://pypi.org/project/valun-core/0.9.4/"><span class="dot" aria-hidden="true"></span><span><span data-metric="version">v0.9.4</span> Live on PyPI ↗</span></a>
-          <a data-release href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fitzss%2Fvalun-core/versions/0.9.4" title="io.github.fitzss/valun-core"><span>Official MCP Registry <span data-metric="version">v0.9.4</span> ↗</span></a>
+          <a href="https://pypi.org/project/valun-core/"><span class="dot" aria-hidden="true"></span><span>v1.2.1 Live on PyPI ↗</span></a>
+          <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fitzss%2Fvalun-core/versions/0.9.5" title="io.github.fitzss/valun-core"><span>Legacy 6-Tool MCP Registry 0.9.5 ↗</span></a>
+          <a href="https://github.com/fitzss/valun-core/releases/tag/v0.9.4"><span>v0.9.4 Snapshot ↗</span></a>
         </div>
         <h1>Your agent asks to spend. <em>You sign the limit.</em></h1>
         <p class="hero-lead">Give Claude Code or Cursor a <strong>$0 spending cap</strong>. Only you can raise it. Your keys stay local.</p>
@@ -1555,7 +1556,7 @@
               <button type="button" class="btn btn-primary" id="copyCmdBtn" data-copy="cmdBox" aria-live="polite">Copy command</button>
             </div>
             <div class="cmd-foot">
-              <span id="cmdNote" aria-live="polite">Installs 6 closed-schema MCP tools at a $0 local spending cap. Keys and limits stay outside model context.</span>
+              <span id="cmdNote" aria-live="polite">Legacy v0.9.4/v0.9.5 6-tool MCP setup for Claude Code ($0 local cap). Current v1.2.1 PyPI release uses 2-step valun passport init + valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db --transport stdio (5-tool firewall).</span>
               <span><strong>uv</strong> · Python 3.12+</span>
             </div>
           </div>
@@ -1568,7 +1569,7 @@
           </a>
           <a class="metric-cell" href="#active-boxes">
             <div class="metric-val" id="liveMetric" data-metric="capital">9 active boxes<span class="separator"> · </span><span class="amount">0.0439 ERG</span></div>
-            <div class="metric-lbl">Operator canary capital<br>Zero external deposits</div>
+            <div class="metric-lbl">Operator canary / micro-pilot (~$0.05)<br>Zero external deposits</div>
           </a>
           <a class="metric-cell proof-metric" href="#covenants">
             <div class="metric-val"><span data-metric="vm">181 / 181</span> <small>Ergo 6.0.8 VM proofs · <span data-metric="version">v0.9.4</span></small></div>
@@ -1576,7 +1577,7 @@
               <div><span data-metric="contracts">15</span> tracked Mainnet<span data-compiled> / 19 compiled</span></div>
               <div><span data-metric="attacks">103 hostile exploits rejected</span><span data-breakdown> (101 script-false + 1 gated-sig + 1 parse-error)</span></div>
               <div><strong>V18 98% Blind Cycle Netting</strong> · 2,405 B · 31/31 VM · 19 rejected</div>
-              <strong>0 CRITICAL / 0 HIGH</strong> (independent red-team verified)<span id="auditVersion" hidden> · v0.9.4</span>
+              <strong>0 CRITICAL / 0 HIGH</strong> (internal automated adversarial suite; 0 external cryptographic audits)<span id="auditVersion" hidden> · v0.9.4</span>
             </div>
           </a>
         </div>
@@ -1665,7 +1666,7 @@
           <div>
             <div class="eyebrow">Live Ergo Mainnet</div>
             <h3 data-metric="capital">9 active boxes<span class="separator"> · </span><span class="amount">0.0439 ERG</span></h3>
-            <p class="section-sub">Operator canary capital · zero external deposits. Excludes payouts.</p>
+            <p class="section-sub">Operator canary / micro-pilot (~$0.05 · 0.0439 ERG) · zero external deposits. Excludes payouts.</p>
           </div>
           <button type="button" class="btn btn-primary" id="verifyMainnet" aria-controls="verification">Verify Live Mainnet &amp; Reserves</button>
         </div>
@@ -1728,7 +1729,7 @@
           <article class="track reserves">
             <div class="track-number">01 / Agent setup</div>
             <h3>AI Coding Agents</h3>
-            <p>Connect Claude Code to six MCP tools. Your local spending cap starts at $0.</p>
+            <p>Legacy v0.9.4/v0.9.5 6-tool MCP setup for Claude Code ($0 local cap; superseded by v1.2.1 2-step <code>valun passport init</code> + 5-tool <code>valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db --transport stdio</code>).</p>
             <code id="agentCmd">uvx valun-core setup claude</code>
             <div class="track-actions">
               <button type="button" class="btn btn-ghost" data-copy="agentCmd" aria-live="polite">Copy setup</button>
@@ -2143,7 +2144,7 @@
         <details class="drawer" id="covenants">
           <summary>Contracts · <span data-metric="version">v0.9.4</span> · <span data-metric="contracts">15</span> tracked Mainnet<span data-compiled> / 19 compiled</span> · <span data-metric="vm">181 / 181</span> Ergo 6.0.8 VM proofs · <span data-metric="attacks">103 hostile exploits rejected</span></summary>
           <ul>
-            <li><strong>v0.9.4 · 0 CRITICAL / 0 HIGH</strong> (independent red-team verified). The unmodified Ergo 6.0.8 Sigma VM rejected 103 hostile exploits (101 script-false + 1 gated-sig + 1 parse-error).</li>
+            <li><strong>v0.9.4 · 0 CRITICAL / 0 HIGH</strong> (internal automated adversarial suite; 0 external cryptographic audits). The unmodified Ergo 6.0.8 Sigma VM rejected 103 hostile exploits (101 script-false + 1 gated-sig + 1 parse-error).</li>
             <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/V18_CYCLE_NETTING_VM_PROOFS.json">V18 98% Blind Cycle Netting</a> · <code>v18_zk_cycle_netting.es</code> · <code>2,405 B</code> · native L1 64-bit <code>Range64</code> · 31/31 VM proofs · 19 exploits rejected. The four-party benchmark reduced $10 million in obligations to $200,000.</li>
             <li>The <a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/COMPILED_MANIFEST.json">v0.9.4 manifest</a> lists 19 compiled covenants. The 15 tracked on Mainnet plus V18 make up the 16 core and clearing covenants. The other three are V19 demos.</li>
             <li><a href="https://github.com/fitzss/valun-core/blob/v0.9.4/contracts/VM_EXECUTION_BENCHMARKS.json">Base suite · 14/14</a> — Includes the V03R anti-omission reserve <code>869 B</code> (tracker-free exit costs 712, atomic clear costs 332) and V03C prepaid channel <code>310 B</code> with mandatory <code>proveDlog(payee)</code>.</li>
@@ -2171,17 +2172,17 @@
         <p>The <a href="#mainnet-live">Ergo Mainnet canary</a> uses operator capital with zero external deposits. The contract balance excludes treasury payouts and the face value of bills.</p>
         <p><strong>Public Ergo Testnet</strong> · 16/16 mined transactions ($0 real money). A separate input paid the 1M nanoERG miner fee on clearing transactions.</p>
         <p><strong>Offline Sigma VM</strong> · <span data-metric="vm">181 / 181</span> Ergo 6.0.8 VM proofs on the unmodified <code>ergo-6.0.8.jar</code> · <span data-metric="attacks">103 hostile exploits rejected</span><span data-breakdown> (101 script-false + 1 gated-sig + 1 parse-error)</span>.</p>
-        <p><strong>v0.9.4 audit · 0 CRITICAL / 0 HIGH</strong> (independent red-team verified). <a href="#covenants">V18 98% Blind Cycle Netting</a> · 2,405 B · 31/31 VM proofs · 19 exploits rejected in the offline suite. Only the <a href="#bounty">V14B bounty</a> was upgraded at Block #1,938,545.</p>
+        <p><strong>v0.9.4 internal automated review · 0 CRITICAL / 0 HIGH</strong> (internal automated adversarial suite; 0 external cryptographic audits). <a href="#covenants">V18 98% Blind Cycle Netting</a> · 2,405 B · 31/31 VM proofs · 19 exploits rejected in the offline suite. Only the <a href="#bounty">V14B bounty</a> was upgraded at Block #1,938,545.</p>
         <p><a href="#shield">Local MandateGuard/MCP prompt-injection trials</a> recorded 0/10,000 spending-limit escapes.</p>
         <p>Labs 01 and 03 simulate CLI and test flows. Lab 02 replays Testnet transaction <code>fb569011…</code>. Lab 04 asks the peer to verify a sample book. Lab 05 pairs recorded VM results with live Ergo network data. <a href="#v16-labs">Lab 06</a> shows peer-verified V16 samples off-chain. Stage 4 <code>USE</code> remains disabled by default.</p>
       </div>
       <div class="footer-row">
-        <span>valun-core <span data-metric="version">v0.9.4</span> &nbsp;·&nbsp; io.github.fitzss/valun-core &nbsp;·&nbsp; Pure Python 3.12+ &nbsp;·&nbsp; MIT</span>
+        <span>valun-core v0.9.4 snapshot (PyPI v1.2.1 · MCP Registry 0.9.5) &nbsp;·&nbsp; io.github.fitzss/valun-core &nbsp;·&nbsp; Pure Python 3.12+ &nbsp;·&nbsp; MIT</span>
         <div class="footer-links">
           <a href="https://valun.tech/">valun.tech ↗</a>
           <a href="https://github.com/fitzss/valun-core">GitHub ↗</a>
-          <a data-release href="https://pypi.org/project/valun-core/0.9.4/">PyPI <span data-metric="version">v0.9.4</span> ↗</a>
-          <a data-release href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fitzss%2Fvalun-core/versions/0.9.4"><span>Official MCP Registry <span data-metric="version">v0.9.4</span> ↗</span></a>
+          <a href="https://pypi.org/project/valun-core/">PyPI v1.2.1 ↗</a>
+          <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fitzss%2Fvalun-core/versions/0.9.5"><span>Legacy 6-Tool MCP Registry 0.9.5 ↗</span></a>
           <a href="https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md">Proof Pack ↗</a>
         </div>
       </div>
@@ -2197,7 +2198,7 @@
       },
       cursor: {
         cmd: 'uvx valun-core setup cursor',
-        note: 'Configures Cursor MCP with a $0 local cap. Zero custodial wallet, zero runtime dependencies.'
+        note: 'Legacy v0.9.4/v0.9.5 6-tool MCP setup for Cursor ($0 local cap). Current v1.2.1 PyPI release uses 2-step valun passport init + valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db --transport stdio (5-tool firewall).'
       },
       live: {
         cmd: 'uvx valun-core connect https://valun-peer.fly.dev',
@@ -2488,6 +2489,9 @@
           balance += box.value_nanoerg;
         }
       }
+      // Note: `total_institutional_tvl_nanoerg` is a legacy signed JSON schema key
+      // retained strictly for wire compatibility; it represents the ~$0.05 (0.0439 ERG)
+      // operator canary / micro-pilot balance.
       let totalsSum = 0;
       for (const [k, v] of Object.entries(totals)) {
         if (k !== 'total_institutional_tvl_nanoerg' && k.endsWith('_nanoerg')) {
@@ -2761,8 +2765,10 @@
         node.hidden = !sameSuite || (rejected != null && rejected !== release.rejections);
       }
       metric('version', 'v' + liveVersion);
-      for (const [link, url] of releaseLinks) link.href = url.replace(release.version, liveVersion);
-      document.title = releaseTitle.replace(release.version, liveVersion).replace(/\d+ \/ \d+/, vm);
+      // Publication links (PyPI v1.2.1, Legacy MCP Registry 0.9.5, and v0.9.4 snapshot tags)
+      // and the historical v0.9.4 document title (181 / 181 proofs) stay pinned and are never
+      // rewritten from live telemetry feed versions or newer proof counts.
+      document.title = releaseTitle;
       TABS.contracts.note = 'Audits bundled hashes offline. ' + contracts + ' tracked Mainnet covenants · ' +
         vm.replace(' / ', '/') + ' Ergo 6.0.8 VM proofs · ' + attacks + '.';
       if (byId('tab-contracts').getAttribute('aria-selected') === 'true') byId('cmdNote').textContent = TABS.contracts.note;
@@ -2783,6 +2789,7 @@
       const att = reserves?.attestation;
       const totals = chain?.onchain_totals_nanoerg;
       const signed = att?.onchain_totals_nanoerg;
+      // Legacy signed JSON schema key for the ~$0.05 (0.0439 ERG) operator canary / micro-pilot.
       const total = totals?.total_institutional_tvl_nanoerg;
       const live = liveInventory(chain, totals);
       const reported = liveInventory(reserves, signed);
