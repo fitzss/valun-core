@@ -524,9 +524,19 @@ def v14_finality_ok(
     return tip_work > block_work and tip_work - block_work >= (min_confs - 1) * V14_WORK_PER_SUCCESSOR
 
 
-def relay_avl_entry(btc_height: int, hdr_info: dict[str, Any], cum_work: int) -> tuple[bytes, bytes]:
-    """Build exact `BitcoinHeaderRelay` AVL+ `(key8, val96)` entry:
-    `be64(height + 1) -> hashInternal(32B) || merkleRootInternal(32B) || cumWorkBE(32B)`.
+def relay_avl_entry(
+    btc_height: int,
+    hdr_info: dict[str, Any],
+    cum_work: int,
+    *,
+    epoch_start_time: int | None = None,
+) -> tuple[bytes, bytes]:
+    """Build exact `BitcoinHeaderRelay` AVL+ `(key8, val96|val108)` entry.
+
+    - Default (`epoch_start_time is None`, 96B / `0x60`):
+      `be64(height + 1) -> hashInternal(32B) || merkleRootInternal(32B) || cumWorkBE(32B)`.
+    - Authenticated 108B (`epoch_start_time is not None`, `0x6C`, matching `v14_bitcoin_header_relay.es`):
+      `... || be32(nTime) || be32(nBits) || be32(epochStart)`.
     """
     cw = int(cum_work)
     if not (0 < cw <= MAX_SIGNED_BIGINT_255):
@@ -534,7 +544,25 @@ def relay_avl_entry(btc_height: int, hdr_info: dict[str, Any], cum_work: int) ->
     key8 = struct.pack(">Q", int(btc_height) + 1)
     work32 = cw.to_bytes(32, "big")
     val96 = hdr_info["hash_internal"] + hdr_info["merkle_root_internal"] + work32
-    return key8, val96
+    if epoch_start_time is None:
+        return key8, val96
+    n_time = int(hdr_info["n_time"])
+    n_bits = int(hdr_info["n_bits"])
+    ep_start = int(epoch_start_time)
+    for field_name, field_val in (("n_time", n_time), ("n_bits", n_bits), ("epoch_start_time", ep_start)):
+        if not (0 <= field_val <= 0xFFFFFFFF):
+            raise BtcSpvError(f"relay AVL 108B {field_name} outside uint32 range", error_code="E_BAD_HEADER")
+    return key8, val96 + struct.pack(">III", n_time, n_bits, ep_start)
+
+
+def relay_avl_entry_108(
+    btc_height: int,
+    hdr_info: dict[str, Any],
+    cum_work: int,
+    epoch_start_time: int,
+) -> tuple[bytes, bytes]:
+    """Build exact 108-byte (`0x6C`) `v14_bitcoin_header_relay.es` AVL+ `(key8, val108)` entry."""
+    return relay_avl_entry(btc_height, hdr_info, cum_work, epoch_start_time=epoch_start_time)
 
 
 def pack_v14_spv_extension(
@@ -571,14 +599,17 @@ def make_relay_registers(
     recent_times: list[int],
     cum_work: int,
     avl_digest33: bytes,
+    value_length_opt: int = 96,
 ) -> dict[str, str]:
-    """Build exact `BitcoinHeaderRelay` Ergo registers `R4..R8` (`AvlTree 0x07`, keyLen=8, valLen=96)."""
+    """Build exact `BitcoinHeaderRelay` Ergo registers `R4..R8` (`AvlTree 0x07`, keyLen=8, valLen=96|108)."""
+    if type(value_length_opt) is not int or value_length_opt not in (96, 108):
+        raise BtcSpvError("relay R8 value_length_opt must be 96 (0x60) or 108 (0x6C)", error_code="E_BAD_RELAY_R8")
     return {
         "R4": sigma_coll_byte(tip_hash_internal),
         "R5": sigma_coll_long([int(tip_height), int(current_nbits), int(epoch_start_time)]),
         "R6": sigma_coll_long([int(t) for t in recent_times]),
         "R7": sigma_big_int(int(cum_work)),
-        "R8": sigma_avl_tree(avl_digest33, tree_flags=0x07, key_length=8, value_length_opt=96),
+        "R8": sigma_avl_tree(avl_digest33, tree_flags=0x07, key_length=8, value_length_opt=value_length_opt),
     }
 
 
@@ -1102,6 +1133,12 @@ def build_relay_tip_advance_tx(
         or r8_bytes[37] not in (0x60, 0x6C)
     ):
         raise BtcSpvError("invalid R8 AvlTree register on relay box", error_code="E_BAD_RELAY_R8")
+    entry_len = r8_bytes[37]
+    if prover.value_length_opt != entry_len:
+        raise BtcSpvError(
+            f"prover value_length_opt {prover.value_length_opt} != relay R8 entry length {entry_len}",
+            error_code="E_AVL_VLEN",
+        )
     r8_digest33 = r8_bytes[1:34]
     if prover.digest() != r8_digest33:
         raise BtcSpvError(
@@ -1154,8 +1191,11 @@ def build_relay_tip_advance_tx(
         cur_hash = info["hash_internal"]
         concat_headers.extend(raw80)
         appended_hashes.append(info["block_hash"])
-        k8, v96 = relay_avl_entry(cur_h, info, cur_work)
-        staged_prover.insert(k8, v96)
+        if entry_len == 108:
+            k8, v_entry = relay_avl_entry(cur_h, info, cur_work, epoch_start_time=cur_ep)
+        else:
+            k8, v_entry = relay_avl_entry(cur_h, info, cur_work)
+        staged_prover.insert(k8, v_entry)
 
     avl_proof = staged_prover.generate_proof()
     new_digest33 = staged_prover.digest()
@@ -1167,6 +1207,7 @@ def build_relay_tip_advance_tx(
         recent_times=cur_win,
         cum_work=cur_work,
         avl_digest33=new_digest33,
+        value_length_opt=entry_len,
     )
     if norm_regs.get("R9") and decode_sigma_coll_byte(norm_regs["R9"]):
         new_regs["R9"] = norm_regs["R9"]
