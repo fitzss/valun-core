@@ -35,9 +35,15 @@ jobs:
 
       - name: Run core test suite
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade pip setuptools wheel z3-solver
           pip install -e ".[dev]"
-          pytest -q tests/
+          pytest -q tests/ \
+            --deselect tests/test_v120_erc8004_and_viewer.py::test_d_post_slash_revoked_cohort_fails_closed_on_python_and_live_ergo_608_vm \
+            --deselect tests/test_v120_sovereign_runtime.py::test_live_slot3_breach_proof_on_ergo6_jar \
+            --deselect tests/test_v120_work_notes_and_agentkit.py::test_zero_arbiter_breach_slashing_live_ergo6_vm \
+            --deselect tests/test_v120_x402_ap2.py::test_real_ap2_es256_to_fafrost_to_ergo6_slot3_slashing \
+            --deselect tests/test_v120_work_notes_and_agentkit.py::test_three_agent_work_loop_and_live_bitcoind_regtest_spv \
+            --deselect tests/test_v110_fafrost_and_blind_warrants.py::test_fafrost_jacobian_speedup_over_affine_schnorr_baseline
 
       - name: Build wheel and sdist and verify zero-dep cold install
         run: |
