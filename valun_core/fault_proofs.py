@@ -24,8 +24,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from .avl import AvlLookupProof, ScorexAvlTree
-from .cbor import cbor_decode, cbor_encode, domain_hash_cbor
+from .avl import KEY_LENGTH, NEG_INF_KEY, POS_INF_KEY, AvlLookupProof, ScorexAvlTree
+from .cbor import CborError, cbor_decode, cbor_encode, check_atomic_u64, domain_hash_cbor
 from .schnorr import schnorr_verify, validate_pubkey
 
 
@@ -54,10 +54,10 @@ def encode_redemption_claim_payload(
     )
 
 
-def redemption_claim_signing_digest(payload_cbor: bytes) -> bytes:
-    """Parse canonical CBOR `RedemptionClaim` and compute its domain-separated signing digest (T3-02)."""
+def _decode_redemption_claim(payload_cbor: bytes) -> dict[int, Any]:
     obj = cbor_decode(payload_cbor)
-    if not isinstance(obj, dict) or set(obj.keys()) != {0, 1, 2, 3}:
+    # Python compares False and True equal to the integer field keys 0 and 1.
+    if not isinstance(obj, dict) or not all(type(k) is int for k in obj.keys()) or set(obj) != {0, 1, 2, 3}:
         raise ValueError("invalid RedemptionClaim CBOR structure")
     if obj[0] != REDEMPTION_CLAIM_DOMAIN:
         raise ValueError("invalid RedemptionClaim domain tag")
@@ -66,9 +66,14 @@ def redemption_claim_signing_digest(payload_cbor: bytes) -> bytes:
     validate_pubkey(obj[1])
     if not isinstance(obj[2], bytes) or len(obj[2]) == 0:
         raise ValueError("invalid RedemptionClaim redemption_id")
-    if not isinstance(obj[3], int) or isinstance(obj[3], bool) or obj[3] < 0:
+    if type(obj[3]) is not int or obj[3] < 0:
         raise ValueError("invalid RedemptionClaim claimed_redemption_atoms")
-    return domain_hash_cbor(REDEMPTION_CLAIM_DOMAIN, obj)
+    return obj
+
+
+def redemption_claim_signing_digest(payload_cbor: bytes) -> bytes:
+    """Parse canonical CBOR `RedemptionClaim` and compute its domain-separated signing digest (T3-02)."""
+    return domain_hash_cbor(REDEMPTION_CLAIM_DOMAIN, _decode_redemption_claim(payload_cbor))
 
 
 class FaultClass(str, Enum):
@@ -112,10 +117,11 @@ class SignedCheckpoint:
         if len(self.genesis_hash) != 32 or len(self.avl_digest33) != 33 or len(self.journal_hash) != 32:
             return False
         try:
+            check_atomic_u64(self.epoch, name="epoch")
             validate_pubkey(self.tracker_pubkey)
-        except Exception:
+            return schnorr_verify(self.signature, self.signing_digest(), self.tracker_pubkey)
+        except (CborError, ValueError):
             return False
-        return schnorr_verify(self.signature, self.signing_digest(), self.tracker_pubkey)
 
 
 @dataclass(frozen=True)
@@ -214,6 +220,12 @@ FaultProof = (
 )
 
 
+def _replay_key(k: bytes | bytearray) -> bytes:
+    if not (isinstance(k, (bytes, bytearray)) and len(k) == KEY_LENGTH and k not in (NEG_INF_KEY, POS_INF_KEY)):
+        raise ValueError("invalid AVL replay key")
+    return bytes(k)
+
+
 def verify_fault(proof: FaultProof) -> FaultVerificationResult:
     """Pure stateless FP-01..FP-05 verifier (zero network I/O, local quarantine input)."""
     if isinstance(proof, FP01EquivocationProof):
@@ -300,8 +312,13 @@ def verify_fault(proof: FaultProof) -> FaultVerificationResult:
                 FaultClass.FP03_REPLAY_MISMATCH, FaultVerdict.INVALID, (), "checkpoints are not consecutive epochs on same genesis"
             )
         tree = ScorexAvlTree()
-        for k, v in proof.parent_entries:
-            tree.insert_or_update(k, v)
+        try:
+            for k, v in proof.parent_entries:
+                tree.insert_or_update(_replay_key(k), v)
+        except ValueError:
+            return FaultVerificationResult(
+                FaultClass.FP03_REPLAY_MISMATCH, FaultVerdict.INVALID, (), "invalid parent snapshot entry"
+            )
         if tree.digest() != parent_cp.avl_digest33:
             return FaultVerificationResult(
                 FaultClass.FP03_REPLAY_MISMATCH,
@@ -309,18 +326,22 @@ def verify_fault(proof: FaultProof) -> FaultVerificationResult:
                 (),
                 "supplied parent snapshot does not match parent checkpoint digest",
             )
-        expected_jhash = domain_hash_cbor(
-            "valun/epoch-journal/1", [[k, v] for k, v in proof.epoch_updates]
-        )
-        if expected_jhash != cur_cp.journal_hash:
+        try:
+            updates = [[_replay_key(k), v] for k, v in proof.epoch_updates]
+            expected_jhash = domain_hash_cbor("valun/epoch-journal/1", updates)
+            if expected_jhash != cur_cp.journal_hash:
+                return FaultVerificationResult(
+                    FaultClass.FP03_REPLAY_MISMATCH,
+                    FaultVerdict.INVALID,
+                    (),
+                    "supplied epoch journal does not match claimed checkpoint journal_hash",
+                )
+            for k, v in updates:
+                tree.insert_or_update(k, v)
+        except ValueError:
             return FaultVerificationResult(
-                FaultClass.FP03_REPLAY_MISMATCH,
-                FaultVerdict.INVALID,
-                (),
-                "supplied epoch journal does not match claimed checkpoint journal_hash",
+                FaultClass.FP03_REPLAY_MISMATCH, FaultVerdict.INVALID, (), "invalid epoch journal entry"
             )
-        for k, v in proof.epoch_updates:
-            tree.insert_or_update(k, v)
         if tree.digest() == cur_cp.avl_digest33:
             return FaultVerificationResult(
                 FaultClass.FP03_REPLAY_MISMATCH, FaultVerdict.INVALID, (), "replayed AVL+ root matches (honest)"
@@ -434,19 +455,11 @@ def verify_fault(proof: FaultProof) -> FaultVerificationResult:
             # T3-02: Strictly parse canonical CBOR RedemptionClaim payload and bind claimed_redemption_atoms
             # + tracker_pubkey + domain tag to the Schnorr signature (prevents framing with arbitrary historical sigs!)
             try:
-                claim_obj = cbor_decode(proof.redemption_claim_payload)
-                if not isinstance(claim_obj, dict) or set(claim_obj.keys()) != {0, 1, 2, 3}:
-                    raise ValueError("malformed RedemptionClaim CBOR map")
-                if claim_obj[0] != REDEMPTION_CLAIM_DOMAIN:
-                    raise ValueError("domain mismatch")
+                claim_obj = _decode_redemption_claim(proof.redemption_claim_payload)
                 if claim_obj[1] != proof.tracker_pubkey:
                     raise ValueError("tracker_pubkey mismatch")
-                if not isinstance(claim_obj[2], bytes) or len(claim_obj[2]) == 0:
-                    raise ValueError("missing redemption_id")
                 signed_claimed_atoms = claim_obj[3]
-                if not isinstance(signed_claimed_atoms, int) or isinstance(signed_claimed_atoms, bool) or signed_claimed_atoms < 0:
-                    raise ValueError("invalid claimed_redemption_atoms")
-                if signed_claimed_atoms != proof.claimed_redemption_atoms:
+                if type(proof.claimed_redemption_atoms) is not int or signed_claimed_atoms != proof.claimed_redemption_atoms:
                     raise ValueError("claimed_redemption_atoms does not match signed payload")
                 claim_digest = domain_hash_cbor(REDEMPTION_CLAIM_DOMAIN, claim_obj)
             except Exception as exc:
