@@ -12,7 +12,7 @@ This document defines the supported versions, threat model, explicit trust bound
 | **TypeScript SDK** | `@valun/x402` (`valun-sdk-ts`, Node.js `>= 20` ESM) | `1.2.x` (`>= 1.2.1`) | `"dependencies": {}` (Node built-ins only) |
 | **WinterCG Edge Runtime** | `@valun/edge` (`valun-edge-runtime`, Web-standard ESM) | `1.2.x` (`>= 1.2.1`) | `"dependencies": {}` (Web Crypto / WinterCG built-ins only) |
 | **Go SDK** | `valun-go` (`github.com/fitzss/valun-go`, Go `>= 1.23`) | `1.2.x` (`>= 1.2.1`) | Go standard library only (`0` third-party `go.mod` deps) |
-| **Public Verification Edge** | `valun-public-edge` (`api.valun.tech`) & `/verify/` | `1.2.1` | Python 3.12+ stdlib + `valun_core`; single-file zero-CDN HTML |
+| **Public Verification Edge** | `valun-public-edge` (self-hosted) & `valun.tech/verify/` | `1.2.1` | Python 3.12+ stdlib + `valun_core`; single-file zero-CDN HTML |
 
 Pre-`1.2.1` tags receive security fixes by forward upgrade to the latest `1.2.x` release.
 
@@ -82,7 +82,7 @@ On native macOS or native Windows (outside Linux containers or WSL2), deploy `va
 - **Full-disk wipe / VM snapshot rollback:** Local SQLite HWM anti-rollback holds only while the SQLite database (or an external `state_seq` checkpoint) persists and the filesystem honors `fsync`. Restoring an entire pre-spend VM snapshot rolls back both the `.valun` file and the local SQLite database together.
 - **Enclave measurement fixture status:** Checked-in `enclave/RELEASE_MEASUREMENTS.json` currently carries the `"OFFLINE_FIXTURE_ONLY/v1"` profile (`admit(..., allow_offline_fixture=False)` rejects it fail-closed) pending reproducible Linux key-ceremony signing and hardware TEE (`TDX` / `SEV-SNP` / `Nitro`) attestation measurements.
 - **Fail-closed Bitcoin mainnet gate:** Local `bitcoin-regtest` and off-chain/testnet verification paths are active, whereas real-funds Bitcoin mainnet settlement is hardcoded fail-closed (`MainnetActivationBlockedError` / `E_MAINNET_BLOCKED`) until reproducible enclave builds, air-gapped release key ceremony, and independent external cryptographic review are completed.
-- **Public edge (`api.valun.tech`) fail-closed facilitator gate:** `POST /v1/verify-before-pay` emits HTTP `402` challenges by default and refuses all `PAYMENT-SIGNATURE` settlements fail-closed unless an owner-approved non-zero Base USDC `payTo` address and HTTPS Coinbase CDP Facilitator credentials are configured.
+- **Public edge (`valun-public-edge`) fail-closed facilitator gate:** `POST /v1/verify-before-pay` emits HTTP `402` challenges by default and refuses all `PAYMENT-SIGNATURE` settlements fail-closed unless an owner-approved non-zero Base USDC `payTo` address and HTTPS Coinbase CDP Facilitator credentials are configured.
 
 ---
 
@@ -104,7 +104,7 @@ Please include:
 
 Good-faith security research is authorized against:
 - Local deployments of `valun-core`, `valun-proxy`, `@valun/x402`, and `valun_cage.sh` on hardware you own or control.
-- Single-request protocol verification against `api.valun.tech` and `valun.tech` that respects the `30 req/min/IP` rate limit, does not degrade availability (no volumetric DoS/flooding), and never targets third-party accounts, wallets, or infrastructure.
+- Single-request protocol verification against `valun.tech` that respects the `30 req/min/IP` rate limit, does not degrade availability (no volumetric DoS/flooding), and never targets third-party accounts, wallets, or infrastructure.
 
 ---
 

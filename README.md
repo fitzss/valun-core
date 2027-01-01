@@ -155,6 +155,6 @@ python scripts/valun_gate.py --full
 
 ## MCP Registry Ownership Verification
 
-mcp-name: io.github.fitzss/valun-proxy
+<!-- Note: valun-proxy is not yet published as a separate Official MCP Registry entry; initialize a passport first with `uvx --from valun-core==1.2.1 valun passport init --out agent.valun --seal-key seal.key --state-db state.db` and then run `uvx --from valun-core==1.2.1 valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db --transport stdio` (see Quickstart above). -->
 
 mcp-name: io.github.fitzss/valun-core
