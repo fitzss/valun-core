@@ -2771,9 +2771,6 @@ def test_fuzz_target_10_node_and_p2p_replay_idempotency_equivocation() -> None:
         node.stop()
 
 
-@pytest.mark.skip(
-    reason="valun_core/ergo_tx.py is a protected release-sealed module skipped on this branch"
-)
 def test_fuzz_target_11_ergo_tx_vlq_zigzag_sigma_and_box_serialization() -> None:
     """Target 11 (`valun_core/ergo_tx.py`): >= 10,000 distinct VLQ/ZigZag, SLong/SInt/SBigInt & ErgoBox vectors."""
     target = "ergo_tx_vlq_zigzag_sigma_and_box_serialization"
