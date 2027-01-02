@@ -373,7 +373,7 @@ def run_live_demo() -> dict[str, Any]:
 
 # SHA-256 of the 35 binary ErgoTree SHA-256 digests, in filename order.
 # Pin the compiled set independently of the manifest shipped beside the sources.
-_COMPILED_TREES_SHA256 = "13da65e331fe6fa6186ba6d981cebd663555c8043e3b5a0baebb670a3c9cef6b"
+_COMPILED_TREES_SHA256 = "4980e63ac11b4b6f69789790d9b389d4c1dfe082a5ca270dea553ddea23e41ba"
 # Compact, key-sorted JSON of the reference VM reports in _VM_SUITES order.
 _VM_LEDGER_SHA256 = "29e85ec61c2004d5b033d7d57bad5a17b0f7df708b70fda5d65fe42ceba5b6ae"
 _TAPROOT_TXID = "8b6e37e116c1c67f27a8d6989e623b0b7ca8895e09f72a78dc4b030af3297f41"

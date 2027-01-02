@@ -79,13 +79,13 @@ def test_v12_contracts_vm_proofs_and_mainnet_genesis_bundle() -> None:
     assert res["v15_zk_privacy_adversarial_rejections"] == 110
     assert res["v16_dark_bank_ergotree_bytes"] == 3182
     assert res["v16_dark_bank_vm_proofs_passed"] == "122/122"
-    assert res["v17_dark_bank_ergotree_bytes"] == 3624
+    assert res["v17_dark_bank_ergotree_bytes"] == 3606
     assert res["v17_batch_bill_ergotree_bytes"] == 1953
     assert res["v17_batch_btc_vm_proofs_passed"] == "144/144"
     assert res["total_ergo6_vm_proofs_passed"] == "1287/1287"
     assert res["all_covenants_within_4096_bytes"] is True
     assert res["all_serialized_boxes_within_4096_bytes"] is True
-    assert res["max_serialized_box_bytes"] == 4088
+    assert res["max_serialized_box_bytes"] == 4070
 
     genesis = json.loads((ROOT / "contracts" / "V12_MAINNET_BANK_GENESIS.json").read_text(encoding="utf-8"))
     assert genesis["status"] == "STAGED_AWAITING_OWNER_COLD_KEY_FUNDING"

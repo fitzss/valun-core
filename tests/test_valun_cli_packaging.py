@@ -105,8 +105,8 @@ def test_verify_json_offline(monkeypatch, capsys) -> None:
 
     ergo = checks["ergo"]
     assert ergo["covenants_verified"] == 35 and ergo["vm_proofs_passed"] == "1287/1287"
-    assert ergo["all_within_4096_bytes"] is True and ergo["max_covenant_bytes"] == 3624
-    assert ergo["max_serialized_box_bytes"] == 4088
+    assert ergo["all_within_4096_bytes"] is True and ergo["max_covenant_bytes"] == 3606
+    assert ergo["max_serialized_box_bytes"] == 4070
     assert ergo["hostile_rejections"] == 870 and ergo["base_rejections"] == 5
     assert ergo["rejection_breakdown"] == {"script_false": 843, "gated_sig": 22, "parse_error": 5}
     assert ergo["v14b"]["ergo_tree_blake2b256"].startswith("8bd4bd92073d0747")

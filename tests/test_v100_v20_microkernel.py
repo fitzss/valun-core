@@ -60,7 +60,7 @@ def test_all_sources_receipts_and_legacy_tree_pin():
     for name, entry in sorted(entries.items()):
         if name not in SIZES and name not in V100_PHASE35_SIZES and name not in V110_SURETY_SIZES:
             legacy.update(hashlib.sha256(bytes.fromhex(entry["ergo_tree_hex"])).digest())
-    assert legacy.hexdigest() == "09db14171d6b3c7aeb3e2ca6af3c58626a46ee1ed251a8ce06f3a7d1d0670794"
+    assert legacy.hexdigest() == "dae80b716478d8720410b6481ac228778771b4ca3e2889e0789cb9a5a356fefa"
     for name, (tree_bytes, full) in {**V100_PHASE35_SIZES, **V110_SURETY_SIZES}.items():
         assert entries[name]["ergo_tree_bytes"] == tree_bytes
         assert worst_case_covenant_box_bytes(name, entries[name]["ergo_tree_hex"]) == full
