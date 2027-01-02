@@ -18,6 +18,7 @@
     (subj(0) == 2.toByte || subj(0) == 3.toByte) &&
     k >= 2 && k <= 4 && amts.size == k && raw.size == k * 81 && payout >= 100000L
   if (baseOk) {
+    val secpD = byteArrayToBigInt(fromBase16("014551231950b75fc4402da1732fc9bebf"))
     val agentBytes = subj.slice(0, 33)
     val agentPk = decodePoint(agentBytes)
     val cap = byteArrayToLong(subj.slice(49, 57))
@@ -26,16 +27,21 @@
       seqs.indices.forall({ (i: Int) =>
         val rec = raw.slice(i * 81, i * 81 + 81)
         val sig = rec.slice(16, 81)
-        val sOk = (sig(0) == 2.toByte || sig(0) == 3.toByte) && sig(33) >= 0.toByte
+        val sOk = sig(0) == 2.toByte || sig(0) == 3.toByte
         val aPt = if (sOk) decodePoint(sig.slice(0, 33)) else groupGenerator
         val m = blake2b256(prefix ++ longToByteArray(seqs(i)) ++ longToByteArray(amts(i)) ++ rec.slice(0, 16))
         val eB = blake2b256(sig.slice(0, 33) ++ m ++ agentBytes)
-        val zI = if (sOk) byteArrayToBigInt(sig.slice(33, 65)) else 0L.toBigInt
-        val eI = byteArrayToBigInt(eB)
+        val zS = byteArrayToBigInt(sig.slice(33, 65))
+        val zR = if (sig(33) < 0.toByte) zS + secpD else zS
+        val zOk = if (sig(33) < 0.toByte) zR < 0L.toBigInt else zR > 0L.toBigInt
+        val eS = byteArrayToBigInt(eB)
+        val eR = if (eB(0) < 0.toByte) eS + secpD else eS
+        val eOk = eR != 0L.toBigInt
+        val lhs = if (!zOk) groupGenerator else if (zR < 0L.toBigInt) groupGenerator.exp(-zR).negate else groupGenerator.exp(zR)
+        val ePt = if (!eOk) groupGenerator else if (eR < 0L.toBigInt) agentPk.exp(-eR).negate else agentPk.exp(eR)
         seqs(i) >= 0L && amts(i) > 0L && amts(i) <= lim && sOk &&
-          aPt.getEncoded(0) != 0.toByte && eB(0) >= 0.toByte &&
-          zI > 0L.toBigInt && eI > 0L.toBigInt &&
-          groupGenerator.exp(zI) == aPt.multiply(agentPk.exp(eI))
+          aPt.getEncoded(0) != 0.toByte && zOk && eOk &&
+          lhs == aPt.multiply(ePt)
       })
     val total = amts.fold(0L, { (acc: Long, x: Long) => acc + x })
     val asc = seqs.indices.forall({ (i: Int) => i == 0 || seqs(i - 1) < seqs(i) })

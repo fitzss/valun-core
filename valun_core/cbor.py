@@ -29,7 +29,7 @@ class CborError(ValueError):
 
 
 DEFAULT_MAX_JSON_DEPTH = 64
-_JSON_DEPTH_TOKEN_RE = re.compile(r'[{}\[\]]|"(?:[^"\\]+|\\.)*(?:"|$)', re.DOTALL)
+_JSON_DEPTH_TOKEN_RE = re.compile(r'[{}\[\]"\\]')
 
 
 class JsonDepthError(ValueError):
@@ -39,19 +39,34 @@ class JsonDepthError(ValueError):
 
 
 def check_json_depth(text: str, *, max_depth: int = DEFAULT_MAX_JSON_DEPTH) -> None:
-    """Iteratively verify JSON container nesting depth does not exceed `max_depth`."""
+    """Iteratively verify JSON container nesting depth does not exceed `max_depth` in linear O(n) time."""
     if max_depth < 1:
         raise ValueError("max_depth must be at least 1")
     depth = 0
-    for match in _JSON_DEPTH_TOKEN_RE.finditer(text):
-        ch = match.group(0)[0]
-        if ch == "{" or ch == "[":
-            depth += 1
-            if depth > max_depth:
-                raise JsonDepthError(f"JSON nesting depth exceeds maximum of {max_depth}")
-        elif ch == "}" or ch == "]":
-            if depth > 0:
-                depth -= 1
+    in_string = False
+    pos = 0
+    n = len(text)
+    while pos < n:
+        match = _JSON_DEPTH_TOKEN_RE.search(text, pos)
+        if match is None:
+            break
+        ch = match.group(0)
+        pos = match.end()
+        if in_string:
+            if ch == "\\":
+                pos += 1
+            elif ch == '"':
+                in_string = False
+        else:
+            if ch == '"':
+                in_string = True
+            elif ch == "{" or ch == "[":
+                depth += 1
+                if depth > max_depth:
+                    raise JsonDepthError(f"JSON nesting depth exceeds maximum of {max_depth}")
+            elif ch == "}" or ch == "]":
+                if depth > 0:
+                    depth -= 1
 
 
 class RefKind(IntEnum):

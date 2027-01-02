@@ -1,4 +1,4 @@
-# Smithery configuration for io.github.fitzss/valun-core
+# Smithery configuration for io.github.fitzss/valun-proxy (PyPI: valun-core==1.2.2)
 # Place in repository root of https://github.com/fitzss/valun-core
 # Docs: https://smithery.ai/docs/config
 
@@ -6,15 +6,45 @@ startCommand:
   type: stdio
   configSchema:
     type: object
+    required:
+      - valunPassport
+      - valunSealKey
+      - valunStateDb
     properties:
-      valunDb:
+      valunPassport:
         type: string
-        description: "Optional local SQLite WAL path for spend-cap state and audit logs (defaults to ~/.valun/)"
+        description: "Path to the sealed local .valun agent passport file created by `valun passport init` (starts at $0 spend cap by default)."
+      valunSealKey:
+        type: string
+        description: "Path to the local PQ hybrid seal-key file kept outside the agent workspace."
+      valunStateDb:
+        type: string
+        description: "Path to the local SQLite WAL (synchronous=FULL) anti-rollback spend state database."
     additionalProperties: false
   commandFunction: |-
-    (config) => ({
-      command: "uvx",
-      args: ["valun-core", "mcp"],
-      env: config && config.valunDb ? { VALUN_DB: config.valunDb } : {}
-    })
-  exampleConfig: {}
+    (config) => {
+      const cfg = config || {};
+      const args = ["--from", "valun-core==1.2.2", "valun-proxy", "--transport", "stdio"];
+      const env = {};
+      if (cfg.valunPassport) {
+        args.push("--passport", cfg.valunPassport);
+        env.VALUN_PASSPORT = cfg.valunPassport;
+      }
+      if (cfg.valunSealKey) {
+        args.push("--seal-key", cfg.valunSealKey);
+        env.VALUN_SEAL_KEY = cfg.valunSealKey;
+      }
+      if (cfg.valunStateDb) {
+        args.push("--state-db", cfg.valunStateDb);
+        env.VALUN_STATE_DB = cfg.valunStateDb;
+      }
+      return {
+        command: "uvx",
+        args,
+        env
+      };
+    }
+  exampleConfig:
+    valunPassport: "/path/to/outside-workspace/agent.valun"
+    valunSealKey: "/path/to/outside-workspace/seal.key"
+    valunStateDb: "/path/to/outside-workspace/state.db"

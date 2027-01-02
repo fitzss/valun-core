@@ -9,12 +9,14 @@ manually exchanged Schnorr-signed `PeerCard`s.
 from __future__ import annotations
 
 import copy
+import http.client
 import json
 import os
 import re
 import sqlite3
 import threading
 import time
+import urllib.error
 import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -86,7 +88,9 @@ from .p2p import (
     EnvelopeVerb,
     EquivocationDetectedError,
     InvalidSignatureError,
+    MAX_ENVELOPE_BYTES,
     P2PError,
+    P2PRejectedError,
     PeerCard,
     PeerEquivocationProof,
     PeerQuarantinedError,
@@ -154,12 +158,34 @@ CREATE TABLE IF NOT EXISTS node_clearing_proposals (
     proposal_cbor BLOB NOT NULL,
     prepares_cbor BLOB NOT NULL,
     avl_digest_hex TEXT,
+    coordinator_pubkey TEXT,
     updated_at INTEGER NOT NULL
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS node_kv (
     k TEXT PRIMARY KEY,
     v TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS node_pending_clear_commits (
+    proposal_id TEXT NOT NULL,
+    peer_pubkey TEXT NOT NULL,
+    commit_payload_cbor BLOB NOT NULL,
+    outbound_seq INTEGER,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    avl_digest_hex TEXT,
+    updated_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (proposal_id, peer_pubkey)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS node_pending_clear_aborts (
+    proposal_id TEXT NOT NULL,
+    peer_pubkey TEXT NOT NULL,
+    abort_payload_cbor BLOB NOT NULL,
+    outbound_seq INTEGER,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    updated_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (proposal_id, peer_pubkey)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS p2p_v17_batch_sessions (
@@ -215,6 +241,38 @@ def _make_blinding_deriver(secret_bytes: bytes) -> Callable[[bytes, bytes], int]
 
 
 _HEX64_RE = re.compile(r"\A[0-9a-fA-F]{64}\Z")
+_EXPECTED_SEQ_RE = re.compile(r"expected seq=(\d+)")
+_FIRST_SEQ_RE = re.compile(r"must have seq=1, got (\d+)")
+
+
+def _is_transient_transport_error(exc: BaseException) -> bool:
+    """Return True if `exc` represents a transient transport/availability failure safe to retry."""
+    if isinstance(exc, P2PRejectedError):
+        if exc.status_code in (408, 429, 502, 503, 504):
+            return True
+        if exc.status_code == 400 and exc.error_code == "E_TRUNCATED_BODY":
+            return True
+        return False
+    if isinstance(exc, P2PError):
+        return exc.error_code == "E_TRANSPORT"
+    return isinstance(exc, (OSError, TimeoutError, urllib.error.URLError, http.client.HTTPException))
+
+
+def _extract_expected_seq(exc: P2PRejectedError) -> int | None:
+    """Extract remote peer's `expected_seq` from an `E_SEQUENCE_VIOLATION` rejection."""
+    if exc.error_code != "E_SEQUENCE_VIOLATION":
+        return None
+    if exc.ack_envelope is not None:
+        val = exc.ack_envelope.payload.get("expected_seq")
+        if isinstance(val, int) and not isinstance(val, bool) and val >= 1:
+            return val
+    msg = str(exc)
+    m = _EXPECTED_SEQ_RE.search(msg)
+    if m:
+        return int(m.group(1))
+    if _FIRST_SEQ_RE.search(msg):
+        return 1
+    return None
 
 
 def _require_cbor_bytes(
@@ -403,6 +461,10 @@ class ValunNode:
         pq_keypair: HybridKeyPair | None = None,
         cold_key_isolated: bool = False,
         auto_start: bool = True,
+        outbound_max_retries: int = 4,
+        outbound_retry_base_delay_sec: float = 0.02,
+        outbox_drain_interval_sec: float = 0.15,
+        auto_drain_outbox: bool = True,
     ) -> None:
         validate_pubkey(owner_pubkey)
         validate_pubkey(bank_keypair.pubkey)
@@ -450,6 +512,22 @@ class ValunNode:
         self._peer_locks_guard = threading.Lock()
         self._peer_outbound_locks: dict[bytes, threading.RLock] = {}
         self._inflight_inline_rpcs: dict[bytes, int] = {}
+        self._resync_in_progress: set[bytes] = set()
+        self._outbound_max_retries = max(0, int(outbound_max_retries))
+        self._outbound_retry_base_delay_sec = max(0.0, float(outbound_retry_base_delay_sec))
+        self._outbox_drain_interval_sec = max(0.01, float(outbox_drain_interval_sec))
+        self._auto_drain_outbox = bool(auto_drain_outbox)
+        self._outbox_stop_event = threading.Event()
+        self._outbox_wake_event = threading.Event()
+        self._outbox_thread: threading.Thread | None = None
+        self._outbox_thread_lock = threading.Lock()
+        self._clearing_run_lock = threading.Lock()
+        self._clearing_claims_lock = threading.Lock()
+        # Ephemeral coordination hints for deterministic dual-coordinator tie-breaking (BUG-P2P-5);
+        # NEVER used to expire/unlock signed locks (Non-Timeout Signed Lock Safety always holds).
+        self._active_clearing_claims: dict[tuple[str, bytes], dict[bytes, tuple[bytes, frozenset[bytes], float]]] = {}
+        self._recent_clear_proposers: dict[tuple[str, bytes], dict[bytes, tuple[bytes, frozenset[bytes], float]]] = {}
+        self._last_clear_activity: dict[bytes, float] = {}
         self._peer_card: PeerCard | None = None
         # Local Ergo L1 Sigma input signers for zero-coordinator P2P CBOR V17 batch co-signing
         self._v17_local_signers: dict[str, dict[str, Any]] = {}
@@ -557,6 +635,12 @@ class ValunNode:
             }
             if "counterparty_pubkey" not in cols:
                 self.ledger._conn.execute("ALTER TABLE node_clearing_history ADD COLUMN counterparty_pubkey TEXT")
+            prop_cols = {
+                str(r[1])
+                for r in self.ledger._conn.execute("PRAGMA table_info(node_clearing_proposals)").fetchall()
+            }
+            if "coordinator_pubkey" not in prop_cols:
+                self.ledger._conn.execute("ALTER TABLE node_clearing_proposals ADD COLUMN coordinator_pubkey TEXT")
             self.ledger._conn.execute("PRAGMA foreign_keys=ON;")
 
     def _get_kv(self, key: str, default: str | None = None) -> str | None:
@@ -1148,10 +1232,12 @@ class ValunNode:
             pq_hybrid_pubkey=self.pq_hybrid_pubkey_bytes,
         ).sign_with(self._transport_sign)
         self._peer_card = card
+        self._start_outbox_drainer()
         self.keeper.start()
         return card
 
     def stop(self) -> None:
+        self._stop_outbox_drainer()
         self.keeper.stop()
         self.transport.stop()
         try:
@@ -1196,6 +1282,10 @@ class ValunNode:
         pq_keypair: HybridKeyPair | None = None,
         cold_key_isolated: bool = False,
         auto_start: bool = True,
+        outbound_max_retries: int = 4,
+        outbound_retry_base_delay_sec: float = 0.02,
+        outbox_drain_interval_sec: float = 0.15,
+        auto_drain_outbox: bool = True,
     ) -> ValunNode:
         """Reopen an existing node strictly from its SQLite WAL DB on disk (crash-restart durability)."""
         p = Path(db_path)
@@ -1230,6 +1320,10 @@ class ValunNode:
             l1_min_confirmations=l1_min_confirmations,
             cold_key_isolated=cold_key_isolated,
             auto_start=auto_start,
+            outbound_max_retries=outbound_max_retries,
+            outbound_retry_base_delay_sec=outbound_retry_base_delay_sec,
+            outbox_drain_interval_sec=outbox_drain_interval_sec,
+            auto_drain_outbox=auto_drain_outbox,
         )
 
     # -----------------------------------------------------------------------
@@ -1263,6 +1357,7 @@ class ValunNode:
     def _commit_avl_updates(self, updates: dict[bytes, bytes], *, now_ts: int | None = None) -> bytes:
         ts = _now_sec() if now_ts is None else int(now_ts)
         with self.ledger._lock:
+            expected_digest33 = self._simulate_avl_digest_with(updates)
             self.ledger._begin_immediate()
             try:
                 for k, v in sorted(updates.items()):
@@ -1280,7 +1375,20 @@ class ValunNode:
             except Exception:
                 self.ledger._rollback()
                 raise
-        return self._reload_avl_tree()
+            new_digest33 = self._reload_avl_tree()
+            if new_digest33 != expected_digest33:
+                raise P2PError(
+                    "local Scorex AVL+ digest mismatch after committing clearing updates",
+                    error_code="E_AVL_INTEGRITY",
+                )
+            for k, expected_v in sorted(updates.items()):
+                proof = self.avl_tree.lookup_with_proof(bytes(k))
+                if not proof.found or proof.leaf_value != bytes(expected_v) or not proof.verify(new_digest33):
+                    raise P2PError(
+                        "local Scorex AVL+ inclusion proof verification failed after commit",
+                        error_code="E_AVL_INTEGRITY",
+                    )
+            return new_digest33
 
     # -----------------------------------------------------------------------
     # Mandate, Reserves, Peers & Clearing History
@@ -1339,19 +1447,1203 @@ class ValunNode:
             self._inbound_seq_cond.notify_all()
 
     def _ingest_inline_response_cbor(self, resp_cbor: bytes, *, timeout_sec: float = 15.0) -> tuple[int, bytes]:
-        """Ingest an inline `response_envelope_cbor` returned on an outbound RPC, waiting briefly
-        if an earlier concurrent POST from that same peer (`seq < resp_env.seq`) is still in flight.
+        """Ingest an inline `response_envelope_cbor` returned on an outbound RPC.
+
+        Waits briefly if an earlier concurrent POST from that same peer (`seq < resp_env.seq`)
+        is still in flight; if a reverse-channel gap persists (e.g. a prior inline ACCEPT was
+        dropped by a downstream TCP RST, BUG-P2P-2), pulls and verifies the missing signed
+        envelopes from the peer via `OUTBOUND_RESYNC` before ingesting `resp_cbor`.
         """
         resp_env = SignedEnvelope.from_cbor(resp_cbor)
         if resp_env.seq > 1:
-            deadline = time.monotonic() + timeout_sec
+            wait_before_resync = min(0.25, timeout_sec)
+            deadline = time.monotonic() + wait_before_resync
             with self._inbound_seq_cond:
                 while self.p2p_store.inbound_count(resp_env.sender_pubkey33) + 1 < resp_env.seq:
                     rem = deadline - time.monotonic()
                     if rem <= 0:
                         break
-                    self._inbound_seq_cond.wait(timeout=min(0.05, rem))
+                    self._inbound_seq_cond.wait(timeout=min(0.025, rem))
+
+            if self.p2p_store.inbound_count(resp_env.sender_pubkey33) + 1 < resp_env.seq:
+                if resp_env.verify() and not self.p2p_store.is_quarantined(resp_env.sender_pubkey33):
+                    self._resync_missing_inbound_from_peer(
+                        resp_env.sender_pubkey33,
+                        up_to_seq=resp_env.seq - 1,
+                    )
+
+            if self.p2p_store.inbound_count(resp_env.sender_pubkey33) + 1 < resp_env.seq:
+                rem_total = max(0.0, timeout_sec - wait_before_resync)
+                deadline2 = time.monotonic() + min(1.0, rem_total)
+                with self._inbound_seq_cond:
+                    while self.p2p_store.inbound_count(resp_env.sender_pubkey33) + 1 < resp_env.seq:
+                        rem = deadline2 - time.monotonic()
+                        if rem <= 0:
+                            break
+                        self._inbound_seq_cond.wait(timeout=min(0.05, rem))
         return self.receive_envelope_bytes(resp_cbor)
+
+    # -----------------------------------------------------------------------
+    # Reliable Outbox Delivery, Reverse-Channel Resync & CLEAR_COMMIT Drain (BUG-P2P-1..3)
+    # -----------------------------------------------------------------------
+
+    def _signal_outbox_drainer(self) -> None:
+        self._outbox_wake_event.set()
+
+    def _has_any_pending_outbox_work(self) -> bool:
+        if self.p2p_store.has_pending_outbound(include_response_pending=True):
+            return True
+        with self.ledger._lock:
+            row = self.ledger._conn.execute(
+                "SELECT 1 FROM node_pending_clear_commits WHERE status = 'PENDING' LIMIT 1"
+            ).fetchone()
+            if row is not None:
+                return True
+            row2 = self.ledger._conn.execute(
+                "SELECT 1 FROM node_pending_clear_aborts WHERE status = 'PENDING' LIMIT 1"
+            ).fetchone()
+            return row2 is not None
+
+    def _start_outbox_drainer(self) -> None:
+        if not self._auto_drain_outbox:
+            return
+        with self._outbox_thread_lock:
+            if self._outbox_thread is not None and self._outbox_thread.is_alive():
+                return
+            self._outbox_stop_event.clear()
+            if self._has_any_pending_outbox_work():
+                self._outbox_wake_event.set()
+            t = threading.Thread(
+                target=self._outbox_drain_loop,
+                name=f"valun-outbox-{self.peer_id}",
+                daemon=True,
+            )
+            self._outbox_thread = t
+            t.start()
+
+    def _stop_outbox_drainer(self) -> None:
+        self._outbox_stop_event.set()
+        self._outbox_wake_event.set()
+        with self._outbox_thread_lock:
+            t = self._outbox_thread
+            self._outbox_thread = None
+        if t is not None and t.is_alive():
+            t.join(timeout=3.0)
+
+    def _outbox_drain_loop(self) -> None:
+        while not self._outbox_stop_event.is_set():
+            try:
+                has_work = self._has_any_pending_outbox_work()
+            except Exception:
+                if self._outbox_stop_event.is_set():
+                    break
+                self._outbox_stop_event.wait(timeout=self._outbox_drain_interval_sec)
+                continue
+
+            if not has_work:
+                self._outbox_wake_event.wait(timeout=1.0)
+                self._outbox_wake_event.clear()
+                continue
+
+            self._outbox_wake_event.clear()
+            try:
+                self._drain_outbox_background_pass()
+            except Exception:
+                pass
+
+            if self._outbox_stop_event.is_set():
+                break
+            try:
+                still_pending = self._has_any_pending_outbox_work()
+            except Exception:
+                still_pending = False
+            if still_pending:
+                self._outbox_stop_event.wait(timeout=self._outbox_drain_interval_sec)
+
+    def _drain_outbox_background_pass(self) -> None:
+        pending_peers: set[str] = {
+            r["recipient_pubkey"] for r in self.p2p_store.list_pending_outbound(include_response_pending=True)
+        }
+        with self.ledger._lock:
+            cc_rows = self.ledger._conn.execute(
+                "SELECT DISTINCT peer_pubkey FROM node_pending_clear_commits WHERE status = 'PENDING'"
+            ).fetchall()
+            ca_rows = self.ledger._conn.execute(
+                "SELECT DISTINCT peer_pubkey FROM node_pending_clear_aborts WHERE status = 'PENDING'"
+            ).fetchall()
+        for r in cc_rows:
+            pending_peers.add(str(r["peer_pubkey"]))
+        for r in ca_rows:
+            pending_peers.add(str(r["peer_pubkey"]))
+
+        for pk_hex in sorted(pending_peers):
+            if self._outbox_stop_event.is_set():
+                break
+            pk = bytes.fromhex(pk_hex)
+            if self.p2p_store.is_quarantined(pk):
+                continue
+            lk = self._peer_outbound_lock(pk)
+            if not lk.acquire(blocking=False):
+                continue
+            try:
+                try:
+                    self._drain_pending_outbound_locked(pk, max_retries=0, timeout=2.0)
+                except Exception:
+                    continue
+                self._flush_pending_clear_aborts_for_peer_locked(pk, max_retries=0, timeout=2.0)
+                self._flush_unassigned_clear_commits_for_peer_locked(pk, max_retries=0, timeout=2.0)
+            finally:
+                lk.release()
+
+    def _enqueue_pending_clear_commits(
+        self,
+        proposal_id_hex: str,
+        peer_pks: Sequence[bytes],
+        commit_payload: dict[str, Any],
+    ) -> None:
+        raw_payload = cbor_encode(commit_payload)
+        ts = _now_ms()
+        with self.ledger._lock:
+            self.ledger._begin_immediate()
+            try:
+                for pk in peer_pks:
+                    self.ledger._conn.execute(
+                        """
+                        INSERT INTO node_pending_clear_commits (
+                            proposal_id, peer_pubkey, commit_payload_cbor,
+                            outbound_seq, status, avl_digest_hex, updated_at_ms
+                        ) VALUES (?, ?, ?, NULL, 'PENDING', NULL, ?)
+                        ON CONFLICT(proposal_id, peer_pubkey) DO NOTHING
+                        """,
+                        (proposal_id_hex, pk.hex(), raw_payload, ts),
+                    )
+                self.ledger._commit()
+            except Exception:
+                self.ledger._rollback()
+                raise
+
+    def _set_pending_clear_commit_seq(self, proposal_id_hex: str, peer_pk: bytes, seq: int) -> None:
+        ts = _now_ms()
+        with self.ledger._lock:
+            self.ledger._begin_immediate()
+            try:
+                self.ledger._conn.execute(
+                    """
+                    UPDATE node_pending_clear_commits
+                    SET outbound_seq = ?, updated_at_ms = ?
+                    WHERE proposal_id = ? AND peer_pubkey = ? AND outbound_seq IS NULL
+                    """,
+                    (int(seq), ts, proposal_id_hex, peer_pk.hex()),
+                )
+                self.ledger._commit()
+            except Exception:
+                self.ledger._rollback()
+                raise
+
+    def _mark_pending_clear_commit_acked(
+        self,
+        peer_pk: bytes,
+        *,
+        seq: int,
+        proposal_id_hex: str | None = None,
+        avl_digest_hex: str | None = None,
+    ) -> None:
+        ts = _now_ms()
+        pk_hex = peer_pk.hex()
+        with self.ledger._lock:
+            self.ledger._begin_immediate()
+            try:
+                if proposal_id_hex is not None:
+                    self.ledger._conn.execute(
+                        """
+                        UPDATE node_pending_clear_commits
+                        SET status = 'ACKED',
+                            outbound_seq = COALESCE(outbound_seq, ?),
+                            avl_digest_hex = ?,
+                            updated_at_ms = ?
+                        WHERE proposal_id = ? AND peer_pubkey = ?
+                        """,
+                        (int(seq), avl_digest_hex or "", ts, proposal_id_hex, pk_hex),
+                    )
+                else:
+                    self.ledger._conn.execute(
+                        """
+                        UPDATE node_pending_clear_commits
+                        SET status = 'ACKED',
+                            avl_digest_hex = ?,
+                            updated_at_ms = ?
+                        WHERE peer_pubkey = ? AND outbound_seq = ?
+                        """,
+                        (avl_digest_hex or "", ts, pk_hex, int(seq)),
+                    )
+                self.ledger._commit()
+            except Exception:
+                self.ledger._rollback()
+                raise
+
+    def _enqueue_pending_clear_aborts(
+        self,
+        proposal_id_hex: str,
+        peer_pks: Sequence[bytes],
+        abort_payload: dict[str, Any],
+    ) -> None:
+        raw_payload = cbor_encode(abort_payload)
+        ts = _now_ms()
+        with self.ledger._lock:
+            self.ledger._begin_immediate()
+            try:
+                for pk in peer_pks:
+                    self.ledger._conn.execute(
+                        """
+                        INSERT INTO node_pending_clear_aborts (
+                            proposal_id, peer_pubkey, abort_payload_cbor,
+                            outbound_seq, status, updated_at_ms
+                        ) VALUES (?, ?, ?, NULL, 'PENDING', ?)
+                        ON CONFLICT(proposal_id, peer_pubkey) DO UPDATE SET
+                            abort_payload_cbor = excluded.abort_payload_cbor,
+                            updated_at_ms = excluded.updated_at_ms
+                        WHERE node_pending_clear_aborts.status = 'PENDING'
+                        """,
+                        (proposal_id_hex, pk.hex(), raw_payload, ts),
+                    )
+                self.ledger._commit()
+            except Exception:
+                self.ledger._rollback()
+                raise
+
+    def _set_pending_clear_abort_seq(self, proposal_id_hex: str, peer_pk: bytes, seq: int) -> None:
+        ts = _now_ms()
+        with self.ledger._lock:
+            self.ledger._begin_immediate()
+            try:
+                self.ledger._conn.execute(
+                    """
+                    UPDATE node_pending_clear_aborts
+                    SET outbound_seq = ?, updated_at_ms = ?
+                    WHERE proposal_id = ? AND peer_pubkey = ? AND outbound_seq IS NULL
+                    """,
+                    (int(seq), ts, proposal_id_hex, peer_pk.hex()),
+                )
+                self.ledger._commit()
+            except Exception:
+                self.ledger._rollback()
+                raise
+
+    def _mark_pending_clear_abort_acked(
+        self,
+        peer_pk: bytes,
+        *,
+        seq: int,
+        proposal_id_hex: str | None = None,
+        status: str = "ACKED",
+    ) -> None:
+        ts = _now_ms()
+        pk_hex = peer_pk.hex()
+        with self.ledger._lock:
+            self.ledger._begin_immediate()
+            try:
+                if proposal_id_hex is not None:
+                    self.ledger._conn.execute(
+                        """
+                        UPDATE node_pending_clear_aborts
+                        SET status = ?,
+                            outbound_seq = COALESCE(outbound_seq, ?),
+                            updated_at_ms = ?
+                        WHERE proposal_id = ? AND peer_pubkey = ?
+                        """,
+                        (status, int(seq), ts, proposal_id_hex, pk_hex),
+                    )
+                else:
+                    self.ledger._conn.execute(
+                        """
+                        UPDATE node_pending_clear_aborts
+                        SET status = ?,
+                            updated_at_ms = ?
+                        WHERE peer_pubkey = ? AND outbound_seq = ?
+                        """,
+                        (status, ts, pk_hex, int(seq)),
+                    )
+                self.ledger._commit()
+            except Exception:
+                self.ledger._rollback()
+                raise
+
+    def _resync_missing_inbound_from_peer(
+        self,
+        sender_pk: bytes,
+        *,
+        up_to_seq: int,
+        timeout: float = 15.0,
+    ) -> int:
+        """Pull missing signed envelopes `[inbound_count+1 .. up_to_seq]` from `sender_pk`
+        via authenticated `HELLO (action=OUTBOUND_RESYNC)` and verify/ingest each in order.
+        """
+        pk = _normalize_pubkey33(sender_pk)
+        with self._peer_locks_guard:
+            if pk in self._resync_in_progress:
+                return 0
+            self._resync_in_progress.add(pk)
+        ingested = 0
+        try:
+            try:
+                self.p2p_store.get_peer(pk)
+            except P2PError:
+                return 0
+            if self.p2p_store.is_quarantined(pk):
+                return 0
+
+            with self._peer_outbound_lock(pk):
+                for _ in range(64):
+                    expected = self.p2p_store.inbound_count(pk) + 1
+                    if expected > up_to_seq:
+                        break
+                    try:
+                        _, ack, _ = self._send_outbound_rpc(
+                            pk,
+                            verb=EnvelopeVerb.HELLO,
+                            payload={
+                                "action": "OUTBOUND_RESYNC",
+                                "from_seq": expected,
+                                "to_seq": up_to_seq,
+                            },
+                            expect_inline_response=False,
+                            drain_response_pending=False,
+                            timeout=timeout,
+                        )
+                    except Exception:
+                        break
+                    raw_list = ack.payload.get("envelopes_cbor")
+                    if not isinstance(raw_list, list) or not raw_list:
+                        break
+                    before = self.p2p_store.inbound_count(pk)
+                    for item in raw_list:
+                        if not isinstance(item, (bytes, bytearray)):
+                            break
+                        sc, _ = self.receive_envelope_bytes(bytes(item))
+                        if sc == 200:
+                            ingested += 1
+                    if self.p2p_store.inbound_count(pk) <= before:
+                        break
+            return ingested
+        finally:
+            with self._peer_locks_guard:
+                self._resync_in_progress.discard(pk)
+
+    def _finish_inline_response_for_outbound_locked(
+        self,
+        recip_pk: bytes,
+        seq: int,
+        ack: SignedEnvelope,
+    ) -> tuple[SignedEnvelope, int, str | None]:
+        resp_cbor = bytes(ack.payload["response_envelope_cbor"])
+        resp_env = SignedEnvelope.from_cbor(resp_cbor)
+        status_code, resp_ack_bytes = self._ingest_inline_response_cbor(resp_cbor)
+        if status_code == 200:
+            self.p2p_store.mark_outbound_acked(recip_pk, seq, delivery_state="ACKED")
+            return resp_env, 200, None
+
+        err_code: str | None = None
+        is_terminal_error = False
+        try:
+            ra = SignedEnvelope.from_cbor(resp_ack_bytes)
+            err_code = str(ra.payload.get("error_code") or "E_INLINE_RESPONSE_FAILED")
+            if ra.payload.get("status") == "ERROR":
+                is_terminal_error = True
+        except Exception:
+            err_code = "E_INLINE_RESPONSE_FAILED"
+
+        if is_terminal_error:
+            self.p2p_store.mark_outbound_acked(
+                recip_pk,
+                seq,
+                delivery_state="REJECTED",
+                last_error=f"inline response status {status_code} {err_code}",
+            )
+        else:
+            self.p2p_store.record_outbound_attempt(
+                recip_pk,
+                seq,
+                error=f"inline response status {status_code} {err_code}",
+            )
+            self._signal_outbox_drainer()
+        return resp_env, status_code, err_code
+
+    def _replay_outbound_gap_locked(
+        self,
+        recip_pk: bytes,
+        *,
+        from_seq: int,
+        to_seq: int,
+        timeout: float = 15.0,
+    ) -> bool:
+        """Replay persisted outbound envelopes `[from_seq..to_seq]` (including dropped INLINE
+        responses such as ACCEPT) when `recip_pk` reports `E_SEQUENCE_VIOLATION` with `expected_seq < seq`.
+        """
+        count = to_seq - from_seq + 1
+        if count <= 0 or count > 256:
+            return False
+        rows = self.p2p_store.get_outbound_range(
+            recip_pk,
+            from_seq=from_seq,
+            to_seq=to_seq,
+            max_count=count,
+            max_total_bytes=MAX_ENVELOPE_BYTES * 256,
+        )
+        if len(rows) != count:
+            return False
+        for idx, r in enumerate(rows):
+            if int(r["seq"]) != from_seq + idx:
+                return False
+
+        for r in rows:
+            gap_seq = int(r["seq"])
+            state = str(r["delivery_state"])
+            if state in ("PENDING", "ACKED_RESPONSE_PENDING"):
+                self._deliver_persisted_outbound_locked(
+                    recip_pk,
+                    gap_seq,
+                    max_retries=self._outbound_max_retries,
+                    timeout=timeout,
+                    allow_seq_recovery=False,
+                )
+            else:
+                gap_env = SignedEnvelope.from_cbor(r["raw_cbor"])
+                attempt = 0
+                while True:
+                    attempt += 1
+                    card = self.p2p_store.get_peer(recip_pk)
+                    try:
+                        ack = DirectPeerTransport.send_envelope(card.endpoint_url, gap_env, timeout=timeout)
+                        if state == "INLINE":
+                            self.p2p_store.mark_outbound_acked(
+                                recip_pk,
+                                gap_seq,
+                                ack_cbor=ack.to_cbor(),
+                                delivery_state="ACKED",
+                            )
+                        break
+                    except Exception as exc:
+                        if (
+                            _is_transient_transport_error(exc)
+                            and attempt <= self._outbound_max_retries
+                            and not self._outbox_stop_event.is_set()
+                        ):
+                            delay = min(0.25, self._outbound_retry_base_delay_sec * (2 ** (attempt - 1)))
+                            if delay > 0:
+                                self._outbox_stop_event.wait(timeout=delay)
+                            continue
+                        raise
+        return True
+
+    def _deliver_persisted_outbound_locked(
+        self,
+        recip_pk: bytes,
+        seq: int,
+        *,
+        max_retries: int | None = None,
+        timeout: float = 15.0,
+        allow_seq_recovery: bool = True,
+    ) -> tuple[SignedEnvelope, SignedEnvelope, tuple[SignedEnvelope, int, str | None] | None]:
+        """Deliver (or finish ingesting inline response for) an already-persisted outbound
+        `SignedEnvelope` from `p2p_outbound_log`. Never allocates `seq+1` on transient failure.
+        Caller MUST hold `self._peer_outbound_lock(recip_pk)`.
+        """
+        rec = self.p2p_store.get_outbound_record(recip_pk, seq)
+        if rec is None:
+            raise P2PError(
+                f"outbound seq={seq} not found for peer {recip_pk.hex()[:16]}...",
+                error_code="E_OUTBOX_MISSING",
+            )
+
+        expect_inline = bool(rec["expect_inline_response"])
+        retries = self._outbound_max_retries if max_retries is None else max(0, int(max_retries))
+        seq_recovered = False
+
+        if expect_inline:
+            self._begin_inline_rpc(recip_pk)
+        try:
+            attempt = 0
+            while True:
+                attempt += 1
+                fresh_rec = self.p2p_store.get_outbound_record(recip_pk, seq)
+                assert fresh_rec is not None
+                env = SignedEnvelope.from_cbor(fresh_rec["raw_cbor"])
+
+                # If remote peer already ACKed and we durably persisted `ack_cbor`, finish inline ingestion
+                if fresh_rec["delivery_state"] == "ACKED_RESPONSE_PENDING" and fresh_rec["ack_cbor"] is not None:
+                    ack = SignedEnvelope.from_cbor(fresh_rec["ack_cbor"])
+                    try:
+                        resp_info = self._finish_inline_response_for_outbound_locked(recip_pk, seq, ack)
+                        return env, ack, resp_info
+                    except Exception as exc:
+                        if not _is_transient_transport_error(exc):
+                            raise
+                        self.p2p_store.record_outbound_attempt(
+                            recip_pk, seq, error=f"inline_ingest:{type(exc).__name__}: {exc}"
+                        )
+                        if attempt <= retries and not self._outbox_stop_event.is_set():
+                            delay = min(0.25, self._outbound_retry_base_delay_sec * (2 ** (attempt - 1)))
+                            if delay > 0:
+                                self._outbox_stop_event.wait(timeout=delay)
+                            continue
+                        self._signal_outbox_drainer()
+                        if isinstance(exc, P2PError):
+                            raise
+                        raise P2PError(
+                            f"transport error finishing inline response for seq={seq}: {exc}",
+                            error_code="E_TRANSPORT",
+                        ) from exc
+
+                card = self.p2p_store.get_peer(recip_pk)
+                try:
+                    ack = DirectPeerTransport.send_envelope(card.endpoint_url, env, timeout=timeout)
+                    ack_cbor = ack.to_cbor()
+                    if expect_inline and "response_envelope_cbor" in ack.payload:
+                        self.p2p_store.mark_outbound_acked(
+                            recip_pk,
+                            seq,
+                            ack_cbor=ack_cbor,
+                            delivery_state="ACKED_RESPONSE_PENDING",
+                        )
+                        resp_info = self._finish_inline_response_for_outbound_locked(recip_pk, seq, ack)
+                        return env, ack, resp_info
+
+                    self.p2p_store.mark_outbound_acked(
+                        recip_pk,
+                        seq,
+                        ack_cbor=ack_cbor,
+                        delivery_state="ACKED",
+                    )
+                    if env.verb == EnvelopeVerb.CLEAR_COMMIT and "proposal_id" in env.payload:
+                        self._mark_pending_clear_commit_acked(
+                            recip_pk,
+                            seq=seq,
+                            proposal_id_hex=bytes(env.payload["proposal_id"]).hex(),
+                            avl_digest_hex=str(ack.payload.get("avl_digest_hex") or ""),
+                        )
+                    elif (
+                        env.verb == EnvelopeVerb.REFRESH
+                        and env.payload.get("action") == "ABORT_PROPOSAL"
+                        and "proposal_id" in env.payload
+                    ):
+                        self._mark_pending_clear_abort_acked(
+                            recip_pk,
+                            seq=seq,
+                            proposal_id_hex=bytes(env.payload["proposal_id"]).hex(),
+                        )
+                    return env, ack, None
+                except P2PRejectedError as exc:
+                    self.p2p_store.record_outbound_attempt(
+                        recip_pk, seq, error=f"HTTP {exc.status_code} {exc.error_code}: {exc}"
+                    )
+                    if (
+                        allow_seq_recovery
+                        and not seq_recovered
+                        and exc.status_code == 400
+                        and exc.error_code == "E_SEQUENCE_VIOLATION"
+                    ):
+                        exp_seq = _extract_expected_seq(exc)
+                        if exp_seq is not None and 1 <= exp_seq < seq and (seq - exp_seq) <= 256:
+                            seq_recovered = True
+                            try:
+                                if self._replay_outbound_gap_locked(
+                                    recip_pk, from_seq=exp_seq, to_seq=seq - 1, timeout=timeout
+                                ):
+                                    continue
+                            except Exception:
+                                pass
+
+                    if _is_transient_transport_error(exc):
+                        if attempt <= retries and not self._outbox_stop_event.is_set():
+                            delay = min(0.25, self._outbound_retry_base_delay_sec * (2 ** (attempt - 1)))
+                            if delay > 0:
+                                self._outbox_stop_event.wait(timeout=delay)
+                            continue
+                        self._signal_outbox_drainer()
+                        raise
+
+                    if (
+                        exc.status_code == 400
+                        and exc.ack_envelope is not None
+                        and exc.ack_envelope.payload.get("status") == "ERROR"
+                    ):
+                        self.p2p_store.mark_outbound_acked(
+                            recip_pk,
+                            seq,
+                            ack_cbor=exc.ack_envelope.to_cbor(),
+                            delivery_state="REJECTED",
+                            last_error=f"HTTP {exc.status_code} {exc.error_code}: {exc}",
+                        )
+                        if (
+                            env.verb == EnvelopeVerb.REFRESH
+                            and env.payload.get("action") == "ABORT_PROPOSAL"
+                            and "proposal_id" in env.payload
+                        ):
+                            self._mark_pending_clear_abort_acked(
+                                recip_pk,
+                                seq=seq,
+                                proposal_id_hex=bytes(env.payload["proposal_id"]).hex(),
+                                status="REJECTED",
+                            )
+                    raise
+                except Exception as exc:
+                    if not _is_transient_transport_error(exc):
+                        raise
+                    self.p2p_store.record_outbound_attempt(recip_pk, seq, error=f"{type(exc).__name__}: {exc}")
+                    if attempt <= retries and not self._outbox_stop_event.is_set():
+                        delay = min(0.25, self._outbound_retry_base_delay_sec * (2 ** (attempt - 1)))
+                        if delay > 0:
+                            self._outbox_stop_event.wait(timeout=delay)
+                        continue
+                    self._signal_outbox_drainer()
+                    if isinstance(exc, P2PError):
+                        raise
+                    raise P2PError(
+                        f"transport error delivering seq={seq} ({env.verb.value}) to {recip_pk.hex()[:16]}...: {exc}",
+                        error_code="E_TRANSPORT",
+                    ) from exc
+        finally:
+            if expect_inline:
+                self._end_inline_rpc(recip_pk)
+
+    def _drain_pending_outbound_locked(
+        self,
+        recip_pk: bytes,
+        *,
+        include_response_pending: bool = True,
+        max_retries: int | None = None,
+        timeout: float = 15.0,
+    ) -> list[dict[str, Any]]:
+        """Drain all pending outbound envelopes for `recip_pk` in strict ascending `seq` order.
+        Caller MUST hold `self._peer_outbound_lock(recip_pk)`.
+        """
+        delivered: list[dict[str, Any]] = []
+        pending = self.p2p_store.list_pending_outbound(
+            recip_pk,
+            include_response_pending=include_response_pending,
+        )
+        allowed_states = ("PENDING", "ACKED_RESPONSE_PENDING") if include_response_pending else ("PENDING",)
+        for rec in pending:
+            seq = int(rec["seq"])
+            fresh = self.p2p_store.get_outbound_record(recip_pk, seq)
+            if fresh is None or fresh["delivery_state"] not in allowed_states:
+                continue
+            try:
+                env, ack, resp_info = self._deliver_persisted_outbound_locked(
+                    recip_pk,
+                    seq,
+                    max_retries=max_retries,
+                    timeout=timeout,
+                )
+            except P2PRejectedError as exc:
+                # If a stale CLEAR_PROPOSE belonging to an already-ABORTED proposal is cleanly
+                # rejected (HTTP 400 -> marked REJECTED in p2p_outbound_log), continue draining
+                # so subsequent queued ABORT_PROPOSAL / CLEARING_DISCOVER RPCs proceed cleanly.
+                if exc.status_code == 400 and str(fresh["verb"]) == EnvelopeVerb.CLEAR_PROPOSE.value:
+                    post = self.p2p_store.get_outbound_record(recip_pk, seq)
+                    if post is not None and post["delivery_state"] == "REJECTED":
+                        try:
+                            stale_env = SignedEnvelope.from_cbor(fresh["raw_cbor"])
+                            pid_hex = bytes(stale_env.payload["proposal_id"]).hex()
+                            with self.ledger._lock:
+                                prow = self.ledger._conn.execute(
+                                    "SELECT status FROM node_clearing_proposals WHERE proposal_id = ?",
+                                    (pid_hex,),
+                                ).fetchone()
+                            if prow is not None and str(prow["status"]) == "ABORTED":
+                                delivered.append(
+                                    {
+                                        "peer_pubkey": recip_pk.hex(),
+                                        "seq": seq,
+                                        "verb": stale_env.verb.value,
+                                        "envelope_id": stale_env.envelope_id.hex(),
+                                        "avl_digest_hex": None,
+                                        "rejected_stale_abort": True,
+                                    }
+                                )
+                                continue
+                        except Exception:
+                            pass
+                raise
+            if resp_info is not None:
+                _, sc, err_code = resp_info
+                if sc != 200:
+                    raise P2PError(
+                        f"failed ingesting inline response while draining seq={seq} (status {sc}, {err_code})",
+                        error_code=err_code or "E_INLINE_RESPONSE_FAILED",
+                    )
+            delivered.append(
+                {
+                    "peer_pubkey": recip_pk.hex(),
+                    "seq": seq,
+                    "verb": env.verb.value,
+                    "envelope_id": env.envelope_id.hex(),
+                    "avl_digest_hex": ack.payload.get("avl_digest_hex"),
+                }
+            )
+        return delivered
+
+    def _send_outbound_rpc(
+        self,
+        recip_pk: bytes,
+        *,
+        verb: EnvelopeVerb | str,
+        payload: dict[str, Any],
+        expect_inline_response: bool = False,
+        drain_response_pending: bool = True,
+        max_retries: int | None = None,
+        timeout: float = 15.0,
+    ) -> tuple[SignedEnvelope, SignedEnvelope, tuple[SignedEnvelope, int, str | None] | None]:
+        """Atomically drain any earlier pending outbound envelopes to `recip_pk`, allocate and
+        persist `seq`, deliver with exact-envelope retry on transient failures, and ingest any
+        inline response envelope. Guarantees `seq+1` is NEVER allocated while `seq` is unacked.
+        """
+        pk = _normalize_pubkey33(recip_pk)
+        with self._peer_outbound_lock(pk):
+            self._drain_pending_outbound_locked(
+                pk,
+                include_response_pending=drain_response_pending,
+                max_retries=max_retries,
+                timeout=timeout,
+            )
+            if drain_response_pending:
+                self._flush_pending_clear_aborts_for_peer_locked(
+                    pk,
+                    max_retries=max_retries,
+                    timeout=timeout,
+                )
+            env = self.p2p_store.create_next_outbound(
+                recipient_pubkey33=pk,
+                verb=verb,
+                payload=payload,
+                sign_fn=self._transport_sign,
+                delivery_state="PENDING",
+                expect_inline_response=expect_inline_response,
+                require_no_pending=True,
+            )
+            return self._deliver_persisted_outbound_locked(
+                pk,
+                env.seq,
+                max_retries=max_retries,
+                timeout=timeout,
+            )
+
+    def _flush_pending_clear_aborts_for_peer_locked(
+        self,
+        peer_pk: bytes,
+        *,
+        max_retries: int | None = None,
+        timeout: float = 15.0,
+    ) -> list[dict[str, Any]]:
+        """Flush queued `REFRESH (action=ABORT_PROPOSAL)` envelopes for `peer_pk` strictly after
+        draining earlier pending outbound envelopes. Caller MUST hold `self._peer_outbound_lock(peer_pk)`.
+        """
+        delivered: list[dict[str, Any]] = []
+        with self.ledger._lock:
+            rows = self.ledger._conn.execute(
+                """
+                SELECT proposal_id, abort_payload_cbor, outbound_seq
+                FROM node_pending_clear_aborts
+                WHERE peer_pubkey = ? AND status = 'PENDING'
+                ORDER BY updated_at_ms ASC, proposal_id ASC
+                """,
+                (peer_pk.hex(),),
+            ).fetchall()
+        for r in rows:
+            pid = str(r["proposal_id"])
+            payload = cbor_decode(bytes(r["abort_payload_cbor"]))
+            outbound_seq: int | None = int(r["outbound_seq"]) if r["outbound_seq"] is not None else None
+            try:
+                if outbound_seq is None:
+                    env = self.p2p_store.create_next_outbound(
+                        recipient_pubkey33=peer_pk,
+                        verb=EnvelopeVerb.REFRESH,
+                        payload=payload,
+                        sign_fn=self._transport_sign,
+                        delivery_state="PENDING",
+                        expect_inline_response=False,
+                        require_no_pending=True,
+                    )
+                    outbound_seq = env.seq
+                    self._set_pending_clear_abort_seq(pid, peer_pk, outbound_seq)
+                else:
+                    rec = self.p2p_store.get_outbound_record(peer_pk, outbound_seq)
+                    if rec is not None and rec["delivery_state"] in ("ACKED", "REJECTED"):
+                        self._mark_pending_clear_abort_acked(
+                            peer_pk,
+                            seq=outbound_seq,
+                            proposal_id_hex=pid,
+                            status=str(rec["delivery_state"]),
+                        )
+                        continue
+                env, _, _ = self._deliver_persisted_outbound_locked(
+                    peer_pk,
+                    outbound_seq,
+                    max_retries=max_retries,
+                    timeout=timeout,
+                )
+                delivered.append(
+                    {
+                        "proposal_id": pid,
+                        "peer_pubkey": peer_pk.hex(),
+                        "seq": env.seq,
+                        "envelope_id": env.envelope_id.hex(),
+                    }
+                )
+            except P2PRejectedError as exc:
+                if exc.status_code == 400:
+                    continue
+                break
+            except Exception:
+                break
+        return delivered
+
+    def _deliver_pending_clear_commit_for_peer_locked(
+        self,
+        proposal_id_hex: str,
+        peer_pk: bytes,
+        commit_payload: dict[str, Any],
+        *,
+        max_retries: int | None = None,
+        timeout: float = 15.0,
+    ) -> tuple[int, str, str]:
+        """Deliver a durably queued `CLEAR_COMMIT` for `(proposal_id_hex, peer_pk)` idempotently.
+        Caller MUST hold `self._peer_outbound_lock(peer_pk)`.
+        Returns `(seq, envelope_id_hex, avl_digest_hex)`.
+        """
+        pk_hex = peer_pk.hex()
+        # Drain any earlier pending outbound envelopes first (which may also deliver this CLEAR_COMMIT)
+        self._drain_pending_outbound_locked(peer_pk, max_retries=max_retries, timeout=timeout)
+
+        with self.ledger._lock:
+            row = self.ledger._conn.execute(
+                """
+                SELECT outbound_seq, status, avl_digest_hex
+                FROM node_pending_clear_commits
+                WHERE proposal_id = ? AND peer_pubkey = ?
+                """,
+                (proposal_id_hex, pk_hex),
+            ).fetchone()
+
+        if row is not None and str(row["status"]) == "ACKED":
+            seq_val = int(row["outbound_seq"]) if row["outbound_seq"] is not None else 0
+            rec = self.p2p_store.get_outbound_record(peer_pk, seq_val) if seq_val > 0 else None
+            env_id = str(rec["envelope_id"]) if rec is not None else ""
+            return seq_val, env_id, str(row["avl_digest_hex"] or "")
+
+        outbound_seq: int | None = int(row["outbound_seq"]) if (row is not None and row["outbound_seq"] is not None) else None
+        if outbound_seq is None:
+            commit_env = self.p2p_store.create_next_outbound(
+                recipient_pubkey33=peer_pk,
+                verb=EnvelopeVerb.CLEAR_COMMIT,
+                payload=commit_payload,
+                sign_fn=self._transport_sign,
+                delivery_state="PENDING",
+                expect_inline_response=False,
+                require_no_pending=True,
+            )
+            outbound_seq = commit_env.seq
+            self._set_pending_clear_commit_seq(proposal_id_hex, peer_pk, outbound_seq)
+        else:
+            rec = self.p2p_store.get_outbound_record(peer_pk, outbound_seq)
+            if rec is not None and rec["delivery_state"] == "ACKED":
+                avl_hex = ""
+                if rec["ack_cbor"] is not None:
+                    try:
+                        avl_hex = str(SignedEnvelope.from_cbor(rec["ack_cbor"]).payload.get("avl_digest_hex") or "")
+                    except Exception:
+                        avl_hex = ""
+                self._mark_pending_clear_commit_acked(
+                    peer_pk, seq=outbound_seq, proposal_id_hex=proposal_id_hex, avl_digest_hex=avl_hex
+                )
+                return outbound_seq, str(rec["envelope_id"]), avl_hex
+
+        env, ack, _ = self._deliver_persisted_outbound_locked(
+            peer_pk,
+            outbound_seq,
+            max_retries=max_retries,
+            timeout=timeout,
+        )
+        return env.seq, env.envelope_id.hex(), str(ack.payload.get("avl_digest_hex") or "")
+
+    def _flush_unassigned_clear_commits_for_peer_locked(
+        self,
+        peer_pk: bytes,
+        *,
+        max_retries: int | None = None,
+        timeout: float = 15.0,
+    ) -> list[dict[str, Any]]:
+        delivered: list[dict[str, Any]] = []
+        with self.ledger._lock:
+            rows = self.ledger._conn.execute(
+                """
+                SELECT proposal_id, commit_payload_cbor
+                FROM node_pending_clear_commits
+                WHERE peer_pubkey = ? AND status = 'PENDING'
+                ORDER BY updated_at_ms ASC, proposal_id ASC
+                """,
+                (peer_pk.hex(),),
+            ).fetchall()
+        for r in rows:
+            pid = str(r["proposal_id"])
+            payload = cbor_decode(bytes(r["commit_payload_cbor"]))
+            try:
+                seq, env_id, avl_hex = self._deliver_pending_clear_commit_for_peer_locked(
+                    pid,
+                    peer_pk,
+                    payload,
+                    max_retries=max_retries,
+                    timeout=timeout,
+                )
+                delivered.append(
+                    {
+                        "proposal_id": pid,
+                        "peer_pubkey": peer_pk.hex(),
+                        "seq": seq,
+                        "envelope_id": env_id,
+                        "avl_digest_hex": avl_hex,
+                    }
+                )
+            except Exception:
+                break
+        return delivered
+
+    def pending_outbound_envelopes(self, peer_pubkey: bytes | str | None = None) -> list[dict[str, Any]]:
+        """Inspect all currently unacked outbound envelopes persisted in `p2p_outbound_log`."""
+        return self.p2p_store.list_pending_outbound(peer_pubkey, include_response_pending=True)
+
+    def pending_clear_commits(self, peer_pubkey: bytes | str | None = None) -> list[dict[str, Any]]:
+        """Inspect all currently unacked `CLEAR_COMMIT` entries pending delivery."""
+        sql = (
+            "SELECT proposal_id, peer_pubkey, outbound_seq, status, avl_digest_hex, updated_at_ms "
+            "FROM node_pending_clear_commits WHERE status = 'PENDING'"
+        )
+        params: list[Any] = []
+        if peer_pubkey is not None:
+            sql += " AND peer_pubkey = ?"
+            params.append(_normalize_pubkey33(peer_pubkey).hex())
+        sql += " ORDER BY updated_at_ms ASC, proposal_id ASC, peer_pubkey ASC"
+        with self.ledger._lock:
+            rows = self.ledger._conn.execute(sql, tuple(params)).fetchall()
+        return [
+            {
+                "proposal_id": str(r["proposal_id"]),
+                "peer_pubkey": str(r["peer_pubkey"]),
+                "outbound_seq": int(r["outbound_seq"]) if r["outbound_seq"] is not None else None,
+                "status": str(r["status"]),
+                "avl_digest_hex": str(r["avl_digest_hex"]) if r["avl_digest_hex"] is not None else None,
+                "updated_at_ms": int(r["updated_at_ms"]),
+            }
+            for r in rows
+        ]
+
+    def pending_clear_aborts(self, peer_pubkey: bytes | str | None = None) -> list[dict[str, Any]]:
+        """Inspect all currently unacked `REFRESH (action=ABORT_PROPOSAL)` entries pending delivery."""
+        sql = (
+            "SELECT proposal_id, peer_pubkey, outbound_seq, status, updated_at_ms "
+            "FROM node_pending_clear_aborts WHERE status = 'PENDING'"
+        )
+        params: list[Any] = []
+        if peer_pubkey is not None:
+            sql += " AND peer_pubkey = ?"
+            params.append(_normalize_pubkey33(peer_pubkey).hex())
+        sql += " ORDER BY updated_at_ms ASC, proposal_id ASC, peer_pubkey ASC"
+        with self.ledger._lock:
+            rows = self.ledger._conn.execute(sql, tuple(params)).fetchall()
+        return [
+            {
+                "proposal_id": str(r["proposal_id"]),
+                "peer_pubkey": str(r["peer_pubkey"]),
+                "outbound_seq": int(r["outbound_seq"]) if r["outbound_seq"] is not None else None,
+                "status": str(r["status"]),
+                "updated_at_ms": int(r["updated_at_ms"]),
+            }
+            for r in rows
+        ]
+
+    def drain_pending_outbound(
+        self,
+        peer_pubkey: bytes | str | None = None,
+        *,
+        max_retries: int | None = None,
+        timeout: float = 15.0,
+    ) -> dict[str, Any]:
+        """Synchronously and idempotently drain all pending outbound envelopes (and queued
+        `CLEAR_COMMIT`s) in strict per-peer ascending `seq` order.
+        """
+        target_peers: set[str] = set()
+        if peer_pubkey is not None:
+            target_peers.add(_normalize_pubkey33(peer_pubkey).hex())
+        else:
+            for r in self.p2p_store.list_pending_outbound(include_response_pending=True):
+                target_peers.add(str(r["recipient_pubkey"]))
+            for r in self.pending_clear_commits():
+                target_peers.add(str(r["peer_pubkey"]))
+            with self.ledger._lock:
+                for r in self.ledger._conn.execute(
+                    "SELECT DISTINCT peer_pubkey FROM node_pending_clear_aborts WHERE status = 'PENDING'"
+                ).fetchall():
+                    target_peers.add(str(r["peer_pubkey"]))
+
+        delivered: list[dict[str, Any]] = []
+        still_pending: list[dict[str, Any]] = []
+
+        for pk_hex in sorted(target_peers):
+            pk = bytes.fromhex(pk_hex)
+            if self.p2p_store.is_quarantined(pk):
+                continue
+            with self._peer_outbound_lock(pk):
+                try:
+                    delivered.extend(
+                        self._drain_pending_outbound_locked(pk, max_retries=max_retries, timeout=timeout)
+                    )
+                    ab_deliv = self._flush_pending_clear_aborts_for_peer_locked(
+                        pk, max_retries=max_retries, timeout=timeout
+                    )
+                    for item in ab_deliv:
+                        delivered.append(
+                            {
+                                "peer_pubkey": item["peer_pubkey"],
+                                "seq": item["seq"],
+                                "verb": EnvelopeVerb.REFRESH.value,
+                                "envelope_id": item["envelope_id"],
+                                "avl_digest_hex": None,
+                            }
+                        )
+                    cc_deliv = self._flush_unassigned_clear_commits_for_peer_locked(
+                        pk, max_retries=max_retries, timeout=timeout
+                    )
+                    for item in cc_deliv:
+                        delivered.append(
+                            {
+                                "peer_pubkey": item["peer_pubkey"],
+                                "seq": item["seq"],
+                                "verb": EnvelopeVerb.CLEAR_COMMIT.value,
+                                "envelope_id": item["envelope_id"],
+                                "avl_digest_hex": item["avl_digest_hex"],
+                            }
+                        )
+                except Exception as exc:
+                    for rem in self.p2p_store.list_pending_outbound(pk, include_response_pending=True):
+                        still_pending.append(
+                            {
+                                "peer_pubkey": pk_hex,
+                                "seq": int(rem["seq"]),
+                                "verb": str(rem["verb"]),
+                                "error": str(exc),
+                            }
+                        )
+
+        return {
+            "delivered": delivered,
+            "still_pending": still_pending,
+            "pending_count": (
+                len(still_pending)
+                + len(self.pending_clear_commits(peer_pubkey))
+                + len(self.pending_clear_aborts(peer_pubkey))
+            ),
+        }
+
+    def drain_pending_clear_commits(
+        self,
+        peer_pubkey: bytes | str | None = None,
+        *,
+        max_retries: int | None = None,
+        timeout: float = 15.0,
+    ) -> dict[str, Any]:
+        """Synchronously and idempotently replay all unacked `CLEAR_COMMIT` envelopes (and any
+        preceding unacked envelopes on the same peer channel) until peers converge.
+        """
+        sql = (
+            "SELECT proposal_id, peer_pubkey, commit_payload_cbor, outbound_seq "
+            "FROM node_pending_clear_commits WHERE status = 'PENDING'"
+        )
+        params: list[Any] = []
+        if peer_pubkey is not None:
+            sql += " AND peer_pubkey = ?"
+            params.append(_normalize_pubkey33(peer_pubkey).hex())
+        sql += " ORDER BY updated_at_ms ASC, proposal_id ASC, peer_pubkey ASC"
+        with self.ledger._lock:
+            rows = self.ledger._conn.execute(sql, tuple(params)).fetchall()
+
+        delivered: list[dict[str, Any]] = []
+        still_pending: list[dict[str, Any]] = []
+        seen_keys: set[tuple[str, int]] = set()
+
+        for r in rows:
+            pid = str(r["proposal_id"])
+            pk_hex = str(r["peer_pubkey"])
+            pk = bytes.fromhex(pk_hex)
+            if self.p2p_store.is_quarantined(pk):
+                continue
+            payload = cbor_decode(bytes(r["commit_payload_cbor"]))
+            with self._peer_outbound_lock(pk):
+                try:
+                    seq, env_id, avl_hex = self._deliver_pending_clear_commit_for_peer_locked(
+                        pid,
+                        pk,
+                        payload,
+                        max_retries=max_retries,
+                        timeout=timeout,
+                    )
+                    seen_keys.add((pk_hex, seq))
+                    delivered.append(
+                        {
+                            "proposal_id": pid,
+                            "peer_pubkey": pk_hex,
+                            "seq": seq,
+                            "envelope_id": env_id,
+                            "avl_digest_hex": avl_hex,
+                        }
+                    )
+                except Exception as exc:
+                    still_pending.append(
+                        {
+                            "proposal_id": pid,
+                            "peer_pubkey": pk_hex,
+                            "seq": int(r["outbound_seq"]) if r["outbound_seq"] is not None else None,
+                            "error": str(exc),
+                        }
+                    )
+
+        # Also drain any stray PENDING CLEAR_COMMIT rows in p2p_outbound_log not in node_pending_clear_commits
+        for rec in self.p2p_store.list_pending_outbound(peer_pubkey, verbs=[EnvelopeVerb.CLEAR_COMMIT.value]):
+            pk_hex = str(rec["recipient_pubkey"])
+            seq = int(rec["seq"])
+            if (pk_hex, seq) in seen_keys:
+                continue
+            pk = bytes.fromhex(pk_hex)
+            if self.p2p_store.is_quarantined(pk):
+                continue
+            with self._peer_outbound_lock(pk):
+                try:
+                    env, ack, _ = self._deliver_persisted_outbound_locked(
+                        pk, seq, max_retries=max_retries, timeout=timeout
+                    )
+                    delivered.append(
+                        {
+                            "proposal_id": bytes(env.payload["proposal_id"]).hex() if "proposal_id" in env.payload else "",
+                            "peer_pubkey": pk_hex,
+                            "seq": seq,
+                            "envelope_id": env.envelope_id.hex(),
+                            "avl_digest_hex": str(ack.payload.get("avl_digest_hex") or ""),
+                        }
+                    )
+                except Exception as exc:
+                    still_pending.append(
+                        {
+                            "proposal_id": "",
+                            "peer_pubkey": pk_hex,
+                            "seq": seq,
+                            "error": str(exc),
+                        }
+                    )
+
+        return {
+            "delivered": delivered,
+            "still_pending": still_pending,
+            "pending_count": len(still_pending),
+        }
 
     def discover_and_register_peer(self, endpoint_url: str) -> PeerCard:
         """Fetch a peer's signed PeerCard directly from its manually supplied endpoint URL and register it."""
@@ -1361,14 +2653,12 @@ class ValunNode:
     def exchange_hello(self, peer_pubkey: bytes | str) -> PeerCard:
         """Send a signed `HELLO` envelope carrying our PeerCard and verify the peer's card in ACK."""
         peer_card = self.p2p_store.get_peer(peer_pubkey)
-        with self._peer_outbound_lock(peer_card.bank_pubkey33):
-            env = self.p2p_store.create_next_outbound(
-                recipient_pubkey33=peer_card.bank_pubkey33,
-                verb=EnvelopeVerb.HELLO,
-                payload={"action": "PEER_HELLO", "peer_card_cbor": self.get_peer_card().to_cbor()},
-                sign_fn=self._transport_sign,
-            )
-            ack = DirectPeerTransport.send_envelope(peer_card.endpoint_url, env)
+        _, ack, _ = self._send_outbound_rpc(
+            peer_card.bank_pubkey33,
+            verb=EnvelopeVerb.HELLO,
+            payload={"action": "PEER_HELLO", "peer_card_cbor": self.get_peer_card().to_cbor()},
+            expect_inline_response=False,
+        )
         remote_card = PeerCard.from_cbor(bytes(ack.payload["peer_card_cbor"]))
         if not remote_card.verify() or remote_card.bank_pubkey33 != peer_card.bank_pubkey33:
             raise InvalidSignatureError("HELLO ACK PeerCard signature or pubkey mismatch")
@@ -1586,12 +2876,18 @@ class ValunNode:
         and settle bilateral double-entry books upon verified ACCEPT (or extinguish on DECLINE).
         """
         recip_pk = _normalize_pubkey33(recipient_pubkey, "recipient_pubkey")
-        peer = self.p2p_store.get_peer(recip_pk)
+        self.p2p_store.get_peer(recip_pk)
         asset_hex = _normalize_asset_hex(asset_id)
         self.ledger.require_active_asset(asset_hex)
         check_atomic_u64(face, allow_zero=False, name="face")
         check_atomic_u64(maturity_ms, allow_zero=False, name="maturity_ms")
         dr_hex = _normalize_hex32_opt(delivery_receipt_id)
+
+        # BUG-P2P-1/2: Drain any unacked outbound envelopes (and pending inline responses) for this
+        # peer BEFORE reserving MandateGuard exposure or creating a new OFFERED note, so we never
+        # allocate seq+1 or orphan a second OFFERED note while seq is still unacked.
+        with self._peer_outbound_lock(recip_pk):
+            self._drain_pending_outbound_locked(recip_pk)
 
         # Compute honest available reserve backing if caller did not specify reserve_amount
         avail_reserve = max(0, self.ledger.reserve_balance(asset_hex) - self._outstanding_payable_atoms(asset_hex))
@@ -1713,23 +3009,15 @@ class ValunNode:
         if endorsement_quote is not None:
             offer_payload["endorsement_quote"] = _endorsement_quote_to_dict(endorsement_quote)
 
-        with self._peer_outbound_lock(recip_pk):
-            self._begin_inline_rpc(recip_pk)
-            try:
-                offer_env = self.p2p_store.create_next_outbound(
-                    recipient_pubkey33=recip_pk,
-                    verb=EnvelopeVerb.OFFER,
-                    payload=offer_payload,
-                    sign_fn=self._transport_sign,
-                )
-                ack = DirectPeerTransport.send_envelope(peer.endpoint_url, offer_env)
-
-                resp_cbor = bytes(ack.payload["response_envelope_cbor"])
-                resp_env = SignedEnvelope.from_cbor(resp_cbor)
-                # Process recipient's signed ACCEPT or DECLINE through our own verified inbound sequence pipeline!
-                status_code, _ = self._ingest_inline_response_cbor(resp_cbor)
-            finally:
-                self._end_inline_rpc(recip_pk)
+        offer_env, ack, resp_info = self._send_outbound_rpc(
+            recip_pk,
+            verb=EnvelopeVerb.OFFER,
+            payload=offer_payload,
+            expect_inline_response=True,
+        )
+        if resp_info is None:
+            raise P2PError("missing response_envelope_cbor in OFFER ACK", error_code="E_INVALID_RESPONSE")
+        resp_env, status_code, _ = resp_info
         if status_code != 200:
             raise P2PError(f"failed processing bill response envelope (status {status_code})")
 
@@ -1781,30 +3069,24 @@ class ValunNode:
         check_atomic_u64(reserve_amount, allow_zero=True, name="reserve_amount")
         check_atomic_u64(guarantee_amount, allow_zero=True, name="guarantee_amount")
 
-        with self._peer_outbound_lock(dealer_pk):
-            self._begin_inline_rpc(dealer_pk)
-            try:
-                req_env = self.p2p_store.create_next_outbound(
-                    recipient_pubkey33=dealer_pk,
-                    verb=EnvelopeVerb.QUOTE_REQ,
-                    payload={
-                        "quote_type": "DISCOUNT",
-                        "note_id": nid_hex,
-                        "issuer_pubkey33": iss_pk,
-                        "asset_id": bytes.fromhex(aid_hex),
-                        "face_atoms": face_atoms,
-                        "reserve_amount": int(reserve_amount),
-                        "guarantee_amount": int(guarantee_amount),
-                        "blocks_to_clear": int(blocks_to_clear),
-                    },
-                    sign_fn=self._transport_sign,
-                )
-                ack = DirectPeerTransport.send_envelope(dealer_card.endpoint_url, req_env)
-                resp_cbor = bytes(ack.payload["response_envelope_cbor"])
-                resp_env = SignedEnvelope.from_cbor(resp_cbor)
-                status_code, _ = self._ingest_inline_response_cbor(resp_cbor)
-            finally:
-                self._end_inline_rpc(dealer_pk)
+        _, _, resp_info = self._send_outbound_rpc(
+            dealer_pk,
+            verb=EnvelopeVerb.QUOTE_REQ,
+            payload={
+                "quote_type": "DISCOUNT",
+                "note_id": nid_hex,
+                "issuer_pubkey33": iss_pk,
+                "asset_id": bytes.fromhex(aid_hex),
+                "face_atoms": face_atoms,
+                "reserve_amount": int(reserve_amount),
+                "guarantee_amount": int(guarantee_amount),
+                "blocks_to_clear": int(blocks_to_clear),
+            },
+            expect_inline_response=True,
+        )
+        if resp_info is None:
+            raise P2PError("invalid QUOTE_RESP returned from dealer", error_code="E_BAD_QUOTE_RESP")
+        resp_env, status_code, _ = resp_info
         if status_code != 200 or resp_env.verb != EnvelopeVerb.QUOTE_RESP:
             raise P2PError("invalid QUOTE_RESP returned from dealer", error_code="E_BAD_QUOTE_RESP")
 
@@ -1828,6 +3110,342 @@ class ValunNode:
     # Over-the-Wire Workflow 3: Multilateral Adverse Clearing (PROPOSE -> PREPARE -> COMMIT)
     # -----------------------------------------------------------------------
 
+    @staticmethod
+    def _compute_cohort_hash(
+        *,
+        domain_id: bytes,
+        asset_id: bytes,
+        participants: Sequence[bytes],
+    ) -> bytes:
+        ordered = sorted({bytes(pk) for pk in participants})
+        return domain_hash_cbor(
+            "valun/p2p/clearing-cohort/1",
+            [bytes(domain_id), bytes(asset_id), ordered],
+        )
+
+    @staticmethod
+    def elect_clearing_coordinator_order(
+        *,
+        asset_id: str | bytes,
+        participants: Sequence[bytes | str],
+        cycle_note_ids: Sequence[str],
+        domain_id: bytes = DEFAULT_CLEARING_DOMAIN_ID,
+    ) -> list[bytes]:
+        """Compute a deterministic, consensus-identical coordinator priority order over
+        `participants` for a clearing cycle (`index 0` is the elected primary coordinator).
+        Rotates fairly across distinct cycles via BLAKE2b-256 over `(domain_id, asset_id,
+        sorted_participants, sorted_cycle_note_ids)`.
+        """
+        asset_bytes = bytes.fromhex(_normalize_asset_hex(asset_id))
+        ordered = sorted({_normalize_pubkey33(pk) for pk in participants})
+        if not ordered:
+            return []
+        norm_notes = sorted({str(nid).lower() for nid in cycle_note_ids})
+        seed = domain_hash_cbor(
+            "valun/p2p/clearing-coordinator-election/1",
+            [bytes(domain_id), asset_bytes, ordered, norm_notes],
+        )
+        leader_idx = int.from_bytes(seed[:8], "big") % len(ordered)
+        return ordered[leader_idx:] + ordered[:leader_idx]
+
+    def _record_clearing_claim(
+        self,
+        asset_hex: str,
+        domain_id: bytes,
+        coordinator_pk: bytes,
+        *,
+        cohort_hash: bytes,
+        participants: Sequence[bytes],
+        ttl_sec: float = 5.0,
+    ) -> list[list[Any]]:
+        now_m = time.monotonic()
+        key = (asset_hex, bytes(domain_id))
+        pk = bytes(coordinator_pk)
+        p_set = frozenset(bytes(x) for x in participants)
+        with self._clearing_claims_lock:
+            bucket = self._active_clearing_claims.setdefault(key, {})
+            expired = [k for k, (_, _, exp) in bucket.items() if exp <= now_m]
+            for k in expired:
+                bucket.pop(k, None)
+            bucket[pk] = (bytes(cohort_hash), p_set, now_m + max(0.1, float(ttl_sec)))
+            return [
+                [c_pk.hex(), c_hash.hex(), sorted(p.hex() for p in c_parts)]
+                for c_pk, (c_hash, c_parts, _) in sorted(bucket.items(), key=lambda kv: kv[0])
+            ]
+
+    def _clear_clearing_claim(
+        self,
+        asset_hex: str,
+        domain_id: bytes,
+        coordinator_pk: bytes,
+    ) -> None:
+        key = (asset_hex, bytes(domain_id))
+        pk = bytes(coordinator_pk)
+        with self._clearing_claims_lock:
+            bucket = self._active_clearing_claims.get(key)
+            if bucket is not None:
+                bucket.pop(pk, None)
+                if not bucket:
+                    self._active_clearing_claims.pop(key, None)
+
+    def _clear_clearing_claim_for_peer(self, coordinator_pk: bytes, *, asset_hex: str | None = None) -> None:
+        pk = bytes(coordinator_pk)
+        with self._clearing_claims_lock:
+            empty_keys: list[tuple[str, bytes]] = []
+            for key, bucket in self._active_clearing_claims.items():
+                if asset_hex is not None and key[0] != asset_hex:
+                    continue
+                bucket.pop(pk, None)
+                if not bucket:
+                    empty_keys.append(key)
+            for key in empty_keys:
+                self._active_clearing_claims.pop(key, None)
+
+    def _clear_overlapping_clearing_claims(
+        self,
+        asset_hex: str,
+        domain_id: bytes,
+        committed_participants: Sequence[bytes],
+    ) -> None:
+        key = (asset_hex, bytes(domain_id))
+        part_set = frozenset(bytes(x) for x in committed_participants)
+        with self._clearing_claims_lock:
+            for store in (self._active_clearing_claims, self._recent_clear_proposers):
+                bucket = store.get(key)
+                if bucket is not None:
+                    to_drop = [
+                        c_pk for c_pk, (_, c_parts, _) in bucket.items() if len(c_parts & part_set) >= 2
+                    ]
+                    for c_pk in to_drop:
+                        bucket.pop(c_pk, None)
+                    if not bucket:
+                        store.pop(key, None)
+
+    def _record_clear_proposer(
+        self,
+        asset_hex: str,
+        domain_id: bytes,
+        coordinator_pk: bytes,
+        *,
+        cohort_hash: bytes,
+        participants: Sequence[bytes],
+    ) -> None:
+        now_m = time.monotonic()
+        key = (asset_hex, bytes(domain_id))
+        pk = bytes(coordinator_pk)
+        p_set = frozenset(bytes(x) for x in participants)
+        with self._clearing_claims_lock:
+            bucket = self._recent_clear_proposers.setdefault(key, {})
+            stale = [k for k, (_, _, ts) in bucket.items() if now_m - ts > 10.0]
+            for k in stale:
+                bucket.pop(k, None)
+            bucket[pk] = (bytes(cohort_hash), p_set, now_m)
+
+    def _get_recent_proposers_since(
+        self,
+        asset_hex: str,
+        domain_id: bytes,
+        my_participants: Sequence[bytes],
+        since_monotonic: float,
+    ) -> dict[bytes, bytes]:
+        key = (asset_hex, bytes(domain_id))
+        my_set = frozenset(bytes(x) for x in my_participants)
+        rivals: dict[bytes, bytes] = {}
+        with self._clearing_claims_lock:
+            bucket = self._recent_clear_proposers.get(key)
+            if not bucket:
+                return rivals
+            for c_pk, (c_hash, c_parts, ts) in bucket.items():
+                if c_pk == self.bank_pubkey33 or ts < since_monotonic:
+                    continue
+                if len(c_parts & my_set) >= 2:
+                    rivals[c_pk] = c_hash
+        return rivals
+
+    def _get_active_clearing_rivals(
+        self,
+        asset_hex: str,
+        domain_id: bytes,
+        my_participants: Sequence[bytes],
+    ) -> dict[bytes, bytes]:
+        """Return `{rival_pk33: rival_cohort_hash32}` for active rival coordinators whose
+        participant cohort overlaps `my_participants` in >= 2 nodes (capable of sharing edges).
+        """
+        now_m = time.monotonic()
+        key = (asset_hex, bytes(domain_id))
+        my_set = frozenset(bytes(x) for x in my_participants)
+        rivals: dict[bytes, bytes] = {}
+        with self._clearing_claims_lock:
+            bucket = self._active_clearing_claims.get(key)
+            if not bucket:
+                return rivals
+            expired = [k for k, (_, _, exp) in bucket.items() if exp <= now_m]
+            for k in expired:
+                bucket.pop(k, None)
+            for c_pk, (c_hash, c_parts, _) in bucket.items():
+                if c_pk == self.bank_pubkey33:
+                    continue
+                if len(c_parts & my_set) >= 2:
+                    rivals[c_pk] = c_hash
+        return rivals
+
+    def _mark_clear_activity(self, coordinator_pk: bytes) -> None:
+        with self._clearing_claims_lock:
+            self._last_clear_activity[bytes(coordinator_pk)] = time.monotonic()
+
+    def _has_clear_activity_since(self, coordinator_pk: bytes, since_monotonic: float) -> bool:
+        with self._clearing_claims_lock:
+            return self._last_clear_activity.get(bytes(coordinator_pk), -1.0) >= since_monotonic
+
+    def _higher_priority_rival(
+        self,
+        *,
+        my_cohort_hash: bytes,
+        priority_order: Sequence[bytes],
+        rivals: dict[bytes, bytes],
+    ) -> bytes | None:
+        """Deterministically select the highest-priority active rival outranking `self`, or `None`.
+        Uses rotating cycle election order for same-cohort races and antisymmetric `(cohort_hash, pk)`
+        ordering for overlapping distinct-subset races.
+        """
+        my_pk = self.bank_pubkey33
+        my_rank = priority_order.index(my_pk) if my_pk in priority_order else len(priority_order)
+        best_rival: bytes | None = None
+        best_key: tuple[int, bytes, bytes] | None = None
+        for rival_pk, rival_cohort in rivals.items():
+            if rival_pk == my_pk:
+                continue
+            if rival_cohort == my_cohort_hash and rival_pk in priority_order:
+                r_rank = priority_order.index(rival_pk)
+                if r_rank < my_rank:
+                    cand_key = (0, r_rank.to_bytes(4, "big"), rival_pk)
+                    if best_key is None or cand_key < best_key:
+                        best_key = cand_key
+                        best_rival = rival_pk
+            elif rival_cohort != my_cohort_hash:
+                if (rival_cohort, rival_pk) < (my_cohort_hash, my_pk):
+                    cand_key = (1, rival_cohort, rival_pk)
+                    if best_key is None or cand_key < best_key:
+                        best_key = cand_key
+                        best_rival = rival_pk
+        return best_rival
+
+    def _abort_and_refresh_proposal_local(
+        self,
+        proposal_id_hex: str,
+        *,
+        proof_ref: str,
+    ) -> list[dict[str, Any]]:
+        """Atomically mark `proposal_id_hex` ABORTED locally and unlock every active lock bound to
+        `holder_ref == proposal_id_hex` strictly via `refresh_stalled_clearing` / monotonic
+        `refresh_generation` (never wall-clock timeout).
+        """
+        refreshed: list[dict[str, Any]] = []
+        with self._inbound_lock:
+            with self.ledger._lock:
+                prop_row = self.ledger._conn.execute(
+                    "SELECT status FROM node_clearing_proposals WHERE proposal_id = ?",
+                    (proposal_id_hex,),
+                ).fetchone()
+                if prop_row is not None and str(prop_row["status"]) == "COMMITTED":
+                    raise P2PError(
+                        f"cannot abort already-COMMITTED proposal {proposal_id_hex}",
+                        error_code="E_ALREADY_COMMITTED",
+                    )
+                lock_rows = self.ledger._conn.execute(
+                    """
+                    SELECT lock_id, note_id FROM locks
+                    WHERE status = 'ACTIVE' AND holder_ref = ?
+                    ORDER BY note_id ASC
+                    """,
+                    (proposal_id_hex,),
+                ).fetchall()
+
+            for lr in lock_rows:
+                nid = str(lr["note_id"])
+                try:
+                    res = self.refresh_stalled_clearing(
+                        nid,
+                        proof_ref=f"{proof_ref}:{nid[:12]}",
+                        notify_peers=False,
+                        expected_holder_ref=proposal_id_hex,
+                    )
+                    refreshed.append(res)
+                except LockStateError:
+                    continue
+
+            with self.ledger._lock:
+                self.ledger._begin_immediate()
+                try:
+                    self.ledger._conn.execute(
+                        """
+                        UPDATE node_clearing_proposals
+                        SET status = 'ABORTED', updated_at = ?
+                        WHERE proposal_id = ? AND status = 'PREPARED'
+                        """,
+                        (_now_sec(), proposal_id_hex),
+                    )
+                    self.ledger._commit()
+                except Exception:
+                    self.ledger._rollback()
+                    raise
+        return refreshed
+
+    def _abort_and_refresh_proposal_distributed(
+        self,
+        proposal_id_hex: str,
+        *,
+        peer_pks: Sequence[bytes],
+        transport_failed_peers: set[bytes],
+        asset_hex: str,
+        reason: str,
+        will_retry: bool,
+    ) -> dict[str, Any]:
+        """Automatically abort `proposal_id_hex` locally and propagate signed
+        `REFRESH (action=ABORT_PROPOSAL)` across all cohort peers so zero notes remain stuck in
+        `COMMIT_PENDING` after a non-unanimous or concurrent-coordinator abort (BUG-P2P-5).
+        """
+        proof_ref = f"p2p-abort-refresh:{proposal_id_hex[:16]}"
+        local_refreshed = self._abort_and_refresh_proposal_local(proposal_id_hex, proof_ref=proof_ref)
+        abort_payload: dict[str, Any] = {
+            "action": "ABORT_PROPOSAL",
+            "proposal_id": bytes.fromhex(proposal_id_hex),
+            "proof_ref": proof_ref,
+            "reason": str(reason),
+            "will_retry": bool(will_retry),
+            "asset_id_hex": asset_hex,
+        }
+        refreshed_peers: list[str] = []
+        pending_abort_peers: list[str] = []
+
+        for pk in peer_pks:
+            if self.p2p_store.is_quarantined(pk):
+                continue
+            if pk in transport_failed_peers:
+                self._enqueue_pending_clear_aborts(proposal_id_hex, [pk], abort_payload)
+                pending_abort_peers.append(pk.hex())
+                self._signal_outbox_drainer()
+                continue
+            try:
+                self._send_outbound_rpc(
+                    pk,
+                    verb=EnvelopeVerb.REFRESH,
+                    payload=abort_payload,
+                    expect_inline_response=False,
+                )
+                refreshed_peers.append(pk.hex())
+            except Exception as exc:
+                if _is_transient_transport_error(exc):
+                    self._enqueue_pending_clear_aborts(proposal_id_hex, [pk], abort_payload)
+                    pending_abort_peers.append(pk.hex())
+                    self._signal_outbox_drainer()
+
+        return {
+            "refreshed_local_notes": local_refreshed,
+            "refreshed_peers": refreshed_peers,
+            "pending_abort_peers": pending_abort_peers,
+        }
+
     def run_multilateral_clearing(
         self,
         peer_pubkeys: Sequence[bytes | str],
@@ -1835,266 +3453,593 @@ class ValunNode:
         *,
         domain_id: bytes = DEFAULT_CLEARING_DOMAIN_ID,
         simulate_abort_after_prepare: bool = False,
+        auto_refresh_on_abort: bool = True,
+        max_contention_retries: int = 4,
     ) -> dict[str, Any]:
         """Gather eligible bilateral LIVE notes across `peer_pubkeys`, solve exact canonical V07
         circulation, execute unanimous `CLEAR_PROPOSE -> CLEAR_PREPARE` (binding non-timeout signed
         locks `authorization_released=1`) -> `CLEAR_COMMIT` extinguishing principal in SQLite WAL
         double-entry journals and updating every participant's 33-byte Scorex AVL+ digest identically.
+
+        Handles concurrent dual-coordinator races (BUG-P2P-5) via deterministic coordinator
+        election/tie-break + automatic `refresh_stalled_clearing` propagation on abort, and safely
+        catches local prepare contention errors (BUG-P2P-6) as clean aborts instead of raising.
         """
         asset_hex = _normalize_asset_hex(asset_id)
         asset_bytes = bytes.fromhex(asset_hex)
         self.ledger.require_active_asset(asset_hex)
 
         peer_pks = sorted({_normalize_pubkey33(pk) for pk in peer_pubkeys} - {self.bank_pubkey33})
+        for pk in peer_pks:
+            self.p2p_store.get_peer(pk)
         all_participants = sorted(set(peer_pks) | {self.bank_pubkey33})
         participant_hexes = [pk.hex() for pk in all_participants]
         participant_set = set(participant_hexes)
-
-        # Phase 0: Gather eligible LIVE bilateral notes from local ledger + every peer over HTTP
-        discovered: dict[str, dict[str, Any]] = {}
-
-        def _merge_note_summary(item: dict[str, Any]) -> None:
-            nid = str(item["note_id"])
-            iss = str(item["issuer_pubkey"])
-            hol = str(item["holder_pubkey"])
-            amt = int(item["principal_atoms"])
-            mat_ts = int(item["maturity_ts"])
-            if iss not in participant_set or hol not in participant_set:
-                return
-            if nid in discovered:
-                prev = discovered[nid]
-                if (
-                    prev["issuer_pubkey"] != iss
-                    or prev["holder_pubkey"] != hol
-                    or prev["principal_atoms"] != amt
-                ):
-                    raise P2PError(f"inconsistent bilateral note summary for {nid}", error_code="E_NOTE_MISMATCH")
-                return
-            discovered[nid] = {
-                "note_id": nid,
-                "issuer_pubkey": iss,
-                "holder_pubkey": hol,
-                "principal_atoms": amt,
-                "maturity_ts": mat_ts,
-            }
-
-        for note in self.list_notes(asset_id=asset_hex, state=NoteState.LIVE):
-            _merge_note_summary(
-                {
-                    "note_id": note.note_id,
-                    "issuer_pubkey": note.issuer_pubkey,
-                    "holder_pubkey": note.holder_pubkey,
-                    "principal_atoms": note.principal_atoms,
-                    "maturity_ts": note.maturity_ts,
-                }
-            )
-
-        for pk in peer_pks:
-            card = self.p2p_store.get_peer(pk)
-            with self._peer_outbound_lock(pk):
-                disc_env = self.p2p_store.create_next_outbound(
-                    recipient_pubkey33=pk,
-                    verb=EnvelopeVerb.HELLO,
-                    payload={
-                        "action": "CLEARING_DISCOVER",
-                        "asset_id": asset_hex,
-                        "participants": participant_hexes,
-                    },
-                    sign_fn=self._transport_sign,
-                )
-                ack = DirectPeerTransport.send_envelope(card.endpoint_url, disc_env)
-            for item in ack.payload.get("eligible_notes", []):
-                _merge_note_summary(item)
-
-        if not discovered:
-            return {
-                "committed": False,
-                "reason": "NO_ELIGIBLE_NOTES",
-                "total_cancelled": 0,
-                "avl_digest33": self.avl_digest33,
-                "avl_digest_hex": self.avl_digest_hex,
-            }
-
-        # Convert discovered notes into canonical V07 ClearingEdges
-        edges: list[ClearingEdge] = []
-        for nid in sorted(discovered.keys()):
-            d = discovered[nid]
-            nid_bytes = bytes.fromhex(nid)
-            edges.append(
-                ClearingEdge(
-                    obligation_id=nid_bytes,
-                    slice_id=nid_bytes,
-                    issuer=bytes.fromhex(d["issuer_pubkey"]),
-                    holder=bytes.fromhex(d["holder_pubkey"]),
-                    asset_id=asset_bytes,
-                    face_atoms=int(d["principal_atoms"]),
-                    maturity_ms=int(d["maturity_ts"]) * 1000,
-                    registry_seq=0,
-                )
-            )
-
-        epoch_num = self._next_counter("clearing_epoch")
-        ordered_edges = canonical_sort_edges(edges)
-        epoch_id = domain_hash_cbor(
-            "valun/p2p/clearing-epoch/1",
-            [asset_bytes, epoch_num, [e.slice_id for e in ordered_edges]],
-        )
-        proposal = build_clearing_proposal(
+        my_cohort_hash = self._compute_cohort_hash(
             domain_id=domain_id,
-            epoch_id=epoch_id,
-            edges=ordered_edges,
-            consent_deadline_ms=_now_ms() + 300_000,
-            allow_all_novation=False,
+            asset_id=asset_bytes,
+            participants=all_participants,
         )
+        max_attempts = 1 if simulate_abort_after_prepare else max(1, int(max_contention_retries) + 1)
 
-        if proposal.cycle_cancelled == 0:
-            return {
-                "committed": False,
-                "reason": "NO_CYCLE_TO_CLEAR",
-                "total_cancelled": 0,
-                "avl_digest33": self.avl_digest33,
-                "avl_digest_hex": self.avl_digest_hex,
-            }
-
-        proposal_id_bytes = proposal.proposal_id()
-        proposal_id_hex = proposal_id_bytes.hex()
-        proposal_payload: dict[str, Any] = {
-            "proposal_id": proposal_id_bytes,
-            "domain_id": proposal.domain_id,
-            "epoch_id": proposal.epoch_id,
-            "asset_id": proposal.asset_id,
-            "participants": all_participants,
-            "edges": [
-                {
-                    "note_id": e.slice_id.hex(),
-                    "issuer_pubkey33": e.issuer,
-                    "holder_pubkey33": e.holder,
-                    "face_atoms": e.face_atoms,
-                    "maturity_ms": e.maturity_ms,
-                    "registry_seq": e.registry_seq,
-                }
-                for e in proposal.input_edges
-            ],
-            "cancellations": [[sid.hex(), amt] for sid, amt in proposal.cancellations],
-        }
-
-        # Phase 1: Coordinator prepares locally (locks notes + authorization_released=1),
-        # then broadcasts CLEAR_PROPOSE to all peers and collects unanimous signed CLEAR_PREPARE.
-        prepare_proofs: dict[bytes, dict[str, Any]] = {}
-        local_prep = self._prepare_clearing_proposal_local(proposal_payload)
-        prepare_proofs[self.bank_pubkey33] = local_prep
-
-        aborted_peers: list[str] = []
-        for pk in peer_pks:
-            card = self.p2p_store.get_peer(pk)
+        with self._clearing_run_lock:
             try:
-                with self._peer_outbound_lock(pk):
-                    self._begin_inline_rpc(pk)
-                    try:
-                        prop_env = self.p2p_store.create_next_outbound(
-                            recipient_pubkey33=pk,
-                            verb=EnvelopeVerb.CLEAR_PROPOSE,
-                            payload=proposal_payload,
-                            sign_fn=self._transport_sign,
+                for attempt in range(1, max_attempts + 1):
+                    attempt_start = time.monotonic()
+                    # Phase 0: Gather eligible LIVE bilateral notes + active coordinator claims from local & peers
+                    self._record_clearing_claim(
+                        asset_hex,
+                        domain_id,
+                        self.bank_pubkey33,
+                        cohort_hash=my_cohort_hash,
+                        participants=all_participants,
+                    )
+                    discovered: dict[str, dict[str, Any]] = {}
+                    busy_notes: set[str] = set()
+                    observed_rivals: dict[bytes, bytes] = self._get_active_clearing_rivals(
+                        asset_hex, domain_id, all_participants
+                    )
+
+                    def _merge_note_summary(item: dict[str, Any]) -> None:
+                        nid = str(item["note_id"])
+                        iss = str(item["issuer_pubkey"])
+                        hol = str(item["holder_pubkey"])
+                        amt = int(item["principal_atoms"])
+                        mat_ts = int(item["maturity_ts"])
+                        if iss not in participant_set or hol not in participant_set:
+                            return
+                        if nid in discovered:
+                            prev = discovered[nid]
+                            if (
+                                prev["issuer_pubkey"] != iss
+                                or prev["holder_pubkey"] != hol
+                                or prev["principal_atoms"] != amt
+                            ):
+                                raise P2PError(
+                                    f"inconsistent bilateral note summary for {nid}", error_code="E_NOTE_MISMATCH"
+                                )
+                            return
+                        discovered[nid] = {
+                            "note_id": nid,
+                            "issuer_pubkey": iss,
+                            "holder_pubkey": hol,
+                            "principal_atoms": amt,
+                            "maturity_ts": mat_ts,
+                        }
+
+                    for note in self.list_notes(asset_id=asset_hex):
+                        if note.issuer_pubkey in participant_set and note.holder_pubkey in participant_set:
+                            if note.state == NoteState.LIVE:
+                                _merge_note_summary(
+                                    {
+                                        "note_id": note.note_id,
+                                        "issuer_pubkey": note.issuer_pubkey,
+                                        "holder_pubkey": note.holder_pubkey,
+                                        "principal_atoms": note.principal_atoms,
+                                        "maturity_ts": note.maturity_ts,
+                                    }
+                                )
+                            elif note.state in (NoteState.LOCKED, NoteState.COMMIT_PENDING):
+                                busy_notes.add(note.note_id)
+
+                    my_part_set = frozenset(all_participants)
+                    for pk in peer_pks:
+                        self.p2p_store.get_peer(pk)
+                        _, ack, _ = self._send_outbound_rpc(
+                            pk,
+                            verb=EnvelopeVerb.HELLO,
+                            payload={
+                                "action": "CLEARING_DISCOVER",
+                                "asset_id": asset_hex,
+                                "participants": participant_hexes,
+                                "domain_id": domain_id,
+                                "cohort_hash": my_cohort_hash,
+                            },
+                            expect_inline_response=False,
                         )
-                        ack = DirectPeerTransport.send_envelope(card.endpoint_url, prop_env)
-                        resp_cbor = bytes(ack.payload["response_envelope_cbor"])
-                        resp_env = SignedEnvelope.from_cbor(resp_cbor)
-                        sc, _ = self._ingest_inline_response_cbor(resp_cbor)
-                    finally:
-                        self._end_inline_rpc(pk)
-                if sc != 200 or resp_env.verb != EnvelopeVerb.CLEAR_PREPARE:
-                    aborted_peers.append(pk.hex())
-                    continue
-                prep = resp_env.payload
-                if bytes(prep["proposal_id"]) != proposal_id_bytes:
-                    aborted_peers.append(pk.hex())
-                    continue
-                if not self._verify_prepare_proof(proposal_id_bytes, pk, prep):
-                    aborted_peers.append(pk.hex())
-                    continue
-                prepare_proofs[pk] = {
-                    "peer_pubkey33": pk,
-                    "proposal_id": proposal_id_bytes,
-                    "expected_avl_digest33": bytes(prep["expected_avl_digest33"]),
-                    "prepare_digest": bytes(prep["prepare_digest"]),
-                    "prepare_signature65": bytes(prep["prepare_signature65"]),
-                    "locked_notes": list(prep["locked_notes"]),
+                        for item in ack.payload.get("eligible_notes", []):
+                            _merge_note_summary(item)
+                        for bnid in ack.payload.get("busy_note_ids", []):
+                            busy_notes.add(str(bnid).lower())
+                        for claim in ack.payload.get("active_coordinator_claims", []):
+                            if isinstance(claim, list) and len(claim) == 3:
+                                try:
+                                    c_pk = bytes.fromhex(str(claim[0]))
+                                    c_hash = bytes.fromhex(str(claim[1]))
+                                    c_parts = frozenset(bytes.fromhex(str(p)) for p in claim[2])
+                                except (ValueError, TypeError):
+                                    continue
+                                if (
+                                    len(c_pk) == 33
+                                    and len(c_hash) == 32
+                                    and c_pk != self.bank_pubkey33
+                                    and len(c_parts & my_part_set) >= 2
+                                ):
+                                    observed_rivals[c_pk] = c_hash
+
+                    observed_rivals.update(
+                        self._get_active_clearing_rivals(asset_hex, domain_id, all_participants)
+                    )
+
+                    if not discovered:
+                        if busy_notes and attempt < max_attempts:
+                            time.sleep(min(0.15, 0.04 * attempt))
+                            continue
+                        return {
+                            "committed": False,
+                            "reason": "NO_ELIGIBLE_NOTES",
+                            "total_cancelled": 0,
+                            "avl_digest33": self.avl_digest33,
+                            "avl_digest_hex": self.avl_digest_hex,
+                        }
+
+                    # Convert discovered notes into canonical V07 ClearingEdges
+                    edges: list[ClearingEdge] = []
+                    for nid in sorted(discovered.keys()):
+                        d = discovered[nid]
+                        nid_bytes = bytes.fromhex(nid)
+                        edges.append(
+                            ClearingEdge(
+                                obligation_id=nid_bytes,
+                                slice_id=nid_bytes,
+                                issuer=bytes.fromhex(d["issuer_pubkey"]),
+                                holder=bytes.fromhex(d["holder_pubkey"]),
+                                asset_id=asset_bytes,
+                                face_atoms=int(d["principal_atoms"]),
+                                maturity_ms=int(d["maturity_ts"]) * 1000,
+                                registry_seq=0,
+                            )
+                        )
+
+                    epoch_num = self._next_counter("clearing_epoch")
+                    ordered_edges = canonical_sort_edges(edges)
+                    epoch_id = domain_hash_cbor(
+                        "valun/p2p/clearing-epoch/1",
+                        [asset_bytes, epoch_num, [e.slice_id for e in ordered_edges]],
+                    )
+                    proposal = build_clearing_proposal(
+                        domain_id=domain_id,
+                        epoch_id=epoch_id,
+                        edges=ordered_edges,
+                        consent_deadline_ms=_now_ms() + 300_000,
+                        allow_all_novation=False,
+                    )
+
+                    if proposal.cycle_cancelled == 0:
+                        if busy_notes and attempt < max_attempts:
+                            time.sleep(min(0.15, 0.04 * attempt))
+                            continue
+                        return {
+                            "committed": False,
+                            "reason": "NO_CYCLE_TO_CLEAR",
+                            "total_cancelled": 0,
+                            "avl_digest33": self.avl_digest33,
+                            "avl_digest_hex": self.avl_digest_hex,
+                        }
+
+                    cycle_note_ids = [sid.hex() for sid, amt in proposal.cancellations if amt > 0]
+                    priority_order = self.elect_clearing_coordinator_order(
+                        domain_id=domain_id,
+                        asset_id=asset_bytes,
+                        participants=all_participants,
+                        cycle_note_ids=cycle_note_ids,
+                    )
+                    elected_coord_hex = priority_order[0].hex() if priority_order else self.bank_pubkey33.hex()
+
+                    # Pre-lock deterministic coordinator tie-break (BUG-P2P-5):
+                    # If a strictly higher-priority rival is concurrently active on an overlapping cohort,
+                    # yield briefly (waking immediately when the winner locks/clears our notes) so the
+                    # elected coordinator commits cleanly on the first pass without locking contention.
+                    if not simulate_abort_after_prepare:
+                        winner_pk = self._higher_priority_rival(
+                            my_cohort_hash=my_cohort_hash,
+                            priority_order=priority_order,
+                            rivals=observed_rivals,
+                        )
+                        if winner_pk is not None:
+                            self._clear_clearing_claim(asset_hex, domain_id, self.bank_pubkey33)
+                            my_hex = self.bank_pubkey33.hex()
+                            my_cycle_nids = [
+                                nid
+                                for nid in cycle_note_ids
+                                if my_hex in (discovered[nid]["issuer_pubkey"], discovered[nid]["holder_pubkey"])
+                            ]
+                            wait_start = time.monotonic()
+                            deadline = wait_start + 0.25
+                            rival_took_over = False
+                            with self._inbound_seq_cond:
+                                while True:
+                                    if self._has_clear_activity_since(winner_pk, wait_start - 0.05):
+                                        rival_took_over = True
+                                        break
+                                    if any(self.ledger.get_note(nid).state != NoteState.LIVE for nid in my_cycle_nids):
+                                        rival_took_over = True
+                                        break
+                                    rem = deadline - time.monotonic()
+                                    if rem <= 0:
+                                        break
+                                    self._inbound_seq_cond.wait(timeout=min(0.025, rem))
+                            if rival_took_over:
+                                return {
+                                    "committed": False,
+                                    "aborted": True,
+                                    "prepared": False,
+                                    "yielded": True,
+                                    "reason": "COORDINATOR_TIEBREAK_YIELD",
+                                    "winning_coordinator": winner_pk.hex(),
+                                    "elected_coordinator": elected_coord_hex,
+                                    "total_cancelled": 0,
+                                    "avl_digest33": self.avl_digest33,
+                                    "avl_digest_hex": self.avl_digest_hex,
+                                }
+                            # Claimed higher-priority leader did not act within yield window; evict stale claim & proceed
+                            observed_rivals.pop(winner_pk, None)
+                            self._clear_clearing_claim(asset_hex, domain_id, winner_pk)
+                            self._record_clearing_claim(
+                                asset_hex,
+                                domain_id,
+                                self.bank_pubkey33,
+                                cohort_hash=my_cohort_hash,
+                                participants=all_participants,
+                            )
+
+                        # Avoid acquiring doomed locks if any cycle edge is already mid-lock on a peer
+                        if any(nid in busy_notes for nid in cycle_note_ids) and attempt < max_attempts:
+                            time.sleep(min(0.15, 0.04 * attempt))
+                            continue
+
+                    proposal_id_bytes = proposal.proposal_id()
+                    proposal_id_hex = proposal_id_bytes.hex()
+                    proposal_payload: dict[str, Any] = {
+                        "proposal_id": proposal_id_bytes,
+                        "domain_id": proposal.domain_id,
+                        "epoch_id": proposal.epoch_id,
+                        "asset_id": proposal.asset_id,
+                        "coordinator_pubkey33": self.bank_pubkey33,
+                        "participants": all_participants,
+                        "edges": [
+                            {
+                                "note_id": e.slice_id.hex(),
+                                "issuer_pubkey33": e.issuer,
+                                "holder_pubkey33": e.holder,
+                                "face_atoms": e.face_atoms,
+                                "maturity_ms": e.maturity_ms,
+                                "registry_seq": e.registry_seq,
+                            }
+                            for e in proposal.input_edges
+                        ],
+                        "cancellations": [[sid.hex(), amt] for sid, amt in proposal.cancellations],
+                    }
+
+                    # Phase 1: Coordinator prepares locally (locks notes + authorization_released=1),
+                    # catching local contention/validation errors cleanly (BUG-P2P-6) instead of raising.
+                    prepare_proofs: dict[bytes, dict[str, Any]] = {}
+                    phase1_rivals: dict[bytes, bytes] = {}
+                    try:
+                        local_prep = self._prepare_clearing_proposal_local(
+                            proposal_payload,
+                            coordinator_pubkey33=self.bank_pubkey33,
+                        )
+                    except (P2PError, LedgerError, ValueError) as exc:
+                        err_code = getattr(exc, "error_code", "E_LOCAL_PREPARE_FAILED")
+                        extra = getattr(exc, "extra_payload", None)
+                        if isinstance(extra, dict) and extra.get("conflicting_coordinator"):
+                            try:
+                                c_pk = bytes.fromhex(str(extra["conflicting_coordinator"]))
+                                c_ch_raw = extra.get("conflicting_cohort_hash")
+                                c_ch = (
+                                    bytes.fromhex(str(c_ch_raw))
+                                    if isinstance(c_ch_raw, str) and len(c_ch_raw) == 64
+                                    else my_cohort_hash
+                                )
+                                if len(c_pk) == 33 and c_pk != self.bank_pubkey33:
+                                    phase1_rivals[c_pk] = c_ch
+                            except ValueError:
+                                pass
+                        phase1_rivals.update(
+                            self._get_recent_proposers_since(
+                                asset_hex, domain_id, all_participants, attempt_start - 0.10
+                            )
+                        )
+                        is_contention = err_code in (
+                            "E_NOTE_NOT_LIVE",
+                            "E_NOTE_LOCKED",
+                            "E_LOCK_STATE",
+                            "E_NOTE_STATE",
+                        )
+                        winner_pk = self._higher_priority_rival(
+                            my_cohort_hash=my_cohort_hash,
+                            priority_order=priority_order,
+                            rivals=phase1_rivals,
+                        )
+                        if is_contention and not simulate_abort_after_prepare:
+                            if winner_pk is not None:
+                                return {
+                                    "committed": False,
+                                    "aborted": True,
+                                    "prepared": False,
+                                    "yielded": True,
+                                    "proposal_id": proposal_id_hex,
+                                    "reason": "LOCAL_PREPARE_ABORT",
+                                    "error_code": err_code,
+                                    "error": str(exc),
+                                    "winning_coordinator": winner_pk.hex(),
+                                    "elected_coordinator": elected_coord_hex,
+                                    "aborted_peers": [self.bank_pubkey33.hex()],
+                                    "prepared_participants": [],
+                                    "total_cancelled": 0,
+                                    "avl_digest33": self.avl_digest33,
+                                    "avl_digest_hex": self.avl_digest_hex,
+                                }
+                            if attempt < max_attempts:
+                                time.sleep(min(0.15, 0.04 * attempt))
+                                continue
+                        return {
+                            "committed": False,
+                            "aborted": True,
+                            "prepared": False,
+                            "yielded": False,
+                            "proposal_id": proposal_id_hex,
+                            "reason": "LOCAL_PREPARE_ABORT",
+                            "error_code": err_code,
+                            "error": str(exc),
+                            "elected_coordinator": elected_coord_hex,
+                            "aborted_peers": [self.bank_pubkey33.hex()],
+                            "prepared_participants": [],
+                            "total_cancelled": 0,
+                            "avl_digest33": self.avl_digest33,
+                            "avl_digest_hex": self.avl_digest_hex,
+                        }
+
+                    prepare_proofs[self.bank_pubkey33] = local_prep
+
+                    aborted_peers: list[str] = []
+                    transport_failed_peers: set[bytes] = set()
+                    contention_peers: set[bytes] = set()
+                    for pk in peer_pks:
+                        self.p2p_store.get_peer(pk)
+                        try:
+                            _, _, resp_info = self._send_outbound_rpc(
+                                pk,
+                                verb=EnvelopeVerb.CLEAR_PROPOSE,
+                                payload=proposal_payload,
+                                expect_inline_response=True,
+                            )
+                            if resp_info is None:
+                                aborted_peers.append(pk.hex())
+                                continue
+                            resp_env, sc, _ = resp_info
+                            if sc != 200 or resp_env.verb != EnvelopeVerb.CLEAR_PREPARE:
+                                aborted_peers.append(pk.hex())
+                                continue
+                            prep = resp_env.payload
+                            if bytes(prep["proposal_id"]) != proposal_id_bytes:
+                                aborted_peers.append(pk.hex())
+                                continue
+                            if not self._verify_prepare_proof(proposal_id_bytes, pk, prep):
+                                aborted_peers.append(pk.hex())
+                                continue
+                            prepare_proofs[pk] = {
+                                "peer_pubkey33": pk,
+                                "proposal_id": proposal_id_bytes,
+                                "proposal_delta_commitment": bytes(prep["proposal_delta_commitment"]),
+                                "proposal_avl_digest33": bytes(prep["proposal_avl_digest33"]),
+                                "expected_avl_digest33": bytes(prep["expected_avl_digest33"]),
+                                "prepare_digest": bytes(prep["prepare_digest"]),
+                                "prepare_signature65": bytes(prep["prepare_signature65"]),
+                                "locked_notes": list(prep["locked_notes"]),
+                            }
+                        except P2PRejectedError as exc:
+                            aborted_peers.append(pk.hex())
+                            if _is_transient_transport_error(exc):
+                                transport_failed_peers.add(pk)
+                            if exc.error_code in ("E_NOTE_NOT_LIVE", "E_NOTE_LOCKED", "E_LOCK_STATE", "E_NOTE_STATE"):
+                                contention_peers.add(pk)
+                            if exc.ack_envelope is not None:
+                                c_coord = exc.ack_envelope.payload.get("conflicting_coordinator")
+                                c_ch_raw = exc.ack_envelope.payload.get("conflicting_cohort_hash")
+                                if isinstance(c_coord, str) and len(c_coord) == 66:
+                                    try:
+                                        c_pk = bytes.fromhex(c_coord)
+                                        c_ch = (
+                                            bytes.fromhex(str(c_ch_raw))
+                                            if isinstance(c_ch_raw, str) and len(c_ch_raw) == 64
+                                            else my_cohort_hash
+                                        )
+                                        if len(c_pk) == 33 and c_pk != self.bank_pubkey33:
+                                            phase1_rivals[c_pk] = c_ch
+                                    except ValueError:
+                                        pass
+                        except Exception as exc:
+                            aborted_peers.append(pk.hex())
+                            if _is_transient_transport_error(exc):
+                                transport_failed_peers.add(pk)
+
+                    # Unanimous prepare gate (BUG-P2P-4): verify identical proposal-scoped delta/residual
+                    # commitment and proposal-scoped 33-byte Scorex AVL+ digest across all participants,
+                    # rather than requiring identical full-history local self.avl_tree roots across nodes
+                    # that previously cleared in disjoint subsets.
+                    expected_delta_commitment = bytes(local_prep["proposal_delta_commitment"])
+                    expected_proposal_avl = bytes(local_prep["proposal_avl_digest33"])
+                    unanimous = (
+                        not aborted_peers
+                        and len(prepare_proofs) == len(all_participants)
+                        and all(
+                            bytes(p["proposal_delta_commitment"]) == expected_delta_commitment
+                            and bytes(p["proposal_avl_digest33"]) == expected_proposal_avl
+                            for p in prepare_proofs.values()
+                        )
+                    )
+                    if not unanimous or simulate_abort_after_prepare:
+                        if simulate_abort_after_prepare:
+                            return {
+                                "committed": False,
+                                "aborted": True,
+                                "prepared": True,
+                                "proposal_id": proposal_id_hex,
+                                "proposal_delta_commitment_hex": expected_delta_commitment.hex(),
+                                "proposal_avl_digest_hex": expected_proposal_avl.hex(),
+                                "aborted_peers": aborted_peers,
+                                "prepared_participants": sorted(pk.hex() for pk in prepare_proofs),
+                                "total_cancelled": 0,
+                                "avl_digest33": self.avl_digest33,
+                                "avl_digest_hex": self.avl_digest_hex,
+                            }
+
+                        phase1_rivals.update(
+                            self._get_recent_proposers_since(
+                                asset_hex, domain_id, all_participants, attempt_start - 0.10
+                            )
+                        )
+                        winner_pk = self._higher_priority_rival(
+                            my_cohort_hash=my_cohort_hash,
+                            priority_order=priority_order,
+                            rivals=phase1_rivals,
+                        )
+                        had_contention = bool(contention_peers)
+                        should_retry = had_contention and (winner_pk is None) and (attempt < max_attempts)
+
+                        refresh_summary: dict[str, Any] = {
+                            "refreshed_local_notes": [],
+                            "refreshed_peers": [],
+                            "pending_abort_peers": [],
+                        }
+                        if auto_refresh_on_abort:
+                            refresh_summary = self._abort_and_refresh_proposal_distributed(
+                                proposal_id_hex,
+                                peer_pks=peer_pks,
+                                transport_failed_peers=transport_failed_peers,
+                                asset_hex=asset_hex,
+                                reason="contention_abort" if had_contention else "non_unanimous_abort",
+                                will_retry=should_retry,
+                            )
+
+                        if should_retry:
+                            time.sleep(min(0.15, 0.04 * attempt))
+                            continue
+
+                        abort_res: dict[str, Any] = {
+                            "committed": False,
+                            "aborted": True,
+                            "prepared": True,
+                            "yielded": winner_pk is not None,
+                            "auto_refreshed": bool(auto_refresh_on_abort),
+                            "refreshed_local_notes": refresh_summary["refreshed_local_notes"],
+                            "refreshed_peers": refresh_summary["refreshed_peers"],
+                            "pending_abort_peers": refresh_summary["pending_abort_peers"],
+                            "elected_coordinator": elected_coord_hex,
+                            "proposal_id": proposal_id_hex,
+                            "proposal_delta_commitment_hex": expected_delta_commitment.hex(),
+                            "proposal_avl_digest_hex": expected_proposal_avl.hex(),
+                            "aborted_peers": aborted_peers,
+                            "prepared_participants": sorted(pk.hex() for pk in prepare_proofs),
+                            "total_cancelled": 0,
+                            "avl_digest33": self.avl_digest33,
+                            "avl_digest_hex": self.avl_digest_hex,
+                        }
+                        if winner_pk is not None:
+                            abort_res["winning_coordinator"] = winner_pk.hex()
+                        return abort_res
+
+                    # Phase 2: Unanimous CLEAR_COMMIT across coordinator + all peers
+                    commit_payload: dict[str, Any] = {
+                        "proposal_id": proposal_id_bytes,
+                        "epoch_id": proposal.epoch_id,
+                        "asset_id": proposal.asset_id,
+                        "proposal_delta_commitment": expected_delta_commitment,
+                        "proposal_avl_digest33": expected_proposal_avl,
+                        "prepare_proofs": [
+                            {
+                                "peer_pubkey33": pk,
+                                "proposal_delta_commitment": bytes(prepare_proofs[pk]["proposal_delta_commitment"]),
+                                "proposal_avl_digest33": bytes(prepare_proofs[pk]["proposal_avl_digest33"]),
+                                "expected_avl_digest33": bytes(prepare_proofs[pk]["expected_avl_digest33"]),
+                                "prepare_digest": bytes(prepare_proofs[pk]["prepare_digest"]),
+                                "prepare_signature65": bytes(prepare_proofs[pk]["prepare_signature65"]),
+                            }
+                            for pk in all_participants
+                        ],
+                    }
+
+                    local_commit = self._apply_clear_commit_local(commit_payload)
+                    self._enqueue_pending_clear_commits(proposal_id_hex, peer_pks, commit_payload)
+                    peer_digests: dict[str, str] = {self.bank_pubkey33.hex(): local_commit["avl_digest_hex"]}
+                    pending_commit_peers: list[str] = []
+
+                    for pk in peer_pks:
+                        self.p2p_store.get_peer(pk)
+                        with self._peer_outbound_lock(pk):
+                            try:
+                                _, _, peer_avl_hex = self._deliver_pending_clear_commit_for_peer_locked(
+                                    proposal_id_hex,
+                                    pk,
+                                    commit_payload,
+                                )
+                                peer_digests[pk.hex()] = peer_avl_hex
+                            except Exception as exc:
+                                if not _is_transient_transport_error(exc):
+                                    raise
+                                pending_commit_peers.append(pk.hex())
+                                self._signal_outbox_drainer()
+
+                    return {
+                        "committed": True,
+                        "proposal_id": proposal_id_hex,
+                        "epoch_id": proposal.epoch_id.hex(),
+                        "asset_id": asset_hex,
+                        "elected_coordinator": elected_coord_hex,
+                        "attempts": attempt,
+                        "gross_presented": proposal.gross_presented,
+                        "total_cancelled": proposal.cycle_cancelled,
+                        "cancellations": {sid.hex(): amt for sid, amt in proposal.cancellations},
+                        "residuals": [
+                            {
+                                "issuer_pubkey": r.debtor.hex(),
+                                "holder_pubkey": r.creditor.hex(),
+                                "residual_atoms": r.face_atoms,
+                            }
+                            for r in proposal.post_cycle_residuals
+                        ],
+                        "proposal_delta_commitment_hex": expected_delta_commitment.hex(),
+                        "proposal_avl_digest33": expected_proposal_avl,
+                        "proposal_avl_digest_hex": expected_proposal_avl.hex(),
+                        "avl_digest33": self.avl_digest33,
+                        "avl_digest_hex": self.avl_digest_hex,
+                        "peer_digests": peer_digests,
+                        "pending_commit_peers": pending_commit_peers,
+                    }
+
+                return {
+                    "committed": False,
+                    "aborted": True,
+                    "prepared": False,
+                    "reason": "CONTENTION_RETRIES_EXHAUSTED",
+                    "total_cancelled": 0,
+                    "avl_digest33": self.avl_digest33,
+                    "avl_digest_hex": self.avl_digest_hex,
                 }
-            except Exception:
-                aborted_peers.append(pk.hex())
-
-        # Unanimous prepare gate (all participants must prepare with identical expected AVL+ digest)
-        expected_digest = bytes(local_prep["expected_avl_digest33"])
-        unanimous = (
-            not aborted_peers
-            and len(prepare_proofs) == len(all_participants)
-            and all(bytes(p["expected_avl_digest33"]) == expected_digest for p in prepare_proofs.values())
-        )
-        if not unanimous or simulate_abort_after_prepare:
-            return {
-                "committed": False,
-                "aborted": True,
-                "prepared": True,
-                "proposal_id": proposal_id_hex,
-                "aborted_peers": aborted_peers,
-                "prepared_participants": sorted(pk.hex() for pk in prepare_proofs),
-                "total_cancelled": 0,
-                "avl_digest33": self.avl_digest33,
-                "avl_digest_hex": self.avl_digest_hex,
-            }
-
-        # Phase 2: Unanimous CLEAR_COMMIT across coordinator + all peers
-        commit_payload: dict[str, Any] = {
-            "proposal_id": proposal_id_bytes,
-            "epoch_id": proposal.epoch_id,
-            "asset_id": proposal.asset_id,
-            "prepare_proofs": [
-                {
-                    "peer_pubkey33": pk,
-                    "expected_avl_digest33": bytes(prepare_proofs[pk]["expected_avl_digest33"]),
-                    "prepare_digest": bytes(prepare_proofs[pk]["prepare_digest"]),
-                    "prepare_signature65": bytes(prepare_proofs[pk]["prepare_signature65"]),
-                }
-                for pk in all_participants
-            ],
-        }
-
-        local_commit = self._apply_clear_commit_local(commit_payload)
-        peer_digests: dict[str, str] = {self.bank_pubkey33.hex(): local_commit["avl_digest_hex"]}
-
-        for pk in peer_pks:
-            card = self.p2p_store.get_peer(pk)
-            with self._peer_outbound_lock(pk):
-                commit_env = self.p2p_store.create_next_outbound(
-                    recipient_pubkey33=pk,
-                    verb=EnvelopeVerb.CLEAR_COMMIT,
-                    payload=commit_payload,
-                    sign_fn=self._transport_sign,
-                )
-                ack = DirectPeerTransport.send_envelope(card.endpoint_url, commit_env)
-            peer_digests[pk.hex()] = str(ack.payload["avl_digest_hex"])
-
-        return {
-            "committed": True,
-            "proposal_id": proposal_id_hex,
-            "epoch_id": proposal.epoch_id.hex(),
-            "asset_id": asset_hex,
-            "gross_presented": proposal.gross_presented,
-            "total_cancelled": proposal.cycle_cancelled,
-            "cancellations": {sid.hex(): amt for sid, amt in proposal.cancellations},
-            "residuals": [
-                {
-                    "issuer_pubkey": r.debtor.hex(),
-                    "holder_pubkey": r.creditor.hex(),
-                    "residual_atoms": r.face_atoms,
-                }
-                for r in proposal.post_cycle_residuals
-            ],
-            "avl_digest33": self.avl_digest33,
-            "avl_digest_hex": self.avl_digest_hex,
-            "peer_digests": peer_digests,
-        }
+            finally:
+                self._clear_clearing_claim(asset_hex, domain_id, self.bank_pubkey33)
 
     # -----------------------------------------------------------------------
     # Over-the-Wire Workflow 4: Crash/Stall Recovery via Generation Refresh (Non-Timeout!)
@@ -2106,45 +4051,67 @@ class ValunNode:
         *,
         proof_ref: str | None = None,
         notify_peers: bool = True,
+        expected_holder_ref: str | None = None,
     ) -> dict[str, Any]:
         """Recover a stalled clearing note strictly via monotonic `refresh_generation` (never wall-clock timeout)."""
         nid_hex = _normalize_hex32_opt(note_id)
-        assert nid_hex is not None
-        note = self.ledger.get_note(nid_hex)
-        active_lock = self.ledger.get_active_lock(nid_hex)
-        if active_lock is None:
-            raise LockStateError(f"note {nid_hex} has no active lock to refresh")
+        if nid_hex is None:
+            raise P2PError("note_id required", error_code="E_INVALID_PAYLOAD")
 
-        new_gen = note.lock_generation + 1
-        ref = proof_ref if proof_ref else f"p2p-refresh-gen:{nid_hex[:16]}:g{new_gen}"
-        unlocked_lock = self.ledger.unlock_note_by_refresh_generation(
-            active_lock.lock_id,
-            new_generation=new_gen,
-            proof_ref=ref,
-        )
-        refreshed_note = self.ledger.get_note(nid_hex)
+        with self._inbound_lock:
+            note = self.ledger.get_note(nid_hex)
+            active_lock = self.ledger.get_active_lock(nid_hex)
+            if active_lock is None:
+                raise LockStateError(f"note {nid_hex} has no active lock to refresh")
+            if expected_holder_ref is not None and active_lock.holder_ref != expected_holder_ref:
+                raise LockStateError(
+                    f"note {nid_hex} active lock holder_ref {active_lock.holder_ref[:12]} != expected {expected_holder_ref[:12]}"
+                )
 
-        # Notify counterparty peer over HTTP if registered & reachable
+            new_gen = note.lock_generation + 1
+            ref = proof_ref if proof_ref else f"p2p-refresh-gen:{nid_hex[:16]}:g{new_gen}"
+            unlocked_lock = self.ledger.unlock_note_by_refresh_generation(
+                active_lock.lock_id,
+                new_generation=new_gen,
+                proof_ref=ref,
+            )
+            if active_lock.purpose == "CLEARING_PREPARE" and active_lock.holder_ref:
+                with self.ledger._lock:
+                    self.ledger._begin_immediate()
+                    try:
+                        self.ledger._conn.execute(
+                            """
+                            UPDATE node_clearing_proposals
+                            SET status = 'ABORTED', updated_at = ?
+                            WHERE proposal_id = ? AND status = 'PREPARED'
+                            """,
+                            (_now_sec(), active_lock.holder_ref),
+                        )
+                        self.ledger._commit()
+                    except Exception:
+                        self.ledger._rollback()
+                        raise
+            refreshed_note = self.ledger.get_note(nid_hex)
+
+        # Notify counterparty peer over HTTP outside `_inbound_lock` if registered & reachable
         notified_peer: str | None = None
         if notify_peers:
             other_hex = note.holder_pubkey if note.issuer_pubkey == self.bank_pubkey33.hex() else note.issuer_pubkey
             other_pk = bytes.fromhex(other_hex)
             if other_pk != self.bank_pubkey33 and not self.p2p_store.is_quarantined(other_pk):
                 try:
-                    peer_card = self.p2p_store.get_peer(other_pk)
-                    with self._peer_outbound_lock(other_pk):
-                        refresh_env = self.p2p_store.create_next_outbound(
-                            recipient_pubkey33=other_pk,
-                            verb=EnvelopeVerb.REFRESH,
-                            payload={
-                                "note_id": nid_hex,
-                                "new_generation": new_gen,
-                                "proof_ref": ref,
-                                "old_lock_id": active_lock.lock_id,
-                            },
-                            sign_fn=self._transport_sign,
-                        )
-                        DirectPeerTransport.send_envelope(peer_card.endpoint_url, refresh_env)
+                    self.p2p_store.get_peer(other_pk)
+                    self._send_outbound_rpc(
+                        other_pk,
+                        verb=EnvelopeVerb.REFRESH,
+                        payload={
+                            "note_id": nid_hex,
+                            "new_generation": new_gen,
+                            "proof_ref": ref,
+                            "old_lock_id": active_lock.lock_id,
+                        },
+                        expect_inline_response=False,
+                    )
                     notified_peer = other_hex
                 except Exception:
                     # Counterparty may currently be offline; local refresh still succeeds durably
@@ -2182,14 +4149,12 @@ class ValunNode:
         if buyer_pubkey is not None:
             payload["buyer_pubkey33"] = _normalize_pubkey33(buyer_pubkey)
 
-        with self._peer_outbound_lock(peer_pk):
-            env = self.p2p_store.create_next_outbound(
-                recipient_pubkey33=peer_pk,
-                verb=EnvelopeVerb.DELIVERY,
-                payload=payload,
-                sign_fn=self._transport_sign,
-            )
-            ack = DirectPeerTransport.send_envelope(peer_card.endpoint_url, env)
+        env, ack, _ = self._send_outbound_rpc(
+            peer_pk,
+            verb=EnvelopeVerb.DELIVERY,
+            payload=payload,
+            expect_inline_response=False,
+        )
         return {
             "accepted": bool(ack.payload.get("accepted", False)),
             "receipt_id": str(ack.payload["receipt_id"]),
@@ -2224,33 +4189,27 @@ class ValunNode:
         payee_pk = _normalize_pubkey33(initial_payee_pubkey)
         check_atomic_u64(face, allow_zero=False, name="face")
 
-        with self._peer_outbound_lock(house_pk):
-            self._begin_inline_rpc(house_pk)
-            try:
-                env = self.p2p_store.create_next_outbound(
-                    recipient_pubkey33=house_pk,
-                    verb=EnvelopeVerb.QUOTE_REQ,
-                    payload={
-                        "quote_type": "HOUSE_ENDORSEMENT",
-                        "bill_id": bytes.fromhex(bid_hex),
-                        "asset_id": bytes.fromhex(aid_hex),
-                        "face_atoms": face,
-                        "issuer_pubkey33": iss_pk,
-                        "initial_payee_pubkey33": payee_pk,
-                        "delivery_receipt_id": dr_hex,
-                        "delivery_domain": delivery_domain,
-                        "current_height": int(current_height),
-                        "maturity_height": int(maturity_height),
-                        "group_mask": int(group_mask),
-                    },
-                    sign_fn=self._transport_sign,
-                )
-                ack = DirectPeerTransport.send_envelope(house_card.endpoint_url, env)
-                resp_cbor = bytes(ack.payload["response_envelope_cbor"])
-                resp_env = SignedEnvelope.from_cbor(resp_cbor)
-                sc, _ = self._ingest_inline_response_cbor(resp_cbor)
-            finally:
-                self._end_inline_rpc(house_pk)
+        _, _, resp_info = self._send_outbound_rpc(
+            house_pk,
+            verb=EnvelopeVerb.QUOTE_REQ,
+            payload={
+                "quote_type": "HOUSE_ENDORSEMENT",
+                "bill_id": bytes.fromhex(bid_hex),
+                "asset_id": bytes.fromhex(aid_hex),
+                "face_atoms": face,
+                "issuer_pubkey33": iss_pk,
+                "initial_payee_pubkey33": payee_pk,
+                "delivery_receipt_id": dr_hex,
+                "delivery_domain": delivery_domain,
+                "current_height": int(current_height),
+                "maturity_height": int(maturity_height),
+                "group_mask": int(group_mask),
+            },
+            expect_inline_response=True,
+        )
+        if resp_info is None:
+            raise P2PError("invalid HOUSE_ENDORSEMENT QUOTE_RESP from Acceptance House")
+        resp_env, sc, _ = resp_info
         if sc != 200 or resp_env.verb != EnvelopeVerb.QUOTE_RESP:
             raise P2PError("invalid HOUSE_ENDORSEMENT QUOTE_RESP from Acceptance House")
         if not resp_env.payload.get("accepted"):
@@ -2320,32 +4279,26 @@ class ValunNode:
         )
 
         # Step 1: Send signed OFFER (offer_type="ENDORSED_BILL_SALE") to liquid discounter over HTTP
-        with self._peer_outbound_lock(disc_pk):
-            self._begin_inline_rpc(disc_pk)
-            try:
-                sale_env = self.p2p_store.create_next_outbound(
-                    recipient_pubkey33=disc_pk,
-                    verb=EnvelopeVerb.OFFER,
-                    payload={
-                        "offer_type": "ENDORSED_BILL_SALE",
-                        "bill_id": bill_id_hex,
-                        "seller_pubkey33": self.bank_pubkey33,
-                        "issuer_pubkey33": iss_pk,
-                        "asset_id": endorsement_quote.asset_id,
-                        "face_atoms": face,
-                        "maturity_ms": int(maturity_ms),
-                        "delivery_receipt_id": dr_hex,
-                        "blocks_to_clear": int(blocks_to_clear),
-                        "endorsement_quote": _endorsement_quote_to_dict(endorsement_quote),
-                    },
-                    sign_fn=self._transport_sign,
-                )
-                ack = DirectPeerTransport.send_envelope(disc_card.endpoint_url, sale_env)
-                resp_cbor = bytes(ack.payload["response_envelope_cbor"])
-                resp_env = SignedEnvelope.from_cbor(resp_cbor)
-                sc, _ = self._ingest_inline_response_cbor(resp_cbor)
-            finally:
-                self._end_inline_rpc(disc_pk)
+        _, _, resp_info = self._send_outbound_rpc(
+            disc_pk,
+            verb=EnvelopeVerb.OFFER,
+            payload={
+                "offer_type": "ENDORSED_BILL_SALE",
+                "bill_id": bill_id_hex,
+                "seller_pubkey33": self.bank_pubkey33,
+                "issuer_pubkey33": iss_pk,
+                "asset_id": endorsement_quote.asset_id,
+                "face_atoms": face,
+                "maturity_ms": int(maturity_ms),
+                "delivery_receipt_id": dr_hex,
+                "blocks_to_clear": int(blocks_to_clear),
+                "endorsement_quote": _endorsement_quote_to_dict(endorsement_quote),
+            },
+            expect_inline_response=True,
+        )
+        if resp_info is None:
+            raise P2PError("discounter response processing failed")
+        resp_env, sc, _ = resp_info
         if sc != 200:
             raise P2PError("discounter response processing failed")
         if resp_env.verb != EnvelopeVerb.ACCEPT:
@@ -2364,22 +4317,20 @@ class ValunNode:
 
         # Step 2: Instruct Acceptance House over HTTP to execute FIFO-INTERVAL-1 lot transfer
         # (seller -> discounter) & collect its endorsement premium out of settlement proceeds
-        with self._peer_outbound_lock(house_pk):
-            house_transfer_env = self.p2p_store.create_next_outbound(
-                recipient_pubkey33=house_pk,
-                verb=EnvelopeVerb.OFFER,
-                payload={
-                    "offer_type": "HOUSE_LOT_TRANSFER",
-                    "bill_id": endorsement_quote.bill_id,
-                    "from_pubkey33": self.bank_pubkey33,
-                    "to_pubkey33": disc_pk,
-                    "amount": face,
-                    "premium_atoms": premium,
-                    "current_height": int(current_height),
-                },
-                sign_fn=self._transport_sign,
-            )
-            house_ack = DirectPeerTransport.send_envelope(house_card.endpoint_url, house_transfer_env)
+        _, house_ack, _ = self._send_outbound_rpc(
+            house_pk,
+            verb=EnvelopeVerb.OFFER,
+            payload={
+                "offer_type": "HOUSE_LOT_TRANSFER",
+                "bill_id": endorsement_quote.bill_id,
+                "from_pubkey33": self.bank_pubkey33,
+                "to_pubkey33": disc_pk,
+                "amount": face,
+                "premium_atoms": premium,
+                "current_height": int(current_height),
+            },
+            expect_inline_response=False,
+        )
         if house_ack.payload.get("status") != "OK":
             raise P2PError(f"Acceptance House lot transfer rejected: {house_ack.payload}")
 
@@ -2611,10 +4562,14 @@ class ValunNode:
                     },
                 )
             except (InvalidSignatureError, SequenceViolationError, P2PError) as exc:
-                return 400, self._make_signed_ack(
-                    env,
-                    {"status": "REJECTED", "error_code": exc.error_code, "message": str(exc)},
-                )
+                err_payload: dict[str, Any] = {
+                    "status": "REJECTED",
+                    "error_code": exc.error_code,
+                    "message": str(exc),
+                }
+                if isinstance(exc, SequenceViolationError) and exc.expected_seq is not None:
+                    err_payload["expected_seq"] = exc.expected_seq
+                return 400, self._make_signed_ack(env, err_payload)
 
             # Exact duplicate `(sender, seq, envelope_id)`: return cached signed ACK with 0 side effects!
             if check.status == "DUPLICATE":
@@ -2627,9 +4582,13 @@ class ValunNode:
             except (P2PError, LedgerError, ValueError, KeyError, TypeError) as exc:
                 default_code = "E_INVALID_PAYLOAD" if isinstance(exc, (KeyError, TypeError)) else "E_HANDLER_FAILED"
                 err_code = getattr(exc, "error_code", default_code)
-                ack_bytes = self._make_signed_ack(
-                    env, {"status": "ERROR", "error_code": err_code, "message": str(exc)}
-                )
+                err_ack: dict[str, Any] = {"status": "ERROR", "error_code": err_code, "message": str(exc)}
+                extra = getattr(exc, "extra_payload", None)
+                if isinstance(extra, dict):
+                    for k, v in extra.items():
+                        if k not in err_ack and isinstance(v, (str, int, bool, bytes)):
+                            err_ack[k] = v
+                ack_bytes = self._make_signed_ack(env, err_ack)
                 self.p2p_store.record_inbound(env, raw_cbor=bytes(raw_bytes), ack_cbor=ack_bytes)
                 self._inbound_seq_cond.notify_all()
                 return 400, ack_bytes
@@ -2679,22 +4638,85 @@ class ValunNode:
 
     def _handle_hello(self, env: SignedEnvelope) -> dict[str, Any]:
         action = str(env.payload.get("action", "PEER_HELLO"))
+        if action == "OUTBOUND_RESYNC":
+            from_seq = _require_cbor_int(env.payload["from_seq"], "from_seq", min_val=1)
+            to_seq = _require_cbor_int(env.payload["to_seq"], "to_seq", min_val=from_seq)
+            rows = self.p2p_store.get_outbound_range(
+                env.sender_pubkey33,
+                from_seq=from_seq,
+                to_seq=to_seq,
+                max_count=32,
+                max_total_bytes=MAX_ENVELOPE_BYTES - 16_384,
+            )
+            return {
+                "status": "OK",
+                "action": "OUTBOUND_RESYNC",
+                "from_seq": from_seq,
+                "to_seq": to_seq,
+                "envelopes_cbor": [r["raw_cbor"] for r in rows],
+            }
         if action == "CLEARING_DISCOVER":
             asset_hex = _normalize_asset_hex(env.payload["asset_id"])
-            participants = set(str(p) for p in env.payload.get("participants", []))
-            eligible = []
-            for n in self.list_notes(asset_id=asset_hex, state=NoteState.LIVE):
-                if n.issuer_pubkey in participants and n.holder_pubkey in participants:
-                    eligible.append(
-                        {
-                            "note_id": n.note_id,
-                            "issuer_pubkey": n.issuer_pubkey,
-                            "holder_pubkey": n.holder_pubkey,
-                            "principal_atoms": n.principal_atoms,
-                            "maturity_ts": n.maturity_ts,
-                        }
+            raw_participants = env.payload.get("participants", [])
+            participants = set(str(p) for p in raw_participants) if isinstance(raw_participants, list) else set()
+            raw_domain = env.payload.get("domain_id")
+            domain_id = (
+                _require_cbor_bytes(raw_domain, "domain_id", expected_len=32)
+                if raw_domain is not None
+                else DEFAULT_CLEARING_DOMAIN_ID
+            )
+            participant_pks: list[bytes] = []
+            for p_hex in participants:
+                if len(p_hex) == 66:
+                    try:
+                        raw_pk = bytes.fromhex(p_hex)
+                        if len(raw_pk) == 33:
+                            participant_pks.append(raw_pk)
+                    except ValueError:
+                        pass
+            active_claims: list[list[Any]] = []
+            if len(participant_pks) >= 2:
+                raw_ch = env.payload.get("cohort_hash")
+                cohort_hash = (
+                    _require_cbor_bytes(raw_ch, "cohort_hash", expected_len=32)
+                    if raw_ch is not None
+                    else self._compute_cohort_hash(
+                        domain_id=domain_id,
+                        asset_id=bytes.fromhex(asset_hex),
+                        participants=participant_pks,
                     )
-            return {"status": "OK", "action": "CLEARING_DISCOVER", "eligible_notes": eligible}
+                )
+                active_claims = self._record_clearing_claim(
+                    asset_hex,
+                    domain_id,
+                    env.sender_pubkey33,
+                    cohort_hash=cohort_hash,
+                    participants=participant_pks,
+                )
+            eligible = []
+            busy_note_ids = []
+            for n in self.list_notes(asset_id=asset_hex):
+                if n.issuer_pubkey in participants and n.holder_pubkey in participants:
+                    if n.state == NoteState.LIVE:
+                        eligible.append(
+                            {
+                                "note_id": n.note_id,
+                                "issuer_pubkey": n.issuer_pubkey,
+                                "holder_pubkey": n.holder_pubkey,
+                                "principal_atoms": n.principal_atoms,
+                                "maturity_ts": n.maturity_ts,
+                            }
+                        )
+                    elif n.state in (NoteState.LOCKED, NoteState.COMMIT_PENDING):
+                        busy_note_ids.append(n.note_id)
+            return {
+                "status": "OK",
+                "action": "CLEARING_DISCOVER",
+                "eligible_notes": eligible,
+                "busy_note_ids": busy_note_ids,
+                "active_coordinators": [c[0] for c in active_claims],
+                "active_coordinator_claims": active_claims,
+            }
 
         if "peer_card_cbor" in env.payload:
             card = PeerCard.from_cbor(_require_cbor_bytes(env.payload["peer_card_cbor"], "peer_card_cbor"))
@@ -2807,6 +4829,7 @@ class ValunNode:
                     "reason": decline_reason,
                 },
                 sign_fn=self._transport_sign,
+                delivery_state="INLINE",
             )
             return {
                 "status": "OK",
@@ -2863,6 +4886,7 @@ class ValunNode:
                 "acceptor_signature65": accept_sig,
             },
             sign_fn=self._transport_sign,
+            delivery_state="INLINE",
         )
         return {
             "status": "OK",
@@ -2907,6 +4931,7 @@ class ValunNode:
                     "reason": f"V08_RISK_1_REJECTED:bid_bps={bid_bps}",
                 },
                 sign_fn=self._transport_sign,
+                delivery_state="INLINE",
             )
             return {
                 "status": "OK",
@@ -2927,6 +4952,7 @@ class ValunNode:
                     "reason": "INSUFFICIENT_DISCOUNTER_RESERVE",
                 },
                 sign_fn=self._transport_sign,
+                delivery_state="INLINE",
             )
             return {
                 "status": "OK",
@@ -2977,6 +5003,7 @@ class ValunNode:
                 "acceptor_signature65": accept_sig,
             },
             sign_fn=self._transport_sign,
+            delivery_state="INLINE",
         )
         return {
             "status": "OK",
@@ -3231,6 +5258,7 @@ class ValunNode:
                 "observed_epochs": observed_epochs,
             },
             sign_fn=self._transport_sign,
+            delivery_state="INLINE",
         )
         return {
             "status": "OK",
@@ -3250,6 +5278,7 @@ class ValunNode:
                     "reason": "NOT_AN_ACCEPTANCE_HOUSE",
                 },
                 sign_fn=self._transport_sign,
+                delivery_state="INLINE",
             )
             return {"status": "OK", "response_envelope_cbor": resp_env.to_cbor()}
 
@@ -3279,6 +5308,7 @@ class ValunNode:
                     "reason": "DELIVERY_RECEIPT_NOT_VERIFIED",
                 },
                 sign_fn=self._transport_sign,
+                delivery_state="INLINE",
             )
             return {"status": "OK", "response_envelope_cbor": resp_env.to_cbor()}
         dr_obj = self.ledger.get_object(dr_obj_id, expected_type="DELIVERY_RECEIPT")
@@ -3377,6 +5407,7 @@ class ValunNode:
                 "circuit_status": self.acceptance_circuit.status.value,
             },
             sign_fn=self._transport_sign,
+            delivery_state="INLINE",
         )
         return {
             "status": "OK",
@@ -3392,13 +5423,27 @@ class ValunNode:
 
     def _compute_proposal_avl_updates(self, proposal_payload: dict[str, Any]) -> dict[bytes, bytes]:
         asset_bytes = _require_cbor_bytes(proposal_payload["asset_id"], "asset_id", expected_len=32)
-        cancel_map = {str(nid): _require_cbor_int(amt, "cancel_amt", min_val=0) for nid, amt in proposal_payload["cancellations"]}
+        cancel_map: dict[str, int] = {}
+        for nid, amt in proposal_payload["cancellations"]:
+            nid_norm = _normalize_hex32_opt(nid)
+            if nid_norm is None:
+                raise P2PError("cancellation note_id required", error_code="E_INVALID_PAYLOAD")
+            cancel_map[nid_norm] = _require_cbor_int(amt, "cancel_amt", min_val=0)
         pair_residuals: dict[tuple[bytes, bytes], int] = {}
         for edge in proposal_payload["edges"]:
-            nid = str(edge["note_id"])
+            nid_norm = _normalize_hex32_opt(edge["note_id"])
+            if nid_norm is None:
+                raise P2PError("edge note_id required", error_code="E_INVALID_PAYLOAD")
             iss = _require_cbor_bytes(edge["issuer_pubkey33"], "issuer_pubkey33", expected_len=33)
             hol = _require_cbor_bytes(edge["holder_pubkey33"], "holder_pubkey33", expected_len=33)
-            rem = _require_cbor_int(edge["face_atoms"], "face_atoms", min_val=1) - cancel_map.get(nid, 0)
+            face = _require_cbor_int(edge["face_atoms"], "face_atoms", min_val=1)
+            cancel_amt = cancel_map.get(nid_norm, 0)
+            if cancel_amt > face:
+                raise P2PError(
+                    f"clearing cancellation {cancel_amt} exceeds face {face} for note {nid_norm[:12]}",
+                    error_code="E_CONSERVATION",
+                )
+            rem = face - cancel_amt
             pair_residuals[(iss, hol)] = pair_residuals.get((iss, hol), 0) + rem
         updates: dict[bytes, bytes] = {}
         for (iss, hol), rem_sum in sorted(pair_residuals.items()):
@@ -3406,344 +5451,773 @@ class ValunNode:
             updates[key] = rem_sum.to_bytes(8, "big")
         return updates
 
-    def _verify_prepare_proof(self, proposal_id_bytes: bytes, peer_pk: bytes, prep: dict[str, Any]) -> bool:
-        expected_avl = _require_cbor_bytes(prep["expected_avl_digest33"], "expected_avl_digest33", expected_len=33)
-        expected_digest = domain_hash_cbor(
-            "valun/p2p/clear-prepare/1", [proposal_id_bytes, peer_pk, expected_avl]
-        )
-        if _require_cbor_bytes(prep["prepare_digest"], "prepare_digest", expected_len=32) != expected_digest:
-            return False
-        return schnorr_verify(
-            _require_cbor_bytes(prep["prepare_signature65"], "prepare_signature65", expected_len=65),
-            expected_digest,
-            peer_pk,
-        )
+    @staticmethod
+    def _compute_proposal_avl_digest33(updates: dict[bytes, bytes]) -> bytes:
+        """Compute a canonical 33-byte Scorex AVL+ digest strictly over the proposal's
+        participating bilateral residual updates, independent of unrelated prior subset clearings.
+        """
+        tree = ScorexAvlTree()
+        for k in sorted(updates.keys()):
+            tree.insert_or_update(bytes(k), bytes(updates[k]))
+        return tree.digest()
 
-    def _prepare_clearing_proposal_local(self, proposal_payload: dict[str, Any]) -> dict[str, Any]:
+    def _compute_proposal_delta_commitment(
+        self,
+        proposal_payload: dict[str, Any],
+        *,
+        avl_updates: dict[bytes, bytes] | None = None,
+        proposal_avl_digest33: bytes | None = None,
+    ) -> bytes:
+        """Compute a deterministic 32-byte proposal-scoped delta/residual commitment across all
+        participating notes, per-note cancellations, deterministic residual note IDs, and the
+        proposal-scoped 33-byte Scorex AVL+ residual digest.
+        """
         proposal_id_bytes = _require_cbor_bytes(proposal_payload["proposal_id"], "proposal_id", expected_len=32)
-        proposal_id_hex = proposal_id_bytes.hex()
+        domain_id_bytes = _require_cbor_bytes(proposal_payload["domain_id"], "domain_id", expected_len=32)
+        epoch_id_bytes = _require_cbor_bytes(proposal_payload["epoch_id"], "epoch_id", expected_len=32)
         asset_bytes = _require_cbor_bytes(proposal_payload["asset_id"], "asset_id", expected_len=32)
-        asset_hex = asset_bytes.hex()
-        self.ledger.require_active_asset(asset_hex)
+        raw_participants = proposal_payload["participants"]
+        if not isinstance(raw_participants, list) or len(raw_participants) < 2:
+            raise P2PError("clearing proposal must have at least 2 participants", error_code="E_INVALID_PAYLOAD")
+        participants = sorted(
+            _require_cbor_bytes(pk, "participant_pubkey33", expected_len=33)
+            for pk in raw_participants
+        )
+        if len(set(participants)) != len(participants):
+            raise P2PError("duplicate participant pubkey in clearing proposal", error_code="E_INVALID_PAYLOAD")
 
-        # Reconstruct ClearingEdges and independently verify V07 canonical circulation solution
-        edges: list[ClearingEdge] = []
-        for ed in proposal_payload["edges"]:
-            nid_hex = _normalize_hex32_opt(ed["note_id"])
-            assert nid_hex is not None
-            nid_bytes = bytes.fromhex(nid_hex)
-            edges.append(
-                ClearingEdge(
-                    obligation_id=nid_bytes,
-                    slice_id=nid_bytes,
-                    issuer=_require_cbor_bytes(ed["issuer_pubkey33"], "issuer_pubkey33", expected_len=33),
-                    holder=_require_cbor_bytes(ed["holder_pubkey33"], "holder_pubkey33", expected_len=33),
-                    asset_id=asset_bytes,
-                    face_atoms=_require_cbor_int(ed["face_atoms"], "face_atoms", min_val=1),
-                    maturity_ms=_require_cbor_int(ed["maturity_ms"], "maturity_ms", min_val=0),
-                    registry_seq=_require_cbor_int(ed["registry_seq"], "registry_seq", min_val=0),
-                )
-            )
-        recomputed = solve_canonical_circulation(edges)
-        proposed_cancel_map = {str(nid): int(amt) for nid, amt in proposal_payload["cancellations"]}
-        for e in edges:
-            if recomputed[e.slice_id] != proposed_cancel_map.get(e.slice_id.hex(), -1):
-                raise P2PError(
-                    f"clearing proposal cancellation mismatch for {e.slice_id.hex()[:12]}",
-                    error_code="E_CLEARING_SOLVER_MISMATCH",
-                )
-
-        # Identify local LIVE notes touched by non-zero cancellations
-        my_hex = self.bank_pubkey33.hex()
-        local_notes_to_lock: list[NoteRecord] = []
-        for ed in proposal_payload["edges"]:
-            nid = str(ed["note_id"])
-            cancel_amt = proposed_cancel_map.get(nid, 0)
-            if cancel_amt <= 0:
-                continue
-            iss_hex = bytes(ed["issuer_pubkey33"]).hex()
-            hol_hex = bytes(ed["holder_pubkey33"]).hex()
-            if my_hex in (iss_hex, hol_hex):
-                note = self.ledger.get_note(nid)
-                if note.state != NoteState.LIVE:
-                    raise P2PError(f"note {nid} not LIVE (got {note.state.value})", error_code="E_NOTE_NOT_LIVE")
-                if (
-                    note.issuer_pubkey != iss_hex
-                    or note.holder_pubkey != hol_hex
-                    or note.asset_id != asset_hex
-                    or note.principal_atoms != int(ed["face_atoms"])
-                ):
-                    raise P2PError(f"local note {nid} does not match clearing proposal", error_code="E_NOTE_MISMATCH")
-                local_notes_to_lock.append(note)
-
-        avl_updates = self._compute_proposal_avl_updates(proposal_payload)
-        expected_avl_digest33 = self._simulate_avl_digest_with(avl_updates)
-        prepare_digest = domain_hash_cbor(
-            "valun/p2p/clear-prepare/1", [proposal_id_bytes, self.bank_pubkey33, expected_avl_digest33]
+        updates = self._compute_proposal_avl_updates(proposal_payload) if avl_updates is None else avl_updates
+        prop_avl33 = (
+            self._compute_proposal_avl_digest33(updates)
+            if proposal_avl_digest33 is None
+            else _require_cbor_bytes(proposal_avl_digest33, "proposal_avl_digest33", expected_len=33)
         )
 
-        # Acquire locks & flip authorization_released=1 via MandateGuard BEFORE emitting prepare signature
-        locked_notes: list[dict[str, Any]] = []
-        unsigned_locks_acquired: list[str] = []
+        cancel_map: dict[str, int] = {}
+        for nid, amt in proposal_payload["cancellations"]:
+            nid_norm = _normalize_hex32_opt(nid)
+            if nid_norm is None:
+                raise P2PError("cancellation note_id required", error_code="E_INVALID_PAYLOAD")
+            cancel_map[nid_norm] = _require_cbor_int(amt, "cancel_amt", min_val=0)
+
+        seen_note_ids: set[str] = set()
+        note_deltas: list[list[Any]] = []
+        for edge in proposal_payload["edges"]:
+            nid_norm = _normalize_hex32_opt(edge["note_id"])
+            if nid_norm is None:
+                raise P2PError("edge note_id required", error_code="E_INVALID_PAYLOAD")
+            if nid_norm in seen_note_ids:
+                raise P2PError(f"duplicate note_id {nid_norm[:12]} in clearing proposal", error_code="E_INVALID_PAYLOAD")
+            seen_note_ids.add(nid_norm)
+            nid_bytes = bytes.fromhex(nid_norm)
+            iss = _require_cbor_bytes(edge["issuer_pubkey33"], "issuer_pubkey33", expected_len=33)
+            hol = _require_cbor_bytes(edge["holder_pubkey33"], "holder_pubkey33", expected_len=33)
+            face = _require_cbor_int(edge["face_atoms"], "face_atoms", min_val=1)
+            cancel_amt = cancel_map.get(nid_norm, 0)
+            if cancel_amt > face:
+                raise P2PError(
+                    f"clearing cancellation {cancel_amt} exceeds face {face} for note {nid_norm[:12]}",
+                    error_code="E_CONSERVATION",
+                )
+            rem = face - cancel_amt
+            if cancel_amt > 0 and rem > 0:
+                res_nid = domain_hash_cbor("valun/p2p/residual-note/1", [proposal_id_bytes, nid_bytes, rem])
+            else:
+                res_nid = b""
+            note_deltas.append([nid_bytes, iss, hol, face, cancel_amt, rem, res_nid])
+        note_deltas.sort(key=lambda row: row[0])
+
+        return domain_hash_cbor(
+            "valun/p2p/clear-proposal-delta/1",
+            {
+                0: proposal_id_bytes,
+                1: domain_id_bytes,
+                2: epoch_id_bytes,
+                3: asset_bytes,
+                4: participants,
+                5: note_deltas,
+                6: prop_avl33,
+            },
+        )
+
+    def _verify_prepare_proof(
+        self,
+        proposal_id_bytes: bytes,
+        peer_pk: bytes,
+        prep: dict[str, Any],
+        *,
+        expected_delta_commitment: bytes | None = None,
+        expected_proposal_avl_digest33: bytes | None = None,
+    ) -> bool:
         try:
-            for note in local_notes_to_lock:
-                lock = self.ledger.acquire_note_lock(
-                    note.note_id,
-                    purpose="CLEARING_PREPARE",
-                    holder_ref=proposal_id_hex,
-                    ttl_sec=300,
+            expected_avl = _require_cbor_bytes(prep["expected_avl_digest33"], "expected_avl_digest33", expected_len=33)
+            delta_commit = _require_cbor_bytes(
+                prep["proposal_delta_commitment"], "proposal_delta_commitment", expected_len=32
+            )
+            prop_avl = _require_cbor_bytes(
+                prep["proposal_avl_digest33"], "proposal_avl_digest33", expected_len=33
+            )
+            prep_digest = _require_cbor_bytes(prep["prepare_digest"], "prepare_digest", expected_len=32)
+            prep_sig = _require_cbor_bytes(prep["prepare_signature65"], "prepare_signature65", expected_len=65)
+        except (KeyError, P2PError, TypeError, ValueError):
+            return False
+
+        if expected_delta_commitment is not None and delta_commit != expected_delta_commitment:
+            return False
+        if expected_proposal_avl_digest33 is not None and prop_avl != expected_proposal_avl_digest33:
+            return False
+
+        expected_digest = domain_hash_cbor(
+            "valun/p2p/clear-prepare/2",
+            [proposal_id_bytes, peer_pk, delta_commit, prop_avl, expected_avl],
+        )
+        if prep_digest != expected_digest:
+            return False
+        return schnorr_verify(prep_sig, expected_digest, peer_pk)
+
+    def _lookup_conflicting_proposal_meta(self, proposal_id_hex: str) -> dict[str, str]:
+        meta: dict[str, str] = {"conflicting_proposal_id": proposal_id_hex}
+        with self.ledger._lock:
+            row = self.ledger._conn.execute(
+                "SELECT coordinator_pubkey, asset_id, proposal_cbor FROM node_clearing_proposals WHERE proposal_id = ?",
+                (proposal_id_hex,),
+            ).fetchone()
+        if row is None:
+            return meta
+        if row["coordinator_pubkey"]:
+            meta["conflicting_coordinator"] = str(row["coordinator_pubkey"])
+        try:
+            prop = cbor_decode(bytes(row["proposal_cbor"]))
+            dom = bytes(prop.get("domain_id") or DEFAULT_CLEARING_DOMAIN_ID)
+            aid = bytes.fromhex(str(row["asset_id"]))
+            parts = [bytes(pk) for pk in prop["participants"]]
+            meta["conflicting_cohort_hash"] = self._compute_cohort_hash(
+                domain_id=dom, asset_id=aid, participants=parts
+            ).hex()
+        except Exception:
+            pass
+        return meta
+
+    def _prepare_clearing_proposal_local(
+        self,
+        proposal_payload: dict[str, Any],
+        *,
+        coordinator_pubkey33: bytes | None = None,
+    ) -> dict[str, Any]:
+        with self._inbound_lock:
+            proposal_id_bytes = _require_cbor_bytes(proposal_payload["proposal_id"], "proposal_id", expected_len=32)
+            proposal_id_hex = proposal_id_bytes.hex()
+            asset_bytes = _require_cbor_bytes(proposal_payload["asset_id"], "asset_id", expected_len=32)
+            asset_hex = asset_bytes.hex()
+            self.ledger.require_active_asset(asset_hex)
+
+            raw_participants = proposal_payload["participants"]
+            if not isinstance(raw_participants, list) or len(raw_participants) < 2:
+                raise P2PError("clearing proposal must have at least 2 participants", error_code="E_INVALID_PAYLOAD")
+            participants = [
+                _require_cbor_bytes(pk, "participant_pubkey33", expected_len=33) for pk in raw_participants
+            ]
+            if len(set(participants)) != len(participants):
+                raise P2PError("duplicate participant pubkey in clearing proposal", error_code="E_INVALID_PAYLOAD")
+            participant_set = set(participants)
+            if self.bank_pubkey33 not in participant_set:
+                raise P2PError("local node is not a participant in clearing proposal", error_code="E_UNAUTHORIZED")
+
+            coord_pk = self.bank_pubkey33 if coordinator_pubkey33 is None else _normalize_pubkey33(coordinator_pubkey33)
+            if coord_pk not in participant_set:
+                raise P2PError("proposal coordinator is not a participant", error_code="E_UNAUTHORIZED")
+
+            # Reconstruct ClearingEdges and independently verify V07 canonical circulation solution
+            edges: list[ClearingEdge] = []
+            seen_note_ids: set[str] = set()
+            for ed in proposal_payload["edges"]:
+                nid_hex = _normalize_hex32_opt(ed["note_id"])
+                if nid_hex is None:
+                    raise P2PError("edge note_id required", error_code="E_INVALID_PAYLOAD")
+                if nid_hex in seen_note_ids:
+                    raise P2PError(
+                        f"duplicate note_id {nid_hex[:12]} in clearing proposal", error_code="E_INVALID_PAYLOAD"
+                    )
+                seen_note_ids.add(nid_hex)
+                nid_bytes = bytes.fromhex(nid_hex)
+                iss_bytes = _require_cbor_bytes(ed["issuer_pubkey33"], "issuer_pubkey33", expected_len=33)
+                hol_bytes = _require_cbor_bytes(ed["holder_pubkey33"], "holder_pubkey33", expected_len=33)
+                if iss_bytes not in participant_set or hol_bytes not in participant_set:
+                    raise P2PError(
+                        f"clearing edge {nid_hex[:12]} references non-participant",
+                        error_code="E_INVALID_PAYLOAD",
+                    )
+                edges.append(
+                    ClearingEdge(
+                        obligation_id=nid_bytes,
+                        slice_id=nid_bytes,
+                        issuer=iss_bytes,
+                        holder=hol_bytes,
+                        asset_id=asset_bytes,
+                        face_atoms=_require_cbor_int(ed["face_atoms"], "face_atoms", min_val=1),
+                        maturity_ms=_require_cbor_int(ed["maturity_ms"], "maturity_ms", min_val=0),
+                        registry_seq=_require_cbor_int(ed["registry_seq"], "registry_seq", min_val=0),
+                    )
                 )
-                unsigned_locks_acquired.append(lock.lock_id)
-                note_prep_digest = domain_hash_cbor(
-                    "valun/p2p/clear-prepare-note/1",
-                    [proposal_id_bytes, bytes.fromhex(note.note_id), note.version + 1, lock.generation],
-                )
-                self.guard.authorize_and_sign(
+            recomputed = solve_canonical_circulation(edges)
+            proposed_cancel_map: dict[str, int] = {}
+            for nid, amt in proposal_payload["cancellations"]:
+                nid_norm = _normalize_hex32_opt(nid)
+                if nid_norm is None or nid_norm in proposed_cancel_map or nid_norm not in seen_note_ids:
+                    raise P2PError(
+                        "invalid or unknown note_id in clearing cancellations",
+                        error_code="E_CLEARING_SOLVER_MISMATCH",
+                    )
+                proposed_cancel_map[nid_norm] = _require_cbor_int(amt, "cancel_amt", min_val=0)
+            for e in edges:
+                if recomputed[e.slice_id] != proposed_cancel_map.get(e.slice_id.hex(), -1):
+                    raise P2PError(
+                        f"clearing proposal cancellation mismatch for {e.slice_id.hex()[:12]}",
+                        error_code="E_CLEARING_SOLVER_MISMATCH",
+                    )
+
+            # Identify local LIVE notes touched by non-zero cancellations (fail before locking any note)
+            my_hex = self.bank_pubkey33.hex()
+            local_notes_to_lock: list[NoteRecord] = []
+            for ed in proposal_payload["edges"]:
+                nid = _normalize_hex32_opt(ed["note_id"])
+                assert nid is not None
+                cancel_amt = proposed_cancel_map.get(nid, 0)
+                if cancel_amt <= 0:
+                    continue
+                iss_hex = bytes(ed["issuer_pubkey33"]).hex()
+                hol_hex = bytes(ed["holder_pubkey33"]).hex()
+                if my_hex in (iss_hex, hol_hex):
+                    note = self.ledger.get_note(nid)
+                    active_lock = self.ledger.get_active_lock(nid)
+                    if note.state != NoteState.LIVE or active_lock is not None:
+                        err_code = "E_NOTE_NOT_LIVE" if note.state != NoteState.LIVE else "E_NOTE_LOCKED"
+                        exc = P2PError(f"note {nid} not LIVE (got {note.state.value})", error_code=err_code)
+                        extra: dict[str, Any] = {"note_id": nid, "note_state": note.state.value}
+                        if active_lock is not None and active_lock.holder_ref:
+                            extra.update(self._lookup_conflicting_proposal_meta(active_lock.holder_ref))
+                        exc.extra_payload = extra  # type: ignore[attr-defined]
+                        raise exc
+                    if (
+                        note.issuer_pubkey != iss_hex
+                        or note.holder_pubkey != hol_hex
+                        or note.asset_id != asset_hex
+                        or note.principal_atoms != int(ed["face_atoms"])
+                    ):
+                        raise P2PError(
+                            f"local note {nid} does not match clearing proposal", error_code="E_NOTE_MISMATCH"
+                        )
+                    local_notes_to_lock.append(note)
+
+            avl_updates = self._compute_proposal_avl_updates(proposal_payload)
+            proposal_avl_digest33 = self._compute_proposal_avl_digest33(avl_updates)
+            proposal_delta_commitment = self._compute_proposal_delta_commitment(
+                proposal_payload,
+                avl_updates=avl_updates,
+                proposal_avl_digest33=proposal_avl_digest33,
+            )
+            expected_avl_digest33 = self._simulate_avl_digest_with(avl_updates)
+            prepare_digest = domain_hash_cbor(
+                "valun/p2p/clear-prepare/2",
+                [
+                    proposal_id_bytes,
+                    self.bank_pubkey33,
+                    proposal_delta_commitment,
+                    proposal_avl_digest33,
+                    expected_avl_digest33,
+                ],
+            )
+
+            # Acquire locks & flip authorization_released=1 via MandateGuard BEFORE emitting prepare signature
+            locked_notes: list[dict[str, Any]] = []
+            unsigned_locks_acquired: list[str] = []
+            try:
+                for note in local_notes_to_lock:
+                    lock = self.ledger.acquire_note_lock(
+                        note.note_id,
+                        purpose="CLEARING_PREPARE",
+                        holder_ref=proposal_id_hex,
+                        ttl_sec=300,
+                    )
+                    unsigned_locks_acquired.append(lock.lock_id)
+                    note_prep_digest = domain_hash_cbor(
+                        "valun/p2p/clear-prepare-note/1",
+                        [proposal_id_bytes, bytes.fromhex(note.note_id), note.version + 1, lock.generation],
+                    )
+                    self.guard.authorize_and_sign(
+                        operation="bank_present:prepare",
+                        object_id=proposal_id_hex,
+                        asset_id=asset_hex,
+                        exposure_atoms=0,
+                        signing_digest=note_prep_digest,
+                        lock_id=lock.lock_id,
+                    )
+                    # Once authorize_and_sign commits, authorization_released=1 is durable; remove from unsigned rollback list
+                    unsigned_locks_acquired.remove(lock.lock_id)
+                    self.ledger.transition_note(note.note_id, NoteState.COMMIT_PENDING)
+                    locked_notes.append(
+                        {"note_id": note.note_id, "lock_id": lock.lock_id, "generation": lock.generation}
+                    )
+
+                _, prepare_sig = self.guard.authorize_and_sign(
                     operation="bank_present:prepare",
                     object_id=proposal_id_hex,
                     asset_id=asset_hex,
                     exposure_atoms=0,
-                    signing_digest=note_prep_digest,
-                    lock_id=lock.lock_id,
+                    signing_digest=prepare_digest,
                 )
-                # Once authorize_and_sign commits, authorization_released=1 is durable; remove from unsigned rollback list
-                unsigned_locks_acquired.remove(lock.lock_id)
-                self.ledger.transition_note(note.note_id, NoteState.COMMIT_PENDING)
-                locked_notes.append(
-                    {"note_id": note.note_id, "lock_id": lock.lock_id, "generation": lock.generation}
-                )
-
-            _, prepare_sig = self.guard.authorize_and_sign(
-                operation="bank_present:prepare",
-                object_id=proposal_id_hex,
-                asset_id=asset_hex,
-                exposure_atoms=0,
-                signing_digest=prepare_digest,
-            )
-        except Exception:
-            for lid in unsigned_locks_acquired:
-                try:
-                    lk = self.ledger.get_lock(lid)
-                    if not lk.authorization_released:
-                        self.ledger.unlock_note_by_timeout(lid, now_ts=lk.expires_at)
-                except Exception:
-                    pass
-            raise
-
-        # Persist PREPARED proposal durably in SQLite WAL
-        prop_cbor = cbor_encode(proposal_payload)
-        with self.ledger._lock:
-            self.ledger._begin_immediate()
-            try:
-                self.ledger._conn.execute(
-                    """
-                    INSERT OR REPLACE INTO node_clearing_proposals (
-                        proposal_id, epoch_id, asset_id, status, proposal_cbor,
-                        prepares_cbor, avl_digest_hex, updated_at
-                    ) VALUES (?, ?, ?, 'PREPARED', ?, ?, ?, ?)
-                    """,
-                    (
-                        proposal_id_hex,
-                        _require_cbor_bytes(proposal_payload["epoch_id"], "epoch_id", expected_len=32).hex(),
-                        asset_hex,
-                        prop_cbor,
-                        cbor_encode([]),
-                        expected_avl_digest33.hex(),
-                        _now_sec(),
-                    ),
-                )
-                self.ledger._commit()
             except Exception:
-                self.ledger._rollback()
+                for lid in unsigned_locks_acquired:
+                    try:
+                        lk = self.ledger.get_lock(lid)
+                        if not lk.authorization_released:
+                            self.ledger.unlock_note_by_timeout(lid, now_ts=lk.expires_at)
+                    except Exception:
+                        pass
+                # Any earlier note in this failed local prepare never had a CLEAR_PREPARE signature
+                # transmitted externally; supersede cleanly via monotonic refresh_generation (never timeout).
+                for item in locked_notes:
+                    try:
+                        cur_note = self.ledger.get_note(item["note_id"])
+                        self.ledger.unlock_note_by_refresh_generation(
+                            item["lock_id"],
+                            new_generation=cur_note.lock_generation + 1,
+                            proof_ref=f"p2p-local-prep-rollback:{proposal_id_hex[:16]}:{item['note_id'][:12]}",
+                        )
+                    except Exception:
+                        pass
                 raise
 
-        return {
-            "peer_pubkey33": self.bank_pubkey33,
-            "proposal_id": proposal_id_bytes,
-            "expected_avl_digest33": expected_avl_digest33,
-            "prepare_digest": prepare_digest,
-            "prepare_signature65": prepare_sig,
-            "locked_notes": locked_notes,
-        }
+            # Persist PREPARED proposal durably in SQLite WAL
+            prop_cbor = cbor_encode(proposal_payload)
+            with self.ledger._lock:
+                self.ledger._begin_immediate()
+                try:
+                    self.ledger._conn.execute(
+                        """
+                        INSERT OR REPLACE INTO node_clearing_proposals (
+                            proposal_id, epoch_id, asset_id, status, proposal_cbor,
+                            prepares_cbor, avl_digest_hex, coordinator_pubkey, updated_at
+                        ) VALUES (?, ?, ?, 'PREPARED', ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            proposal_id_hex,
+                            _require_cbor_bytes(proposal_payload["epoch_id"], "epoch_id", expected_len=32).hex(),
+                            asset_hex,
+                            prop_cbor,
+                            cbor_encode([]),
+                            expected_avl_digest33.hex(),
+                            coord_pk.hex(),
+                            _now_sec(),
+                        ),
+                    )
+                    self.ledger._commit()
+                except Exception:
+                    self.ledger._rollback()
+                    raise
+
+            return {
+                "peer_pubkey33": self.bank_pubkey33,
+                "proposal_id": proposal_id_bytes,
+                "proposal_delta_commitment": proposal_delta_commitment,
+                "proposal_avl_digest33": proposal_avl_digest33,
+                "expected_avl_digest33": expected_avl_digest33,
+                "prepare_digest": prepare_digest,
+                "prepare_signature65": prepare_sig,
+                "locked_notes": locked_notes,
+            }
 
     def _handle_clear_propose(self, env: SignedEnvelope) -> dict[str, Any]:
-        prep = self._prepare_clearing_proposal_local(env.payload)
+        p = env.payload
+        if "coordinator_pubkey33" in p and p["coordinator_pubkey33"] is not None:
+            claimed_coord = _require_cbor_bytes(p["coordinator_pubkey33"], "coordinator_pubkey33", expected_len=33)
+            if claimed_coord != env.sender_pubkey33:
+                raise P2PError(
+                    "CLEAR_PROPOSE coordinator_pubkey33 does not match envelope sender",
+                    error_code="E_UNAUTHORIZED",
+                )
+        try:
+            asset_bytes = _require_cbor_bytes(p["asset_id"], "asset_id", expected_len=32)
+            raw_dom = p.get("domain_id")
+            domain_id = (
+                _require_cbor_bytes(raw_dom, "domain_id", expected_len=32)
+                if raw_dom is not None
+                else DEFAULT_CLEARING_DOMAIN_ID
+            )
+            raw_parts = p.get("participants")
+            if isinstance(raw_parts, list) and len(raw_parts) >= 2:
+                parts = [_require_cbor_bytes(pk, "participant_pubkey33", expected_len=33) for pk in raw_parts]
+                if env.sender_pubkey33 in set(parts):
+                    cohort_hash = self._compute_cohort_hash(
+                        domain_id=domain_id, asset_id=asset_bytes, participants=parts
+                    )
+                    self._record_clearing_claim(
+                        asset_bytes.hex(),
+                        domain_id,
+                        env.sender_pubkey33,
+                        cohort_hash=cohort_hash,
+                        participants=parts,
+                    )
+                    self._record_clear_proposer(
+                        asset_bytes.hex(),
+                        domain_id,
+                        env.sender_pubkey33,
+                        cohort_hash=cohort_hash,
+                        participants=parts,
+                    )
+        except Exception:
+            pass
+        prep = self._prepare_clearing_proposal_local(p, coordinator_pubkey33=env.sender_pubkey33)
+        self._mark_clear_activity(env.sender_pubkey33)
         resp_env = self.p2p_store.create_next_outbound(
             recipient_pubkey33=env.sender_pubkey33,
             verb=EnvelopeVerb.CLEAR_PREPARE,
             payload=prep,
             sign_fn=self._transport_sign,
+            delivery_state="INLINE",
         )
         return {
             "status": "OK",
             "proposal_id": bytes(prep["proposal_id"]).hex(),
+            "proposal_delta_commitment_hex": bytes(prep["proposal_delta_commitment"]).hex(),
+            "proposal_avl_digest_hex": bytes(prep["proposal_avl_digest33"]).hex(),
             "expected_avl_digest_hex": bytes(prep["expected_avl_digest33"]).hex(),
             "response_envelope_cbor": resp_env.to_cbor(),
         }
 
     def _apply_clear_commit_local(self, commit_payload: dict[str, Any]) -> dict[str, Any]:
-        proposal_id_bytes = _require_cbor_bytes(commit_payload["proposal_id"], "proposal_id", expected_len=32)
-        proposal_id_hex = proposal_id_bytes.hex()
+        with self._inbound_lock:
+            proposal_id_bytes = _require_cbor_bytes(commit_payload["proposal_id"], "proposal_id", expected_len=32)
+            proposal_id_hex = proposal_id_bytes.hex()
 
-        with self.ledger._lock:
-            row = self.ledger._conn.execute(
-                "SELECT status, proposal_cbor, avl_digest_hex FROM node_clearing_proposals WHERE proposal_id = ?",
-                (proposal_id_hex,),
-            ).fetchone()
-        if row is None:
-            raise P2PError(f"unknown clearing proposal {proposal_id_hex}", error_code="E_UNKNOWN_PROPOSAL")
-        if row["status"] == "COMMITTED":
+            with self.ledger._lock:
+                row = self.ledger._conn.execute(
+                    "SELECT status, proposal_cbor, avl_digest_hex, coordinator_pubkey FROM node_clearing_proposals WHERE proposal_id = ?",
+                    (proposal_id_hex,),
+                ).fetchone()
+            if row is None:
+                raise P2PError(f"unknown clearing proposal {proposal_id_hex}", error_code="E_UNKNOWN_PROPOSAL")
+
+            proposal_payload = cbor_decode(bytes(row["proposal_cbor"]))
+            avl_updates = self._compute_proposal_avl_updates(proposal_payload)
+            expected_proposal_avl_digest33 = self._compute_proposal_avl_digest33(avl_updates)
+            expected_delta_commitment = self._compute_proposal_delta_commitment(
+                proposal_payload,
+                avl_updates=avl_updates,
+                proposal_avl_digest33=expected_proposal_avl_digest33,
+            )
+
+            if row["status"] == "COMMITTED":
+                return {
+                    "status": "OK",
+                    "proposal_id": proposal_id_hex,
+                    "avl_digest_hex": str(row["avl_digest_hex"]),
+                    "proposal_delta_commitment_hex": expected_delta_commitment.hex(),
+                    "proposal_avl_digest_hex": expected_proposal_avl_digest33.hex(),
+                    "already_committed": True,
+                }
+            if row["status"] == "ABORTED":
+                raise P2PError(
+                    f"clearing proposal {proposal_id_hex} was aborted and cannot commit",
+                    error_code="E_PROPOSAL_ABORTED",
+                )
+
+            asset_bytes = _require_cbor_bytes(proposal_payload["asset_id"], "asset_id", expected_len=32)
+            asset_hex = asset_bytes.hex()
+            participants = [
+                _require_cbor_bytes(pk, "participant_pubkey33", expected_len=33)
+                for pk in proposal_payload["participants"]
+            ]
+
+            if "proposal_delta_commitment" in commit_payload:
+                commit_delta = _require_cbor_bytes(
+                    commit_payload["proposal_delta_commitment"], "proposal_delta_commitment", expected_len=32
+                )
+                if commit_delta != expected_delta_commitment:
+                    raise P2PError(
+                        "CLEAR_COMMIT proposal delta commitment mismatch",
+                        error_code="E_PROPOSAL_DELTA_MISMATCH",
+                    )
+            if "proposal_avl_digest33" in commit_payload:
+                commit_prop_avl = _require_cbor_bytes(
+                    commit_payload["proposal_avl_digest33"], "proposal_avl_digest33", expected_len=33
+                )
+                if commit_prop_avl != expected_proposal_avl_digest33:
+                    raise P2PError(
+                        "CLEAR_COMMIT proposal AVL+ digest mismatch",
+                        error_code="E_AVL_DIGEST_MISMATCH",
+                    )
+
+            # Verify unanimous signed CLEAR_PREPARE proofs from ALL participants against the
+            # proposal-scoped delta/residual commitment & proposal-scoped Scorex AVL+ digest
+            # (BUG-P2P-4), while binding our own signed local expected AVL+ digest to prepared state.
+            raw_proofs = commit_payload["prepare_proofs"]
+            if not isinstance(raw_proofs, list):
+                raise P2PError("prepare_proofs must be a list", error_code="E_INVALID_PAYLOAD")
+            proofs_by_pk: dict[bytes, dict[str, Any]] = {}
+            for pr in raw_proofs:
+                if not isinstance(pr, dict):
+                    raise P2PError("each prepare_proof entry must be a map", error_code="E_INVALID_PAYLOAD")
+                pk_b = _require_cbor_bytes(pr["peer_pubkey33"], "peer_pubkey33", expected_len=33)
+                if pk_b in proofs_by_pk:
+                    raise P2PError(
+                        f"duplicate CLEAR_PREPARE proof for {pk_b.hex()[:12]}",
+                        error_code="E_DUPLICATE_PROOF",
+                    )
+                proofs_by_pk[pk_b] = pr
+            if set(proofs_by_pk.keys()) != set(participants):
+                raise InvalidSignatureError("CLEAR_PREPARE proofs participant set mismatch")
+
+            expected_self_prepared_avl_hex = str(row["avl_digest_hex"] or "").lower()
+            for pk in participants:
+                pr = proofs_by_pk.get(pk)
+                if pr is None or not self._verify_prepare_proof(proposal_id_bytes, pk, pr):
+                    raise InvalidSignatureError(f"missing or invalid CLEAR_PREPARE proof for {pk.hex()[:12]}")
+                pr_delta = _require_cbor_bytes(
+                    pr["proposal_delta_commitment"], "proposal_delta_commitment", expected_len=32
+                )
+                if pr_delta != expected_delta_commitment:
+                    raise P2PError(
+                        f"CLEAR_PREPARE proposal delta commitment mismatch for {pk.hex()[:12]}",
+                        error_code="E_PROPOSAL_DELTA_MISMATCH",
+                    )
+                pr_prop_avl = _require_cbor_bytes(
+                    pr["proposal_avl_digest33"], "proposal_avl_digest33", expected_len=33
+                )
+                if pr_prop_avl != expected_proposal_avl_digest33:
+                    raise P2PError(
+                        f"CLEAR_PREPARE proposal AVL+ digest mismatch for {pk.hex()[:12]}",
+                        error_code="E_AVL_DIGEST_MISMATCH",
+                    )
+                if pk == self.bank_pubkey33 and expected_self_prepared_avl_hex:
+                    pr_local_avl = _require_cbor_bytes(
+                        pr["expected_avl_digest33"], "expected_avl_digest33", expected_len=33
+                    )
+                    if pr_local_avl.hex() != expected_self_prepared_avl_hex:
+                        raise P2PError(
+                            "CLEAR_PREPARE local AVL+ digest does not match prepared state",
+                            error_code="E_AVL_DIGEST_MISMATCH",
+                        )
+
+            cancel_map = {
+                _normalize_hex32_opt(nid): int(amt) for nid, amt in proposal_payload["cancellations"]
+            }
+            my_hex = self.bank_pubkey33.hex()
+            cancelled_as_issuer = 0
+            cancelled_as_holder = 0
+            residual_note_ids: list[str] = []
+
+            for ed in proposal_payload["edges"]:
+                nid = _normalize_hex32_opt(ed["note_id"])
+                assert nid is not None
+                cancel_amt = cancel_map.get(nid, 0)
+                if cancel_amt <= 0:
+                    continue
+                iss_hex = bytes(ed["issuer_pubkey33"]).hex()
+                hol_hex = bytes(ed["holder_pubkey33"]).hex()
+                if my_hex not in (iss_hex, hol_hex):
+                    continue
+
+                note = self.ledger.get_note(nid)
+                if note.state != NoteState.COMMIT_PENDING:
+                    raise P2PError(
+                        f"note {nid} must be COMMIT_PENDING to commit clearing (got {note.state.value})",
+                        error_code="E_NOTE_STATE",
+                    )
+                active_lock = self.ledger.get_active_lock(nid)
+                if active_lock is None or not active_lock.authorization_released or active_lock.holder_ref != proposal_id_hex:
+                    raise LockStateError(f"note {nid} lacks active signed prepare lock for {proposal_id_hex[:12]}")
+
+                self.ledger.consume_lock(active_lock.lock_id, reason=f"clear_commit:{proposal_id_hex[:16]}")
+                self.ledger.transition_note(nid, NoteState.EXTINGUISHED)
+
+                rem = note.principal_atoms - cancel_amt
+                old_meta = self._get_bill_meta(nid)
+                if rem > 0:
+                    rem_note_id = domain_hash_cbor(
+                        "valun/p2p/residual-note/1", [proposal_id_bytes, bytes.fromhex(nid), rem]
+                    ).hex()
+                    self.ledger.create_note(
+                        note_id=rem_note_id,
+                        facility_id=note.facility_id,
+                        issuer_pubkey=note.issuer_pubkey,
+                        holder_pubkey=note.holder_pubkey,
+                        asset_id=note.asset_id,
+                        principal_atoms=rem,
+                        maturity_ts=note.maturity_ts,
+                        initial_state=NoteState.LIVE,
+                    )
+                    self._save_bill_meta(
+                        note_id=rem_note_id,
+                        issuer_pubkey=note.issuer_pubkey,
+                        holder_pubkey=note.holder_pubkey,
+                        asset_id=note.asset_id,
+                        face_atoms=rem,
+                        reserve_amount=min(int(old_meta["reserve_amount"]), rem) if old_meta else 0,
+                        guarantee_amount=min(int(old_meta["guarantee_amount"]), rem) if old_meta else 0,
+                        delivery_receipt_id=old_meta.get("delivery_receipt_id") if old_meta else None,
+                        house_pubkey=old_meta.get("house_pubkey") if old_meta else None,
+                        issuer_intent_id=old_meta.get("issuer_intent_id") if old_meta else None,
+                        holder_intent_id=old_meta.get("holder_intent_id") if old_meta else None,
+                    )
+                    residual_note_ids.append(rem_note_id)
+                else:
+                    if old_meta:
+                        if my_hex == iss_hex and old_meta.get("issuer_intent_id"):
+                            self.guard.finalize_intent(str(old_meta["issuer_intent_id"]))
+                        if my_hex == hol_hex and old_meta.get("holder_intent_id"):
+                            self.guard.finalize_intent(str(old_meta["holder_intent_id"]))
+
+                if my_hex == iss_hex:
+                    cancelled_as_issuer += cancel_amt
+                if my_hex == hol_hex:
+                    cancelled_as_holder += cancel_amt
+
+            if cancelled_as_issuer != cancelled_as_holder:
+                raise P2PError(
+                    f"multilateral clearing flow conservation violated: issuer={cancelled_as_issuer} != holder={cancelled_as_holder}",
+                    error_code="E_CONSERVATION",
+                )
+
+            if cancelled_as_issuer > 0:
+                self.ledger.post_journal_entry(
+                    event_type="MULTILATERAL_CLEAR_COMMIT",
+                    ref_id=proposal_id_hex,
+                    memo=f"Extinguish {cancelled_as_issuer} via multilateral clearing {proposal_id_hex[:12]}",
+                    postings=(
+                        PostingSpec(f"notes_payable:{asset_hex}", asset_hex, cancelled_as_issuer),
+                        PostingSpec(f"notes_receivable:{asset_hex}", asset_hex, -cancelled_as_holder),
+                    ),
+                )
+
+            # Update local Scorex AVL+ state root (preserving prior subset entries + verifying inclusion proofs)
+            new_digest33 = self._commit_avl_updates(avl_updates)
+
+            with self.ledger._lock:
+                self.ledger._begin_immediate()
+                try:
+                    self.ledger._conn.execute(
+                        """
+                        UPDATE node_clearing_proposals
+                        SET status = 'COMMITTED', prepares_cbor = ?, avl_digest_hex = ?, updated_at = ?
+                        WHERE proposal_id = ?
+                        """,
+                        (cbor_encode(commit_payload["prepare_proofs"]), new_digest33.hex(), _now_sec(), proposal_id_hex),
+                    )
+                    self.ledger._commit()
+                except Exception:
+                    self.ledger._rollback()
+                    raise
+
+            domain_id = bytes(proposal_payload.get("domain_id") or DEFAULT_CLEARING_DOMAIN_ID)
+            self._clear_overlapping_clearing_claims(asset_hex, domain_id, participants)
+            if row["coordinator_pubkey"]:
+                try:
+                    coord_pk = bytes.fromhex(str(row["coordinator_pubkey"]))
+                    self._clear_clearing_claim(asset_hex, domain_id, coord_pk)
+                    self._mark_clear_activity(coord_pk)
+                except ValueError:
+                    pass
+
             return {
                 "status": "OK",
                 "proposal_id": proposal_id_hex,
-                "avl_digest_hex": str(row["avl_digest_hex"]),
-                "already_committed": True,
+                "cancelled_atoms": cancelled_as_issuer,
+                "residual_note_ids": residual_note_ids,
+                "avl_digest_hex": new_digest33.hex(),
+                "proposal_delta_commitment_hex": expected_delta_commitment.hex(),
+                "proposal_avl_digest_hex": expected_proposal_avl_digest33.hex(),
             }
 
-        proposal_payload = cbor_decode(bytes(row["proposal_cbor"]))
-        asset_bytes = _require_cbor_bytes(proposal_payload["asset_id"], "asset_id", expected_len=32)
-        asset_hex = asset_bytes.hex()
-        participants = [_require_cbor_bytes(pk, "participant_pubkey33", expected_len=33) for pk in proposal_payload["participants"]]
+    def _handle_clear_commit(self, env: SignedEnvelope) -> dict[str, Any]:
+        res = self._apply_clear_commit_local(env.payload)
+        self._mark_clear_activity(env.sender_pubkey33)
+        return res
 
-        # Verify unanimous signed CLEAR_PREPARE proofs from ALL participants AND unanimous expected AVL+ digest
-        avl_updates = self._compute_proposal_avl_updates(proposal_payload)
-        expected_avl_digest33 = self._simulate_avl_digest_with(avl_updates)
-        proofs_by_pk = {
-            _require_cbor_bytes(pr["peer_pubkey33"], "peer_pubkey33", expected_len=33): pr
-            for pr in commit_payload["prepare_proofs"]
-        }
-        for pk in participants:
-            pr = proofs_by_pk.get(pk)
-            if pr is None or not self._verify_prepare_proof(proposal_id_bytes, pk, pr):
-                raise InvalidSignatureError(f"missing or invalid CLEAR_PREPARE proof for {pk.hex()[:12]}")
-            if _require_cbor_bytes(pr["expected_avl_digest33"], "expected_avl_digest33", expected_len=33) != expected_avl_digest33:
-                raise P2PError(
-                    f"CLEAR_PREPARE AVL+ digest mismatch for {pk.hex()[:12]}",
-                    error_code="E_AVL_DIGEST_MISMATCH",
-                )
-
-        cancel_map = {str(nid): int(amt) for nid, amt in proposal_payload["cancellations"]}
-        my_hex = self.bank_pubkey33.hex()
-        cancelled_as_issuer = 0
-        cancelled_as_holder = 0
-        residual_note_ids: list[str] = []
-
-        for ed in proposal_payload["edges"]:
-            nid = str(ed["note_id"])
-            cancel_amt = cancel_map.get(nid, 0)
-            if cancel_amt <= 0:
-                continue
-            iss_hex = bytes(ed["issuer_pubkey33"]).hex()
-            hol_hex = bytes(ed["holder_pubkey33"]).hex()
-            if my_hex not in (iss_hex, hol_hex):
-                continue
-
-            note = self.ledger.get_note(nid)
-            if note.state != NoteState.COMMIT_PENDING:
-                raise P2PError(
-                    f"note {nid} must be COMMIT_PENDING to commit clearing (got {note.state.value})",
-                    error_code="E_NOTE_STATE",
-                )
-            active_lock = self.ledger.get_active_lock(nid)
-            if active_lock is None or not active_lock.authorization_released or active_lock.holder_ref != proposal_id_hex:
-                raise LockStateError(f"note {nid} lacks active signed prepare lock for {proposal_id_hex[:12]}")
-
-            self.ledger.consume_lock(active_lock.lock_id, reason=f"clear_commit:{proposal_id_hex[:16]}")
-            self.ledger.transition_note(nid, NoteState.EXTINGUISHED)
-
-            rem = note.principal_atoms - cancel_amt
-            old_meta = self._get_bill_meta(nid)
-            if rem > 0:
-                rem_note_id = domain_hash_cbor(
-                    "valun/p2p/residual-note/1", [proposal_id_bytes, bytes.fromhex(nid), rem]
-                ).hex()
-                self.ledger.create_note(
-                    note_id=rem_note_id,
-                    facility_id=note.facility_id,
-                    issuer_pubkey=note.issuer_pubkey,
-                    holder_pubkey=note.holder_pubkey,
-                    asset_id=note.asset_id,
-                    principal_atoms=rem,
-                    maturity_ts=note.maturity_ts,
-                    initial_state=NoteState.LIVE,
-                )
-                self._save_bill_meta(
-                    note_id=rem_note_id,
-                    issuer_pubkey=note.issuer_pubkey,
-                    holder_pubkey=note.holder_pubkey,
-                    asset_id=note.asset_id,
-                    face_atoms=rem,
-                    reserve_amount=min(int(old_meta["reserve_amount"]), rem) if old_meta else 0,
-                    guarantee_amount=min(int(old_meta["guarantee_amount"]), rem) if old_meta else 0,
-                    delivery_receipt_id=old_meta.get("delivery_receipt_id") if old_meta else None,
-                    house_pubkey=old_meta.get("house_pubkey") if old_meta else None,
-                    issuer_intent_id=old_meta.get("issuer_intent_id") if old_meta else None,
-                    holder_intent_id=old_meta.get("holder_intent_id") if old_meta else None,
-                )
-                residual_note_ids.append(rem_note_id)
-            else:
-                if old_meta:
-                    if my_hex == iss_hex and old_meta.get("issuer_intent_id"):
-                        self.guard.finalize_intent(str(old_meta["issuer_intent_id"]))
-                    if my_hex == hol_hex and old_meta.get("holder_intent_id"):
-                        self.guard.finalize_intent(str(old_meta["holder_intent_id"]))
-
-            if my_hex == iss_hex:
-                cancelled_as_issuer += cancel_amt
-            if my_hex == hol_hex:
-                cancelled_as_holder += cancel_amt
-
-        if cancelled_as_issuer != cancelled_as_holder:
-            raise P2PError(
-                f"multilateral clearing flow conservation violated: issuer={cancelled_as_issuer} != holder={cancelled_as_holder}",
-                error_code="E_CONSERVATION",
-            )
-
-        if cancelled_as_issuer > 0:
-            self.ledger.post_journal_entry(
-                event_type="MULTILATERAL_CLEAR_COMMIT",
-                ref_id=proposal_id_hex,
-                memo=f"Extinguish {cancelled_as_issuer} via multilateral clearing {proposal_id_hex[:12]}",
-                postings=(
-                    PostingSpec(f"notes_payable:{asset_hex}", asset_hex, cancelled_as_issuer),
-                    PostingSpec(f"notes_receivable:{asset_hex}", asset_hex, -cancelled_as_holder),
-                ),
-            )
-
-        # Update canonical Scorex AVL+ clearing state root identically on every participant
-        avl_updates = self._compute_proposal_avl_updates(proposal_payload)
-        new_digest33 = self._commit_avl_updates(avl_updates)
+    def _handle_abort_proposal_refresh(self, env: SignedEnvelope) -> dict[str, Any]:
+        p = env.payload
+        proposal_id_bytes = _require_cbor_bytes(p["proposal_id"], "proposal_id", expected_len=32)
+        proposal_id_hex = proposal_id_bytes.hex()
+        proof_ref = p.get("proof_ref")
+        if not isinstance(proof_ref, str) or not proof_ref.strip():
+            raise P2PError("proof_ref must be a non-empty string", error_code="E_INVALID_PAYLOAD")
+        will_retry = bool(p.get("will_retry", False))
+        sender_hex = env.sender_pubkey33.hex()
 
         with self.ledger._lock:
-            self.ledger._begin_immediate()
-            try:
-                self.ledger._conn.execute(
-                    """
-                    UPDATE node_clearing_proposals
-                    SET status = 'COMMITTED', prepares_cbor = ?, avl_digest_hex = ?, updated_at = ?
-                    WHERE proposal_id = ?
-                    """,
-                    (cbor_encode(commit_payload["prepare_proofs"]), new_digest33.hex(), _now_sec(), proposal_id_hex),
-                )
-                self.ledger._commit()
-            except Exception:
-                self.ledger._rollback()
-                raise
+            row = self.ledger._conn.execute(
+                "SELECT status, asset_id, proposal_cbor, coordinator_pubkey FROM node_clearing_proposals WHERE proposal_id = ?",
+                (proposal_id_hex,),
+            ).fetchone()
 
+        if row is None:
+            if not will_retry:
+                aid_opt = p.get("asset_id_hex")
+                self._clear_clearing_claim_for_peer(
+                    env.sender_pubkey33,
+                    asset_hex=str(aid_opt).lower() if isinstance(aid_opt, str) else None,
+                )
+            return {
+                "status": "OK",
+                "action": "ABORT_PROPOSAL",
+                "proposal_id": proposal_id_hex,
+                "already_absent": True,
+                "refreshed_notes": [],
+            }
+
+        stored_coord = str(row["coordinator_pubkey"] or "")
+        if not stored_coord or stored_coord != sender_hex:
+            raise P2PError(
+                "only the authenticated proposal coordinator may abort and refresh proposal locks",
+                error_code="E_UNAUTHORIZED",
+            )
+
+        status = str(row["status"])
+        asset_hex = str(row["asset_id"])
+        proposal_payload = cbor_decode(bytes(row["proposal_cbor"]))
+        domain_id = bytes(proposal_payload.get("domain_id") or DEFAULT_CLEARING_DOMAIN_ID)
+        participants = [bytes(pk) for pk in proposal_payload["participants"]]
+        cohort_hash = self._compute_cohort_hash(
+            domain_id=domain_id,
+            asset_id=bytes.fromhex(asset_hex),
+            participants=participants,
+        )
+        if not will_retry:
+            self._clear_clearing_claim(asset_hex, domain_id, env.sender_pubkey33)
+        else:
+            self._record_clearing_claim(
+                asset_hex,
+                domain_id,
+                env.sender_pubkey33,
+                cohort_hash=cohort_hash,
+                participants=participants,
+            )
+
+        if status == "COMMITTED":
+            raise P2PError(
+                f"clearing proposal {proposal_id_hex} is already COMMITTED and cannot be aborted",
+                error_code="E_ALREADY_COMMITTED",
+            )
+
+        refreshed_notes = self._abort_and_refresh_proposal_local(
+            proposal_id_hex,
+            proof_ref=proof_ref,
+        )
         return {
             "status": "OK",
+            "action": "ABORT_PROPOSAL",
             "proposal_id": proposal_id_hex,
-            "cancelled_atoms": cancelled_as_issuer,
-            "residual_note_ids": residual_note_ids,
-            "avl_digest_hex": new_digest33.hex(),
+            "already_aborted": status == "ABORTED",
+            "refreshed_notes": refreshed_notes,
         }
 
-    def _handle_clear_commit(self, env: SignedEnvelope) -> dict[str, Any]:
-        return self._apply_clear_commit_local(env.payload)
-
     def _handle_refresh(self, env: SignedEnvelope) -> dict[str, Any]:
+        action = str(env.payload.get("action", "REFRESH_NOTE"))
+        if action == "ABORT_PROPOSAL":
+            return self._handle_abort_proposal_refresh(env)
         note_id = _normalize_hex32_opt(env.payload["note_id"])
-        assert note_id is not None
+        if note_id is None:
+            raise P2PError("note_id required", error_code="E_INVALID_PAYLOAD")
         new_gen = _require_cbor_int(env.payload["new_generation"], "new_generation", min_val=0)
         proof_ref = env.payload["proof_ref"]
         if not isinstance(proof_ref, str) or not proof_ref.strip():
@@ -4010,6 +6484,7 @@ class ValunNode:
                 "signed_inputs_json": json.dumps(signed_parts, sort_keys=True),
             },
             sign_fn=self._transport_sign,
+            delivery_state="INLINE",
         )
         return {
             "status": "OK",
@@ -4097,21 +6572,21 @@ class ValunNode:
         }
         peer_acks: list[dict[str, Any]] = []
         for card in peer_cards:
-            with self._peer_outbound_lock(card.bank_pubkey33):
-                env = self.p2p_store.create_next_outbound(
-                    recipient_pubkey33=card.bank_pubkey33,
-                    verb=EnvelopeVerb.V17_BATCH_PROPOSE,
-                    payload=propose_payload,
-                    sign_fn=self._transport_sign,
-                )
-                ack = DirectPeerTransport.send_envelope(card.endpoint_url, env)
+            _, ack, resp_info = self._send_outbound_rpc(
+                card.bank_pubkey33,
+                verb=EnvelopeVerb.V17_BATCH_PROPOSE,
+                payload=propose_payload,
+                expect_inline_response=True,
+            )
             if ack.payload.get("status") != "OK":
                 raise P2PError(
                     f"peer {card.peer_id} rejected V17_BATCH_PROPOSE: {ack.payload}",
                     error_code=str(ack.payload.get("error_code") or "E_COSIGN_REJECTED"),
                 )
-            resp_env = SignedEnvelope.from_cbor(bytes(ack.payload["response_envelope_cbor"]))
-            if not resp_env.verify() or resp_env.sender_pubkey33 != card.bank_pubkey33:
+            if resp_info is None:
+                raise P2PError(f"peer {card.peer_id} omitted V17_BATCH_COSIGN response", error_code="E_BAD_COSIGN")
+            resp_env, sc, _ = resp_info
+            if sc != 200 or not resp_env.verify() or resp_env.sender_pubkey33 != card.bank_pubkey33:
                 raise InvalidSignatureError(f"peer {card.peer_id} returned invalid V17_BATCH_COSIGN Schnorr envelope")
             if resp_env.verb != EnvelopeVerb.V17_BATCH_COSIGN or str(resp_env.payload.get("tx_id")) != tx_id:
                 raise P2PError(f"peer {card.peer_id} returned unexpected V17_BATCH_COSIGN payload", error_code="E_BAD_COSIGN")
@@ -4187,14 +6662,12 @@ class ValunNode:
         }
         finalized_peers: list[str] = [self.peer_id]
         for card in peer_cards:
-            with self._peer_outbound_lock(card.bank_pubkey33):
-                fenv = self.p2p_store.create_next_outbound(
-                    recipient_pubkey33=card.bank_pubkey33,
-                    verb=EnvelopeVerb.V17_BATCH_FINALIZE,
-                    payload=finalize_payload,
-                    sign_fn=self._transport_sign,
-                )
-                fack = DirectPeerTransport.send_envelope(card.endpoint_url, fenv)
+            _, fack, _ = self._send_outbound_rpc(
+                card.bank_pubkey33,
+                verb=EnvelopeVerb.V17_BATCH_FINALIZE,
+                payload=finalize_payload,
+                expect_inline_response=False,
+            )
             if fack.payload.get("status") != "OK":
                 raise P2PError(f"peer {card.peer_id} rejected V17_BATCH_FINALIZE: {fack.payload}", error_code="E_FINALIZE_REJECTED")
             finalized_peers.append(card.peer_id)

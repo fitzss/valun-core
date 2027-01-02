@@ -1513,7 +1513,7 @@
       <div class="hero-corners" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i></div>
       <div class="container hero-inner">
         <div class="hero-badges">
-          <a href="https://pypi.org/project/valun-core/"><span class="dot" aria-hidden="true"></span><span>v1.2.1 Live on PyPI ↗</span></a>
+          <a href="https://pypi.org/project/valun-core/"><span class="dot" aria-hidden="true"></span><span>v1.2.2 Live on PyPI ↗</span></a>
           <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fitzss%2Fvalun-core/versions/0.9.5" title="io.github.fitzss/valun-core"><span>Legacy 6-Tool MCP Registry 0.9.5 ↗</span></a>
           <a href="https://github.com/fitzss/valun-core/releases/tag/v0.9.4"><span>v0.9.4 Snapshot ↗</span></a>
         </div>
@@ -1556,7 +1556,7 @@
               <button type="button" class="btn btn-primary" id="copyCmdBtn" data-copy="cmdBox" aria-live="polite">Copy command</button>
             </div>
             <div class="cmd-foot">
-              <span id="cmdNote" aria-live="polite">Legacy v0.9.4/v0.9.5 6-tool MCP setup for Claude Code ($0 local cap). Current v1.2.1 PyPI release uses 2-step valun passport init + valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db --transport stdio (5-tool firewall).</span>
+              <span id="cmdNote" aria-live="polite">Legacy v0.9.4/v0.9.5 6-tool MCP setup for Claude Code ($0 local cap). Current v1.2.2 PyPI release uses 2-step valun passport init + valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db --transport stdio (5-tool firewall).</span>
               <span><strong>uv</strong> · Python 3.12+</span>
             </div>
           </div>
@@ -1729,7 +1729,7 @@
           <article class="track reserves">
             <div class="track-number">01 / Agent setup</div>
             <h3>AI Coding Agents</h3>
-            <p>Legacy v0.9.4/v0.9.5 6-tool MCP setup for Claude Code ($0 local cap; superseded by v1.2.1 2-step <code>valun passport init</code> + 5-tool <code>valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db --transport stdio</code>).</p>
+            <p>Legacy v0.9.4/v0.9.5 6-tool MCP setup for Claude Code ($0 local cap; superseded by v1.2.2 2-step <code>valun passport init</code> + 5-tool <code>valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db --transport stdio</code>).</p>
             <code id="agentCmd">uvx valun-core setup claude</code>
             <div class="track-actions">
               <button type="button" class="btn btn-ghost" data-copy="agentCmd" aria-live="polite">Copy setup</button>
@@ -2177,11 +2177,11 @@
         <p>Labs 01 and 03 simulate CLI and test flows. Lab 02 replays Testnet transaction <code>fb569011…</code>. Lab 04 asks the peer to verify a sample book. Lab 05 pairs recorded VM results with live Ergo network data. <a href="#v16-labs">Lab 06</a> shows peer-verified V16 samples off-chain. Stage 4 <code>USE</code> remains disabled by default.</p>
       </div>
       <div class="footer-row">
-        <span>valun-core v0.9.4 snapshot (PyPI v1.2.1 · MCP Registry 0.9.5) &nbsp;·&nbsp; io.github.fitzss/valun-core &nbsp;·&nbsp; Pure Python 3.12+ &nbsp;·&nbsp; MIT</span>
+        <span>valun-core v0.9.4 snapshot (PyPI v1.2.2 · MCP Registry 0.9.5) &nbsp;·&nbsp; io.github.fitzss/valun-core &nbsp;·&nbsp; Pure Python 3.12+ &nbsp;·&nbsp; MIT</span>
         <div class="footer-links">
           <a href="https://valun.tech/">valun.tech ↗</a>
           <a href="https://github.com/fitzss/valun-core">GitHub ↗</a>
-          <a href="https://pypi.org/project/valun-core/">PyPI v1.2.1 ↗</a>
+          <a href="https://pypi.org/project/valun-core/">PyPI v1.2.2 ↗</a>
           <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fitzss%2Fvalun-core/versions/0.9.5"><span>Legacy 6-Tool MCP Registry 0.9.5 ↗</span></a>
           <a href="https://github.com/fitzss/valun-core/blob/main/proof-pack/README.md">Proof Pack ↗</a>
         </div>
@@ -2198,7 +2198,7 @@
       },
       cursor: {
         cmd: 'uvx valun-core setup cursor',
-        note: 'Legacy v0.9.4/v0.9.5 6-tool MCP setup for Cursor ($0 local cap). Current v1.2.1 PyPI release uses 2-step valun passport init + valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db --transport stdio (5-tool firewall).'
+        note: 'Legacy v0.9.4/v0.9.5 6-tool MCP setup for Cursor ($0 local cap). Current v1.2.2 PyPI release uses 2-step valun passport init + valun-proxy --passport agent.valun --seal-key seal.key --state-db state.db --transport stdio (5-tool firewall).'
       },
       live: {
         cmd: 'uvx valun-core connect https://valun-peer.fly.dev',
@@ -2765,7 +2765,7 @@
         node.hidden = !sameSuite || (rejected != null && rejected !== release.rejections);
       }
       metric('version', 'v' + liveVersion);
-      // Publication links (PyPI v1.2.1, Legacy MCP Registry 0.9.5, and v0.9.4 snapshot tags)
+      // Publication links (PyPI v1.2.2, Legacy MCP Registry 0.9.5, and v0.9.4 snapshot tags)
       // and the historical v0.9.4 document title (181 / 181 proofs) stay pinned and are never
       // rewritten from live telemetry feed versions or newer proof counts.
       document.title = releaseTitle;

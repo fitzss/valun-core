@@ -50,17 +50,23 @@
 
       val pkOk = claimantBytes(0) == 2.toByte || claimantBytes(0) == 3.toByte
       val claimantPk = if (pkOk) decodePoint(claimantBytes) else groupGenerator
-      val sigOk = (sig(0) == 2.toByte || sig(0) == 3.toByte) && sig(33) >= 0.toByte
+      val secpD = byteArrayToBigInt(fromBase16("014551231950b75fc4402da1732fc9bebf"))
+      val sigOk = sig(0) == 2.toByte || sig(0) == 3.toByte
       val aPt = if (sigOk) decodePoint(sig.slice(0, 33)) else groupGenerator
       val msg = blake2b256(fromBase16("76616c756e2d77617272616e742f31") ++ vaultNft ++ warrant.slice(0, 113))
       val eBytes = blake2b256(sig.slice(0, 33) ++ msg ++ quorumPk.getEncoded)
-      val zInt = if (sigOk) byteArrayToBigInt(sig.slice(33, 65)) else 0L.toBigInt
-      val eInt = byteArrayToBigInt(eBytes)
+      val zS = byteArrayToBigInt(sig.slice(33, 65))
+      val zR = if (sig(33) < 0.toByte) zS + secpD else zS
+      val zOk = if (sig(33) < 0.toByte) zR < 0L.toBigInt else zR > 0L.toBigInt
+      val eS = byteArrayToBigInt(eBytes)
+      val eR = if (eBytes(0) < 0.toByte) eS + secpD else eS
+      val eOk = eR != 0L.toBigInt
+      val lhs = if (!zOk) groupGenerator else if (zR < 0L.toBigInt) groupGenerator.exp(-zR).negate else groupGenerator.exp(zR)
+      val ePt = if (!eOk) groupGenerator else if (eR < 0L.toBigInt) quorumPk.exp(-eR).negate else quorumPk.exp(eR)
 
       val preOk = pkOk && claimantPk.getEncoded(0) != 0.toByte &&
-        sigOk && aPt.getEncoded(0) != 0.toByte && eBytes(0) >= 0.toByte &&
-        zInt > 0L.toBigInt && eInt > 0L.toBigInt &&
-        groupGenerator.exp(zInt) == aPt.multiply(quorumPk.exp(eInt)) &&
+        sigOk && aPt.getEncoded(0) != 0.toByte && zOk && eOk &&
+        lhs == aPt.multiply(ePt) &&
         warrantId.exists({ (b: Byte) => b != 0.toByte }) &&
         warrantId.exists({ (b: Byte) => b != (-1).toByte }) &&
         warrantId == blake2b256(vaultNft ++ claimantBytes ++ predIn.R6[Coll[Byte]].get) &&

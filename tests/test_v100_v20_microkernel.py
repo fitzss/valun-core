@@ -34,14 +34,14 @@ V100_PHASE35_SIZES = {
     "v100_adaptor_lock.es": (475, 2044),
 }
 V110_SURETY_SIZES = {
-    "v20_mod_predicate_claim.es": (2477, 2686),
+    "v20_mod_predicate_claim.es": (2587, 2796),
     "v20_credit_tier_verifier.es": (818, 990),
-    "pred_agent_mandate_breach.es": (783, 971),
+    "pred_agent_mandate_breach.es": (894, 1082),
     "pred_btc_non_delivery.es": (653, 872),
     "pred_unpaid_bill.es": (530, 766),
-    "pred_l2_equivocation.es": (779, 983),
-    "pred_zktls_attested_breach.es": (751, 988),
-    "pred_btc_l2_equivocation.es": (736, 949),
+    "pred_l2_equivocation.es": (890, 1094),
+    "pred_zktls_attested_breach.es": (860, 1097),
+    "pred_btc_l2_equivocation.es": (847, 1060),
 }
 UNIT = 100_000
 MAX = 1_677_721_500_000
@@ -60,7 +60,7 @@ def test_all_sources_receipts_and_legacy_tree_pin():
     for name, entry in sorted(entries.items()):
         if name not in SIZES and name not in V100_PHASE35_SIZES and name not in V110_SURETY_SIZES:
             legacy.update(hashlib.sha256(bytes.fromhex(entry["ergo_tree_hex"])).digest())
-    assert legacy.hexdigest() == "28e55a731465666af00ec2b3952ca1fdbcdfae9ccbeb3323d45923b0afa9b500"
+    assert legacy.hexdigest() == "dae80b716478d8720410b6481ac228778771b4ca3e2889e0789cb9a5a356fefa"
     for name, (tree_bytes, full) in {**V100_PHASE35_SIZES, **V110_SURETY_SIZES}.items():
         assert entries[name]["ergo_tree_bytes"] == tree_bytes
         assert worst_case_covenant_box_bytes(name, entries[name]["ergo_tree_hex"]) == full

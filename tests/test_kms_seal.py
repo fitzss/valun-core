@@ -319,11 +319,27 @@ def test_nonprod_entrypoint_defaults_tls_off_and_prod_origin(monkeypatch, tmp_pa
         assert entry.main() == 0
     assert captured == [(False, "off")]
 
-    # Production mode defaults VALUN_TLS_MODE='origin'
+    # Production mode locks VALUN_TLS_MODE='origin' and pins OWNER_TREASURY_PUBKEY_HEX
+    # (P0-8 forbids host override of VALUN_OWNER_COLD_PUBKEY_HEX and TLS CA/proxy vars).
     captured.clear()
+    for forbidden in (
+        "VALUN_OWNER_COLD_PUBKEY_HEX",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "no_proxy",
+    ):
+        monkeypatch.delenv(forbidden, raising=False)
     monkeypatch.setenv("VALUN_KMS_KEY_RESOURCE", KEY)
     monkeypatch.setenv("VALUN_WIF_AUDIENCE", WIF)
-    monkeypatch.setenv("VALUN_OWNER_COLD_PUBKEY_HEX", "02" + "11" * 32)
     with patch.object(entry, "ram_directory", return_value=tmp_path), \
             patch.object(entry, "State", return_value=Mock()), \
             patch.object(entry, "supervise", side_effect=fake_supervise):

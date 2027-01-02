@@ -19,24 +19,66 @@ import sys
 import tarfile
 import tempfile
 
+ALLOWED_ENV_OVERRIDES = (
+    "VALUN_NODE_NAME",
+    "VALUN_PUBLIC_URL",
+    "VALUN_TLS_DOMAIN",
+    "VALUN_KMS_KEY_RESOURCE",
+    "VALUN_WIF_AUDIENCE",
+    "VALUN_SEALED_STATE_GCS_BUCKET",
+    "VALUN_KEEPER_INTERVAL_SEC",
+    "VALUN_KEEPER_CUSHION_NANOERG",
+)
 POLICY = {
     "allow_cmd_override": "false",
     "log_redirect": "never",
     "allow_cgroups": "false",
-    "allow_env_override": (
-        "VALUN_NODE_NAME,VALUN_PUBLIC_URL,VALUN_ATTESTATION_AUDIENCE,"
-        "VALUN_ERGO_NODE_URL,VALUN_ERGO_MAINNET_PRIMARY,VALUN_ERGO_MAINNET_SECONDARY,"
-        "VALUN_ERGO_MAINNET_EXPLORER,VALUN_KMS_KEY_RESOURCE,VALUN_WIF_AUDIENCE,"
-        "VALUN_SEALED_STATE_GCS_BUCKET,VALUN_SEALED_STATE_OBJECT,VALUN_TLS_DOMAIN,"
-        "VALUN_TLS_MODE,VALUN_PUBLIC_PREVIEW_ONLY,VALUN_KEEPER_INTERVAL_SEC,"
-        "VALUN_KEEPER_CUSHION_NANOERG,VALUN_OWNER_COLD_PUBKEY_HEX,"
-        "VALUN_L1_VAULT_NFT_ID,VALUN_L1_ANCHOR_MODE,VALUN_L1_MIN_CONFIRMATIONS"
-    ),
+    "allow_env_override": ",".join(ALLOWED_ENV_OVERRIDES),
 }
 FORBIDDEN = {
-    "VALUN_NODE_SEED", "VALUN_OPERATOR_TOKEN", "VALUN_RELAY_SPONSOR_SECRET_HEX",
+    # Security-critical mode, L1 anchor, Ergo RPC, TLS mode, and state-object overrides (P0-8)
+    "VALUN_L1_ANCHOR_MODE",
+    "VALUN_L1_VAULT_NFT_ID",
+    "VALUN_L1_MIN_CONFIRMATIONS",
+    "VALUN_PUBLIC_PREVIEW_ONLY",
+    "VALUN_TLS_MODE",
+    "VALUN_SEALED_STATE_OBJECT",
+    "VALUN_ERGO_NODE_URL",
+    "VALUN_ERGO_MAINNET_PRIMARY",
+    "VALUN_ERGO_MAINNET_SECONDARY",
+    "VALUN_ERGO_MAINNET_EXPLORER",
+    # Attestation, measurement, and cryptographic-downgrade overrides
+    "VALUN_ATTESTATION_AUDIENCE",
+    "VALUN_EXPECTED_ENCLAVE_DIGEST",
+    "VALUN_TDX_PINNED_DIGEST",
+    "VALUN_ALLOW_LEGACY_VALUNENC1",
+    "VALUN_ALLOW_SYNTHETIC_NIPOPOW",
+    # Key, credential, and treasury overrides
+    "VALUN_OWNER_COLD_PUBKEY_HEX",
+    "VALUN_NODE_SEED",
+    "VALUN_OPERATOR_TOKEN",
+    "VALUN_ADMIN_TOKEN",
+    "VALUN_RELAY_SPONSOR_SECRET_HEX",
+    "VALUN_RELEASE_SIGNING_SEED_HEX",
     "VALUN_ALLOW_DEV_SHARED_COLD_SEED",
-    "PYTHONPATH", "PYTHONSTARTUP", "LD_PRELOAD", "LD_LIBRARY_PATH", "PATH",
+    "VALUN_OWNER_TREASURY_ADDRESS",
+    "OWNER_TREASURY_ADDRESS",
+    # Autonomous mainnet broadcast & internal PID-1-owned vars
+    "VALUN_KEEPER_AUTOSWEEP",
+    "VALUN_KEEPER_RELAY_ADVANCE",
+    "VALUN_TRUST_LOCAL_PROXY_HEADER",
+    "VALUN_ENCLAVE_MODE",
+    "VALUN_ORIGIN_CERT",
+    "VALUN_ORIGIN_KEY",
+    "VALUN_DB",
+    # Runtime, dynamic-linker, shell, TLS CA, and HTTP proxy injection overrides
+    "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "PYTHONINSPECT", "PYTHONUSERBASE",
+    "PYTHONDEBUG", "PYTHONOPTIMIZE",
+    "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "LD_CONFIG", "LD_ORIGIN_PATH", "LD_DYNAMIC_WEAK",
+    "PATH", "BASH_ENV", "ENV", "IFS",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+    "http_proxy", "https_proxy", "all_proxy", "no_proxy",
 }
 PINS = {"cffi==1.17.1", "cryptography==44.0.2", "pycparser==2.22"}
 DIGEST = r"sha256:[0-9a-f]{64}"
@@ -132,12 +174,23 @@ def audit_reproducibility_static(repo_root):
     for key, value in {"SOURCE_DATE_EPOCH": "0", "PYTHONDONTWRITEBYTECODE": "1"}.items():
         require(env.get(key) == value, f"Expected ENV {key}={value}")
     prefix = "tee.launch_policy."
-    overrides = labels.get(prefix + "allow_env_override", "").split(",")
-    forbidden = FORBIDDEN.intersection(item.strip() for item in overrides)
-    require(not forbidden, f"Forbidden launch overrides: {sorted(forbidden)}")
+    raw_overrides = labels.get(prefix + "allow_env_override", "")
+    overrides = raw_overrides.split(",") if raw_overrides else []
+    require(
+        all(item and item == item.strip() and "*" not in item and "?" not in item for item in overrides),
+        f"Malformed {prefix}allow_env_override entry",
+    )
+    require(len(overrides) == len(set(overrides)), f"Duplicate entries in {prefix}allow_env_override")
+    forbidden_upper = {name.upper() for name in FORBIDDEN}
+    forbidden = sorted(item for item in overrides if item.upper() in forbidden_upper)
+    require(not forbidden, f"Forbidden launch overrides: {forbidden}")
+    forbidden_baked_env = sorted(
+        k for k in env if k.upper() in forbidden_upper and k.upper() != "PYTHONPATH"
+    )
+    require(not forbidden_baked_env, f"Forbidden baked ENV in Dockerfile: {forbidden_baked_env}")
     for key, expected in POLICY.items():
         require(labels.get(prefix + key) == expected, f"Missing or incorrect {prefix}{key}")
-    return {"bases": bases, "packages": sorted(pins)}
+    return {"bases": bases, "packages": sorted(pins), "allow_env_override": overrides}
 
 
 STAGED_IGNORED_PATTERNS = (

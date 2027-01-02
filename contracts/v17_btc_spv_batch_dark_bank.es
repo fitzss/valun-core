@@ -49,7 +49,7 @@
   val negHu         = decodePoint(fromBase16("0369419fdf4bb8846fd3a8f3b1774f0be089e0a3067b14d38471c80ad1b8a5d434"))
 
   // All callers check the digit count before splitting or reconstructing.
-  def reconstruct24(bits: Coll[GroupElement]) = bits.slice(1, 24).fold(bits(0), {
+  def reconstruct24(bits: Coll[GroupElement]) = bits.slice(1, bits.size).fold(bits(0), {
     (acc: GroupElement, ci: GroupElement) => acc.multiply(acc).multiply(ci)
   })
 
@@ -62,8 +62,11 @@
   val minerFeeHash  = fromBase16("e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb375")
   val sweepCooldown = 30L
   val action        = getVar[Byte](0).getOrElse((-1).toByte)
+  val hL            = HEIGHT.toLong
+  val minCh         = HEIGHT - 5
 
   val keys            = SELF.R4[Coll[Byte]].get
+  val keysOk          = keys.size == 99
   val ownerColdPk     = decodePoint(keys.slice(0, 33))
   val bankHotPk       = decodePoint(keys.slice(33, 66))
   val ownerTreasuryPk = decodePoint(keys.slice(66, 99))
@@ -77,22 +80,24 @@
   }).size == 1
 
   if (action == 2.toByte) {
-    // Cold custody is available only after all bearer obligations are retired.
+    // Cold custody is available immediately when activeBills == 0L, or after a 43,200-block (~60-day)
+    // vault inactivity window (> max 21,600 tenor + 2,160 Action 7 grace) to prevent lost-r bricking.
     val coldMeta = SELF.R5[Coll[Long]].get
-    sigmaProp(uniqueVaultInput && keys.size == 99 && coldMeta(3) == 0L) && proveDlog(ownerColdPk)
+    val abandonedOk = coldMeta(3) > 0L && hL >= SELF.creationInfo._1.toLong + 43200L
+    sigmaProp(uniqueVaultInput && keysOk && (coldMeta(3) == 0L || abandonedOk)) && proveDlog(ownerColdPk)
   } else if (action == 8.toByte) {
     if (OUTPUTS.size >= 1) {
       val out = OUTPUTS(0)
-      val outKeysOpt = out.R4[Coll[Byte]]
-      val outKeys = outKeysOpt.getOrElse(Coll[Byte]())
-      val newHotOk = if (outKeys.size == keys.size) {
+      val outKeys = out.R4[Coll[Byte]].getOrElse(Coll[Byte]())
+      val newHotOk = if (outKeys.size == 99) {
         val nh = outKeys.slice(33, 66)
         (nh(0) == 2.toByte || nh(0) == 3.toByte) && decodePoint(nh).getEncoded == nh
       } else false
       val rotateOk = uniqueVaultInput && SELF.R5[Coll[Long]].get(3) >= 0L &&
-        keys.size == 99 && outKeysOpt.isDefined && outKeys.size == keys.size &&
+        keysOk && outKeys.size == 99 &&
         outKeys.slice(0, 33) == keys.slice(0, 33) && outKeys.slice(66, 99) == keys.slice(66, 99) &&
         newHotOk &&
+        out.creationInfo._1 >= minCh &&
         out.propositionBytes == SELF.propositionBytes && out.value >= SELF.value &&
         out.tokens == SELF.tokens && out.R5[Coll[Long]] == SELF.R5[Coll[Long]] &&
         out.R6[GroupElement] == SELF.R6[GroupElement] && out.R7[Coll[Byte]] == SELF.R7[Coll[Byte]] &&
@@ -145,9 +150,11 @@
     val selfPreserved =
       uniqueVaultInput &&
       selfTokensBaseOk &&
-      keys.size == 99 &&
+      keysOk &&
       meta.size == 7 &&
+      activeBills >= 0L &&
       billPins.size == 96 &&
+      selfOut.creationInfo._1 >= minCh &&
       selfOut.propositionBytes == SELF.propositionBytes &&
       outR4 == keys &&
       outR7 == billPins &&
@@ -162,18 +169,16 @@
       val allHaveR6     = batchOutBills.forall({ (b: Box) => b.R6[GroupElement].isDefined })
       val allAuthTok    = batchOutBills.forall({ (b: Box) => authBill(b) })
       val allMatureOk = batchOutBills.forall({ (b: Box) =>
-        val termsOpt = b.R8[Coll[Byte]]
-        val terms = termsOpt.getOrElse(Coll[Byte]())
+        val terms = b.R8[Coll[Byte]].getOrElse(Coll[Byte]())
         val mat = if (terms.size == 32) byteArrayToLong(terms.slice(0, 8)) else 0L
-        termsOpt.isDefined && terms.size == 32 && mat > HEIGHT.toLong && mat <= 2147481487L
+        terms.size == 32 && mat > hL && mat <= hL + 21600L && mat <= 2147481487L
       })
       val foldedOut     = batchOutBills.fold(cLiab, { (acc: GroupElement, b: Box) =>
         acc.multiply(b.R6[GroupElement].getOrElse(groupGenerator))
       })
 
-      val rangeBitsOpt = getVar[Coll[GroupElement]](3)
-      val rangeBits    = rangeBitsOpt.getOrElse(Coll[GroupElement]())
-      val bitsSizeOk   = rangeBitsOpt.isDefined && batchOutBills.size >= 1 && batchOutBills.size <= 8 && rangeBits.size == batchOutBills.size * 24
+      val rangeBits    = getVar[Coll[GroupElement]](3).getOrElse(Coll[GroupElement]())
+      val bitsSizeOk   = batchOutBills.size >= 1 && batchOutBills.size <= 8 && rangeBits.size == batchOutBills.size * 24
       val allRangedOk  = if (bitsSizeOk) {
         batchOutBills.indices.forall({ (idx: Int) =>
           val bSlice = rangeBits.slice(idx * 24, (idx + 1) * 24)
@@ -181,6 +186,17 @@
           recon == batchOutBills(idx).R6[GroupElement].getOrElse(groupGenerator)
         })
       } else false
+
+      val freeRes = selfOut.value - minFloor
+      val bigSolvent = freeRes >= (activeBills + k) * 1677721500000L
+      val surpBits = getVar[Coll[GroupElement]](4).getOrElse(Coll[GroupElement]())
+      val rSumOpt = getVar[GroupElement](5)
+      val rSumPt = rSumOpt.getOrElse(groupGenerator)
+      val freeQuant = (freeRes / 100000L) * 100000L
+      val surpOk = if (bigSolvent) true else (
+        freeRes >= 0L && surpBits.size == 29 && rSumOpt.isDefined &&
+        outLiab.multiply(reconstruct24(surpBits)) == pedersenH.exp(freeQuant.toBigInt).multiply(rSumPt)
+      )
 
       val batchUnderwriteOk =
         selfPreserved &&
@@ -191,6 +207,7 @@
         allMatureOk &&
         bitsSizeOk &&
         allRangedOk &&
+        surpOk &&
         selfOut.tokens(1)._2 == authSupplyIn - k &&
         activeBills + k <= maxBills &&
         selfOut.value >= SELF.value &&
@@ -198,7 +215,8 @@
         outLiab == foldedOut.multiply(var1Pt)
 
       if (batchUnderwriteOk) {
-        rangeZk(rangeBits) && proveDlog(var1Pt) && proveDlog(bankHotPk)
+        val surpZk = if (bigSolvent) sigmaProp(true) else (rangeZk(surpBits) && proveDlog(rSumPt))
+        rangeZk(rangeBits) && surpZk && proveDlog(var1Pt) && proveDlog(bankHotPk)
       } else {
         sigmaProp(false)
       }
@@ -272,8 +290,8 @@
         out1.tokens.size == 0 &&
         out1.value >= 1000000L &&
         selfOut.value >= minFloor + sweepBuffer + var2Long &&
-        HEIGHT.toLong >= lastSweepHeight + sweepCooldown &&
-        okMeta(Coll(activeBills, totalSettled, btcSpvSettled, HEIGHT.toLong)) &&
+        hL >= lastSweepHeight + sweepCooldown &&
+        okMeta(Coll(activeBills, totalSettled, btcSpvSettled, hL)) &&
         outLiab == cLiab &&
         cLiab == pedersenH.exp(safeLiab.toBigInt).multiply(var1Pt)
 
@@ -288,7 +306,7 @@
       val hasV14      = v14InBills.size == 1 && OUTPUTS.size >= 2
       val v14Box      = if (hasV14) v14InBills(0) else SELF
       val v14Terms    = if (hasV14) v14Box.R5[Coll[Long]].getOrElse(Coll[Long]()) else Coll[Long]()
-      val v14UnexpOk  = v14Terms.size == 5 && HEIGHT.toLong < v14Terms(3)
+      val v14UnexpOk  = v14Terms.size == 5 && hL < v14Terms(3)
       val v14RelayId  = if (hasV14) v14Box.R8[Coll[Byte]].getOrElse(Coll[Byte]()) else Coll[Byte]()
       val hasRelayDi  = CONTEXT.dataInputs.size >= 1 && CONTEXT.dataInputs(0).tokens.size >= 1
       val relayMatch  =
@@ -342,9 +360,8 @@
       val inC    = inBill.R6[GroupElement].getOrElse(groupGenerator)
       val c0     = child0.R6[GroupElement].getOrElse(groupGenerator)
       val c1     = child1.R6[GroupElement].getOrElse(groupGenerator)
-      val rangeBitsOpt = getVar[Coll[GroupElement]](4)
-      val rangeBits    = rangeBitsOpt.getOrElse(Coll[GroupElement]())
-      val bitsOk       = rangeBitsOpt.isDefined && rangeBits.size == 48
+      val rangeBits    = getVar[Coll[GroupElement]](4).getOrElse(Coll[GroupElement]())
+      val bitsOk       = rangeBits.size == 48
       val rangeReconOk = if (bitsOk) {
         val b0     = rangeBits.slice(0, 24)
         val b1     = rangeBits.slice(24, 48)
@@ -395,7 +412,7 @@
         blake2b256(bill.propositionBytes) == v17BillHash &&
         authBill(bill) &&
         selfOut.tokens(1)._2 == authSupplyIn + 1L &&
-        maturity > 0L && maturity <= HEIGHT.toLong - 2160L &&
+        maturity > 0L && maturity <= hL - 2160L &&
         var1Opt.isDefined && var2Long > 0L &&
         commitment == pedersenH.exp(var2Long.toBigInt).multiply(var1Pt) &&
         cLiab == outLiab.multiply(commitment) &&

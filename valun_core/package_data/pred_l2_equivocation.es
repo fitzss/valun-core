@@ -26,6 +26,7 @@
     val lensOk = prefixLen >= 130 && prefixLen <= 2048 && raw.size == offA + 262 &&
       vnftOff >= 28 && vnftOff + 85 <= prefixLen - 19
     if (lensOk) {
+      val secpD = byteArrayToBigInt(fromBase16("014551231950b75fc4402da1732fc9bebf"))
       val qBytes = subj.slice(0, 33)
       val qPk = decodePoint(qBytes)
       val slashCap = byteArrayToLong(subj.slice(65, 73))
@@ -43,15 +44,20 @@
           val msg = pfx ++ rt ++ fromBase16("227d")
           val aB = raw.slice(off + 66, off + 99)
           val zB = raw.slice(off + 99, off + 131)
-          val sOk = (aB(0) == 2.toByte || aB(0) == 3.toByte) && zB(0) >= 0.toByte
+          val sOk = aB(0) == 2.toByte || aB(0) == 3.toByte
           val aPt = if (sOk) decodePoint(aB) else groupGenerator
           val eB = blake2b256(aB ++ msg ++ qBytes)
-          val zI = if (sOk) byteArrayToBigInt(zB) else 0L.toBigInt
-          val eI = byteArrayToBigInt(eB)
+          val zS = byteArrayToBigInt(zB)
+          val zR = if (zB(0) < 0.toByte) zS + secpD else zS
+          val zOk = if (zB(0) < 0.toByte) zR < 0L.toBigInt else zR > 0L.toBigInt
+          val eS = byteArrayToBigInt(eB)
+          val eR = if (eB(0) < 0.toByte) eS + secpD else eS
+          val eOk = eR != 0L.toBigInt
+          val lhs = if (!zOk) groupGenerator else if (zR < 0L.toBigInt) groupGenerator.exp(-zR).negate else groupGenerator.exp(zR)
+          val ePt = if (!eOk) groupGenerator else if (eR < 0L.toBigInt) qPk.exp(-eR).negate else qPk.exp(eR)
           rt.forall({ (b: Byte) => b >= 48.toByte && b <= 102.toByte && b != 92.toByte }) &&
-            sOk && aPt.getEncoded(0) != 0.toByte && eB(0) >= 0.toByte &&
-            zI > 0L.toBigInt && eI > 0L.toBigInt &&
-            groupGenerator.exp(zI) == aPt.multiply(qPk.exp(eI))
+            sOk && aPt.getEncoded(0) != 0.toByte && zOk && eOk &&
+            lhs == aPt.multiply(ePt)
         })
       sigmaProp(bothSigned)
     } else sigmaProp(false)

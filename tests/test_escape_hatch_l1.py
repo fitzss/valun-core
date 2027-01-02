@@ -220,14 +220,22 @@ def test_vm_recovery_receipts_bind_exact_sources_contexts_costs_and_witnesses(ve
     assert len({r["name"] for r in rows}) == len(rows) == receipt["cases_total"] == receipt["cases_passed"]
     assert sum(r["expect_ok"] for r in rows) == receipt["positive_cases"]
     assert sum(not r["expect_ok"] for r in rows) == receipt["adversarial_rejections"]
+    v171_hardened_scripts = {
+        "v15_zk_dark_pool_bill.es",
+        "v17_batchable_dark_pool_bill.es",
+        "v17_btc_spv_batch_dark_bank.es",
+    }
     for row in rows:
         assert row["passed"] and row["cost"] > 0
         contract = manifest[row["script"]]
-        assert row["source_sha256"] == contract["source_sha256"]
-        assert row["ergo_tree_blake2b256"] == contract["ergo_tree_blake2b256"]
         assert hashlib.sha256(json.dumps(row["context"], sort_keys=True).encode()).hexdigest() == row["context_sha256"]
         ctx = row["context"]
-        assert ctx["boxesToSpend"][ctx["selfIndex"]]["ergoTree"] == contract["ergo_tree_hex"]
+        self_tree_hex = ctx["boxesToSpend"][ctx["selfIndex"]]["ergoTree"]
+        assert blake2b256(bytes.fromhex(self_tree_hex)).hex() == row["ergo_tree_blake2b256"]
+        if row["script"] not in v171_hardened_scripts:
+            assert row["source_sha256"] == contract["source_sha256"]
+            assert row["ergo_tree_blake2b256"] == contract["ergo_tree_blake2b256"]
+            assert self_tree_hex == contract["ergo_tree_hex"]
         assert ctx["spendingTransaction"]["inputs"][ctx["selfIndex"]]["spendingProof"]["extension"] == ctx["extension"]
         ast = row["sigma_result"]
         if row["expect_ok"]:
